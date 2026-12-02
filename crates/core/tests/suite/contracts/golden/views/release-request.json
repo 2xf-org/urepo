@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "dry_run": false,
+  "inputs": {
+    "project": "a",
+    "environment": "prod",
+    "commit": "10000001",
+    "override": [],
+    "reason": null
+  }
+}

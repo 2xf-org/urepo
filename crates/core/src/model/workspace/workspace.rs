@@ -1,0 +1,105 @@
+//! The workspace as urepo resolved it from its root file.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use serde::Serialize;
+
+use crate::model::names::name::{
+    ContractName, EnvironmentName, ExtensionName, ToolName, VariableName, WorkspaceName,
+};
+use crate::model::values::size::Size;
+use crate::model::values::version::Version;
+use crate::model::workspace::contract::Contract;
+use crate::model::workspace::environment::Environment;
+use crate::model::workspace::project::Project;
+
+/// The repository, with every default of its root file applied.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Workspace {
+    /// The workspace's name.
+    pub name: WorkspaceName,
+    /// The absolute folder that holds the root file.
+    pub folder: PathBuf,
+    /// The exact version of `urepo` the workspace pins.
+    pub urepo: Version,
+    /// The enabled extensions, in the order the root file names them.
+    pub extensions: Vec<ExtensionName>,
+    /// The path prefixes removed from project names, without a trailing `/`.
+    pub roots: Vec<String>,
+    /// The tool versions every project uses unless its file replaces one.
+    pub tools: BTreeMap<ToolName, Version>,
+    /// The variables of the root `[env]` table, given to every task.
+    pub variables: BTreeMap<VariableName, String>,
+    /// Where results live.
+    pub store: StoreSettings,
+    /// The environments in chain order, from the one with `source`.
+    pub environments: Vec<Environment>,
+    /// The contracts, by name.
+    pub contracts: BTreeMap<ContractName, Contract>,
+}
+
+impl Workspace {
+    /// The environment named `name`.
+    #[must_use]
+    pub fn environment(&self, name: &EnvironmentName) -> Option<&Environment> {
+        self.environments
+            .iter()
+            .find(|environment| environment.name == *name)
+    }
+
+    /// The `[env]` values of `project`'s tasks: the workspace's table,
+    /// with each entry the project's own file replaces, and any it adds.
+    #[must_use]
+    pub fn variables_of(&self, project: &Project) -> BTreeMap<VariableName, String> {
+        let mut variables = self.variables.clone();
+        variables.extend(
+            project
+                .variables
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone())),
+        );
+        variables
+    }
+
+    /// The version of each tool `project` uses: the root's `[tools]`
+    /// table, with each entry the project's own file replaces, and any tool
+    /// the project's file adds.
+    #[must_use]
+    pub fn tools_of(&self, project: &Project) -> BTreeMap<ToolName, Version> {
+        let mut tools = self.tools.clone();
+        tools.extend(
+            project
+                .tools
+                .iter()
+                .map(|(tool, version)| (tool.clone(), version.clone())),
+        );
+        tools
+    }
+}
+
+/// The `[store]` table with its defaults applied.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StoreSettings {
+    /// The address of the bucket, such as `s3://nv-urepo`.
+    pub remote: Option<String>,
+    /// The registry image tasks push to.
+    pub images: Option<String>,
+    /// The size limit of the local store.
+    pub keep: Size,
+}
+
+impl StoreSettings {
+    /// The size limit when `keep` is not set: 20 GB.
+    pub const DEFAULT_KEEP: Size = Size::from_bytes(20_000_000_000);
+}
+
+impl Default for StoreSettings {
+    fn default() -> Self {
+        Self {
+            remote: None,
+            images: None,
+            keep: Self::DEFAULT_KEEP,
+        }
+    }
+}

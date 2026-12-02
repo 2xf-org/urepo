@@ -1,0 +1,10 @@
+# .urepo/urepo.toml
+[workspace]
+name       = "tally"
+urepo      = "202612.2.0"
+extensions = []
+
+[task.lint]
+description = "Check that every script stops at its first error"
+run         = "sh scripts/lint.sh"
+inputs      = ["scripts/**"]

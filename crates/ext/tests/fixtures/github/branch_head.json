@@ -1,0 +1,43 @@
+{
+  "provenance": "Hand-written from GitHub's REST documentation (API version 2022-11-28), with the shapes the documentation shows. Not yet recorded from the real system: the refresh job of Section 14 replaces this file with a recording.",
+  "operation": "Github::branch_head",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/shop/branches/main"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "name": "main",
+          "commit": {
+            "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "node_id": "C_kwDOabc",
+            "commit": {
+              "message": "Merge pull request"
+            },
+            "url": "https://api.github.test/repos/acme/shop/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "protected": true
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/shop/branches/release/2026-12"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "name": "release/2026-12",
+          "commit": {
+            "sha": "2222222222222222222222222222222222222222"
+          },
+          "protected": false
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "task": "web:bundle",
+  "state": "key_unknown",
+  "reason": {
+    "why": "tool_missing",
+    "tool": "node",
+    "version": "24.18.0",
+    "missing": "not_locked"
+  },
+  "key": null,
+  "record": null,
+  "failure": null,
+  "previous": null,
+  "changes": [],
+  "files": []
+}

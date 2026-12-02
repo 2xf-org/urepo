@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "shell": "posix",
+  "tools": {
+    "python": "3.13.2"
+  },
+  "paths": [
+    "/home/user/.urepo/tools/python-3.13.2-1111111111111111111111111111111111111111111111111111111111111111/python/bin"
+  ],
+  "lines": [
+    "export PATH='/home/user/.urepo/tools/python-3.13.2-1111111111111111111111111111111111111111111111111111111111111111/python/bin':\"$PATH\""
+  ],
+  "empty": null
+}

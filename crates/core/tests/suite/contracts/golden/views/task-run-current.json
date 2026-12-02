@@ -1,0 +1,75 @@
+{
+  "v": 1,
+  "dry_run": false,
+  "partial": false,
+  "tasks": [
+    {
+      "task": "api:image-api",
+      "state": "current",
+      "reason": {
+        "why": "recorded"
+      },
+      "key": "b3:a8268d8ca1bdcd300053dcfc91cad56ce767a0b17c7a5b0ec342d8fa47e401aa",
+      "milliseconds": null,
+      "local": false,
+      "output": null
+    },
+    {
+      "task": "api:test",
+      "state": "current",
+      "reason": {
+        "why": "recorded"
+      },
+      "key": "b3:37870a1d076c1d2d8edffcc11875de1401ef115c780e4ab5a98df0176786e8c2",
+      "milliseconds": null,
+      "local": false,
+      "output": null
+    },
+    {
+      "task": "core:build",
+      "state": "current",
+      "reason": {
+        "why": "recorded"
+      },
+      "key": "b3:d97772547144f7dc74703c5016e14c99d08c295552c38f7ec594e0a18232d331",
+      "milliseconds": null,
+      "local": false,
+      "output": null
+    },
+    {
+      "task": "core:test",
+      "state": "current",
+      "reason": {
+        "why": "recorded"
+      },
+      "key": "b3:c83e314d6faf144747b15151f143a3b339ec7f23e96bb422fb56dcda263c262c",
+      "milliseconds": null,
+      "local": true,
+      "output": null
+    },
+    {
+      "task": "core/plugin:test",
+      "state": "current",
+      "reason": {
+        "why": "recorded"
+      },
+      "key": "b3:985f312e89a85c45054617ddb275c17365788c2b538ac6b0f234fe4f88631181",
+      "milliseconds": null,
+      "local": false,
+      "output": null
+    },
+    {
+      "task": "py:test",
+      "state": "current",
+      "reason": {
+        "why": "recorded"
+      },
+      "key": "b3:7d5913947ebda49bc1a832eca9402c829525787206bfc947a484b22d6a374f3e",
+      "milliseconds": null,
+      "local": false,
+      "output": null
+    }
+  ],
+  "outcome": "succeeded",
+  "remote_problems": []
+}

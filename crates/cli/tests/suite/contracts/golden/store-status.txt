@@ -1,0 +1,11 @@
+$ urepo store status
+# exit 0
+--- stdout
+local     $HOME/.urepo/store
+size      <size> of 20GB kept
+records   3
+failures  0
+blobs     4
+
+remote  none
+--- stderr

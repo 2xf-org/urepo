@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>urepo</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --background: #ffffff;
+  --text: #1b1f24;
+  --quiet: #59636e;
+  --line: #d0d7de;
+  --accent: #0969da;
+  --failure: #cf222e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0d1117;
+    --text: #e6edf3;
+    --quiet: #8b949e;
+    --line: #30363d;
+    --accent: #58a6ff;
+    --failure: #ff7b72;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 16px;
+  background: var(--background);
+  color: var(--text);
+  font: 14px/1.5 system-ui, sans-serif;
+}
+main { display: grid; gap: 16px; max-width: 72rem; margin: 0 auto; }
+@media (min-width: 52rem) {
+  main { grid-template-columns: 2fr 3fr; }
+  #release { grid-column: 1 / -1; }
+}
+section { border: 1px solid var(--line); border-radius: 4px; min-width: 0; }
+h2 { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 600; }
+.body { padding: 8px 12px; overflow-x: auto; }
+ul { list-style: none; margin: 0; padding: 0; }
+button {
+  display: flex; gap: 12px; width: 100%; padding: 2px 4px;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+button[aria-current="true"] { font-weight: 600; color: var(--accent); }
+button[aria-current="true"]::before { content: ">"; }
+button:not([aria-current="true"])::before { content: "\00a0"; }
+button.failed, button.failed[aria-current="true"] { color: var(--failure); }
+button .word { margin-left: auto; }
+pre, td, th { font-family: ui-monospace, monospace; font-size: 13px; }
+pre { margin: 0; white-space: pre-wrap; word-break: break-all; }
+table { border-collapse: collapse; }
+th, td { padding: 2px 12px 2px 0; text-align: left; white-space: nowrap; }
+th { color: var(--quiet); font-weight: 400; }
+p { margin: 4px 0; }
+footer { margin: 16px auto 0; max-width: 72rem; color: var(--quiet); }
+</style>
+</head>
+<body>
+<main>
+  <section id="tasks"><h2>tasks</h2><div class="body"></div></section>
+  <section id="output"><h2>output</h2><div class="body"></div></section>
+  <section id="release"><h2>release status</h2><div class="body"></div></section>
+</main>
+<footer id="footer"></footer>
+<script>
+"use strict";
+let current = null;
+let currentText = null;
+let unreachable = false;
+let selected = null;
+let polling = false;
+let lastRendered = null;
+
+function element(tag, text, className) {
+  const made = document.createElement(tag);
+  if (text !== undefined) made.textContent = text;
+  if (className) made.className = className;
+  return made;
+}
+
+const WORDS = { not_applicable: "not applicable on this platform" };
+
+function word(row) {
+  if (row.running) return "running";
+  return WORDS[row.state] || row.state.replace(/_/g, " ");
+}
+
+function failed(row) {
+  return !row.running && (row.state === "failed" || row.state === "blocked");
+}
+
+function place(id, ...children) {
+  const body = document.querySelector("#" + id + " .body");
+  body.replaceChildren(...children);
+}
+
+function tasks() {
+  const rows = current.tasks;
+  if (!rows.length) return place("tasks", element("p", "no tasks here"));
+  const list = element("ul");
+  for (const row of rows) {
+    const item = element("li");
+    const button = element("button", undefined, failed(row) ? "failed" : "");
+    button.append(element("span", row.task), element("span", word(row), "word"));
+    button.setAttribute("aria-current", String(row.task === selected));
+    button.addEventListener("click", () => { selected = row.task; render(); });
+    item.append(button);
+    list.append(item);
+  }
+  place("tasks", list);
+}
+
+function output() {
+  const row = current.tasks.find((candidate) => candidate.task === selected);
+  document.querySelector("#output h2").textContent = row ? "output: " + row.task : "output";
+  const lines = row && row.output.length ? row.output.join("\n") : "no output yet";
+  place("output", element("pre", lines));
+}
+
+function release() {
+  const pane = current.release;
+  if (pane.state === "loading") return place("release", element("p", "reading the release status"));
+  if (pane.state === "unavailable") {
+    return place("release", element("p", "release status is not available: " + pane.reason));
+  }
+  const headers = ["project", "environment", "instance", "live", "desired", "held by"];
+  const cells = [];
+  for (const group of pane.status.groups) {
+    const rows = pane.status.rows.slice(group.first, group.first + group.instances);
+    const counted = group.uniform && rows.length > 1;
+    for (const row of counted ? rows.slice(0, 1) : rows) {
+      cells.push([
+        row.project,
+        row.environment,
+        counted ? rows.length + " instances" : row.instance || "",
+        row.live || "none",
+        row.desired || "none",
+        row.held_by ? row.held_by.gate : "",
+      ]);
+    }
+  }
+  const columns = headers
+    .map((_, index) => index)
+    .filter((index) => !cells.length || cells.some((row) => row[index] !== ""));
+  const table = element("table");
+  const head = element("tr");
+  for (const index of columns) head.append(element("th", headers[index]));
+  table.append(head);
+  for (const row of cells) {
+    const line = element("tr");
+    for (const index of columns) line.append(element("td", row[index]));
+    table.append(line);
+  }
+  const shortHash = (value) => (/^b3:[0-9a-f]{64}$/i.test(value) ? value.slice(-7) : value);
+  const notes = pane.status.disagreements.map((found) => {
+    const where = found.instance ? found.environment + " instance " + found.instance : found.environment;
+    const sides = found.projects
+      .map((side) => side.project + " is live on " + side.live + " with " + shortHash(side.hash))
+      .join(", ");
+    return element("p", "the contract " + found.contract + " disagrees in " + where + ": " + sides + "; " + found.reason);
+  });
+  place("release", table, ...notes);
+}
+
+function footer() {
+  const parts = [];
+  if (unreachable) parts.push("cannot reach urepo ui; showing the last document");
+  if (current) {
+    if (current.problem) parts.push(current.problem);
+    if (current.run.state === "running") parts.push("running");
+    if (current.run.state === "finished") parts.push("last run " + current.run.outcome);
+  }
+  parts.push("read only, updated every second");
+  document.getElementById("footer").textContent = parts.join(" | ");
+}
+
+function render() {
+  if (current) {
+    const rows = current.tasks;
+    if (!rows.some((row) => row.task === selected)) selected = rows.length ? rows[0].task : null;
+  }
+  const key = JSON.stringify([currentText, selected, unreachable]);
+  if (key === lastRendered) return;
+  lastRendered = key;
+  if (current) {
+    tasks();
+    output();
+    release();
+  }
+  footer();
+}
+
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    const response = await fetch("/document.json", { cache: "no-store" });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const text = await response.text();
+    current = JSON.parse(text);
+    currentText = text;
+    unreachable = false;
+  } catch (error) {
+    unreachable = true;
+  } finally {
+    polling = false;
+  }
+  render();
+}
+
+poll();
+setInterval(poll, 1000);
+</script>
+</body>
+</html>

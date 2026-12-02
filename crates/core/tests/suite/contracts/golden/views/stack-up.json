@@ -1,0 +1,79 @@
+{
+  "v": 1,
+  "dry_run": false,
+  "worktree": {
+    "workspace": "cloud",
+    "folder": "/work/a",
+    "identifier": "f1f221cf",
+    "network": "urepo-cloud-f1f221cf"
+  },
+  "block": {
+    "first": 20000,
+    "last": 20063
+  },
+  "ports": [
+    {
+      "variable": "UREPO_PORT_HUB_API_API",
+      "project": "hub/api",
+      "name": "api",
+      "port": 20000
+    },
+    {
+      "variable": "UREPO_PORT_HUB_DB_DB",
+      "project": "hub/db",
+      "name": "db",
+      "port": 20001
+    },
+    {
+      "variable": "UREPO_PORT_OTHER_OTHER",
+      "project": "other",
+      "name": "other",
+      "port": 20002
+    },
+    {
+      "variable": "UREPO_PORT_PORTAL_WEB",
+      "project": "portal",
+      "name": "web",
+      "port": 20003
+    }
+  ],
+  "network": {
+    "find": [
+      "fake",
+      "find network",
+      "urepo-cloud-f1f221cf-hub_2fdb"
+    ],
+    "create": [
+      "fake",
+      "network",
+      "urepo-cloud-f1f221cf-hub_2fdb"
+    ]
+  },
+  "stacks": [
+    {
+      "project": "hub/db",
+      "compose_project": "urepo-cloud-f1f221cf-hub_2fdb",
+      "commands": [
+        [
+          "fake",
+          "up",
+          "urepo-cloud-f1f221cf-hub_2fdb"
+        ]
+      ]
+    }
+  ],
+  "started": [
+    "hub/db"
+  ],
+  "failure": null,
+  "follow": [
+    {
+      "project": "hub/db",
+      "command": [
+        "fake",
+        "logs",
+        "urepo-cloud-f1f221cf-hub_2fdb"
+      ]
+    }
+  ]
+}

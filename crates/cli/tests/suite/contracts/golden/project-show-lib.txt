@@ -1,0 +1,16 @@
+$ urepo project show lib
+# exit 0
+--- stdout
+project       lib
+path          lib
+origin        explicit
+extensions    none
+depends       none
+requires      none
+dependencies  none
+dependents    app
+
+task   supplier  description
+build  explicit  Sort the words and drop the repeats
+test   explicit  Check that the vocabulary is not empty
+--- stderr

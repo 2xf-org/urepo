@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands for the command that deploys one gateway: $1 is the instance and $2 the commit.
+echo "deploying the gateway $1 at $2"

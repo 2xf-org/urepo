@@ -1,0 +1,27 @@
+$ urepo --json tool list
+# exit 0
+--- stdout
+{
+  "v": 1,
+  "root": [],
+  "projects": [
+    {
+      "project": "app",
+      "tools": []
+    },
+    {
+      "project": "docs",
+      "tools": []
+    },
+    {
+      "project": "lib",
+      "tools": []
+    },
+    {
+      "project": "tally",
+      "tools": []
+    }
+  ],
+  "empty": "the workspace names no tools"
+}
+--- stderr

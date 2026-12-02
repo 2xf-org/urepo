@@ -1,0 +1,55 @@
+{
+  "v": 1,
+  "project": "a",
+  "environment": "staging",
+  "target": "10000001",
+  "instances": [
+    {
+      "instance": "east",
+      "live": null,
+      "steps": null
+    },
+    {
+      "instance": "west",
+      "live": null,
+      "steps": null
+    }
+  ],
+  "commits": [
+    "10000001",
+    "10000000"
+  ],
+  "unaffected": [
+    "b",
+    "c"
+  ],
+  "gates": [
+    {
+      "gate": "checks",
+      "state": "passed",
+      "reason": "every task has a trusted record for 10000001"
+    },
+    {
+      "gate": "after",
+      "state": "absent",
+      "reason": "staging follows no environment"
+    },
+    {
+      "gate": "window",
+      "state": "absent",
+      "reason": "no window is set"
+    },
+    {
+      "gate": "approvals",
+      "state": "absent",
+      "reason": "staging is automatic"
+    },
+    {
+      "gate": "contract",
+      "state": "passed",
+      "reason": "every bound project is live on the same contract hash"
+    }
+  ],
+  "joint": null,
+  "held": false
+}

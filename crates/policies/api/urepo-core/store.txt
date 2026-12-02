@@ -1,0 +1,146 @@
+mod urepo_core::store
+struct urepo_core::store::Archive (private fields) #[derive(Clone, Debug, PartialEq, Eq)]
+fn urepo_core::store::Archive::pack(sys: &dyn Sys, folder: &Path, outputs: &[String], tracked: &Tracked) -> Result<Self, StoreError>
+fn urepo_core::store::Archive::from_files(files: &[ArchivedFile]) -> Self
+fn urepo_core::store::Archive::from_bytes(bytes: Vec<u8>) -> Result<Self, StoreError>
+const fn urepo_core::store::Archive::hash(&self) -> Hash
+fn urepo_core::store::Archive::bytes(&self) -> &[u8]
+fn urepo_core::store::Archive::files(&self) -> Result<Vec<ArchivedFile>, StoreError>
+struct urepo_core::store::ArchivedFile #[derive(Clone, Debug, PartialEq, Eq)]
+field urepo_core::store::ArchivedFile.path: String
+field urepo_core::store::ArchivedFile.executable: bool
+field urepo_core::store::ArchivedFile.bytes: Vec<u8>
+struct urepo_core::store::Blob (private fields) #[derive(Clone, Debug, PartialEq, Eq)]
+fn urepo_core::store::Blob::new(content: &[u8]) -> Self
+const fn urepo_core::store::Blob::hash(&self) -> Hash
+fn urepo_core::store::Blob::stored(&self) -> &[u8]
+fn urepo_core::store::Blob::open(hash: &Hash, stored: &[u8]) -> Option<Vec<u8>>
+enum urepo_core::store::CleanScope #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)] #[serde(rename_all = "snake_case")]
+variant urepo_core::store::CleanScope::DownToKeep
+variant urepo_core::store::CleanScope::All
+struct urepo_core::store::Disk<'sys> (private fields)
+const fn urepo_core::store::Disk::new(sys: &'sys dyn Sys, root: PathBuf) -> Self
+fn urepo_core::store::Disk::root(&self) -> &Path
+impl Objects for urepo_core::store::Disk
+enum urepo_core::store::DroppedKind #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)] #[serde(rename_all = "snake_case")]
+variant urepo_core::store::DroppedKind::Record
+variant urepo_core::store::DroppedKind::Failure
+struct urepo_core::store::Failure #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)] #[serde(deny_unknown_fields)]
+field urepo_core::store::Failure.v: u32
+field urepo_core::store::Failure.key: Key
+field urepo_core::store::Failure.task: TaskAddress
+field urepo_core::store::Failure.status: Option<i32>
+field urepo_core::store::Failure.log: Hash
+field urepo_core::store::Failure.seconds: Duration #[serde(serialize_with = "record_fields::serialize_seconds", deserialize_with = "record_fields::deserialize_seconds")]
+field urepo_core::store::Failure.urepo: Version
+field urepo_core::store::Failure.runner: String
+field urepo_core::store::Failure.finished: Timestamp
+fn urepo_core::store::Failure::to_json(&self) -> String
+fn urepo_core::store::Failure::parse(bytes: &[u8]) -> Option<Self>
+struct urepo_core::store::Finished<'a> #[derive(Clone, Copy, Debug)]
+field urepo_core::store::Finished.key: Key
+field urepo_core::store::Finished.task: &'a TaskAddress
+field urepo_core::store::Finished.log: &'a[u8]
+field urepo_core::store::Finished.duration: Duration
+field urepo_core::store::Finished.runner: &'a str
+field urepo_core::store::Finished.finished: Timestamp
+struct urepo_core::store::LocalStore<'sys> (private fields)
+fn urepo_core::store::LocalStore::open(sys: &'sys dyn Sys) -> Result<Self, Error>
+const fn urepo_core::store::LocalStore::new(disk: Disk<'sys>) -> Self
+const fn urepo_core::store::LocalStore::disk(&self) -> &Disk<'sys>
+fn urepo_core::store::LocalStore::records(&self) -> Records<'_>
+async fn urepo_core::store::LocalStore::lookup(&self, key: &Key) -> Result<Option<Record>, StoreError>
+async fn urepo_core::store::LocalStore::record_success(&self, finished: &Finished<'_>, outputs: &Archive) -> Result<Record, StoreError>
+async fn urepo_core::store::LocalStore::record_failure(&self, finished: &Finished<'_>, status: Option<i32>) -> Result<Failure, StoreError>
+async fn urepo_core::store::LocalStore::failure(&self, key: &Key) -> Result<Option<Failure>, StoreError>
+async fn urepo_core::store::LocalStore::log(&self, log: &Hash) -> Result<Option<Vec<u8>>, StoreError>
+async fn urepo_core::store::LocalStore::restore(&self, record: &Record, folder: &Path) -> Result<Restored, StoreError>
+fn urepo_core::store::LocalStore::clean(&self, keep: Size, scope: CleanScope, dry_run: DryRun) -> Result<StoreCleanView, Error>
+fn urepo_core::store::LocalStore::status(&self, keep: Size) -> Result<StoreStatusView, Error>
+struct urepo_core::store::ObjectEntry #[derive(Clone, Debug, PartialEq, Eq)]
+field urepo_core::store::ObjectEntry.name: String
+field urepo_core::store::ObjectEntry.size: u64
+field urepo_core::store::ObjectEntry.modified: Timestamp
+trait urepo_core::store::Objects: Send + Sync
+fn urepo_core::store::Objects::get<'call>(&'call self, name: &'call str) -> BoxFuture<'call, Result<Option<Vec<u8>>, StoreError>>
+fn urepo_core::store::Objects::put_if_absent<'call>(&'call self, name: &'call str, bytes: &'call[u8]) -> BoxFuture<'call, Result<Created, StoreError>>
+fn urepo_core::store::Objects::exists<'call>(&'call self, name: &'call str) -> BoxFuture<'call, Result<bool, StoreError>> (provided)
+fn urepo_core::store::Objects::list<'call>(&'call self, prefix: &'call str) -> BoxFuture<'call, Result<Vec<ObjectEntry>, StoreError>>
+struct urepo_core::store::Record #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)] #[serde(deny_unknown_fields)]
+field urepo_core::store::Record.v: u32
+field urepo_core::store::Record.key: Key
+field urepo_core::store::Record.task: TaskAddress
+field urepo_core::store::Record.outputs: Hash
+field urepo_core::store::Record.log: Hash
+field urepo_core::store::Record.seconds: Duration #[serde(serialize_with = "record_fields::serialize_seconds", deserialize_with = "record_fields::deserialize_seconds")]
+field urepo_core::store::Record.urepo: Version
+field urepo_core::store::Record.runner: String
+field urepo_core::store::Record.finished: Timestamp
+const urepo_core::store::Record::VERSION: u32 = 1
+fn urepo_core::store::Record::to_json(&self) -> String
+fn urepo_core::store::Record::parse(bytes: &[u8]) -> Option<Self>
+const fn urepo_core::store::Record::blobs(&self) -> [Hash; 2]
+struct urepo_core::store::Records<'objects> (private fields) #[derive(Clone, Copy)]
+const fn urepo_core::store::Records::new(objects: &'objects dyn Objects) -> Self
+async fn urepo_core::store::Records::lookup(&self, key: &Key) -> Result<Option<Record>, StoreError>
+async fn urepo_core::store::Records::put(&self, record: &Record, blobs: &[&Blob]) -> Result<Created, StoreError>
+async fn urepo_core::store::Records::blob(&self, hash: &Hash) -> Result<Option<Vec<u8>>, StoreError>
+struct urepo_core::store::Remote<'sys> (private fields)
+fn urepo_core::store::Remote::from_variables(sys: &'sys dyn Sys, address: &str) -> Result<Self, StoreError>
+fn urepo_core::store::Remote::address(&self) -> String
+fn urepo_core::store::Remote::objects(&self, prefix: RemotePrefix) -> impl Objects + '_
+enum urepo_core::store::RemotePrefix #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+variant urepo_core::store::RemotePrefix::Trusted
+variant urepo_core::store::RemotePrefix::PullRequest(u64)
+const urepo_core::store::RemotePrefix::VARIABLE: &'static str = "UREPO_STORE_WRITE"
+fn urepo_core::store::RemotePrefix::parse(text: &str) -> Option<Self>
+impl Display for urepo_core::store::RemotePrefix
+struct urepo_core::store::Restored #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+field urepo_core::store::Restored.written: Vec<String>
+field urepo_core::store::Restored.untouched: Vec<String>
+enum urepo_core::store::Sharing #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+variant urepo_core::store::Sharing::Private
+variant urepo_core::store::Sharing::Shared
+fn urepo_core::store::Sharing::of(task: &Task) -> Self
+struct urepo_core::store::StoreCleanView #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::store::StoreCleanView.v: u32
+field urepo_core::store::StoreCleanView.dry_run: DryRun
+field urepo_core::store::StoreCleanView.scope: CleanScope
+field urepo_core::store::StoreCleanView.keep: Size
+field urepo_core::store::StoreCleanView.bytes_before: Size
+field urepo_core::store::StoreCleanView.bytes_after: Size
+field urepo_core::store::StoreCleanView.dropped: Vec<DroppedEntry>
+field urepo_core::store::StoreCleanView.blobs: u64
+impl Exits for urepo_core::store::StoreCleanView
+enum urepo_core::store::StoreError #[derive(Clone, Debug, PartialEq, Eq, Error)]
+variant urepo_core::store::StoreError::TrackedOutput { folder: PathBuf, path: String }
+variant urepo_core::store::StoreError::Pattern { folder: PathBuf, pattern: String, reason: String }
+variant urepo_core::store::StoreError::MissingBlob { hash: Hash }
+variant urepo_core::store::StoreError::Archive { hash: Hash, reason: String }
+variant urepo_core::store::StoreError::Restore { path: PathBuf, reason: String }
+variant urepo_core::store::StoreError::Git { folder: PathBuf, reason: String }
+variant urepo_core::store::StoreError::NoGit { folder: PathBuf, reason: String }
+variant urepo_core::store::StoreError::RemoteSetting { name: String, value: String, reason: String }
+variant urepo_core::store::StoreError::Remote { address: String, action: String, reason: String }
+variant urepo_core::store::StoreError::RemoteRefused { address: String, prefix: String }
+variant urepo_core::store::StoreError::NoCredentials { address: String, prefix: String }
+variant urepo_core::store::StoreError::Sys(urepo_sys::Error)
+impl Fault for urepo_core::store::StoreError
+struct urepo_core::store::StoreStatusView #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::store::StoreStatusView.v: u32
+field urepo_core::store::StoreStatusView.local: LocalStatus
+field urepo_core::store::StoreStatusView.remote: Option<RemoteStatus>
+impl Exits for urepo_core::store::StoreStatusView
+struct urepo_core::store::WorkspaceStore<'sys> (private fields)
+fn urepo_core::store::WorkspaceStore::open(sys: &'sys dyn Sys, settings: &StoreSettings) -> Result<Self, Error>
+fn urepo_core::store::WorkspaceStore::new(sys: &'sys dyn Sys, local: LocalStore<'sys>, settings: &StoreSettings) -> Result<Self, StoreError>
+const fn urepo_core::store::WorkspaceStore::local(&self) -> &LocalStore<'sys>
+async fn urepo_core::store::WorkspaceStore::lookup(&self, key: &Key) -> Result<Option<Record>, StoreError>
+async fn urepo_core::store::WorkspaceStore::record_success(&self, finished: &Finished<'_>, outputs: &Archive, sharing: Sharing) -> Result<Record, StoreError>
+async fn urepo_core::store::WorkspaceStore::record_failure(&self, finished: &Finished<'_>, status: Option<i32>) -> Result<Failure, StoreError>
+async fn urepo_core::store::WorkspaceStore::failure(&self, key: &Key) -> Result<Option<Failure>, StoreError>
+async fn urepo_core::store::WorkspaceStore::log(&self, log: &Hash) -> Result<Option<Vec<u8>>, StoreError>
+async fn urepo_core::store::WorkspaceStore::restore(&self, record: &Record, folder: &std::path::Path) -> Result<Restored, StoreError>
+async fn urepo_core::store::WorkspaceStore::remove(&self, key: &Key) -> Result<(), Error>
+async fn urepo_core::store::WorkspaceStore::status(&self, keep: Size) -> Result<StoreStatusView, Error>
+fn urepo_core::store::WorkspaceStore::remote_problems(&self) -> Vec<StoreError>

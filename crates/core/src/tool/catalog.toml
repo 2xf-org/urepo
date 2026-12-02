@@ -1,0 +1,206 @@
+# The catalog of tools that ships with urepo.
+#
+# Each tool has an address template and, for every platform urepo runs on,
+# the platform's name in the vendor's addresses, the archive format, and the
+# folders of the unpacked archive that go on the PATH, in order. A template
+# may use:
+#
+#   {version}  the exact version from [tools]
+#   {tag}      the release tag of the version, for tools addressed by one
+#   {target}   the platform's name in the vendor's addresses
+#   {format}   the archive format, which is also its file extension
+#
+# A tool with a `tags` table knows only the versions it lists, because its
+# address needs the tag of the release that holds that version. A tool without
+# one accepts any version, and the address decides whether it exists.
+#
+# Python is the standalone build uv also uses. Node is the official archive.
+# Rust is not here: the cargo extension drives rustup.
+
+[python]
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/{tag}/cpython-{version}+{tag}-{target}-install_only.{format}"
+
+[python.tags]
+"3.15.2" = "20261201"
+"3.14.10" = "20261201"
+"3.13.18" = "20261201"
+"3.12.16" = "20261201"
+"3.11.18" = "20261201"
+"3.14.8" = "20261020"
+"3.13.16" = "20261020"
+"3.12.15" = "20261020"
+"3.11.17" = "20261020"
+"3.10.22" = "20261001"
+"3.14.0" = "20251010"
+"3.13.8" = "20251010"
+"3.12.12" = "20251010"
+"3.11.14" = "20251010"
+"3.10.19" = "20251010"
+"3.9.24" = "20251010"
+"3.13.2" = "20250212"
+"3.12.9" = "20250212"
+"3.11.11" = "20250212"
+"3.10.16" = "20250212"
+"3.9.21" = "20250212"
+
+[python.platform.linux-x86_64]
+target = "x86_64-unknown-linux-gnu"
+format = "tar.gz"
+bin = ["python/bin"]
+
+[python.platform.linux-aarch64]
+target = "aarch64-unknown-linux-gnu"
+format = "tar.gz"
+bin = ["python/bin"]
+
+[python.platform.macos-x86_64]
+target = "x86_64-apple-darwin"
+format = "tar.gz"
+bin = ["python/bin"]
+
+[python.platform.macos-aarch64]
+target = "aarch64-apple-darwin"
+format = "tar.gz"
+bin = ["python/bin"]
+
+[python.platform.windows-x86_64]
+target = "x86_64-pc-windows-msvc"
+format = "tar.gz"
+bin = ["python", "python/Scripts"]
+
+[python.platform.windows-aarch64]
+target = "aarch64-pc-windows-msvc"
+format = "tar.gz"
+bin = ["python", "python/Scripts"]
+
+[node]
+url = "https://nodejs.org/dist/v{version}/node-v{version}-{target}.{format}"
+
+[node.platform.linux-x86_64]
+target = "linux-x64"
+format = "tar.gz"
+bin = ["node-v{version}-linux-x64/bin"]
+
+[node.platform.linux-aarch64]
+target = "linux-arm64"
+format = "tar.gz"
+bin = ["node-v{version}-linux-arm64/bin"]
+
+[node.platform.macos-x86_64]
+target = "darwin-x64"
+format = "tar.gz"
+bin = ["node-v{version}-darwin-x64/bin"]
+
+[node.platform.macos-aarch64]
+target = "darwin-arm64"
+format = "tar.gz"
+bin = ["node-v{version}-darwin-arm64/bin"]
+
+[node.platform.windows-x86_64]
+target = "win-x64"
+format = "zip"
+bin = ["node-v{version}-win-x64"]
+
+[node.platform.windows-aarch64]
+target = "win-arm64"
+format = "zip"
+bin = ["node-v{version}-win-arm64"]
+
+[uv]
+url = "https://github.com/astral-sh/uv/releases/download/{version}/uv-{target}.{format}"
+
+[uv.platform.linux-x86_64]
+target = "x86_64-unknown-linux-gnu"
+format = "tar.gz"
+bin = ["uv-x86_64-unknown-linux-gnu"]
+
+[uv.platform.linux-aarch64]
+target = "aarch64-unknown-linux-gnu"
+format = "tar.gz"
+bin = ["uv-aarch64-unknown-linux-gnu"]
+
+[uv.platform.macos-x86_64]
+target = "x86_64-apple-darwin"
+format = "tar.gz"
+bin = ["uv-x86_64-apple-darwin"]
+
+[uv.platform.macos-aarch64]
+target = "aarch64-apple-darwin"
+format = "tar.gz"
+bin = ["uv-aarch64-apple-darwin"]
+
+[uv.platform.windows-x86_64]
+target = "x86_64-pc-windows-msvc"
+format = "zip"
+bin = ["."]
+
+[uv.platform.windows-aarch64]
+target = "aarch64-pc-windows-msvc"
+format = "zip"
+bin = ["."]
+
+[bun]
+url = "https://github.com/oven-sh/bun/releases/download/bun-v{version}/bun-{target}.{format}"
+
+[bun.platform.linux-x86_64]
+target = "linux-x64"
+format = "zip"
+bin = ["bun-linux-x64"]
+
+[bun.platform.linux-aarch64]
+target = "linux-aarch64"
+format = "zip"
+bin = ["bun-linux-aarch64"]
+
+[bun.platform.macos-x86_64]
+target = "darwin-x64"
+format = "zip"
+bin = ["bun-darwin-x64"]
+
+[bun.platform.macos-aarch64]
+target = "darwin-aarch64"
+format = "zip"
+bin = ["bun-darwin-aarch64"]
+
+[bun.platform.windows-x86_64]
+target = "windows-x64"
+format = "zip"
+bin = ["bun-windows-x64"]
+
+[bun.platform.windows-aarch64]
+target = "windows-aarch64"
+format = "zip"
+bin = ["bun-windows-aarch64"]
+
+[pnpm]
+url = "https://github.com/pnpm/pnpm/releases/download/v{version}/pnpm-{target}.{format}"
+
+[pnpm.platform.linux-x86_64]
+target = "linux-x64"
+format = "tar.gz"
+bin = ["."]
+
+[pnpm.platform.linux-aarch64]
+target = "linux-arm64"
+format = "tar.gz"
+bin = ["."]
+
+[pnpm.platform.macos-x86_64]
+target = "darwin-x64"
+format = "tar.gz"
+bin = ["."]
+
+[pnpm.platform.macos-aarch64]
+target = "darwin-arm64"
+format = "tar.gz"
+bin = ["."]
+
+[pnpm.platform.windows-x86_64]
+target = "win32-x64"
+format = "zip"
+bin = ["."]
+
+[pnpm.platform.windows-aarch64]
+target = "win32-arm64"
+format = "zip"
+bin = ["."]

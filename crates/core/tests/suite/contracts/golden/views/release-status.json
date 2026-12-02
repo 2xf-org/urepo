@@ -1,0 +1,200 @@
+{
+  "v": 1,
+  "rows": [
+    {
+      "project": "a",
+      "environment": "staging",
+      "instance": "east",
+      "live": "10000001",
+      "latest": "success",
+      "desired": "10000001",
+      "held_by": null,
+      "contracts": [
+        {
+          "contract": "api",
+          "hash": "b3:034a3c00347279dbf79dab9593974d0f7c386797839ccd23790f4bdf45cff7c0"
+        }
+      ]
+    },
+    {
+      "project": "a",
+      "environment": "staging",
+      "instance": "west",
+      "live": "10000001",
+      "latest": "success",
+      "desired": "10000001",
+      "held_by": null,
+      "contracts": [
+        {
+          "contract": "api",
+          "hash": "b3:034a3c00347279dbf79dab9593974d0f7c386797839ccd23790f4bdf45cff7c0"
+        }
+      ]
+    },
+    {
+      "project": "a",
+      "environment": "prod",
+      "instance": "east",
+      "live": "10000001",
+      "latest": "success",
+      "desired": "10000001",
+      "held_by": null,
+      "contracts": [
+        {
+          "contract": "api",
+          "hash": "b3:034a3c00347279dbf79dab9593974d0f7c386797839ccd23790f4bdf45cff7c0"
+        }
+      ]
+    },
+    {
+      "project": "a",
+      "environment": "prod",
+      "instance": "west",
+      "live": "10000001",
+      "latest": "success",
+      "desired": "10000001",
+      "held_by": null,
+      "contracts": [
+        {
+          "contract": "api",
+          "hash": "b3:034a3c00347279dbf79dab9593974d0f7c386797839ccd23790f4bdf45cff7c0"
+        }
+      ]
+    },
+    {
+      "project": "b",
+      "environment": "staging",
+      "instance": "east",
+      "live": "10000001",
+      "latest": "success",
+      "desired": "10000001",
+      "held_by": null,
+      "contracts": []
+    },
+    {
+      "project": "b",
+      "environment": "staging",
+      "instance": "west",
+      "live": "10000001",
+      "latest": "success",
+      "desired": "10000001",
+      "held_by": null,
+      "contracts": []
+    },
+    {
+      "project": "b",
+      "environment": "prod",
+      "instance": "east",
+      "live": null,
+      "latest": null,
+      "desired": null,
+      "held_by": null,
+      "contracts": []
+    },
+    {
+      "project": "b",
+      "environment": "prod",
+      "instance": "west",
+      "live": null,
+      "latest": null,
+      "desired": null,
+      "held_by": null,
+      "contracts": []
+    },
+    {
+      "project": "c",
+      "environment": "staging",
+      "instance": "east",
+      "live": "10000001",
+      "latest": "success",
+      "desired": "10000001",
+      "held_by": null,
+      "contracts": [
+        {
+          "contract": "api",
+          "hash": "b3:034a3c00347279dbf79dab9593974d0f7c386797839ccd23790f4bdf45cff7c0"
+        }
+      ]
+    },
+    {
+      "project": "c",
+      "environment": "staging",
+      "instance": "west",
+      "live": "10000001",
+      "latest": "success",
+      "desired": "10000001",
+      "held_by": null,
+      "contracts": [
+        {
+          "contract": "api",
+          "hash": "b3:034a3c00347279dbf79dab9593974d0f7c386797839ccd23790f4bdf45cff7c0"
+        }
+      ]
+    },
+    {
+      "project": "c",
+      "environment": "prod",
+      "instance": "east",
+      "live": null,
+      "latest": null,
+      "desired": null,
+      "held_by": null,
+      "contracts": []
+    },
+    {
+      "project": "c",
+      "environment": "prod",
+      "instance": "west",
+      "live": null,
+      "latest": null,
+      "desired": null,
+      "held_by": null,
+      "contracts": []
+    }
+  ],
+  "groups": [
+    {
+      "project": "a",
+      "environment": "staging",
+      "first": 0,
+      "instances": 2,
+      "uniform": true
+    },
+    {
+      "project": "a",
+      "environment": "prod",
+      "first": 2,
+      "instances": 2,
+      "uniform": true
+    },
+    {
+      "project": "b",
+      "environment": "staging",
+      "first": 4,
+      "instances": 2,
+      "uniform": true
+    },
+    {
+      "project": "b",
+      "environment": "prod",
+      "first": 6,
+      "instances": 2,
+      "uniform": true
+    },
+    {
+      "project": "c",
+      "environment": "staging",
+      "first": 8,
+      "instances": 2,
+      "uniform": true
+    },
+    {
+      "project": "c",
+      "environment": "prod",
+      "first": 10,
+      "instances": 2,
+      "uniform": true
+    }
+  ],
+  "disagreements": []
+}

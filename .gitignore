@@ -1,0 +1,10 @@
+target/
+.DS_Store
+
+# What `urepo` keeps for one machine when running an example.
+examples/*/.urepo/local/
+
+.claude/worktrees/
+
+# What the tasks of the tally example write.
+examples/*/*/dist/

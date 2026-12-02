@@ -1,0 +1,5 @@
+[contract.hub-portal]
+paths = ["packages/core/src/platform/hub/**",
+         "packages/core/src/platform/portal/**"]
+binds = ["hub", "portal"]
+check = "hub/api:compatibility"   # optional

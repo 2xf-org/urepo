@@ -1,0 +1,255 @@
+[clock] struct urepo_sys::Instant (private fields) #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+[clock] const fn urepo_sys::Instant::from_elapsed(elapsed: Duration) -> Self
+[clock] fn urepo_sys::Instant::duration_since(self, earlier: Self) -> Duration
+[clock] struct urepo_sys::Timestamp (private fields) #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+[clock] const fn urepo_sys::Timestamp::from_unix(since_epoch: Duration) -> Self
+[clock] const fn urepo_sys::Timestamp::since_epoch(self) -> Duration
+[clock] const fn urepo_sys::Timestamp::unix_seconds(self) -> u64
+[clock] impl Deserialize<'de> for urepo_sys::Timestamp
+[clock] impl Display for urepo_sys::Timestamp
+[clock] impl FromStr for urepo_sys::Timestamp
+[clock] impl Serialize for urepo_sys::Timestamp
+[clock] struct urepo_sys::TimestampError #[derive(Clone, Debug, PartialEq, Eq, Error)]
+[clock] field urepo_sys::TimestampError.text: String
+[error] enum urepo_sys::Error #[derive(Clone, Debug, PartialEq, Eq, Error)]
+[error] variant urepo_sys::Error::NotFound { path: PathBuf }
+[error] variant urepo_sys::Error::File { action: &'static str, path: PathBuf, reason: String }
+[error] variant urepo_sys::Error::Process { program: String, reason: String }
+[error] variant urepo_sys::Error::Network { url: String, reason: String }
+[error] variant urepo_sys::Error::Host { reason: String }
+[error] type urepo_sys::Result<T> = std::result::Result<T, Error>
+[file] enum urepo_sys::Created #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+[file] variant urepo_sys::Created::New
+[file] variant urepo_sys::Created::Existed
+[file] struct urepo_sys::Entry #[derive(Clone, Debug, PartialEq, Eq)]
+[file] field urepo_sys::Entry.name: String
+[file] field urepo_sys::Entry.kind: Kind
+[file] enum urepo_sys::Kind #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+[file] variant urepo_sys::Kind::File
+[file] variant urepo_sys::Kind::Folder
+[file] variant urepo_sys::Kind::Link
+[file] struct urepo_sys::Metadata #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+[file] field urepo_sys::Metadata.kind: Kind
+[file] field urepo_sys::Metadata.size: u64
+[file] field urepo_sys::Metadata.executable: bool
+[file] field urepo_sys::Metadata.modified: Timestamp
+[host] enum urepo_sys::Architecture #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+[host] variant urepo_sys::Architecture::X86_64
+[host] variant urepo_sys::Architecture::Aarch64
+[host] enum urepo_sys::OperatingSystem #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+[host] variant urepo_sys::OperatingSystem::Linux
+[host] variant urepo_sys::OperatingSystem::Macos
+[host] variant urepo_sys::OperatingSystem::Windows
+[host] const fn urepo_sys::OperatingSystem::path_separator(self) -> &'static str
+[host] fn urepo_sys::OperatingSystem::join_paths(self, folders: &[PathBuf]) -> String
+[host] struct urepo_sys::Platform #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+[host] field urepo_sys::Platform.operating_system: OperatingSystem
+[host] field urepo_sys::Platform.architecture: Architecture
+[host] const urepo_sys::Platform::ALL: [Self; 6]
+[host] const fn urepo_sys::Platform::rust_target(self) -> &'static str
+[host] impl Display for urepo_sys::Platform
+[host] impl FromStr for urepo_sys::Platform
+[host] struct urepo_sys::UnknownPlatform #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+[host] impl Display for urepo_sys::UnknownPlatform
+[host] impl std::error::Error for urepo_sys::UnknownPlatform
+[http] enum urepo_sys::Method #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+[http] variant urepo_sys::Method::Get
+[http] variant urepo_sys::Method::Head
+[http] variant urepo_sys::Method::Post
+[http] variant urepo_sys::Method::Put
+[http] variant urepo_sys::Method::Patch
+[http] variant urepo_sys::Method::Delete
+[http] const fn urepo_sys::Method::as_str(self) -> &'static str
+[http] struct urepo_sys::Request #[derive(Clone, Debug, PartialEq, Eq)]
+[http] field urepo_sys::Request.method: Method
+[http] field urepo_sys::Request.url: String
+[http] field urepo_sys::Request.headers: Vec<(String, String)>
+[http] field urepo_sys::Request.body: Vec<u8>
+[http] fn urepo_sys::Request::header(&self, name: &str) -> Option<&str>
+[http] struct urepo_sys::Response #[derive(Clone, Debug, PartialEq, Eq)]
+[http] field urepo_sys::Response.status: u16
+[http] field urepo_sys::Response.headers: Vec<(String, String)>
+[http] field urepo_sys::Response.body: Vec<u8>
+[http] fn urepo_sys::Response::header(&self, name: &str) -> Option<&str>
+[http] fn urepo_sys::percent_decode(text: &str) -> String
+[http] fn urepo_sys::percent_encode(text: &str) -> String
+[http] fn urepo_sys::percent_encode_path(text: &str) -> String
+[lines] struct urepo_sys::Lines (private fields) #[derive(Clone, Debug, Default, PartialEq, Eq)]
+[lines] fn urepo_sys::Lines::push(&mut self, bytes: &[u8]) -> Vec<u8>
+[lines] fn urepo_sys::Lines::rest(&mut self) -> Vec<u8>
+[lines] fn urepo_sys::Lines::split(whole: &[u8]) -> impl Iterator<Item = &[u8]>
+[overlay] struct urepo_sys::Overlay<'sys> (private fields)
+[overlay] const fn urepo_sys::Overlay::new(sys: &'sys dyn Sys) -> Self
+[overlay] fn urepo_sys::Overlay::with_variable(mut self, name: impl Into<String>, value: impl Into<String>) -> Self
+[overlay] const fn urepo_sys::Overlay::unattended(mut self) -> Self
+[overlay] impl Sys for urepo_sys::Overlay
+[process] trait urepo_sys::Child: Send
+[process] fn urepo_sys::Child::next(&mut self) -> BoxFuture<'_, Option<Chunk>>
+[process] fn urepo_sys::Child::wait(&mut self) -> BoxFuture<'_, Result<Exit>>
+[process] fn urepo_sys::Child::stop(&mut self) -> Result<()>
+[process] struct urepo_sys::Chunk #[derive(Clone, Debug, PartialEq, Eq)]
+[process] field urepo_sys::Chunk.stream: Stream
+[process] field urepo_sys::Chunk.bytes: Vec<u8>
+[process] struct urepo_sys::Command #[derive(Clone, Debug, PartialEq, Eq)]
+[process] field urepo_sys::Command.program: String
+[process] field urepo_sys::Command.arguments: Vec<String>
+[process] field urepo_sys::Command.folder: PathBuf
+[process] field urepo_sys::Command.variables: BTreeMap<String, String>
+[process] field urepo_sys::Command.input: Input
+[process] field urepo_sys::Command.output: Output
+[process] fn urepo_sys::Command::shell(script: &str, folder: PathBuf) -> Self
+[process] fn urepo_sys::Command::quote(text: &str) -> String
+[process] struct urepo_sys::Exit #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+[process] field urepo_sys::Exit.status: Option<i32>
+[process] const fn urepo_sys::Exit::success(self) -> bool
+[process] impl Display for urepo_sys::Exit
+[process] struct urepo_sys::Finished #[derive(Clone, Debug, PartialEq, Eq)]
+[process] field urepo_sys::Finished.exit: Exit
+[process] field urepo_sys::Finished.output: Vec<Chunk>
+[process] fn urepo_sys::Finished::stdout(&self) -> Vec<u8>
+[process] fn urepo_sys::Finished::stderr(&self) -> Vec<u8>
+[process] fn urepo_sys::Finished::interleaved(&self) -> Vec<u8>
+[process] enum urepo_sys::Input #[derive(Clone, Debug, Default, PartialEq, Eq)]
+[process] variant urepo_sys::Input::Closed
+[process] variant urepo_sys::Input::Bytes(Vec<u8>)
+[process] variant urepo_sys::Input::Inherited
+[process] enum urepo_sys::Output #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+[process] variant urepo_sys::Output::Captured
+[process] variant urepo_sys::Output::Inherited
+[process] enum urepo_sys::Stream #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+[process] variant urepo_sys::Stream::Out
+[process] variant urepo_sys::Stream::Error
+[real] mod urepo_sys::real
+[real] use urepo_sys::real::ExitCode = std::process::ExitCode
+[real] struct urepo_sys::real::Real (private fields)
+[real] fn urepo_sys::real::Real::new() -> Result<Self>
+[real] fn urepo_sys::real::Real::block_on<F: Future>(&self, future: F) -> F::Output
+[real] impl Sys for urepo_sys::real::Real
+[real] fn urepo_sys::real::run(main: impl AsyncFnOnce(&Real) -> u8) -> ExitCode
+[replace] const urepo_sys::PARTIAL: &str = ".partial"
+[replace] fn urepo_sys::partial(path: &Path, nonce: u64) -> PathBuf
+[replace] fn urepo_sys::place_folder<E>(sys: &dyn Sys, path: &Path, populate: impl FnOnce(&Path) -> std::result::Result<(), E>) -> std::result::Result<Created, E> where E: From<Error>,
+[replace] fn urepo_sys::remove_stale_partials(sys: &dyn Sys, folder: &Path)
+[replace] fn urepo_sys::replace(sys: &dyn Sys, path: &Path, bytes: &[u8]) -> Result<()>
+[serve] type urepo_sys::Handler = Box<dyn Fn(&Request) -> Response + Send + Sync>
+[serve] struct urepo_sys::Serving<'sys>
+[serve] field urepo_sys::Serving.port: u16
+[serve] field urepo_sys::Serving.until_dropped: BoxFuture<'sys, ()>
+[sim] mod urepo_sys::sim
+[sim] struct urepo_sys::sim::Behaviour (private fields) #[derive(Clone, Debug, PartialEq, Eq)]
+[sim] const fn urepo_sys::sim::Behaviour::exit(status: i32) -> Self
+[sim] fn urepo_sys::sim::Behaviour::stdout(mut self, bytes: impl Into<Vec<u8>>) -> Self
+[sim] fn urepo_sys::sim::Behaviour::stderr(mut self, bytes: impl Into<Vec<u8>>) -> Self
+[sim] fn urepo_sys::sim::Behaviour::writes(mut self, path: impl Into<PathBuf>, bytes: impl Into<Vec<u8>>) -> Self
+[sim] const fn urepo_sys::sim::Behaviour::lasting(mut self, duration: Duration) -> Self
+[sim] struct urepo_sys::sim::Bucket (private fields)
+[sim] fn urepo_sys::sim::Bucket::new(base: impl Into<String>) -> Self
+[sim] fn urepo_sys::sim::Bucket::allow_read(mut self, access_key_id: &str, prefix: &str) -> Self
+[sim] fn urepo_sys::sim::Bucket::allow_write(mut self, access_key_id: &str, prefix: &str) -> Self
+[sim] const fn urepo_sys::sim::Bucket::page_size(mut self, keys: usize) -> Self
+[sim] fn urepo_sys::sim::Bucket::put_object(&mut self, key: &str, bytes: impl Into<Vec<u8>>, modified: Timestamp)
+[sim] fn urepo_sys::sim::Bucket::object(&self, key: &str) -> Option<&[u8]>
+[sim] fn urepo_sys::sim::Bucket::keys(&self) -> impl Iterator<Item = &str>
+[sim] fn urepo_sys::sim::Bucket::remove_object(&mut self, key: &str)
+[sim] impl Service for urepo_sys::sim::Bucket
+[sim] struct urepo_sys::sim::Chance (private fields) #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+[sim] const urepo_sys::sim::Chance::NEVER: Self
+[sim] const fn urepo_sys::sim::Chance::one_in(count: u32) -> Self
+[sim] const urepo_sys::sim::DEFAULT_SEEDS: u64
+[sim] struct urepo_sys::sim::Faults #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+[sim] field urepo_sys::sim::Faults.kill: Kill
+[sim] field urepo_sys::sim::Faults.write: Chance
+[sim] field urepo_sys::sim::Faults.reply: Chance
+[sim] field urepo_sys::sim::Faults.process: Chance
+[sim] const urepo_sys::sim::Faults::NONE: Self
+[sim] const fn urepo_sys::sim::Faults::all() -> Self
+[sim] struct urepo_sys::sim::Files (private fields) #[derive(Clone, Debug, Default, PartialEq, Eq)]
+[sim] fn urepo_sys::sim::Files::read(&self, path: impl AsRef<Path>) -> Option<&[u8]>
+[sim] fn urepo_sys::sim::Files::metadata(&self, path: impl AsRef<Path>) -> Option<Metadata>
+[sim] fn urepo_sys::sim::Files::paths(&self) -> impl Iterator<Item = &Path>
+[sim] fn urepo_sys::sim::Files::write(&mut self, path: impl AsRef<Path>, bytes: impl Into<Vec<u8>>)
+[sim] fn urepo_sys::sim::Files::set_executable(&mut self, path: impl AsRef<Path>, executable: bool)
+[sim] fn urepo_sys::sim::Files::create_folder(&mut self, path: impl AsRef<Path>)
+[sim] fn urepo_sys::sim::Files::link(&mut self, target: impl AsRef<Path>, path: impl AsRef<Path>)
+[sim] fn urepo_sys::sim::Files::remove(&mut self, path: impl AsRef<Path>)
+[sim] struct urepo_sys::sim::Invocation<'world>
+[sim] field urepo_sys::sim::Invocation.command: &'world Command
+[sim] field urepo_sys::sim::Invocation.files: &'world Files
+[sim] fn urepo_sys::sim::Invocation::script(&self) -> Option<&str>
+[sim] fn urepo_sys::sim::Invocation::folder(&self) -> &Path
+[sim] fn urepo_sys::sim::Invocation::variable(&self, name: &str) -> Option<&str>
+[sim] fn urepo_sys::sim::Invocation::read(&self, path: impl AsRef<Path>) -> Option<&[u8]>
+[sim] enum urepo_sys::sim::Kill #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+[sim] variant urepo_sys::sim::Kill::Never
+[sim] variant urepo_sys::sim::Kill::AtStep(u64)
+[sim] variant urepo_sys::sim::Kill::Chance(Chance)
+[sim] enum urepo_sys::sim::Outcome<T> #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+[sim] variant urepo_sys::sim::Outcome::Finished(T)
+[sim] variant urepo_sys::sim::Outcome::Killed
+[sim] fn urepo_sys::sim::Outcome::finished(self) -> Option<T>
+[sim] trait urepo_sys::sim::Service: Any + Send
+[sim] fn urepo_sys::sim::Service::answer(&mut self, request: &Request, at: Timestamp) -> Response
+[sim] struct urepo_sys::sim::Step #[derive(Clone, Debug, PartialEq, Eq)]
+[sim] field urepo_sys::sim::Step.run: u32
+[sim] field urepo_sys::sim::Step.time: Duration
+[sim] field urepo_sys::sim::Step.text: String
+[sim] impl Display for urepo_sys::sim::Step
+[sim] struct urepo_sys::sim::Trace (private fields) #[derive(Clone, Debug, Default, PartialEq, Eq)]
+[sim] fn urepo_sys::sim::Trace::steps(&self) -> &[Step]
+[sim] fn urepo_sys::sim::Trace::len(&self) -> usize
+[sim] fn urepo_sys::sim::Trace::is_empty(&self) -> bool
+[sim] impl Display for urepo_sys::sim::Trace
+[sim] struct urepo_sys::sim::World (private fields)
+[sim] fn urepo_sys::sim::World::new(seed: u64) -> Self
+[sim] fn urepo_sys::sim::World::seed(&self) -> u64
+[sim] fn urepo_sys::sim::World::files(&mut self) -> &Files
+[sim] fn urepo_sys::sim::World::files_mut(&mut self) -> &mut Files
+[sim] fn urepo_sys::sim::World::trace(&self) -> Trace
+[sim] fn urepo_sys::sim::World::set_variable(&mut self, name: impl Into<String>, value: impl Into<String>)
+[sim] fn urepo_sys::sim::World::set_platform(&mut self, platform: Platform)
+[sim] fn urepo_sys::sim::World::set_processors(&mut self, processors: usize)
+[sim] fn urepo_sys::sim::World::set_home_folder(&mut self, folder: impl Into<PathBuf>)
+[sim] fn urepo_sys::sim::World::set_current_folder(&mut self, folder: impl Into<PathBuf>)
+[sim] fn urepo_sys::sim::World::attach_terminal(&mut self, lines: impl IntoIterator<Item = impl Into<String>>)
+[sim] fn urepo_sys::sim::World::set_wall(&mut self, wall: Timestamp)
+[sim] fn urepo_sys::sim::World::advance(&mut self, duration: Duration)
+[sim] fn urepo_sys::sim::World::set_faults(&mut self, faults: Faults)
+[sim] fn urepo_sys::sim::World::process(&mut self, handler: impl FnMut(&Invocation<'_>) -> Option<Behaviour> + Send + 'static)
+[sim] fn urepo_sys::sim::World::serve(&mut self, prefix: impl Into<String>, service: impl Service)
+[sim] fn urepo_sys::sim::World::service_mut<S: Service>(&mut self, prefix: &str) -> Option<&mut S>
+[sim] fn urepo_sys::sim::World::run<T>(&mut self, program: impl AsyncFnOnce(&dyn Sys) -> T) -> Outcome<T>
+[sim] fn urepo_sys::sim::check(scenario: impl Fn(&mut World))
+[sim] fn urepo_sys::sim::seeds() -> Range<u64>
+[sys] type urepo_sys::BoxFuture<'sys, T> = Pin<Box<dyn Future<Output = T> + Send + 'sys>>
+[sys] trait urepo_sys::Sys: Send + Sync
+[sys] fn urepo_sys::Sys::now(&self) -> Instant
+[sys] fn urepo_sys::Sys::wall(&self) -> Timestamp
+[sys] fn urepo_sys::Sys::sleep(&self, duration: Duration) -> BoxFuture<'_, ()>
+[sys] fn urepo_sys::Sys::random(&self) -> u64
+[sys] fn urepo_sys::Sys::read(&self, path: &Path) -> Result<Vec<u8>>
+[sys] fn urepo_sys::Sys::write_new(&self, path: &Path, bytes: &[u8]) -> Result<Created>
+[sys] fn urepo_sys::Sys::rename(&self, from: &Path, to: &Path) -> Result<()>
+[sys] fn urepo_sys::Sys::list(&self, path: &Path) -> Result<Vec<Entry>>
+[sys] fn urepo_sys::Sys::metadata(&self, path: &Path) -> Result<Option<Metadata>>
+[sys] fn urepo_sys::Sys::create_folder(&self, path: &Path) -> Result<()>
+[sys] fn urepo_sys::Sys::remove(&self, path: &Path) -> Result<()>
+[sys] fn urepo_sys::Sys::copy(&self, from: &Path, to: &Path) -> Result<()>
+[sys] fn urepo_sys::Sys::set_executable(&self, path: &Path, executable: bool) -> Result<()>
+[sys] fn urepo_sys::Sys::link(&self, target: &Path, path: &Path) -> Result<()>
+[sys] fn urepo_sys::Sys::spawn(&self, command: Command) -> Result<Box<dyn Child>>
+[sys] fn urepo_sys::Sys::http(&self, request: Request) -> BoxFuture<'_, Result<Response>>
+[sys] fn urepo_sys::Sys::serve(&self, port: u16, handler: Handler) -> Result<Serving<'_>>
+[sys] fn urepo_sys::Sys::variable(&self, name: &str) -> Option<String>
+[sys] fn urepo_sys::Sys::variables(&self) -> Vec<(String, String)>
+[sys] fn urepo_sys::Sys::platform(&self) -> Platform
+[sys] fn urepo_sys::Sys::processors(&self) -> usize
+[sys] fn urepo_sys::Sys::current_folder(&self) -> Result<PathBuf>
+[sys] fn urepo_sys::Sys::home_folder(&self) -> Result<PathBuf>
+[sys] fn urepo_sys::Sys::terminal(&self) -> bool
+[sys] fn urepo_sys::Sys::read_line(&self) -> Result<Option<String>>
+[variables] struct urepo_sys::Variables (private fields) #[derive(Clone, Debug, Default, PartialEq, Eq)]
+[variables] fn urepo_sys::Variables::none(sys: &dyn Sys) -> Self
+[variables] fn urepo_sys::Variables::only(sys: &dyn Sys, names: &[&str]) -> Self
+[variables] fn urepo_sys::Variables::all(sys: &dyn Sys) -> Self
+[variables] fn urepo_sys::Variables::with(mut self, name: impl Into<String>, value: impl Into<String>) -> Self
+[variables] fn urepo_sys::Variables::with_caller(mut self, sys: &dyn Sys, names: &[&str]) -> Self

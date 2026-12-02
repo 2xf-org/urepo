@@ -1,0 +1,55 @@
+{
+  "v": 1,
+  "projects": [
+    {
+      "name": "api",
+      "origin": "explicit",
+      "extensions": [],
+      "path": "apps/api"
+    },
+    {
+      "name": "atlas",
+      "origin": "explicit",
+      "extensions": [],
+      "path": "."
+    },
+    {
+      "name": "core",
+      "origin": "explicit",
+      "extensions": [],
+      "path": "packages/core"
+    },
+    {
+      "name": "core/plugin",
+      "origin": "explicit",
+      "extensions": [],
+      "path": "packages/core/plugin"
+    },
+    {
+      "name": "hub",
+      "origin": "explicit",
+      "extensions": [],
+      "path": "apps/hub"
+    },
+    {
+      "name": "py",
+      "origin": "explicit",
+      "extensions": [],
+      "path": "tools/py"
+    },
+    {
+      "name": "tools/gen",
+      "origin": "schema",
+      "extensions": [
+        "schema"
+      ],
+      "path": "tools/gen"
+    },
+    {
+      "name": "web",
+      "origin": "explicit",
+      "extensions": [],
+      "path": "apps/web"
+    }
+  ]
+}

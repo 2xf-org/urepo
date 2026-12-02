@@ -1,0 +1,157 @@
+//! `urepo tool list`, `urepo tool install`, `urepo tool run` and `urepo tool shell`.
+
+use std::path::Path;
+
+use crate::support::workspace::{Workspace, explicit_workspace};
+
+/// A workspace of one project with no tools, where a program runs at once.
+fn toolless_workspace() -> Workspace {
+    let workspace =
+        Workspace::with_root("[workspace]\nname = \"bare\"\nurepo = \"0.1.0\"\nextensions = []\n");
+    workspace.write("app/urepo.toml", "[project]\nname = \"app\"\n");
+    workspace
+}
+
+#[test]
+fn tool_list_marks_a_project_that_differs_from_the_root() {
+    let workspace = explicit_workspace();
+    let run = workspace.urepo(&["tool", "list"]);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    let web = run
+        .stdout
+        .lines()
+        .find(|line| line.starts_with("web"))
+        .expect("a row for web");
+    assert!(web.contains("22.4.0") && web.ends_with("24.18.0"), "{web}");
+}
+
+#[test]
+fn tool_list_json_has_the_root_and_each_project() {
+    let workspace = explicit_workspace();
+    let run = workspace.urepo(&["tool", "list", "--json"]);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    let document: serde_json::Value = serde_json::from_str(&run.stdout).expect("one document");
+    assert_eq!(document["root"][0]["tool"], "node");
+    assert_eq!(document["projects"].as_array().expect("a list").len(), 3);
+}
+
+#[test]
+fn a_dry_run_install_names_each_tool_and_downloads_nothing() {
+    let workspace = explicit_workspace();
+    let run = workspace.urepo(&["tool", "install", "--dry-run", "--json"]);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    let document: serde_json::Value = serde_json::from_str(&run.stdout).expect("one document");
+    assert_eq!(document["dry_run"], true);
+    let versions: Vec<&str> = document["tools"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|tool| tool["version"].as_str().expect("a version"))
+        .collect();
+    assert_eq!(versions, ["22.4.0", "24.18.0"]);
+    assert_eq!(document["tools"][0]["outcome"], "would_resolve");
+    assert!(!workspace.path().join(".urepo/urepo.lock").exists());
+    assert!(!workspace.path().join(".urepo/tools").exists());
+}
+
+#[test]
+fn a_dry_run_install_prints_what_it_would_do() {
+    let workspace = explicit_workspace();
+    let run = workspace.urepo(&["tool", "install", "--dry-run"]);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("would resolve"), "{}", run.stdout);
+}
+
+#[test]
+fn tool_run_ends_with_the_status_of_the_program() {
+    let workspace = toolless_workspace();
+    let run = workspace.urepo_in(
+        Path::new("app"),
+        &["tool", "run", "--", "sh", "-c", "exit 7"],
+    );
+    assert_eq!(run.status, 7, "{}", run.stderr);
+}
+
+#[test]
+fn tool_run_gives_the_program_the_output_of_urepo() {
+    let workspace = toolless_workspace();
+    let run = workspace.urepo_in(Path::new("app"), &["tool", "run", "--", "echo", "hello"]);
+    assert_eq!((run.status, run.stdout.as_str()), (0, "hello\n"));
+}
+
+#[test]
+fn tool_run_starts_the_program_in_the_folder_dash_c_names() {
+    let workspace = toolless_workspace();
+    let run = workspace.urepo_in(
+        Path::new("."),
+        &["-C", "app", "tool", "run", "--", "sh", "-c", "pwd"],
+    );
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(run.stdout.trim_end().ends_with("/app"), "{}", run.stdout);
+}
+
+#[test]
+fn tool_run_without_a_program_exits_2() {
+    let workspace = toolless_workspace();
+    let run = workspace.urepo_in(Path::new("app"), &["tool", "run"]);
+    assert_eq!(run.status, 2);
+}
+
+#[test]
+fn tool_shell_of_a_project_with_no_tools_prints_no_line() {
+    let workspace = toolless_workspace();
+    let run = workspace.urepo_in(Path::new("app"), &["tool", "shell", "--json"]);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    let document: serde_json::Value = serde_json::from_str(&run.stdout).expect("one document");
+    let expected = if cfg!(windows) {
+        "power_shell"
+    } else {
+        "posix"
+    };
+    assert_eq!(document["shell"], expected);
+    assert_eq!(document["lines"], serde_json::json!([]));
+}
+
+#[test]
+fn tool_shell_of_a_project_with_no_tools_prints_a_comment_that_says_so() {
+    let workspace = toolless_workspace();
+    let run = workspace.urepo_in(Path::new("app"), &["tool", "shell"]);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "# app has no tools\n");
+}
+
+#[test]
+fn tool_list_of_a_workspace_without_tools_says_so() {
+    let workspace = toolless_workspace();
+    let run = workspace.urepo_in(Path::new("app"), &["tool", "list"]);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "the workspace names no tools\n");
+}
+
+#[test]
+fn tool_shell_in_a_folder_no_project_owns_exits_2() {
+    let workspace = toolless_workspace();
+    let run = workspace.urepo_in(Path::new("."), &["tool", "shell"]);
+    assert_eq!(run.status, 2, "{}", run.stderr);
+    assert!(run.stderr.contains("no project owns"), "{}", run.stderr);
+}
+
+#[test]
+fn tool_shell_takes_the_name_of_the_shell() {
+    let workspace = toolless_workspace();
+    let run = workspace.urepo_in(
+        Path::new("app"),
+        &["tool", "shell", "--shell", "fish", "--json"],
+    );
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    let document: serde_json::Value = serde_json::from_str(&run.stdout).expect("one document");
+    assert_eq!(document["shell"], "fish");
+}
+
+#[test]
+fn tool_shell_of_a_tool_that_is_not_installed_says_which() {
+    let workspace = explicit_workspace();
+    let run = workspace.urepo_in(Path::new("apps/web"), &["tool", "shell"]);
+    assert_ne!(run.status, 0);
+    assert!(run.stderr.contains("node"), "{}", run.stderr);
+}

@@ -1,0 +1,97 @@
+{
+  "v": 1,
+  "project": "a",
+  "environment": "staging",
+  "target": "10000003",
+  "instances": [
+    {
+      "instance": "east",
+      "live": "10000001",
+      "steps": null
+    },
+    {
+      "instance": "west",
+      "live": "10000001",
+      "steps": null
+    }
+  ],
+  "commits": [
+    "10000003"
+  ],
+  "unaffected": [
+    "b"
+  ],
+  "gates": [
+    {
+      "gate": "checks",
+      "state": "passed",
+      "reason": "every task has a trusted record for 10000003"
+    },
+    {
+      "gate": "after",
+      "state": "absent",
+      "reason": "staging follows no environment"
+    },
+    {
+      "gate": "window",
+      "state": "absent",
+      "reason": "no window is set"
+    },
+    {
+      "gate": "approvals",
+      "state": "absent",
+      "reason": "staging is automatic"
+    },
+    {
+      "gate": "contract",
+      "state": "passed",
+      "reason": "a joint release with c on one contract hash"
+    }
+  ],
+  "joint": {
+    "partners": [
+      {
+        "project": "c",
+        "contract": "api",
+        "needs": "b3:d64ea48cc97e58346020ea43986cafca2555e86ab0b42c954dbb336868e31028",
+        "desired": "10000003",
+        "ready": true
+      }
+    ],
+    "members": [
+      {
+        "project": "c",
+        "target": "10000003",
+        "gates": [
+          {
+            "gate": "checks",
+            "state": "passed",
+            "reason": "every task has a trusted record for 10000003"
+          },
+          {
+            "gate": "after",
+            "state": "absent",
+            "reason": "staging follows no environment"
+          },
+          {
+            "gate": "window",
+            "state": "absent",
+            "reason": "no window is set"
+          },
+          {
+            "gate": "approvals",
+            "state": "absent",
+            "reason": "staging is automatic"
+          },
+          {
+            "gate": "contract",
+            "state": "passed",
+            "reason": "a joint release with a on one contract hash"
+          }
+        ]
+      }
+    ],
+    "alone": "10000001"
+  },
+  "held": false
+}

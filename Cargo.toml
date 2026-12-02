@@ -1,0 +1,116 @@
+[workspace]
+resolver = "3"
+# Every package is listed so nothing joins the workspace by accident. Each one
+# also needs a group in crates/policies/layers.toml.
+members = [
+    "crates/cli",
+    "crates/core",
+    "crates/ext",
+    "crates/sys",
+    "crates/policies",
+]
+
+[workspace.package]
+version = "202612.2.0"
+edition = "2024"
+rust-version = "1.94"
+license = "BUSL-1.1"
+repository = "https://github.com/2xf-org/urepo"
+keywords = ["monorepo", "build-system", "task-runner", "cache", "release"]
+categories = ["command-line-utilities", "development-tools", "development-tools::build-utils"]
+
+[workspace.dependencies]
+# The crates release together, so each names the others at exactly the
+# workspace's version.
+urepo-core = { path = "crates/core", version = "=202612.2.0" }
+urepo-ext = { path = "crates/ext", version = "=202612.2.0" }
+urepo-sys = { path = "crates/sys", version = "=202612.2.0" }
+
+anyhow = "1.0"
+# Encodes the file a release pull request changes, and reads it back in the simulated GitHub.
+base64 = "0.22"
+# BLAKE3, the hash of keys, records and the graph's cached answers.
+blake3 = "1.8"
+clap = { version = "4.5", features = ["derive"] }
+# Reads the keys of the full-screen view as a stream that any executor polls;
+# the version is the one `ratatui` draws with.
+crossterm = { version = "0.29", features = ["event-stream"] }
+# Unpacks the `.tar.gz` archives of tools, on the pure-Rust backend.
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+# Concurrent work inside the core is futures polled together, never spawned
+# tasks, so the simulator decides the order in which they proceed.
+futures = "0.3"
+# Draws the real world's random numbers from the system's source.
+getrandom = "0.3"
+# Matches workspace member globs and ignore patterns against paths, without
+# touching the file system.
+globset = { version = "0.4", default-features = false }
+# Reads release windows in their time zone, from a copy of the IANA time zone
+# database compiled into the binary, never from the machine's.
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+# Prints the parsed Rust of the policies back as text.
+quote = { version = "1.0", default-features = false }
+# The real world's HTTP client, on rustls with the system's certificates.
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+# Ends a process group on Unix without `unsafe`.
+rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
+# Draws the full-screen view of `urepo` on the terminal.
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+# Hashes the archives of tools; the lock file records SHA-256 because publishers do.
+sha2 = "0.10"
+# Parses Rust for the policies, the same `syn` that `serde_derive` builds with.
+syn = { version = "3.0", default-features = false, features = ["full", "parsing", "printing", "visit"] }
+# Reads the entries of a tool's tar archive without touching the file system.
+tar = { version = "0.4", default-features = false }
+tempfile = "3.27"
+thiserror = "2.0"
+# Only `urepo-sys` runs a Tokio runtime. It names the features it uses.
+tokio = { version = "1.54", default-features = false }
+toml_edit = { version = "0.25", features = ["serde"] }
+# Unpacks the `.zip` archives that tools ship for Windows.
+zip = { version = "9.4", default-features = false, features = ["deflate-flate2"] }
+# Compresses the blobs of the store.
+zstd = { version = "0.13", default-features = false }
+
+[workspace.lints.rust]
+# Every public item is documented.
+missing_docs = "warn"
+# A crate's public interface is what its root re-exports.
+unreachable_pub = "warn"
+unsafe_code = "forbid"
+# Import a name once and use it unqualified.
+unused_qualifications = "warn"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+
+# Google's Rust style guide, where Clippy can check it. The
+# `google-rust-style` skill in `.claude/skills` covers the rest.
+[workspace.lints.clippy]
+# The seam rule: the lists in `clippy.toml` name what only `urepo-sys` may call.
+disallowed_macros = "deny"
+disallowed_methods = "deny"
+disallowed_types = "deny"
+# An exception is `#[expect]`, which fails once nothing needs it, and says why.
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+# A leaf file is named after its primary item, also when that item has its folder's name.
+module_inception = "allow"
+# Write names of code in documentation as code.
+doc_markdown = "warn"
+# Document the errors a public function returns.
+missing_errors_doc = "warn"
+# Document panics that malformed input can cause.
+missing_panics_doc = "warn"
+# Mark results that callers must not drop.
+must_use_candidate = "warn"
+# Use `for` loops rather than `for_each`.
+needless_for_each = "warn"
+# Take `Option<&T>` rather than `&Option<T>`.
+ref_option = "warn"
+# Use `expect` with a reason rather than `unwrap`, outside tests.
+unwrap_used = "warn"
+# No glob imports, except preludes and `use super::*` in tests.
+wildcard_imports = "warn"

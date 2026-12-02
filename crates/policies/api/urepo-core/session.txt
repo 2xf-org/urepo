@@ -1,0 +1,18 @@
+mod urepo_core::session
+struct urepo_core::session::Outside<'call> #[derive(Clone, Copy)]
+field urepo_core::session::Outside.stacks: &'call dyn StackDriver
+struct urepo_core::session::Session<'call> (private fields)
+fn urepo_core::session::Session::open(sys: &'call dyn Sys, folder: &Path, catalog: ExtensionCatalog<'call>, outside: Outside<'call>) -> Self
+fn urepo_core::session::Session::resolved(sys: &'call dyn Sys, graph: Graph, registry: Registry, outside: Outside<'call>) -> Self
+fn urepo_core::session::Session::with_store(self, store: WorkspaceStore<'call>) -> Self
+fn urepo_core::session::Session::sys(&self) -> &'call dyn Sys
+fn urepo_core::session::Session::folder(&self) -> &Path
+const fn urepo_core::session::Session::catalog(&self) -> ExtensionCatalog<'call>
+const fn urepo_core::session::Session::outside(&self) -> Outside<'call>
+fn urepo_core::session::Session::configuration(&self) -> Result<&Configuration, Error>
+fn urepo_core::session::Session::registry(&self) -> Result<&Registry, Error>
+async fn urepo_core::session::Session::graph(&self) -> Result<&Graph, Error>
+fn urepo_core::session::Session::toolbox(&self) -> Result<&Toolbox, Error>
+fn urepo_core::session::Session::store(&self) -> Result<&WorkspaceStore<'call>, Error>
+async fn urepo_core::session::Session::scheduler(&self) -> Result<Scheduler<'_>, Error>
+async fn urepo_core::session::Session::stacks(&self) -> Result<Stacks<'_>, Error>

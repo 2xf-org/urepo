@@ -1,0 +1,55 @@
+{
+  "provenance": "Hand-written from GitHub's REST documentation (API version 2022-11-28), with the shapes the documentation shows. Not yet recorded from the real system: the refresh job of Section 14 replaces this file with a recording.",
+  "operation": "Github::pull_request",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/shop/commits/1111111111111111111111111111111111111111/pulls",
+        "query": "per_page=100"
+      },
+      "response": {
+        "status": 200,
+        "body": []
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/shop/commits/2222222222222222222222222222222222222222/pulls",
+        "query": "per_page=100"
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "url": "https://api.github.test/repos/acme/shop/pulls/20",
+            "id": 9020,
+            "number": 20,
+            "state": "closed",
+            "title": "Change hub",
+            "user": {
+              "login": "carol",
+              "id": 2,
+              "type": "User"
+            },
+            "body": "",
+            "created_at": "2026-11-29T09:00:00Z",
+            "merged_at": null,
+            "merge_commit_sha": "ffffffffffffffffffffffffffffffffffffffff",
+            "head": {
+              "label": "acme:feature-20",
+              "ref": "feature-20",
+              "sha": "2222222222222222222222222222222222222222"
+            },
+            "base": {
+              "label": "acme:main",
+              "ref": "main",
+              "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

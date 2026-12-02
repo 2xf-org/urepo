@@ -1,0 +1,10 @@
+# docs/urepo.toml
+[project]
+name = "docs"
+
+[task.build]
+description = "Join the page and the vocabulary"
+run         = ["mkdir -p dist", "cat page.txt ../lib/dist/vocabulary.txt > dist/index.txt"]
+after       = ["lib:build"]
+inputs      = ["page.txt"]
+outputs     = ["dist/index.txt"]

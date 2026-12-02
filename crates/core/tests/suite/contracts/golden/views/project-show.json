@@ -1,0 +1,116 @@
+{
+  "v": 1,
+  "path": "packages/core",
+  "extensions": [],
+  "project": {
+    "name": "core",
+    "folder": "packages/core",
+    "origin": "explicit",
+    "depends": [],
+    "requires": [],
+    "tools": {},
+    "variables": {
+      "LEVEL": "debug",
+      "REGION": "core"
+    },
+    "tasks": {
+      "build": {
+        "name": "build",
+        "run": [
+          "fake core-build in=src/lib.txt out=dist/core.txt strip"
+        ],
+        "description": null,
+        "after": [],
+        "inputs": [
+          ".",
+          "!docs/**"
+        ],
+        "outputs": [
+          "dist/core.txt"
+        ],
+        "pass": [],
+        "secrets": [],
+        "images": [],
+        "cache": true,
+        "local": false,
+        "confirm": null,
+        "platform": "host",
+        "runner": null,
+        "cpus": 1,
+        "exclusive": false,
+        "supplier": {
+          "id": "explicit",
+          "schema": 1
+        }
+      },
+      "check": {
+        "name": "check",
+        "run": [
+          "fake core-check in=src/lib.txt"
+        ],
+        "description": null,
+        "after": [],
+        "inputs": [
+          "src/**"
+        ],
+        "outputs": [],
+        "pass": [],
+        "secrets": [],
+        "images": [],
+        "cache": true,
+        "local": false,
+        "confirm": null,
+        "platform": "any",
+        "runner": null,
+        "cpus": 1,
+        "exclusive": false,
+        "supplier": {
+          "id": "explicit",
+          "schema": 1
+        }
+      },
+      "test": {
+        "name": "test",
+        "run": [
+          "fake core-test in=dist/core.txt echo=DEPLOY_REGION"
+        ],
+        "description": null,
+        "after": [
+          "build"
+        ],
+        "inputs": [
+          ".",
+          "^"
+        ],
+        "outputs": [],
+        "pass": [
+          "DEPLOY_REGION",
+          "UNSET_VARIABLE"
+        ],
+        "secrets": [
+          "API_TOKEN"
+        ],
+        "images": [],
+        "cache": true,
+        "local": false,
+        "confirm": null,
+        "platform": "host",
+        "runner": null,
+        "cpus": 1,
+        "exclusive": false,
+        "supplier": {
+          "id": "explicit",
+          "schema": 1
+        }
+      }
+    },
+    "images": {},
+    "stack": null,
+    "releases": {}
+  },
+  "dependencies": [],
+  "dependents": [
+    "hub"
+  ],
+  "tools": {}
+}

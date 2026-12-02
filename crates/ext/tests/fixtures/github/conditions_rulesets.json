@@ -1,0 +1,166 @@
+{
+  "provenance": "Hand-written from GitHub's REST documentation (API version 2022-11-28), with the shapes the documentation shows. Not yet recorded from the real system: the refresh job of Section 14 replaces this file with a recording.",
+  "operation": "Github::rulesets",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/shop/rulesets",
+        "query": "includes_parents=true&per_page=100"
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "id": 42,
+            "name": "protect main",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "acme/shop",
+            "enforcement": "active"
+          },
+          {
+            "id": 43,
+            "name": "tags",
+            "target": "tag",
+            "source_type": "Repository",
+            "source": "acme/shop",
+            "enforcement": "active"
+          },
+          {
+            "id": 44,
+            "name": "org evaluate",
+            "target": "branch",
+            "source_type": "Organization",
+            "source": "acme",
+            "enforcement": "evaluate"
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/shop/rulesets/42",
+        "query": "includes_parents=true"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 42,
+          "name": "protect main",
+          "target": "branch",
+          "source_type": "Repository",
+          "source": "acme/shop",
+          "enforcement": "active",
+          "conditions": {
+            "ref_name": {
+              "include": [
+                "~DEFAULT_BRANCH"
+              ],
+              "exclude": []
+            }
+          },
+          "bypass_actors": [
+            {
+              "actor_id": 5,
+              "actor_type": "RepositoryRole",
+              "bypass_mode": "always"
+            },
+            {
+              "actor_id": null,
+              "actor_type": "OrganizationAdmin",
+              "bypass_mode": "pull_request"
+            }
+          ],
+          "rules": [
+            {
+              "type": "deletion"
+            },
+            {
+              "type": "pull_request",
+              "parameters": {
+                "required_approving_review_count": 2,
+                "dismiss_stale_reviews_on_push": true,
+                "require_code_owner_review": true,
+                "require_last_push_approval": false,
+                "required_review_thread_resolution": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/shop/rulesets/44",
+        "query": "includes_parents=true"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 44,
+          "name": "org evaluate",
+          "target": "branch",
+          "source_type": "Organization",
+          "source": "acme",
+          "enforcement": "evaluate",
+          "conditions": {
+            "ref_name": {
+              "include": [
+                "~ALL"
+              ],
+              "exclude": [
+                "refs/heads/scratch/*"
+              ]
+            }
+          },
+          "rules": [
+            {
+              "type": "non_fast_forward"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/shop/branches/main/protection"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "url": "https://api.github.test/repos/acme/shop/branches/main/protection",
+          "required_pull_request_reviews": {
+            "required_approving_review_count": 1,
+            "require_code_owner_reviews": true,
+            "dismiss_stale_reviews": false,
+            "bypass_pull_request_allowances": {
+              "users": [
+                {
+                  "login": "ann"
+                }
+              ],
+              "teams": [
+                {
+                  "slug": "release-captains"
+                }
+              ],
+              "apps": [
+                {
+                  "slug": "urepo"
+                }
+              ]
+            }
+          },
+          "enforce_admins": {
+            "url": "https://api.github.test/repos/acme/shop/branches/main/protection/enforce_admins",
+            "enabled": false
+          }
+        }
+      }
+    }
+  ]
+}

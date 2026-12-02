@@ -1,0 +1,22 @@
+$ urepo stack --help
+# exit 0
+--- stdout
+Start, stop and follow the stacks of the projects
+
+Usage: urepo stack [OPTIONS] <COMMAND>
+
+Commands:
+  up      Start the project and the projects it requires, then follow their output
+  down    Stop one stack, or every stack of this worktree
+  status  Print the running services, their health and their addresses
+  logs    Follow the output of one stack
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --json     Print one JSON document on standard output and everything else on standard error
+      --dry-run  Print what would happen and change nothing
+  -C <FOLDER>    Act in this folder instead of the current one
+      --quiet    Print only failures
+      --yes      Answer every confirmation with yes
+  -h, --help     Print help
+--- stderr

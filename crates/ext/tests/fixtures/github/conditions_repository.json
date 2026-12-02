@@ -1,0 +1,27 @@
+{
+  "provenance": "Hand-written from GitHub's REST documentation (API version 2022-11-28), with the shapes the documentation shows. Not yet recorded from the real system: the refresh job of Section 14 replaces this file with a recording.",
+  "operation": "Github::repository",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/shop"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 1,
+          "name": "shop",
+          "full_name": "acme/shop",
+          "private": true,
+          "owner": {
+            "login": "acme",
+            "id": 9,
+            "type": "Organization"
+          },
+          "default_branch": "main"
+        }
+      }
+    }
+  ]
+}

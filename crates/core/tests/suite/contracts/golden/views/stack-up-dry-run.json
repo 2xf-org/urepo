@@ -1,0 +1,90 @@
+{
+  "v": 1,
+  "dry_run": true,
+  "worktree": {
+    "workspace": "cloud",
+    "folder": "/work/a",
+    "identifier": "f1f221cf",
+    "network": "urepo-cloud-f1f221cf"
+  },
+  "block": null,
+  "ports": [],
+  "network": {
+    "find": [
+      "fake",
+      "find network",
+      "urepo-cloud-f1f221cf-portal"
+    ],
+    "create": [
+      "fake",
+      "network",
+      "urepo-cloud-f1f221cf-portal"
+    ]
+  },
+  "stacks": [
+    {
+      "project": "portal",
+      "compose_project": "urepo-cloud-f1f221cf-portal",
+      "commands": [
+        [
+          "fake",
+          "up",
+          "urepo-cloud-f1f221cf-portal"
+        ]
+      ]
+    },
+    {
+      "project": "hub/db",
+      "compose_project": "urepo-cloud-f1f221cf-hub_2fdb",
+      "commands": [
+        [
+          "fake",
+          "up",
+          "urepo-cloud-f1f221cf-hub_2fdb"
+        ]
+      ]
+    },
+    {
+      "project": "hub/api",
+      "compose_project": "urepo-cloud-f1f221cf-hub_2fapi",
+      "commands": [
+        [
+          "fake",
+          "up",
+          "urepo-cloud-f1f221cf-hub_2fapi"
+        ]
+      ]
+    },
+    {
+      "project": "portal/web",
+      "compose_project": "urepo-cloud-f1f221cf-portal_2fweb",
+      "commands": [
+        [
+          "fake",
+          "up",
+          "urepo-cloud-f1f221cf-portal_2fweb"
+        ]
+      ]
+    }
+  ],
+  "started": [],
+  "failure": null,
+  "follow": [
+    {
+      "project": "portal",
+      "command": [
+        "fake",
+        "logs",
+        "urepo-cloud-f1f221cf-portal"
+      ]
+    },
+    {
+      "project": "portal/web",
+      "command": [
+        "fake",
+        "logs",
+        "urepo-cloud-f1f221cf-portal_2fweb"
+      ]
+    }
+  ]
+}

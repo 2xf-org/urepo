@@ -1,0 +1,76 @@
+# every task of atlas, on a laptop: variables read
+API_TOKEN
+CARGO_HOME
+DEPLOY_REGION
+GIT_CONFIG_GLOBAL
+HOME
+LANG
+PATH
+RUSTUP_HOME
+TERM
+TMPDIR
+UNSET_VARIABLE
+UREPO_STORE_WRITE
+USERPROFILE
+XDG_CONFIG_HOME
+
+# every task of atlas, on a laptop: the environment of `fake core-build in=src/lib.txt out=dist/core.txt strip`
+HOME=/home/user
+LANG=en_US.UTF-8
+LEVEL=debug
+PATH=/home/user/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+REGION=core
+SHARED=workspace
+TERM=xterm-256color
+TMPDIR=/tmp
+UREPO_CPUS=1
+
+# `urepo run test` with UREPO_STORE_WRITE=pr/1042: variables read
+API_TOKEN
+AWS_ACCESS_KEY_ID
+AWS_DEFAULT_REGION
+AWS_ENDPOINT_URL
+AWS_REGION
+AWS_SECRET_ACCESS_KEY
+AWS_SESSION_TOKEN
+CARGO_HOME
+DEPLOY_REGION
+GIT_CONFIG_GLOBAL
+HOME
+LANG
+PATH
+RUSTUP_HOME
+TERM
+TMPDIR
+UNSET_VARIABLE
+UREPO_STORE_WRITE
+USERPROFILE
+XDG_CONFIG_HOME
+
+# `urepo ci jobs`, `urepo ci run` and `urepo ci result`: variables read
+AWS_ACCESS_KEY_ID
+AWS_DEFAULT_REGION
+AWS_ENDPOINT_URL
+AWS_REGION
+AWS_SECRET_ACCESS_KEY
+AWS_SESSION_TOKEN
+CARGO_HOME
+GITHUB_ACTIONS
+GITHUB_OUTPUT
+GITHUB_RUN_ATTEMPT
+GITHUB_RUN_ID
+GIT_CONFIG_GLOBAL
+HOME
+LANG
+PATH
+RUSTUP_HOME
+TERM
+TMPDIR
+UREPO_STORE_WRITE
+USERPROFILE
+XDG_CONFIG_HOME
+
+# the release scenario: variables read
+(all variables)
+GITHUB_OUTPUT
+

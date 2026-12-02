@@ -1,0 +1,84 @@
+$ urepo --json config check
+# exit 0
+--- stdout
+{
+  "v": 1,
+  "problems": 0,
+  "unchecked": 3,
+  "strictness": "lenient",
+  "files": [
+    {
+      "path": ".urepo/urepo.toml",
+      "problems": []
+    }
+  ],
+  "checks": [
+    {
+      "name": "graph",
+      "title": "the configuration resolves into projects and tasks",
+      "status": "passed",
+      "problems": [],
+      "not_checked": [],
+      "notes": []
+    },
+    {
+      "name": "tools",
+      "title": "every tool is in the catalog for this platform",
+      "status": "passed",
+      "problems": [],
+      "not_checked": [],
+      "notes": []
+    },
+    {
+      "name": "lock",
+      "title": "the lock matches the tools and pins the running urepo",
+      "status": "passed",
+      "problems": [],
+      "not_checked": [],
+      "notes": [
+        ".urepo/urepo.lock does not pin urepo <version>; nothing reads the pin, since the workspace root has no `urepo` script"
+      ]
+    },
+    {
+      "name": "deployment_credentials",
+      "title": "deployment credentials exist only in continuous integration",
+      "status": "not_checked",
+      "problems": [],
+      "not_checked": [
+        "that the deployment environments of releases limit who may deploy: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN"
+      ],
+      "notes": []
+    },
+    {
+      "name": "agent_identity",
+      "title": "coding agents have their own GitHub identity",
+      "status": "passed",
+      "problems": [],
+      "not_checked": [],
+      "notes": [
+        "no environment or release table lists approvers"
+      ]
+    },
+    {
+      "name": "protected_main",
+      "title": "the main branch and release files are protected",
+      "status": "not_checked",
+      "problems": [],
+      "not_checked": [
+        "that a ruleset requires a pull request and review by the owners of the release files, with no account exempt: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN"
+      ],
+      "notes": []
+    },
+    {
+      "name": "urepo_app",
+      "title": "the urepo app is installed with permission to open pull requests, write comments, and write deployment records",
+      "status": "not_checked",
+      "problems": [],
+      "not_checked": [
+        "that the app `urepo` is installed on the repository with its permissions: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN"
+      ],
+      "notes": []
+    }
+  ]
+}
+--- stderr

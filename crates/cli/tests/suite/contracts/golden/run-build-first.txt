@@ -1,0 +1,11 @@
+$ urepo run build
+# exit 0
+--- stdout
+task        state  time
+lib:build   ran    <duration>
+app:build   ran    <duration>
+docs:build  ran    <duration>
+--- stderr
+app:build  ran  <duration>
+docs:build  ran  <duration>
+lib:build  ran  <duration>

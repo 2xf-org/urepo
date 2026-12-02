@@ -1,0 +1,79 @@
+# Tools, stacks, and images
+
+urepo locks runtime versions for every project, isolates local Docker Compose stacks across git worktrees, and binds container images into task keys.
+
+## Tools
+
+Declare exact tool versions at the workspace root and override them in any project file when one project needs a different version:
+
+```toml
+# .urepo/urepo.toml
+[workspace]
+name  = "cloud"
+urepo = "202612.2.0"
+
+[tools]
+node   = "24.18.0"
+python = "3.11.14"
+uv     = "0.10.9"
+```
+
+```toml
+# apps/api/urepo.toml
+[project]
+name = "api"
+
+[tools]
+python = "3.13.2"
+```
+
+Version ranges and wildcards are refused. The built-in catalog covers `python`, `node`, `uv`, `pnpm`, and `bun` across Linux, macOS, and Windows (`x86_64` and `aarch64`). Rust is managed by rustup via `rust-toolchain.toml` (which the `cargo` extension includes in task inputs), so setting `rust` under `[tools]` is refused.
+
+Run `urepo tool install` to download, BLAKE3-verify, and unpack every locked tool under `~/.urepo/tools/` and record its URL and `b3:` hash in `.urepo/urepo.lock`. Commit `.urepo/urepo.lock` so every machine and CI runner gets identical binaries and task keys.
+
+Useful tool commands:
+
+- `urepo tool list` shows root pins and per-project overrides.
+- `urepo tool run -- <command>` runs an interactive program with the current project's tools first on `PATH`.
+- `urepo tool shell` prints `export PATH=...` (or fish / PowerShell syntax) for shell integration.
+
+### The `./urepo` script
+
+`urepo config init` writes a POSIX `sh` wrapper script `./urepo` at the repository root. When invoked, it checks `~/.urepo/versions/<version>/urepo`, downloads the matching release archive if missing, verifies its SHA-256 checksum from `[urepo.checksums]` in `.urepo/urepo.lock`, and executes it. Set `UREPO_RELEASES` to point at an internal release mirror.
+
+## Stacks
+
+With the `compose` extension enabled, a project declares local services in `[stack]` and lists projects whose stacks must run alongside it in `[project] requires`:
+
+```toml
+# apps/api/urepo.toml
+[project]
+name     = "api"
+requires = ["db"]
+
+[stack]
+compose = "compose.yaml"
+ports   = ["api"]
+```
+
+Running `urepo up api` (alias for `urepo stack up api`) starts `db` first and then `api` with `docker compose up --wait`, then streams their logs.
+
+Each git worktree receives its own isolated Docker Compose project prefix, external Docker network, and leased block of 64 host ports under `~/.urepo/ports/` (saved in `.urepo/local/ports.toml`). Every named port is exposed to Compose and to workspace tasks as `UREPO_PORT_<PROJECT>_<PORT>` (upper case with `/`, `-`, and `.` replaced by `_`), so two worktrees can run full stacks side by side without port or volume collisions.
+
+Stop stacks with `urepo stack down [project]` (add `--volumes` to remove volumes after confirmation), inspect running services with `urepo stack status`, and tail logs with `urepo stack logs <project>`.
+
+## Images
+
+With the `docker` extension enabled, `[image.<name>]` in a project file creates a cached `image-<name>` build task:
+
+```toml
+# apps/api/urepo.toml
+[project]
+name = "api"
+
+[image.api]
+dockerfile = "Dockerfile"
+context    = [".", "^"]
+```
+
+Other tasks can list `images = ["api"]` to wait for `image-api` and fold its key into theirs. When `[store] images` names a container registry, the build pushes the image and records its digest under `.urepo/local/image-<name>.digest` for [releases](releases.md). `urepo config check` inspects Dockerfiles and rejects base images without `@sha256:...` digests so floating tags cannot undermine task keys.

@@ -1,0 +1,253 @@
+# Commands
+
+Every command follows `urepo <group> <action> [target] [flags] [-- arguments]`. Two shortcuts exist: `urepo run` aliases `urepo task run`, and `urepo up` aliases `urepo stack up`.
+
+| Group | Actions |
+| --- | --- |
+| [`task`](#task) | `run`, `list`, `why`, `graph` |
+| [`stack`](#stack) | `up`, `down`, `status`, `logs` |
+| [`project`](#project) | `list`, `show` |
+| [`tool`](#tool) | `list`, `install`, `run`, `shell` |
+| [`release`](#release) | `status`, `plan`, `request`, `list` |
+| [`store`](#store) | `status`, `clean` |
+| [`config`](#config) | `init`, `show`, `check`, `import mise` |
+| [`ci`](#ci) | `jobs`, `run`, `result`, `request`, `apply`, `canary` |
+| [`ui`](#the-full-screen-view-and-urepo-ui) | Serve the read-only local browser view |
+
+## Global flags, output, and exit statuses
+
+Global flags work before or after any subcommand:
+
+| Flag | Effect |
+| --- | --- |
+| `--json` | Prints one JSON view (`"v": 1` first) on stdout and progress on stderr; errors also emit `{"v": 1, "error": "..."}` on stdout |
+| `--dry-run` | Previews actions without changing files, stores, or remote state |
+| `-C <folder>` | Runs as if invoked in `<folder>` |
+| `--quiet` | Prints only failures |
+| `--yes` | Answers every confirmation prompt with `yes` |
+
+Standard output receives the command view (text or JSON); standard error receives live task progress and prefixed output.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | Succeeded |
+| 1 | A task failed or was blocked |
+| 2 | Invalid arguments or configuration |
+| 3 | A release is held by a gate |
+| 4 | Internal, subprocess, or network failure |
+
+`urepo tool run` exits with the invoked program's own exit status.
+
+## task
+
+### `urepo task run <task> [target] [-- arguments]`
+
+Runs `<task>` in every selected project that defines it after its `after` prerequisites, restoring outputs from the store on cache hits. Alias: `urepo run`.
+
+Flags: `--all` ignores the store and reruns every task (still recording successes); `--fail-fast` stops scheduling after the first failure and marks remaining tasks `blocked`; arguments after `--` append to the last command and mark the run partial (nothing recorded).
+
+`--json`: `v`, `dry_run`, `partial`, `tasks`, `outcome`, `remote_problems`.
+
+### `urepo task list [target]`
+
+Lists tasks with their description, supplier, and local state (`current`, `stale`, `waiting`, `failed`, or `not applicable`). Reads only the local store.
+
+`--json`: `v`, `tasks`.
+
+### `urepo task why <project:task>`
+
+Compares a task's current key document against its last local run and lists changed key fields and modified files, or shows the satisfying store record.
+
+`--json`: `v`, `task`, `state`, `reason`, `key`, `record`, `failure`, `previous`, `changes`, `files`.
+
+### `urepo task graph [target]`
+
+Lists tasks in topological order with `selected` and `after` columns.
+
+`--json`: `v`, `nodes`, `edges`.
+
+## stack
+
+Stack commands require the `compose` extension and Docker Compose.
+
+### `urepo stack up [project]` and `urepo up [project]`
+
+Starts `<project>` and all projects it `requires` in dependency order using `docker compose up --wait`, then follows their logs.
+
+`--json`: `v`, `dry_run`, `worktree`, `block`, `ports`, `network`, `stacks`, `started`, `failure`, `follow`.
+
+### `urepo stack down [project]`
+
+Stops one stack or every stack of the current worktree. Pass `--volumes` to remove volumes after confirmation.
+
+`--json`: `v`, `dry_run`, `worktree`, `volumes`, `stacks`.
+
+### `urepo stack status`
+
+Shows running Compose services (`project`, `service`, `state`, `health`, `address`).
+
+`--json`: `v`, `worktree`, `stacks`.
+
+### `urepo stack logs <project>`
+
+Follows the log stream of one project's stack.
+
+`--json`: `v`, `dry_run`, `project`, `compose_project`, `command`, `ending`.
+
+## project
+
+### `urepo project list`
+
+Lists every discovered project with `project`, `path`, and `origin`.
+
+`--json`: `v`, `projects`.
+
+### `urepo project show <project>`
+
+Displays a project's dependencies, dependents, `requires`, tasks, tools, stack, and release tables.
+
+`--json`: `v`, `path`, `extensions`, `project`, `dependencies`, `dependents`, `tools`.
+
+## tool
+
+### `urepo tool list`
+
+Displays workspace tool pins and each project's resolved versions, marking project overrides.
+
+`--json`: `v`, `root`, `projects`, `empty`.
+
+### `urepo tool install`
+
+Downloads, BLAKE3-verifies, and unpacks every tool for the host platform, updating `.urepo/urepo.lock`. Also pins `urepo` checksums under `[urepo]` when the `./urepo` script is present.
+
+`--json`: `v`, `platform`, `dry_run`, `urepo`, `tools`, `empty`.
+
+### `urepo tool run -- <command>`
+
+Runs `<command>` in the current folder with the current project's locked tools first on `PATH` and the caller's environment.
+
+### `urepo tool shell [--shell posix|fish|powershell]`
+
+Prints shell commands that put the current project's locked tools first on `PATH`.
+
+`--json`: `v`, `shell`, `tools`, `paths`, `lines`, `empty`.
+
+## release
+
+Release commands read GitHub and require `GITHUB_TOKEN` or `GH_TOKEN`.
+
+### `urepo release status [project]`
+
+Displays live commits, desired commits, holding gates, and any contract disagreements across environments.
+
+`--json`: `v`, `rows`, `groups`, `disagreements`.
+
+### `urepo release plan <project@environment> [--commit <commit>] [--instance <name>]`
+
+Computes the target commit, intermediate commits, rollout steps, joint-release partners, unaffected projects, and gate verdicts. Exits 3 when held by a gate.
+
+`--json`: `v`, `project`, `environment`, `target`, `instances`, `commits`, `unaffected`, `gates`, `joint`, `held`.
+
+### `urepo release request <project@environment> [--commit <commit>] [--override <gate>]... [--reason <text>]`
+
+Dispatches the release workflow to open a release pull request. `--override` waives `after`, `window`, or `contract` (requiring `--reason`).
+
+`--json`: `v`, `dry_run`, `inputs`.
+
+### `urepo release list <project@environment> [--instance <name>]`
+
+Lists past GitHub deployment records (`id`, `instance`, `commit`, `state`, `updated`).
+
+`--json`: `v`, `project`, `environment`, `releases`.
+
+## store
+
+### `urepo store status`
+
+Reports the local store path, bytes used against `keep`, entry counts, and remote store reachability.
+
+`--json`: `v`, `local`, `remote`.
+
+### `urepo store clean [--all]`
+
+Evicts least-recently-used local entries down to `[store] keep`, or removes all local entries with `--all`.
+
+`--json`: `v`, `dry_run`, `scope`, `keep`, `bytes_before`, `bytes_after`, `dropped`, `blobs`.
+
+## config
+
+### `urepo config init [--name <name>]`
+
+Detects built-in extensions and creates `.urepo/urepo.toml`, `.urepo/extensions/`, `.urepo/releases/`, `.urepo/.gitignore`, `./urepo`, and `.github/workflows/{check,release}.yml` without overwriting existing files.
+
+`--json`: `v`, `dry_run`, `folder`, `name`, `detected`, `entries`.
+
+### `urepo config show`
+
+Displays the resolved workspace, environments, extensions, release files, and projects.
+
+`--json`: `v`, `workspace`, `extensions`, `releases`, `projects`.
+
+### `urepo config check [--strict]`
+
+Validates configuration files, graph, tools, lock file, Dockerfiles, store configuration, and GitHub release conditions. Exits 2 on any problem; `--strict` counts unchecked items as problems.
+
+`--json`: `v`, `problems`, `unchecked`, `strictness`, `files`, `checks`.
+
+### `urepo config import mise`
+
+Translates `mise.toml` files into `.urepo/urepo.toml` and project files in place without editing any `mise.toml`.
+
+`--json`: `v`, `dry_run`, `tools`, `variables`, `tasks`, `files`, `ignored`, `renames`, `summary`.
+
+## ci
+
+Commands invoked by the generated GitHub Actions workflows (see [Continuous integration](../guides/ci.md)).
+
+### `urepo ci jobs`
+
+Plans the matrix of stale `<project>+<runner>` jobs (plus contract compatibility jobs on `main`) and appends `jobs=<json>` to `GITHUB_OUTPUT` when set.
+
+`--json`: `v`, `jobs`, `github_output`.
+
+### `urepo ci run <job>`
+
+Re-evaluates staleness for `<project>+<runner>`, runs remaining stale tasks, and uploads a job summary when `UREPO_STORE_WRITE` is set.
+
+`--json`: `v`, `id`, `project`, `runner`, `run`.
+
+### `urepo ci result`
+
+Aggregates job summaries from the remote store, updates the pull request comment, and exits 1 if any task failed or any planned job left no summary.
+
+`--json`: `v`, `outcome`, `ran`, `current`, `failures`, `environments`, `pull_request`, `comment`.
+
+### `urepo ci request [--project <p>] [--environment <e>] [--commit <c>] [--override <gates>] [--reason <text>] [--requested-by <account>]`
+
+Creates a release branch, writes the release file, and opens the release pull request, defaulting unset flags from `GITHUB_EVENT_PATH`.
+
+`--json`: `v`, `dry_run`, `change`, `pull_request`, `plan`.
+
+### `urepo ci apply [project@environment] [--list]`
+
+Reconciles one pending release (exiting 0 if live or applied, 1 on failure, 3 if held). With `--list`, outputs pending releases and concurrency groups and appends `releases=<json>` to `GITHUB_OUTPUT`.
+
+`--json`: `v`, `dry_run`, `release` (or `v`, `releases`, `github_output` with `--list`).
+
+### `urepo ci canary`
+
+Reruns every cached task ignoring the store, deletes any record whose outputs or exit status disagree, and exits 1 on disagreement.
+
+`--json`: `v`, `tasks`, `outcome`, `remote_problems`.
+
+## The full-screen view and `urepo ui`
+
+Running `urepo` without arguments on a terminal opens a three-pane view backed by one serializable document (`v`, `tasks`, `run`, `release`, `problem`) showing tasks, live task output, and release status. Without a terminal, `urepo` prints help and exits 2.
+
+Keys: `up`/`down`/`k`/`j` move selection or scroll, `enter`/`r` runs the selected task, `a` runs all stale tasks without `confirm`, `tab` switches panes, and `q`/`esc`/`Ctrl-C` exits.
+
+### `urepo ui [--port <port>]`
+
+Serves the same three-pane document read-only on `127.0.0.1` (random free port unless `--port` is given), exposing `GET /` and `GET /document.json`, rejecting non-`GET` requests with 405 and non-local `Host` headers with 403.
+
+`--json`: `v`, `url`, `port`.

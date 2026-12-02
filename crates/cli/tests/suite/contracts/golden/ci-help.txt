@@ -1,0 +1,24 @@
+$ urepo ci --help
+# exit 0
+--- stdout
+Run the jobs of the check workflow and the release workflow
+
+Usage: urepo ci [OPTIONS] <COMMAND>
+
+Commands:
+  jobs     Print the jobs that have stale work, as a matrix; with GITHUB_OUTPUT set, also write it there
+  run      Run one job: resolve again, then run what is still stale
+  result   Summarize all jobs, update the pull request comment, and exit 1 if any task failed
+  request  Write a release file on a branch and open its pull request; a flag wins over the workflow_dispatch event at GITHUB_EVENT_PATH
+  apply    Run the reconciler for one pending release, or with --list print the pending ones
+  canary   Run the canary: every task again, ignoring the store, compared with its record
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --json     Print one JSON document on standard output and everything else on standard error
+      --dry-run  Print what would happen and change nothing
+  -C <FOLDER>    Act in this folder instead of the current one
+      --quiet    Print only failures
+      --yes      Answer every confirmation with yes
+  -h, --help     Print help
+--- stderr

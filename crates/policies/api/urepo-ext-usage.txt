@@ -1,0 +1,11 @@
+cargo Cargo: tests
+catalog available: cli
+catalog built_in: cli
+catalog built_in_names: cli
+compose Compose: cli
+docker Docker: cli
+github Github: cli
+js Js: tests
+local Local: tests
+uv Uv: tests
+# 10 names: cli 6, tests 4

@@ -1,0 +1,27 @@
+$ urepo --json run lint
+# exit 1
+--- stdout
+{
+  "v": 1,
+  "dry_run": false,
+  "partial": false,
+  "tasks": [
+    {
+      "task": "tally:lint",
+      "state": "failed",
+      "reason": {
+        "why": "exited",
+        "status": 1
+      },
+      "key": "<key>",
+      "milliseconds": <duration>,
+      "local": false,
+      "output": "scripts/loose.sh does not start with set -eu"
+    }
+  ],
+  "outcome": "failed",
+  "remote_problems": []
+}
+--- stderr
+tally:lint | scripts/loose.sh does not start with set -eu
+tally:lint  failed  <duration>

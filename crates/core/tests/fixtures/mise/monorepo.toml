@@ -1,0 +1,73 @@
+# Tasks of an example monorepo with a core, a hub and a portal.
+#
+#   mise tasks                 list every task
+#   mise run <task> -- <args>  extra args pass through
+
+[tools]
+node = "22.4.0"
+python = "3.12.2"
+rust = "1.94.0"       # rustup reads rust-toolchain.toml
+terraform = "1.9.0"
+go = "latest"
+
+[vars]
+flags = "--all-targets --locked"
+bind = "127.0.0.1:9000"
+
+[env]
+# Where the hub listens.
+HUB_BIND = "{{vars.bind}}"
+MODE = "dev"
+DATA = "data/local"
+PORTAL_KEY = { value = "example", redact = true }
+NODE_BIN = "{{ tools.node.path }}/bin"
+_.path = ["bin"]
+
+[settings]
+experimental = true
+
+[task_config]
+includes = ["tools/more-tasks.toml"]
+
+[tasks]
+# The core.
+"packages:core:test" = { description = "Run the tests of the core", run = "cargo test -p core --locked", sources = ["packages/core/src/**", "!packages/core/src/generated/**"], outputs = ["packages/core/target/report.txt"] }
+"packages:core:lint" = { description = "Lint the core", run = ["mise run packages:core:test", "cargo clippy -p core {{vars.flags}}"] }
+"packages:core:check" = { description = "Test and document the core", depends = ["packages:core:test", "packages:core:lint"], run = "cargo doc -p core" }
+"packages:core:bench" = { run = "cargo bench -p core", run_windows = "cargo bench -p core --no-run" }
+"packages:core:needs-bench" = { run = "python3 -m report", depends = ["packages:core:bench"] }
+"packages:core:everything" = { run = ["mise run packages:core:test", "mise run packages:core:lint"] }
+"packages:core:mixed" = { run = ["cargo build -p core", "mise run packages:core:test"] }
+"packages:core:with-env" = { run = "cargo run -p core", env = { LEVEL = "debug" } }
+"packages:core:with-tools" = { run = "node tools/check.mjs", tools = { node = "20.1.0" } }
+"packages:core:with-shell" = { run = "echo done", shell = "bash -c" }
+"packages:core:from-file" = { file = "scripts/core.sh" }
+"packages:core:after" = { run = "cargo test -p core", depends_post = ["packages:core:lint"] }
+"packages:core:waiting" = { run = "cargo test -p core", wait_for = ["packages:core:lint"] }
+"packages:core:root-path" = { run = "python3 tools/gen.py" }
+"packages:core:docs" = { run = "cargo doc -p core", sources = ["docs/**"] }
+"packages:core:root-var" = { run = "echo $MISE_PROJECT_ROOT" }
+"packages:core:ask" = { run = "echo {{arg(name='who')}}" }
+"packages:core:branch" = { run = "{% if os() == 'linux' %}ls{% else %}dir{% endif %}" }
+"packages:core:old" = { description = "Format the core", run = "cargo fmt -p core", alias = "fmt", hide = true, quiet = true, silent = true, confirm = "Rewrite the files of the core?" }
+"packages:core:fan" = { run = ["cargo build -p core", { tasks = ["packages:core:test", "packages:core:lint"] }] }
+"packages:core:args" = { run = [{ task = "packages:core:test", args = ["--nocapture"] }] }
+"packages:nowhere:test" = { run = "cargo test" }
+
+# The hub serves the api.
+"hub-serve" = { description = "Serve the api", dir = "hub/api", run = "cargo run --locked -- --bind {{vars.bind}}" }
+"portal:ui:build" = { dir = "hub/api", run = "npm run build" }
+"shortcut:test" = { dir = "packages/core", run = "cargo test -p core --locked" }
+"missing-dir" = { dir = "hub/worker", run = "cargo run" }
+
+# At the root, which is the root project's folder.
+"policy:docs" = { description = "Check the docs", run = "cargo doc --workspace --no-deps" }
+"policy-docs" = { run = "cargo doc --workspace" }
+"policy:pins" = { run = "python3 tools/gen.py --check" }
+"site:build" = { dir = "tools/site", run = "npm run build" }
+setup = { description = "Fetch what every project needs", run = "cargo fetch --locked" }
+check = { depends = ["packages:core:check"], run = "cargo deny check" }
+
+[tasks.all]
+description = "Run every check"
+run = ["mise run packages:core:check", "mise run check"]

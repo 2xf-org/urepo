@@ -1,0 +1,123 @@
+# The release workflow of urepo. A manual request runs `urepo ci request`,
+# which opens the release pull request as the urepo app. A push to main, the
+# schedule, and a merged release file run the reconciler once per pending
+# release.
+#
+# Repository variables: UREPO_APP_ID, the urepo app; UREPO_STORE_REGION
+# and UREPO_RELEASE_ROLE, the role whose trust policy matches this
+# workflow on the main branch and which may read `trusted` and deploy.
+# Repository secret: UREPO_APP_PRIVATE_KEY.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      project:
+        description: The project to release
+        required: true
+      environment:
+        description: The environment to release it to
+        required: true
+      commit:
+        description: The commit to release
+        required: true
+      override:
+        description: The gates to waive, separated by commas
+        required: false
+      reason:
+        description: Why the gates are waived
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  request:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The pull request is opened as the app, so that it triggers the check
+      # workflow and the person who asked can approve it. Pin by commit
+      # before use.
+      - id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.UREPO_APP_ID }}
+          private-key: ${{ secrets.UREPO_APP_PRIVATE_KEY }}
+      # The inputs and the account that asked are read from the event at
+      # GITHUB_EVENT_PATH, never pasted into the script.
+      - env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+        run: ./urepo ci request
+
+  pending:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      deployments: read
+      pull-requests: read
+      id-token: write
+    outputs:
+      list: ${{ steps.urepo.outputs.releases }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Pin by commit before use.
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.UREPO_RELEASE_ROLE }}
+          aws-region: ${{ vars.UREPO_STORE_REGION }}
+      - id: urepo
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./urepo ci apply --list
+
+  apply:
+    needs: pending
+    if: needs.pending.outputs.list != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        r: ${{ fromJSON(needs.pending.outputs.list) }}
+    # The list's `group` is `urepo-<env>-<project>` for a standalone project, or
+    # one shared group for all projects bound by a contract so a joint release
+    # never overlaps a release of any partner.
+    concurrency:
+      group: ${{ matrix.r.group }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+      pull-requests: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Pin by commit before use.
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.UREPO_RELEASE_ROLE }}
+          aws-region: ${{ vars.UREPO_STORE_REGION }}
+      - run: ./urepo tool install
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE: ${{ matrix.r.id }}
+        run: ./urepo ci apply "$RELEASE"

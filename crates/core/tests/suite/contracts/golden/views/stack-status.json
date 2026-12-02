@@ -1,0 +1,45 @@
+{
+  "v": 1,
+  "worktree": {
+    "workspace": "cloud",
+    "folder": "/work/a",
+    "identifier": "f1f221cf",
+    "network": "urepo-cloud-f1f221cf"
+  },
+  "stacks": [
+    {
+      "project": "hub/api",
+      "compose_project": "urepo-cloud-f1f221cf-hub_2fapi",
+      "services": []
+    },
+    {
+      "project": "hub/db",
+      "compose_project": "urepo-cloud-f1f221cf-hub_2fdb",
+      "services": [
+        {
+          "name": "db",
+          "state": "running",
+          "health": "healthy",
+          "addresses": [
+            "localhost:20001"
+          ]
+        }
+      ]
+    },
+    {
+      "project": "other",
+      "compose_project": "urepo-cloud-f1f221cf-other",
+      "services": []
+    },
+    {
+      "project": "portal",
+      "compose_project": "urepo-cloud-f1f221cf-portal",
+      "services": []
+    },
+    {
+      "project": "portal/web",
+      "compose_project": "urepo-cloud-f1f221cf-portal_2fweb",
+      "services": []
+    }
+  ]
+}

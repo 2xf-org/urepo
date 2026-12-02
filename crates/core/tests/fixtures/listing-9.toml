@@ -1,0 +1,17 @@
+[extension]
+name   = "cmake"
+schema = 1                      # key schema version
+
+[detect]
+file = "CMakeLists.txt"         # a folder with this is a project
+
+[task.build]
+run      = ["cmake -B build -S .", "cmake --build build"]
+inputs   = ["**/*.{c,cc,cpp,h,hpp}", "CMakeLists.txt"]
+outputs  = ["build/**"]
+platform = "host"
+local    = true                 # CMake records absolute paths
+
+[task.test]
+run   = "ctest --test-dir build"
+after = ["build"]

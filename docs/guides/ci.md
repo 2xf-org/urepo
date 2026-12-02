@@ -1,0 +1,69 @@
+# Continuous integration
+
+urepo replaces hand-maintained path filters and ad-hoc cache steps in GitHub Actions with one check workflow that plans and runs only stale tasks, then posts a single summary comment on the pull request.
+
+## Generated workflows
+
+`urepo config init` creates two starter workflows under `.github/workflows/`:
+
+1. `check.yml` runs on pull requests and pushes to `main`. The `jobs` job runs `./urepo ci jobs` to emit a matrix with one job per top-level project and runner label holding stale work (plus contract compatibility checks on `main`). Local-only setup tasks with no outputs (such as `js` `install`) do not create standalone jobs; they run automatically as prerequisites inside any job that depends on them. Each matrix job runs `./urepo ci run <job>` on its runner (`ubuntu-latest` by default). A final `result` job always runs `./urepo ci result` to serve as the single required branch check.
+2. `release.yml` handles `urepo ci request` on manual dispatch and `urepo ci apply --list` / `urepo ci apply` on pushes to `main` and a 15-minute schedule. See [Releases and contracts](../concepts/releases.md).
+
+Both call `./urepo`, so every runner executes the exact version pinned in `.urepo/urepo.toml`.
+
+Try the planner locally in `examples/tally`:
+
+```bash
+$ urepo ci jobs
+job                 runner         stale tasks
+app+ubuntu-latest   ubuntu-latest  app:build, app:show
+docs+ubuntu-latest  ubuntu-latest  docs:build
+lib+ubuntu-latest   ubuntu-latest  lib:build, lib:test
+```
+
+With `GITHUB_OUTPUT` set, `urepo ci jobs` also appends `jobs=<json>` for the matrix. Each `urepo ci run <job>` re-checks staleness before running so work finished by an earlier job is reused immediately.
+
+## Repository variables and store roles
+
+Set `[store] remote = "s3://bucket"` in `.urepo/urepo.toml` and define three GitHub repository variables:
+
+| Variable | Value |
+| --- | --- |
+| `UREPO_STORE_REGION` | Bucket region |
+| `UREPO_STORE_PR_ROLE` | IAM role permitted to write under `pr/` (trust policy scoped to pull requests) |
+| `UREPO_STORE_TRUSTED_ROLE` | IAM role permitted to write under `trusted/` (trust policy scoped to `main`) |
+
+Pin third-party actions in `check.yml` (such as `aws-actions/configure-aws-credentials`) to full commit SHAs before enabling the workflow. Pull request jobs set `UREPO_STORE_WRITE=pr/<number>` and `main` jobs set `UREPO_STORE_WRITE=trusted`, with bucket IAM enforcing prefix boundaries.
+
+## Pull request summary and canary
+
+`urepo ci result` reads the job plan and per-job summaries written under `v1/ci/<run>/<attempt>/` in the write prefix, re-evaluates staleness, and creates or edits one pull request comment summarizing ran tasks, current counts, failures, and environment impact. Any planned job that left no summary counts as failed and exits with status 1.
+
+To catch undeclared task inputs, schedule `urepo ci canary` on `main` with `UREPO_STORE_WRITE=trusted`:
+
+```yaml
+name: Canary
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    env:
+      UREPO_STORE_WRITE: trusted
+    steps:
+      - uses: actions/checkout@v7  # pin by commit SHA
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.UREPO_STORE_TRUSTED_ROLE }}
+          aws-region: ${{ vars.UREPO_STORE_REGION }}
+      - run: ./urepo ci canary
+```
+
+When a rerun disagrees with its stored record, `urepo ci canary` reports the task, deletes the bad record, and exits with status 1.

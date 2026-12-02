@@ -1,0 +1,181 @@
+//! The trait every other crate reaches the world through.
+
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::time::Duration;
+
+use crate::clock::{Instant, Timestamp};
+#[cfg(doc)]
+use crate::error::Error;
+use crate::error::Result;
+use crate::file::{Created, Entry, Metadata};
+use crate::host::Platform;
+use crate::http::{Request, Response};
+use crate::process::{Child, Command};
+use crate::serve::{Handler, Serving};
+
+/// A future that a [`Sys`] returns, boxed so that the trait stays object safe.
+pub type BoxFuture<'sys, T> = Pin<Box<dyn Future<Output = T> + Send + 'sys>>;
+
+/// The world, as urepo sees it.
+///
+/// The core takes a `&dyn Sys` as an argument and never names a clock, a file
+/// API, a process API, a socket, or a random source itself, so the simulator
+/// can replace all of them and replay a run from its seed. File calls are
+/// synchronous. Waiting, processes, and the network are futures, which the
+/// core polls together and never spawns, so the implementation decides the
+/// order in which concurrent work proceeds.
+pub trait Sys: Send + Sync {
+    /// The monotonic clock, for durations.
+    fn now(&self) -> Instant;
+
+    /// The wall clock, for records and release windows.
+    fn wall(&self) -> Timestamp;
+
+    /// Waits for `duration`.
+    fn sleep(&self, duration: Duration) -> BoxFuture<'_, ()>;
+
+    /// A random number.
+    fn random(&self) -> u64;
+
+    /// Reads a whole file.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`] when nothing is at `path`, and [`Error::File`] when the system refuses the call.
+    fn read(&self, path: &Path) -> Result<Vec<u8>>;
+
+    /// Creates a file with `bytes` when no entry has its path, and creates its
+    /// missing parent folders. The file appears whole or not at all.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when the system refuses the call.
+    fn write_new(&self, path: &Path, bytes: &[u8]) -> Result<Created>;
+
+    /// Moves a file or a folder to `to` in one step, in place of a file there.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`] when nothing is at `from`, and [`Error::File`] when the system refuses the call.
+    fn rename(&self, from: &Path, to: &Path) -> Result<()>;
+
+    /// The entries of a folder, sorted by name.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`] when nothing is at `path`, and [`Error::File`] when the system refuses the call.
+    fn list(&self, path: &Path) -> Result<Vec<Entry>>;
+
+    /// What is at `path`, or `None` when nothing is. A symbolic link is not
+    /// followed.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when the system refuses the call.
+    fn metadata(&self, path: &Path) -> Result<Option<Metadata>>;
+
+    /// Creates a folder and its missing parents. An existing folder is left
+    /// as it is.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when the system refuses the call.
+    fn create_folder(&self, path: &Path) -> Result<()>;
+
+    /// Removes a file, a symbolic link, or a folder with everything in it.
+    /// Removing what is not there succeeds.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when the system refuses the call.
+    fn remove(&self, path: &Path) -> Result<()>;
+
+    /// Copies one file to `to`, in place of a file there, by cloning where the
+    /// file system supports it and by copying otherwise, never by a hard
+    /// link. The copy keeps the executable bit.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`] when nothing is at `from`, and [`Error::File`] when the system refuses the call.
+    fn copy(&self, from: &Path, to: &Path) -> Result<()>;
+
+    /// Sets or clears the executable bit of a file. It does nothing on a
+    /// platform without one.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`] when nothing is at `path`, and [`Error::File`] when the system refuses the call.
+    fn set_executable(&self, path: &Path, executable: bool) -> Result<()>;
+
+    /// Creates a symbolic link at `path` that points to `target`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when the system refuses the call.
+    fn link(&self, target: &Path, path: &Path) -> Result<()>;
+
+    /// Starts a process.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Process`] when the program cannot start.
+    fn spawn(&self, command: Command) -> Result<Box<dyn Child>>;
+
+    /// Sends one HTTP request and reads the whole response.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Network`] when no response arrives. A response of any status is `Ok`.
+    fn http(&self, request: Request) -> BoxFuture<'_, Result<Response>>;
+
+    /// Listens on `port` of the loopback address, and on no other address, so
+    /// that only this machine can connect. Port 0 asks for a free one, and
+    /// the port that is bound comes back in the result. Each request that
+    /// arrives is answered by `handler` while the returned future is polled;
+    /// dropping it closes the listener.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Network`] when the port cannot be bound.
+    fn serve(&self, port: u16, handler: Handler) -> Result<Serving<'_>>;
+
+    /// A variable of the caller.
+    fn variable(&self, name: &str) -> Option<String>;
+
+    /// Every variable of the caller, sorted by name. A variable
+    /// whose name or value is not Unicode is left out.
+    fn variables(&self) -> Vec<(String, String)>;
+
+    /// The operating system and processor of this machine.
+    fn platform(&self) -> Platform;
+
+    /// How many processors this machine has.
+    fn processors(&self) -> usize;
+
+    /// The folder the command was started in.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Host`] when the folder is gone or cannot be named.
+    fn current_folder(&self) -> Result<PathBuf>;
+
+    /// The home folder of the user, which holds `.urepo`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Host`] when the machine names no home folder.
+    fn home_folder(&self) -> Result<PathBuf>;
+
+    /// Whether a person is at a terminal, so that a confirmation can be asked.
+    fn terminal(&self) -> bool;
+
+    /// Reads one line that a person types, without its line ending, or `None`
+    /// at the end of the input.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Host`] when the input cannot be read.
+    fn read_line(&self) -> Result<Option<String>>;
+}

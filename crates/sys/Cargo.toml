@@ -1,0 +1,35 @@
+[package]
+name = "urepo-sys"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+description = "The seam between urepo and the world: the clock, files, processes, the network and randomness, real or simulated from one seed"
+
+[features]
+# The simulated world (`urepo_sys::sim`), for tests: only dev-dependencies
+# enable it, so the `urepo` binary never carries it.
+sim = []
+
+[dependencies]
+futures.workspace = true
+getrandom.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "process", "rt-multi-thread", "sync", "time"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+# The crate's own tests run against the simulated world.
+urepo-sys = { path = ".", features = ["sim"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

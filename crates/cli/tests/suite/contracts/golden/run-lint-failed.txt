@@ -1,0 +1,11 @@
+$ urepo run lint
+# exit 1
+--- stdout
+task        state   time  why
+tally:lint  failed  <duration>  exited with status 1
+
+tally:lint failed:
+  scripts/loose.sh does not start with set -eu
+--- stderr
+tally:lint | scripts/loose.sh does not start with set -eu
+tally:lint  failed  <duration>

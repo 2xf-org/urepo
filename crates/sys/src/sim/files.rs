@@ -1,0 +1,525 @@
+//! The simulated file tree.
+
+use std::collections::BTreeMap;
+use std::ops::Bound;
+use std::path::{Component, Path, PathBuf};
+
+use crate::clock::Timestamp;
+use crate::error::{Error, Result};
+use crate::file::{Created, Entry, Kind, Metadata};
+
+/// The files, folders, and links of a simulated world, at absolute paths.
+///
+/// Tests set it up and inspect it through
+/// [`World::files_mut`](crate::sim::World::files_mut) and
+/// [`World::files`](crate::sim::World::files), and process handlers read it
+/// through [`Invocation`](crate::sim::Invocation). A relative path given to
+/// these methods is taken from `/`. Two trees are equal when they hold the
+/// same entries with the same contents and times.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Files {
+    nodes: BTreeMap<PathBuf, Node>,
+    /// The wall clock, which stamps every change.
+    pub(crate) now: Timestamp,
+}
+
+/// One entry in the simulated filesystem with its modification timestamp.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Node {
+    content: Content,
+    modified: Timestamp,
+}
+
+/// Payload stored at a simulated filesystem path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Content {
+    File { bytes: Vec<u8>, executable: bool },
+    Folder,
+    Link { target: PathBuf },
+}
+
+/// Whether resolving a path follows a link at its last component.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Last {
+    Follow,
+    Keep,
+}
+
+/// How many links one path may pass through, as on Linux.
+const MOST_LINKS: usize = 40;
+
+/// `path` taken from `folder` when it is relative, with `.` and `..` removed.
+pub(crate) fn absolute(folder: &Path, path: &Path) -> PathBuf {
+    let mut parts: Vec<String> = Vec::new();
+    for component in folder.join(path).components() {
+        match component {
+            Component::Normal(name) => parts.push(name.to_string_lossy().into_owned()),
+            Component::ParentDir => {
+                parts.pop();
+            }
+            Component::Prefix(_) | Component::RootDir | Component::CurDir => {}
+        }
+    }
+    if parts.is_empty() {
+        PathBuf::from("/")
+    } else {
+        PathBuf::from(format!("/{}", parts.join("/")))
+    }
+}
+
+fn failure(action: &'static str, path: &Path, reason: &str) -> Error {
+    Error::File {
+        action,
+        path: path.to_path_buf(),
+        reason: reason.to_owned(),
+    }
+}
+
+fn not_found(path: &Path) -> Error {
+    Error::NotFound {
+        path: path.to_path_buf(),
+    }
+}
+
+impl Files {
+    /// The contents of the file at `path`, following links, or `None` when
+    /// no file is there.
+    #[must_use]
+    pub fn read(&self, path: impl AsRef<Path>) -> Option<&[u8]> {
+        let path = self.resolve(&absolute(Path::new("/"), path.as_ref()), Last::Follow);
+        match &self.nodes.get(&path)?.content {
+            Content::File { bytes, .. } => Some(bytes),
+            Content::Folder | Content::Link { .. } => None,
+        }
+    }
+
+    /// What is at `path`, without following a link there.
+    #[must_use]
+    pub fn metadata(&self, path: impl AsRef<Path>) -> Option<Metadata> {
+        self.inspect(&absolute(Path::new("/"), path.as_ref()))
+    }
+
+    /// Every path that holds an entry, in order.
+    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+        self.nodes.keys().map(PathBuf::as_path)
+    }
+
+    /// Puts a file with `bytes` at `path`, in place of a file there, and
+    /// creates its missing folders.
+    ///
+    /// # Panics
+    ///
+    /// When a folder of `path` is a file, or `path` is a folder.
+    #[track_caller]
+    pub fn write(&mut self, path: impl AsRef<Path>, bytes: impl Into<Vec<u8>>) {
+        let path = absolute(Path::new("/"), path.as_ref());
+        self.put(&path, bytes.into())
+            .expect("a test writes a file where a file can go");
+    }
+
+    /// Sets or clears the executable bit of the file at `path`.
+    ///
+    /// # Panics
+    ///
+    /// When no file is at `path`.
+    #[track_caller]
+    pub fn set_executable(&mut self, path: impl AsRef<Path>, executable: bool) {
+        let path = absolute(Path::new("/"), path.as_ref());
+        self.change_executable(&path, executable)
+            .expect("a test marks a file that exists");
+    }
+
+    /// Creates a folder and its missing parents.
+    ///
+    /// # Panics
+    ///
+    /// When a file is in the way.
+    #[track_caller]
+    pub fn create_folder(&mut self, path: impl AsRef<Path>) {
+        let path = absolute(Path::new("/"), path.as_ref());
+        self.make_folder(&path)
+            .expect("a test creates a folder where a folder can go");
+    }
+
+    /// Creates a symbolic link at `path` to `target`, and its missing
+    /// folders.
+    ///
+    /// # Panics
+    ///
+    /// When an entry is at `path`, or a folder of it is a file.
+    #[track_caller]
+    pub fn link(&mut self, target: impl AsRef<Path>, path: impl AsRef<Path>) {
+        let path = absolute(Path::new("/"), path.as_ref());
+        self.create_parents("link", &path)
+            .expect("a test links where a link can go");
+        self.make_link(target.as_ref(), &path)
+            .expect("a test links at a free path");
+    }
+
+    /// Removes whatever is at `path`, with everything in it.
+    pub fn remove(&mut self, path: impl AsRef<Path>) {
+        self.delete(&absolute(Path::new("/"), path.as_ref()));
+    }
+
+    /// The path that `path` names once every link on the way is followed, and
+    /// the link at its end too when `last` says so.
+    fn resolve(&self, path: &Path, last: Last) -> PathBuf {
+        let mut pending: Vec<PathBuf> = Vec::new();
+        push_components(&mut pending, path);
+        let mut resolved = PathBuf::from("/");
+        let mut hops = 0;
+        while let Some(name) = pending.pop() {
+            let candidate = absolute(&resolved, &name);
+            let follow = !pending.is_empty() || last == Last::Follow;
+            match self.nodes.get(&candidate) {
+                Some(Node {
+                    content: Content::Link { target },
+                    ..
+                }) if follow && hops < MOST_LINKS => {
+                    hops += 1;
+                    let target = absolute(&resolved, target);
+                    push_components(&mut pending, &target);
+                    resolved = PathBuf::from("/");
+                }
+                _ => resolved = candidate,
+            }
+        }
+        resolved
+    }
+
+    fn kind(&self, path: &Path) -> Option<Kind> {
+        if path.parent().is_none() {
+            return Some(Kind::Folder);
+        }
+        self.nodes.get(path).map(|node| match node.content {
+            Content::File { .. } => Kind::File,
+            Content::Folder => Kind::Folder,
+            Content::Link { .. } => Kind::Link,
+        })
+    }
+
+    fn inspect(&self, path: &Path) -> Option<Metadata> {
+        let path = self.resolve(path, Last::Keep);
+        if path.parent().is_none() {
+            return Some(Metadata {
+                kind: Kind::Folder,
+                size: 0,
+                executable: false,
+                modified: Timestamp::default(),
+            });
+        }
+        let node = self.nodes.get(&path)?;
+        let (kind, size, executable) = match &node.content {
+            Content::File { bytes, executable } => (
+                Kind::File,
+                u64::try_from(bytes.len()).expect("a simulated file fits a u64"),
+                *executable,
+            ),
+            Content::Folder => (Kind::Folder, 0, false),
+            Content::Link { .. } => (Kind::Link, 0, false),
+        };
+        Some(Metadata {
+            kind,
+            size,
+            executable,
+            modified: node.modified,
+        })
+    }
+
+    /// Creates every missing folder above `path`, which must be resolved.
+    fn create_parents(&mut self, action: &'static str, path: &Path) -> Result<()> {
+        let mut folders: Vec<&Path> = path.ancestors().skip(1).collect();
+        folders.reverse();
+        for folder in folders {
+            match self.kind(folder) {
+                Some(Kind::Folder) => {}
+                None => {
+                    self.insert(folder, Content::Folder);
+                }
+                Some(Kind::File) => {
+                    return Err(failure(action, path, "a folder on its path is a file"));
+                }
+                Some(Kind::Link) => {
+                    return Err(failure(action, path, "a folder on its path is a link"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn require_parent(&self, path: &Path) -> Result<()> {
+        match path.parent().map(|parent| self.kind(parent)) {
+            None | Some(Some(Kind::Folder)) => Ok(()),
+            Some(_) => Err(not_found(path)),
+        }
+    }
+
+    fn insert(&mut self, path: &Path, content: Content) {
+        let node = Node {
+            content,
+            modified: self.now,
+        };
+        self.nodes.insert(path.to_path_buf(), node);
+    }
+
+    /// The paths of the entry at `path` and of everything in it.
+    fn subtree(&self, path: &Path) -> Vec<PathBuf> {
+        self.nodes
+            .range::<Path, _>((Bound::Included(path), Bound::Unbounded))
+            .map(|(key, _)| key)
+            .take_while(|key| key.starts_with(path))
+            .cloned()
+            .collect()
+    }
+
+    fn delete(&mut self, path: &Path) {
+        let path = self.resolve(path, Last::Keep);
+        for key in self.subtree(&path) {
+            self.nodes.remove(&key);
+        }
+    }
+
+    pub(crate) fn read_file(&self, path: &Path) -> Result<Vec<u8>> {
+        let resolved = self.resolve(path, Last::Follow);
+        match self.nodes.get(&resolved).map(|node| &node.content) {
+            None => Err(not_found(path)),
+            Some(Content::Folder) => Err(failure("read", path, "it is a folder")),
+            Some(Content::Link { .. }) => Err(failure("read", path, "too many links")),
+            Some(Content::File { bytes, .. }) => Ok(bytes.clone()),
+        }
+    }
+
+    pub(crate) fn write_new(&mut self, path: &Path, bytes: &[u8]) -> Result<Created> {
+        let path = self.resolve(path, Last::Keep);
+        if self.kind(&path).is_some() {
+            return Ok(Created::Existed);
+        }
+        self.create_parents("write", &path)?;
+        let content = Content::File {
+            bytes: bytes.to_vec(),
+            executable: false,
+        };
+        self.insert(&path, content);
+        Ok(Created::New)
+    }
+
+    /// Writes a file in place of any file at `path`, as a process does.
+    pub(crate) fn put(&mut self, path: &Path, bytes: Vec<u8>) -> Result<()> {
+        let path = self.resolve(path, Last::Follow);
+        if self.kind(&path) == Some(Kind::Folder) {
+            return Err(failure("write", &path, "it is a folder"));
+        }
+        self.create_parents("write", &path)?;
+        let executable = matches!(
+            self.nodes.get(&path).map(|node| &node.content),
+            Some(Content::File {
+                executable: true,
+                ..
+            })
+        );
+        self.insert(&path, Content::File { bytes, executable });
+        Ok(())
+    }
+
+    pub(crate) fn rename(&mut self, from: &Path, to: &Path) -> Result<()> {
+        let source = self.resolve(from, Last::Keep);
+        let destination = self.resolve(to, Last::Keep);
+        let Some(moved) = self.kind(&source) else {
+            return Err(not_found(from));
+        };
+        if source == destination {
+            return Ok(());
+        }
+        if destination.starts_with(&source) {
+            return Err(failure("rename", from, "a folder cannot move into itself"));
+        }
+        self.require_parent(&destination)?;
+        match (moved, self.kind(&destination)) {
+            (_, None) => {}
+            (Kind::Folder, Some(Kind::Folder)) => {
+                if self.subtree(&destination).len() > 1 {
+                    return Err(failure("rename", to, "the folder is not empty"));
+                }
+            }
+            (Kind::Folder, Some(_)) => return Err(failure("rename", to, "it is not a folder")),
+            (_, Some(Kind::Folder)) => return Err(failure("rename", to, "it is a folder")),
+            (_, Some(_)) => {}
+        }
+        self.delete(&destination);
+        for key in self.subtree(&source) {
+            let node = self
+                .nodes
+                .remove(&key)
+                .expect("the subtree lists present keys");
+            let rest = key
+                .strip_prefix(&source)
+                .expect("the subtree lists keys under its root");
+            self.nodes.insert(absolute(&destination, rest), node);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn list(&self, path: &Path) -> Result<Vec<Entry>> {
+        let folder = self.resolve(path, Last::Follow);
+        match self.kind(&folder) {
+            None => return Err(not_found(path)),
+            Some(Kind::Folder) => {}
+            Some(_) => return Err(failure("list", path, "it is not a folder")),
+        }
+        let entries = self
+            .nodes
+            .range::<Path, _>((Bound::Excluded(folder.as_path()), Bound::Unbounded))
+            .take_while(|(key, _)| key.starts_with(&folder))
+            .filter(|(key, _)| key.parent() == Some(folder.as_path()))
+            .map(|(key, node)| Entry {
+                name: key
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                kind: match node.content {
+                    Content::File { .. } => Kind::File,
+                    Content::Folder => Kind::Folder,
+                    Content::Link { .. } => Kind::Link,
+                },
+            })
+            .collect();
+        Ok(entries)
+    }
+
+    pub(crate) fn make_folder(&mut self, path: &Path) -> Result<()> {
+        let path = self.resolve(path, Last::Follow);
+        self.create_parents("create", &path)?;
+        match self.kind(&path) {
+            None => {
+                self.insert(&path, Content::Folder);
+                Ok(())
+            }
+            Some(Kind::Folder) => Ok(()),
+            Some(_) => Err(failure("create", &path, "a file is in the way")),
+        }
+    }
+
+    pub(crate) fn copy(&mut self, from: &Path, to: &Path) -> Result<()> {
+        let source = self.resolve(from, Last::Follow);
+        let (bytes, executable) = match self.nodes.get(&source).map(|node| &node.content) {
+            Some(Content::File { bytes, executable }) => (bytes.clone(), *executable),
+            Some(_) => return Err(failure("copy", from, "it is not a file")),
+            None => return Err(not_found(from)),
+        };
+        let destination = self.resolve(to, Last::Keep);
+        self.require_parent(&destination)?;
+        if self.kind(&destination) == Some(Kind::Folder) {
+            return Err(failure("copy", to, "it is a folder"));
+        }
+        self.insert(&destination, Content::File { bytes, executable });
+        Ok(())
+    }
+
+    pub(crate) fn exists_following(&self, path: &Path) -> bool {
+        let resolved = self.resolve(path, Last::Follow);
+        resolved.parent().is_none() || self.nodes.contains_key(&resolved)
+    }
+
+    pub(crate) fn change_executable(&mut self, path: &Path, executable: bool) -> Result<()> {
+        let resolved = self.resolve(path, Last::Follow);
+        let now = self.now;
+        match self.nodes.get_mut(&resolved) {
+            Some(Node {
+                content: Content::File {
+                    executable: bit, ..
+                },
+                modified,
+            }) => {
+                *bit = executable;
+                *modified = now;
+                Ok(())
+            }
+            Some(_) => Ok(()),
+            None => Err(not_found(path)),
+        }
+    }
+
+    pub(crate) fn make_link(&mut self, target: &Path, path: &Path) -> Result<()> {
+        let path = self.resolve(path, Last::Keep);
+        if self.kind(&path).is_some() {
+            return Err(failure("link", &path, "an entry is already there"));
+        }
+        self.require_parent(&path)?;
+        let target = target.to_path_buf();
+        self.insert(&path, Content::Link { target });
+        Ok(())
+    }
+}
+
+/// Pushes the names of `path` onto `pending` so that the first pops first.
+fn push_components(pending: &mut Vec<PathBuf>, path: &Path) {
+    let names: Vec<PathBuf> = path
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(name) => Some(PathBuf::from(name)),
+            _ => None,
+        })
+        .collect();
+    pending.extend(names.into_iter().rev());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_relative_path_is_taken_from_the_folder() {
+        let folder = Path::new("/work/a");
+        assert_eq!(
+            absolute(folder, Path::new("b/../c")),
+            Path::new("/work/a/c")
+        );
+        assert_eq!(absolute(folder, Path::new("/x/./y")), Path::new("/x/y"));
+    }
+
+    #[test]
+    fn a_link_to_a_folder_reaches_its_files() {
+        let mut files = Files::default();
+        files.write("/real/a", "1");
+        files.link("../real", "/work/linked");
+        assert_eq!(files.read("/work/linked/a"), Some(&b"1"[..]));
+        assert_eq!(
+            files.metadata("/work/linked").map(|it| it.kind),
+            Some(Kind::Link)
+        );
+    }
+
+    #[test]
+    fn a_folder_lists_only_its_own_children_by_name() {
+        let mut files = Files::default();
+        files.write("/a/z", "");
+        files.write("/a/b/c", "");
+        files.write("/a b", "");
+        let names: Vec<String> = files
+            .list(Path::new("/a"))
+            .expect("the folder exists")
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
+        assert_eq!(names, ["b", "z"]);
+    }
+
+    #[test]
+    fn renaming_a_folder_moves_everything_in_it() {
+        let mut files = Files::default();
+        files.write("/a/b/c", "1");
+        files
+            .rename(Path::new("/a"), Path::new("/d"))
+            .expect("the folder moves");
+        assert_eq!(files.read("/d/b/c"), Some(&b"1"[..]));
+        assert!(files.metadata("/a").is_none());
+    }
+
+    #[test]
+    fn a_link_loop_ends() {
+        let mut files = Files::default();
+        files.link("/b", "/a");
+        files.link("/a", "/b");
+        assert!(files.read_file(Path::new("/a")).is_err());
+    }
+}

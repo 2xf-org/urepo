@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "task": "core:build",
+  "state": "stale",
+  "reason": {
+    "why": "unrecorded"
+  },
+  "key": "b3:f9bd074ca65a8c4370c281266947f27526b528f5600b353e813312016464b1b8",
+  "record": null,
+  "failure": null,
+  "previous": "b3:d97772547144f7dc74703c5016e14c99d08c295552c38f7ec594e0a18232d331",
+  "changes": [
+    {
+      "field": "env.LEVEL",
+      "before": "debug",
+      "after": "info"
+    },
+    {
+      "field": "inputs",
+      "before": "b3:f969f0a38ca648cdabe8ee5b1bc9938d5b3f5744cbe8f258c5a9539b9a166fb6",
+      "after": "b3:437b78c648ee06630b81670175b562c9afa17d732bc227a831510eeba096feff"
+    }
+  ],
+  "files": [
+    {
+      "path": "packages/core/src/lib.txt",
+      "change": "modified"
+    },
+    {
+      "path": "packages/core/src/new.txt",
+      "change": "added"
+    },
+    {
+      "path": "packages/core/urepo.toml",
+      "change": "modified"
+    }
+  ]
+}

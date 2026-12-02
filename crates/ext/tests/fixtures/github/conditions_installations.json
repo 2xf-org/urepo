@@ -1,0 +1,66 @@
+{
+  "provenance": "Hand-written from GitHub's REST documentation (API version 2022-11-28), with the shapes the documentation shows. Not yet recorded from the real system: the refresh job of Section 14 replaces this file with a recording.",
+  "operation": "Github::installation",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/orgs/acme/installations",
+        "query": "per_page=100"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "total_count": 2,
+          "installations": [
+            {
+              "id": 1,
+              "app_id": 101,
+              "app_slug": "dependabot",
+              "repository_selection": "all",
+              "permissions": {
+                "pull_requests": "write",
+                "issues": "write",
+                "deployments": "write",
+                "metadata": "read"
+              },
+              "events": []
+            },
+            {
+              "id": 2,
+              "app_id": 102,
+              "app_slug": "urepo",
+              "repository_selection": "selected",
+              "permissions": {
+                "pull_requests": "write",
+                "issues": "write",
+                "deployments": "write",
+                "metadata": "read"
+              },
+              "events": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/user/installations/2/repositories",
+        "query": "per_page=100"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "total_count": 1,
+          "repositories": [
+            {
+              "id": 1,
+              "full_name": "acme/shop"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

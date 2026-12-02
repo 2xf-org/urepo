@@ -1,0 +1,43 @@
+[package]
+name = "urepo-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+description = "The `urepo` command, which runs the tasks of a repository, installs its tools, starts its stacks and releases its projects"
+
+[[bin]]
+name = "urepo"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+crossterm.workspace = true
+urepo-core.workspace = true
+urepo-ext.workspace = true
+urepo-sys.workspace = true
+futures.workspace = true
+ratatui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+urepo-sys = { workspace = true, features = ["sim"] }
+tempfile.workspace = true
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/urepo-v{ version }-{ target }.{ archive-format }"
+bin-dir = "urepo-v{ version }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
+
+[lints]
+workspace = true

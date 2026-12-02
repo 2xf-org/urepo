@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands for the command that deploys the ledger: $1 is the environment and $2 the commit.
+echo "deploying the ledger to $1 at $2"

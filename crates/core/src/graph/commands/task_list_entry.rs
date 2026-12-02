@@ -1,0 +1,50 @@
+//! The tasks of `urepo task list [target]`: the selected tasks with their
+//! descriptions.
+
+use std::path::Path;
+
+use serde::Serialize;
+
+use crate::error::Error;
+use crate::graph::graph::Graph;
+use crate::model::{Supplier, TaskAddress};
+
+/// One task of `urepo task list`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TaskListEntry {
+    /// The task's address.
+    pub task: TaskAddress,
+    /// Its `description`, one line.
+    pub description: Option<String>,
+    /// Who supplied it: a project file, or an extension.
+    pub supplier: Supplier,
+}
+
+impl Graph {
+    /// The tasks of the projects that [`Graph::select_projects`] selects,
+    /// which `urepo task list [target]` reports with their states.
+    ///
+    /// # Errors
+    ///
+    /// When the projects cannot be selected.
+    pub(crate) fn tasks_in(
+        &self,
+        target: Option<&str>,
+        current: &Path,
+    ) -> Result<Vec<TaskListEntry>, Error> {
+        let mut tasks = Vec::new();
+        for project in self.select_projects(target, current)? {
+            for task in project.tasks.values() {
+                tasks.push(TaskListEntry {
+                    task: TaskAddress {
+                        project: project.name.clone(),
+                        task: task.name.clone(),
+                    },
+                    description: task.description.clone(),
+                    supplier: task.supplier.clone(),
+                });
+            }
+        }
+        Ok(tasks)
+    }
+}

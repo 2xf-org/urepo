@@ -1,0 +1,51 @@
+$ urepo --json task graph
+# exit 0
+--- stdout
+{
+  "v": 1,
+  "nodes": [
+    {
+      "task": "lib:build",
+      "selected": true
+    },
+    {
+      "task": "app:build",
+      "selected": true
+    },
+    {
+      "task": "app:show",
+      "selected": true
+    },
+    {
+      "task": "docs:build",
+      "selected": true
+    },
+    {
+      "task": "lib:test",
+      "selected": true
+    },
+    {
+      "task": "tally:lint",
+      "selected": true
+    }
+  ],
+  "edges": [
+    {
+      "from": "lib:build",
+      "to": "app:build"
+    },
+    {
+      "from": "app:build",
+      "to": "app:show"
+    },
+    {
+      "from": "lib:build",
+      "to": "docs:build"
+    },
+    {
+      "from": "lib:build",
+      "to": "lib:test"
+    }
+  ]
+}
+--- stderr

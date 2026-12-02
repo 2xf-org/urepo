@@ -1,0 +1,27 @@
+# gateway/urepo.toml
+[project]
+name    = "gateway"
+depends = ["messages"]
+
+[task.test]
+description = "Check the gateway"
+run         = "test -f routes.txt"
+
+[release.dev]
+apply = "sh tools/release/gateway {instance} {commit}"
+instances = "instances.json"
+
+[release.qa]
+apply = "sh tools/release/gateway {instance} {commit}"
+instances = "instances.json"
+
+[release.prod]
+apply     = "sh tools/release/gateway {instance} {commit}"
+instances = "instances.json"
+rollout   = [["pilot"], ["*"]]
+before    = ["ledger:pause-gateways"]
+finally   = ["ledger:resume-gateways"]
+approvals = 2
+approvers = ["mara", "gateway-owners"]
+window    = { days = ["sat", "sun"], from = "01:00",
+              to = "06:00", zone = "America/New_York" }

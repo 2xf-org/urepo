@@ -1,0 +1,75 @@
+# Tasks, keys, and the store
+
+Every build, test, lint, or codegen step is a task. Tasks come from enabled [extensions](extensions.md) or explicit `[task.<name>]` tables in `urepo.toml`. An explicit task with the same name replaces an inferred one, and `[task] lint = false` removes an inferred task.
+
+## Declaring tasks and `after`
+
+A task's `run` value is a single shell string or a list of commands executed in order via `sh -c` inside the project folder. Commands stop at the first failure.
+
+`after` orders tasks and feeds upstream outputs into downstream keys. Three reference forms are accepted:
+
+| Form | Meaning |
+| --- | --- |
+| `build` | Task `build` in the same project |
+| `lib:build` | Task `build` in project `lib` |
+| `^build` | Task `build` in every project listed in this project's `depends` (projects without `build` are skipped) |
+
+Other task options include `inputs` (default `[".", "^"]`), `outputs` (globs inside the project folder; git-tracked files cannot be outputs), `cache = false` (always run, never record), `local = true` (record locally only), `confirm = "<prompt>"` (prompt before running unless `--yes` is passed), `platform = "any"` (share one key across OS and CPU platforms), `runner`, `cpus`, and `exclusive = true`.
+
+## Task environment variables
+
+Tasks start from an empty environment so undeclared shell state cannot poison cached results. `urepo` populates variables in this order, with later entries replacing earlier ones:
+
+1. `PATH`: the project's locked tool folders followed by `$CARGO_HOME/bin` (or `$HOME/.cargo/bin`) and a fixed OS system path (`PATH` is excluded from keys).
+2. `HOME`, `TMPDIR`, `LANG`, `TERM`, `CARGO_HOME`, and `RUSTUP_HOME` copied from the caller when set (plus `SYSTEMROOT` on Windows). These are excluded from keys.
+3. `UREPO_CPUS`: processors granted to the task.
+4. `UREPO_PORT_<PROJECT>_<PORT>`: ports leased for the worktree's [stacks](tools-and-stacks.md#stacks).
+5. Workspace `[env]` then project `[env]` (hashed by value).
+6. Caller variables named in `pass` (hashed by value) and `secrets` (hashed by name only; secret values are masked in output, and any task naming `secrets` stays local).
+
+## Keys and caching
+
+Before running a cached task, `urepo` builds a canonical JSON key document and hashes it with BLAKE3 into a `b3:<hex>` key. The document records:
+
+- Task address, supplier and extension schema version, and exact `run` commands.
+- Declared `[env]` and `pass` values, plus `secrets` names.
+- Pinned tool versions and lock hashes.
+- Platform (`<os>-<arch>` or `"any"`).
+- Content hash of every declared input file (plus executable bits) and any extra inputs from extensions, respecting `.gitignore` and the repository's exclude file. That file is `.git/info/exclude`, or in a linked worktree or a submodule, the `info/exclude` of the git folder its `.git` file points to.
+- For every task in `after`, the hash of its `outputs` archive, or its key if it declares no outputs. Local-only setup tasks with no outputs (`local = true` and `outputs = []`, such as `js` `install`) order execution without folding machine-local keys into downstream portable keys.
+- Keys of any images listed in `images`.
+
+Because `after` hashes the upstream task's output archive, urepo gets early cutoff automatically: if an upstream task reruns after an edit but produces byte-identical outputs, downstream keys do not change and downstream tasks stay `current`.
+
+Extensions may also name required on-disk paths in their `inputs` answer (`present`, such as `node_modules` for `js` `install`). If a required path is absent on disk, `urepo` marks the task stale (`missing <path>`) and reruns it even when its key already sits in the local store.
+
+Run `urepo task why <project>:<task>` to compare the current key document against the previous run saved under `.urepo/local/keys/` and print the exact changed fields and modified files.
+
+## Scheduling and states
+
+The scheduler runs ready tasks in parallel up to the machine's CPU count (respecting `cpus` and `exclusive = true`). Every task finishes in one of five states: `ran`, `current`, `failed`, `blocked` (an upstream task failed or `--fail-fast` halted scheduling), or `not applicable` (a required tool has no archive for the host platform). Dry runs and `urepo task list` also report `stale` and `waiting`.
+
+## Local and remote stores
+
+The local store lives under `~/.urepo/store/v1/` and holds compressed zstd blobs (`blobs/`), JSON success records (`records/`), failure metadata (`failures/`), unpacked output trees (`trees/`), and LRU use marks (`used/`). A record is readable only when both its `outputs` and `log` blobs exist in the same store. Failed tasks never satisfy lookups.
+
+Configure a shared S3-compatible bucket in `.urepo/urepo.toml`:
+
+```toml
+# .urepo/urepo.toml
+[workspace]
+name  = "cloud"
+urepo = "202612.2.0"
+
+[store]
+remote = "s3://nv-urepo"
+keep   = "40GB"
+```
+
+The remote bucket separates writes under two prefixes: `pr/<number>/` for pull request jobs and `trusted/` for jobs on `main`. Lookups check the local store, then the active write prefix if set, then `trusted/`, copying remote hits locally and restoring outputs atomically without touching git-tracked files. Laptops never set `UREPO_STORE_WRITE` and never write to the remote bucket.
+
+Inspect and trim the local store with `urepo store status` and `urepo store clean` (or `urepo store clean --all`).
+
+## The canary
+
+Tasks are not sandboxed, so a task can accidentally read an undeclared file. `urepo ci canary` ignores the store, reruns every cached task, and compares each rerun's exit status and outputs against its stored record. Any disagreement deletes the bad record and exits with status 1.

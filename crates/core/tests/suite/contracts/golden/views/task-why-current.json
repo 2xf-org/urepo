@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "task": "core:build",
+  "state": "current",
+  "reason": {
+    "why": "recorded"
+  },
+  "key": "b3:d97772547144f7dc74703c5016e14c99d08c295552c38f7ec594e0a18232d331",
+  "record": {
+    "v": 1,
+    "key": "b3:d97772547144f7dc74703c5016e14c99d08c295552c38f7ec594e0a18232d331",
+    "task": "core:build",
+    "outputs": "b3:c281cc921e0fe58c7db7afb1fa559e499101eb39b6af7342a5f44af229695ba7",
+    "log": "b3:b6d5e89d612c32f712f71a530267363143c3c05845b319e99c75150b5adb89ac",
+    "milliseconds": 50,
+    "urepo": "<version>",
+    "runner": "linux-x86_64-4cpu",
+    "finished": "2026-01-01T00:00:00Z"
+  },
+  "failure": null,
+  "previous": "b3:d97772547144f7dc74703c5016e14c99d08c295552c38f7ec594e0a18232d331",
+  "changes": [],
+  "files": []
+}

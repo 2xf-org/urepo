@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "releases": [
+    {
+      "project": "a",
+      "env": "staging",
+      "id": "a@staging",
+      "group": "urepo-staging-a+c",
+      "projects": [
+        "a"
+      ]
+    },
+    {
+      "project": "b",
+      "env": "staging",
+      "id": "b@staging",
+      "group": "urepo-staging-b",
+      "projects": [
+        "b"
+      ]
+    },
+    {
+      "project": "c",
+      "env": "staging",
+      "id": "c@staging",
+      "group": "urepo-staging-a+c",
+      "projects": [
+        "c"
+      ]
+    }
+  ],
+  "github_output": null
+}

@@ -1,0 +1,30 @@
+[cargo] struct urepo_ext::Cargo (private fields)
+[cargo] fn urepo_ext::Cargo::new(root: &Path) -> Self
+[cargo] impl Extension for urepo_ext::Cargo
+[catalog] fn urepo_ext::available(configuration: &Configuration) -> Vec<Box<dyn Extension>>
+[catalog] fn urepo_ext::built_in(root: &Path) -> Vec<Box<dyn Extension>>
+[catalog] fn urepo_ext::built_in_names() -> Vec<ExtensionName>
+[compose] struct urepo_ext::Compose (private fields)
+[compose] fn urepo_ext::Compose::new() -> Self
+[compose] impl Default for urepo_ext::Compose
+[compose] impl Extension for urepo_ext::Compose
+[compose] impl StackDriver for urepo_ext::Compose
+[docker] struct urepo_ext::Docker (private fields)
+[docker] fn urepo_ext::Docker::new(root: &Path) -> Self
+[docker] impl Extension for urepo_ext::Docker
+[docker] impl ProjectChecks for urepo_ext::Docker
+[github] struct urepo_ext::Github (private fields)
+[github] fn urepo_ext::Github::new(root: &Path) -> Self
+[github] impl Conditions for urepo_ext::Github
+[github] impl Extension for urepo_ext::Github
+[github] impl GitHub for urepo_ext::Github
+[github] impl PullRequestComment for urepo_ext::Github
+[js] struct urepo_ext::Js (private fields)
+[js] fn urepo_ext::Js::new(root: &Path) -> Self
+[js] impl Extension for urepo_ext::Js
+[local] struct urepo_ext::Local (private fields)
+[local] fn urepo_ext::Local::new(file: ExtensionFile, root: &Path) -> Self
+[local] impl Extension for urepo_ext::Local
+[uv] struct urepo_ext::Uv (private fields)
+[uv] fn urepo_ext::Uv::new(root: &Path) -> Self
+[uv] impl Extension for urepo_ext::Uv

@@ -1,0 +1,32 @@
+# ledger/urepo.toml
+[project]
+name    = "ledger"
+depends = ["messages"]
+
+[task.test]
+description = "Check the ledger"
+run         = "test -f books.txt"
+
+[task.compatibility]
+description = "Check the ledger against the gateway that is live"
+run         = "sh check-peer.sh"
+pass        = ["UREPO_PEER_COMMIT"]
+
+[task.pause-gateways]
+description = "Hold new payments while the gateways update"
+run         = "echo pausing the gateways"
+cache       = false
+
+[task.resume-gateways]
+description = "Accept payments again"
+run         = "echo resuming the gateways"
+cache       = false
+
+[release.dev]
+apply = "sh tools/release/ledger {environment} {commit}"
+
+[release.qa]
+apply = "sh tools/release/ledger {environment} {commit}"
+
+[release.prod]
+apply = "sh tools/release/ledger {environment} {commit}"

@@ -1,0 +1,91 @@
+{
+  "provenance": "Hand-written from GitHub's REST documentation (API version 2022-11-28), with the shapes the documentation shows. Not yet recorded from the real system: the refresh job of Section 14 replaces this file with a recording.",
+  "operation": "Github::account and Github::team_exists",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/users/ann"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "login": "ann",
+          "id": 2,
+          "type": "User",
+          "site_admin": false
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/users/urepo%5Bbot%5D"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "login": "urepo[bot]",
+          "id": 3,
+          "type": "Bot",
+          "site_admin": false
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/users/acme"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "login": "acme",
+          "id": 9,
+          "type": "Organization"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/users/ghost"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "Not Found",
+          "documentation_url": "https://docs.github.com/rest"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/orgs/acme/teams/owners"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 7,
+          "name": "Owners",
+          "slug": "owners",
+          "privacy": "closed"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/orgs/acme/teams/missing"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "Not Found",
+          "documentation_url": "https://docs.github.com/rest"
+        }
+      }
+    }
+  ]
+}

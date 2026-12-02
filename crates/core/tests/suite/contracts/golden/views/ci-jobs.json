@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "jobs": [
+    {
+      "id": "portal+ubuntu-latest",
+      "project": "portal",
+      "runner": "ubuntu-latest",
+      "stale": [
+        "portal:build",
+        "portal:test"
+      ]
+    }
+  ],
+  "github_output": "/runner/output"
+}

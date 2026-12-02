@@ -1,0 +1,104 @@
+# Releases and contracts
+
+A release moves one project in one environment to a target commit. urepo compares the desired commit in git against the latest successful GitHub deployment record and applies the change only when every configured gate passes. Git and GitHub hold all state, so there is no separate deployment server to run.
+
+The runnable example in [`examples/release`](../../examples/release) demonstrates environments, rollout waves, windows, `before`/`finally` tasks, and contracts. Every `urepo release` command reads GitHub and requires `GITHUB_TOKEN` or `GH_TOKEN`.
+
+## Environments and release files
+
+Environments in `.urepo/urepo.toml` form one linear chain. Exactly one environment names its feeding branch in `source`, and every later environment names its predecessor in `after`:
+
+```toml
+# .urepo/urepo.toml
+[workspace]
+name       = "harbor"
+urepo      = "202612.2.0"
+extensions = ["github"]
+
+[environment.dev]
+source = "main"
+auto   = true
+
+[environment.qa]
+after = "dev"
+
+[environment.prod]
+after     = "qa"
+approvals = 1
+approvers = ["mara"]
+
+[contract.ledger-gateway]
+paths = ["messages/**"]
+binds = ["ledger", "gateway"]
+check = "ledger:compatibility"
+```
+
+An environment with `auto = true` automatically releases the newest passing commit on `source` that touched the project or its dependencies, with no release file. Every non-automatic environment reads its desired commit from `.urepo/releases/<environment>/<project>.toml` (nested projects nest, such as `.urepo/releases/prod/hub/api.toml`):
+
+```toml
+# .urepo/releases/prod/hub.toml
+commit       = "7c1e0d4a9b1f"
+requested_by = "felipe"
+override     = []
+reason       = ""
+```
+
+## Project release tables, instances, and waves
+
+A project joins an environment by declaring `[release.<environment>]`. Inline commands run via `sh -c` in the workspace root with `{project}`, `{environment}`, `{instance}`, `{commit}`, and `{image:NAME}` (substituted from trusted records at the target commit). Set `use = "<extension>"` to delegate `current`, `plan`, and `apply` to a local extension instead.
+
+Projects with multiple deployment targets set `instances` (a list of names or a relative path to a JSON array) and `rollout` waves (`*` expands to all remaining instances):
+
+```toml
+# gateway/urepo.toml
+[project]
+name    = "gateway"
+depends = ["messages"]
+
+[release.prod]
+apply     = "sh tools/release/gateway {instance} {commit}"
+instances = "instances.json"
+rollout   = [["pilot"], ["*"]]
+before    = ["ledger:pause-gateways"]
+finally   = ["ledger:resume-gateways"]
+approvals = 2
+approvers = ["mara", "gateway-owners"]
+window    = { days = ["sat", "sun"], from = "01:00",
+              to = "06:00", zone = "America/New_York" }
+```
+
+Instances run sequentially within each wave. Any failure stops later waves, marks unreached instances failed, and still runs `finally`. Because a killed runner cannot execute `finally`, paused external systems should enforce their own timeout.
+
+## The five gates
+
+Every configured gate must pass before a release applies (`checks` is always active):
+
+| Gate | Passes when |
+| --- | --- |
+| `checks` | Every cached task of the project and its dependencies has a `trusted` store record at the target commit |
+| `after` | The target commit is live on every instance of the preceding environment (for at least `soak`, if set) |
+| `window` | Current time falls inside `window` (`days`, `from`, `to`, and IANA `zone`) |
+| `approvals` | The merged release PR has at least `approvals` approving reviews on its final commit from `approvers` (excluding the PR author and final commit author) |
+| `contract` | Every bound partner shares the target commit's contract hash or has a trusted compatibility check record |
+
+`approvals`, `approvers`, and `window` are always read from the main branch, never from the PR under review.
+
+Request a release with `urepo release request gateway@prod --commit <sha>` (omitting `--commit` uses the commit live in the preceding environment). That dispatches `release.yml`, which runs `urepo ci request` as the urepo GitHub App to open a release PR containing the plan. Once reviewed and merged, `release.yml` runs `urepo ci apply --list` and `urepo ci apply <project@environment>` on pushes to `main` and every 15 minutes until live.
+
+Pass `--override <gate>` (`after`, `window`, or `contract`) with `--reason "<text>"` to waive a gate in the release file; `checks` and `approvals` cannot be waived. Rollbacks are ordinary release requests targeting an earlier commit.
+
+## Contracts
+
+A `[contract.<name>]` binds two or more projects on a set of workspace-root file globs (`paths`). The contract hash of a commit is the BLAKE3 hash of the sorted matching paths and their file hashes at that commit.
+
+If a release does not change contract files, the contract gate passes immediately. If it does change them, the release proceeds alone only when the contract names a `check` task (which must declare `UREPO_PEER_COMMIT` in `pass`) with a `trusted` record matching each live peer commit. Otherwise the release becomes joint: it waits until all bound partners have release files targeting a matching contract hash, then applies them together in one shared concurrency group (`urepo-<environment>-<a>+<b>`).
+
+If a joint release succeeds on one partner and fails on another, `urepo release status` reports the contract disagreement and holds further releases until the failed partner catches up or the succeeded partner rolls back.
+
+## Repository conditions and `urepo config check`
+
+The release protocol relies on three external repository conditions checked by `urepo config check` (add `--strict` to treat unchecked items as failures):
+
+1. Deployment credentials exist only in continuous integration, never on developer laptops.
+2. Coding agents use their own GitHub identities and do not appear as human `approvers`.
+3. The main branch and `.urepo/` configuration files are protected by rulesets (or branch protection) and `CODEOWNERS`, with the urepo GitHub App installed with pull request, comment, and deployment permissions.

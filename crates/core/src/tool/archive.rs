@@ -1,0 +1,224 @@
+//! Hashing and unpacking the archives of tools.
+//!
+//! The catalog's archives are `.tar.gz`, and `.zip` where a vendor ships one
+//! for Windows. Both are read from memory and written through [`Sys`], so an
+//! unpacked tool is files, executable bits and symbolic links, and a
+//! simulated world can kill the unpacking at any step. An archive that
+//! climbs out of its folder, or links outside it, is refused.
+
+use std::io::{Cursor, Read};
+use std::path::{Component, Path, PathBuf};
+
+use flate2::read::GzDecoder;
+use serde::Deserialize;
+use tar::EntryType;
+use thiserror::Error;
+use urepo_sys::{Created, Sys};
+use zip::ZipArchive;
+
+/// How an archive is packed.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum ArchiveFormat {
+    /// A tar archive compressed with gzip.
+    #[serde(rename = "tar.gz")]
+    TarGz,
+    /// A zip archive.
+    #[serde(rename = "zip")]
+    Zip,
+}
+
+impl ArchiveFormat {
+    /// The format as an address ends: `tar.gz` or `zip`.
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::TarGz => "tar.gz",
+            Self::Zip => "zip",
+        }
+    }
+}
+
+/// What went wrong while unpacking.
+#[derive(Debug, Error)]
+pub(crate) enum UnpackError {
+    /// The archive is damaged, or holds a path it must not.
+    #[error("{0}")]
+    Archive(String),
+    /// The world refused a file call.
+    #[error(transparent)]
+    Sys(#[from] urepo_sys::Error),
+}
+
+impl From<std::io::Error> for UnpackError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Archive(error.to_string())
+    }
+}
+
+impl From<zip::result::ZipError> for UnpackError {
+    fn from(error: zip::result::ZipError) -> Self {
+        Self::Archive(error.to_string())
+    }
+}
+
+/// Writes the contents of `bytes` under `into`, which exists.
+pub(crate) fn unpack(
+    sys: &dyn Sys,
+    bytes: &[u8],
+    format: ArchiveFormat,
+    into: &Path,
+) -> Result<(), UnpackError> {
+    match format {
+        ArchiveFormat::TarGz => unpack_tar(sys, bytes, into),
+        ArchiveFormat::Zip => unpack_zip(sys, bytes, into),
+    }
+}
+
+/// Upper bound on the initial buffer pre-allocation for a single archive entry
+/// so a malformed archive header cannot trigger an oversized allocation.
+const MAX_PREALLOC: usize = 16 * 1024 * 1024;
+
+fn unpack_tar(sys: &dyn Sys, bytes: &[u8], into: &Path) -> Result<(), UnpackError> {
+    let mut archive = tar::Archive::new(GzDecoder::new(bytes));
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        let relative = safe_path(&entry.path()?)?;
+        if relative.as_os_str().is_empty() {
+            continue;
+        }
+        let path = into.join(&relative);
+        let kind = entry.header().entry_type();
+        match kind {
+            EntryType::Directory => sys.create_folder(&path)?,
+            EntryType::Regular | EntryType::Continuous => {
+                let executable = entry.header().mode()? & 0o111 != 0;
+                let hint = usize::try_from(entry.size())
+                    .unwrap_or(MAX_PREALLOC)
+                    .min(MAX_PREALLOC);
+                let mut contents = Vec::with_capacity(hint);
+                entry.read_to_end(&mut contents)?;
+                write_file(sys, &path, &contents, executable)?;
+            }
+            EntryType::Symlink => {
+                let target = entry
+                    .link_name()?
+                    .ok_or_else(|| {
+                        UnpackError::Archive(format!("{} links nowhere", relative.display()))
+                    })?
+                    .into_owned();
+                check_link(&relative, &target)?;
+                make_parent(sys, &path)?;
+                sys.link(&target, &path)?;
+            }
+            EntryType::Link => {
+                let target = entry.link_name()?.ok_or_else(|| {
+                    UnpackError::Archive(format!("{} links nowhere", relative.display()))
+                })?;
+                let original = into.join(safe_path(&target)?);
+                make_parent(sys, &path)?;
+                sys.copy(&original, &path)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn unpack_zip(sys: &dyn Sys, bytes: &[u8], into: &Path) -> Result<(), UnpackError> {
+    let mut archive = ZipArchive::new(Cursor::new(bytes))?;
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index)?;
+        let name = file
+            .enclosed_name()
+            .ok_or_else(|| UnpackError::Archive("an entry leaves its folder".to_owned()))?;
+        let path = into.join(safe_path(&name)?);
+        if file.is_dir() {
+            sys.create_folder(&path)?;
+            continue;
+        }
+        let executable = file.unix_mode().is_some_and(|mode| mode & 0o111 != 0);
+        let hint = usize::try_from(file.size())
+            .unwrap_or(MAX_PREALLOC)
+            .min(MAX_PREALLOC);
+        let mut contents = Vec::with_capacity(hint);
+        file.read_to_end(&mut contents)?;
+        write_file(sys, &path, &contents, executable)?;
+    }
+    Ok(())
+}
+
+fn write_file(
+    sys: &dyn Sys,
+    path: &Path,
+    contents: &[u8],
+    executable: bool,
+) -> Result<(), UnpackError> {
+    if sys.write_new(path, contents)? == Created::Existed {
+        return Err(UnpackError::Archive(format!(
+            "{} appears twice",
+            path.display()
+        )));
+    }
+    if executable {
+        sys.set_executable(path, true)?;
+    }
+    Ok(())
+}
+
+fn make_parent(sys: &dyn Sys, path: &Path) -> Result<(), UnpackError> {
+    if let Some(parent) = path.parent() {
+        sys.create_folder(parent)?;
+    }
+    Ok(())
+}
+
+/// The path without its `.` components, refusing one that is absolute or
+/// climbs with `..`.
+fn safe_path(path: &Path) -> Result<PathBuf, UnpackError> {
+    crate::model::relative_path::safe_relative(path)
+        .ok_or_else(|| UnpackError::Archive(format!("{} leaves its folder", path.display())))
+}
+
+/// Refuses a symbolic link at `link` whose `target` is absolute or reaches
+/// outside the unpacked folder.
+fn check_link(link: &Path, target: &Path) -> Result<(), UnpackError> {
+    let mut depth = link.components().count().saturating_sub(1);
+    for component in target.components() {
+        match component {
+            Component::Normal(_) => depth += 1,
+            Component::CurDir => {}
+            Component::ParentDir if depth > 0 => depth -= 1,
+            _ => {
+                return Err(UnpackError::Archive(format!(
+                    "{} links to {}, outside its folder",
+                    link.display(),
+                    target.display()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_may_climb_inside_the_folder_and_not_out_of_it() {
+        let link = Path::new("node/bin/npm");
+        assert!(check_link(link, Path::new("../lib/npm/bin/npm-cli.js")).is_ok());
+        assert!(check_link(link, Path::new("../../../escape")).is_err());
+        assert!(check_link(link, Path::new("/etc/passwd")).is_err());
+    }
+
+    #[test]
+    fn a_path_that_climbs_is_refused() {
+        assert!(safe_path(Path::new("a/../../b")).is_err());
+        assert!(safe_path(Path::new("/b")).is_err());
+        assert_eq!(
+            safe_path(Path::new("./a/b")).expect("a plain path"),
+            PathBuf::from("a/b")
+        );
+    }
+}

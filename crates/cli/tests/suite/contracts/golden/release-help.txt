@@ -1,0 +1,22 @@
+$ urepo release --help
+# exit 0
+--- stdout
+Print the status and the plan of releases, request one, and list past ones
+
+Usage: urepo release [OPTIONS] <COMMAND>
+
+Commands:
+  status   Print per project and environment the live commit, the desired commit and the gate that holds it
+  plan     Print what a release would do and the state of each gate; exit 3 when a gate holds it
+  request  Open the release pull request through the release workflow; `--override` and `--reason` waive a gate
+  list     Print past releases from the deployment records
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --json     Print one JSON document on standard output and everything else on standard error
+      --dry-run  Print what would happen and change nothing
+  -C <FOLDER>    Act in this folder instead of the current one
+      --quiet    Print only failures
+      --yes      Answer every confirmation with yes
+  -h, --help     Print help
+--- stderr

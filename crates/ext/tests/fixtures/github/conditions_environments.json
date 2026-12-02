@@ -1,0 +1,79 @@
+{
+  "provenance": "Hand-written from GitHub's REST documentation (API version 2022-11-28), with the shapes the documentation shows. Not yet recorded from the real system: the refresh job of Section 14 replaces this file with a recording.",
+  "operation": "Github::environments",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/shop/environments",
+        "query": "per_page=100"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "link": "<https://api.github.test/repos/acme/shop/environments?per_page=100&page=2>; rel=\"next\""
+        },
+        "body": {
+          "total_count": 3,
+          "environments": [
+            {
+              "id": 1,
+              "name": "prod:hub",
+              "protection_rules": [
+                {
+                  "id": 10,
+                  "type": "branch_policy"
+                }
+              ],
+              "deployment_branch_policy": {
+                "protected_branches": true,
+                "custom_branch_policies": false
+              }
+            },
+            {
+              "id": 2,
+              "name": "prod:portal:clinic-a",
+              "protection_rules": [
+                {
+                  "id": 11,
+                  "type": "required_reviewers",
+                  "reviewers": [
+                    {
+                      "type": "Team",
+                      "reviewer": {
+                        "id": 7,
+                        "slug": "owners"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "deployment_branch_policy": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/shop/environments",
+        "query": "per_page=100&page=2"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "total_count": 3,
+          "environments": [
+            {
+              "id": 3,
+              "name": "staging:hub",
+              "protection_rules": [],
+              "deployment_branch_policy": null
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

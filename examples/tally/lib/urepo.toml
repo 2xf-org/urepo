@@ -1,0 +1,15 @@
+# lib/urepo.toml
+[project]
+name = "lib"
+
+[task.build]
+description = "Sort the words and drop the repeats"
+run         = ["mkdir -p dist", "sort -u words.txt > dist/vocabulary.txt"]
+inputs      = ["words.txt"]
+outputs     = ["dist/vocabulary.txt"]
+
+[task.test]
+description = "Check that the vocabulary is not empty"
+run         = "test -s dist/vocabulary.txt"
+after       = ["build"]
+inputs      = []

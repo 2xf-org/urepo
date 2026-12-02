@@ -1,0 +1,20 @@
+$ urepo project --help
+# exit 0
+--- stdout
+List and show the projects of the workspace
+
+Usage: urepo project [OPTIONS] <COMMAND>
+
+Commands:
+  list  List every project with its extensions and folder
+  show  Show one project: its dependencies, tasks, tools, stack and release tables
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+      --json     Print one JSON document on standard output and everything else on standard error
+      --dry-run  Print what would happen and change nothing
+  -C <FOLDER>    Act in this folder instead of the current one
+      --quiet    Print only failures
+      --yes      Answer every confirmation with yes
+  -h, --help     Print help
+--- stderr

@@ -1,0 +1,109 @@
+# Scripts, stacks and package commands of an example application.
+
+[tools]
+python = "3.12.2"
+uv = "0.5.1"
+deno = "2.0.0"
+
+[vars]
+compose = "tools/compose"   # a wrapper that picks the compose file
+quiet = "--silent"
+guard = 'set -e && { [ ! -f .env ] || . ./.env; }'
+
+[env]
+# Always the repository's interpreter.
+UV_PYTHON = "3.12.2"
+APP_NAME = "example"
+
+# A multi-line script with a shebang is left out.
+[tasks."tools:report"]
+description = "Write the report with bash arrays"
+# The array needs bash, not sh.
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+# Each name is one report.
+names=(daily weekly)
+for name in "${names[@]}"; do
+  echo "$name"
+done
+'''
+
+# Without a shebang the script runs under sh -c, as urepo runs it.
+[tasks."tools:tidy"]
+description = "Remove generated files"
+run = '''
+set -e
+# Generated files only.
+rm -rf build/tmp
+mkdir -p build/tmp
+'''
+
+[tasks."stack:up"]
+description = "Start the stack"
+run = [
+  "{{vars.compose}} up -d --wait db cache",
+  "{{vars.compose}} ps",
+]
+
+[tasks."stack:down"]
+description = "Stop the stack"
+run = "{{vars.compose}} down"
+
+[tasks."stack:logs"]
+run = "{{vars.compose}} logs --follow"
+hide = true
+
+[tasks."stack:psql"]
+description = "Open a database shell"
+run = "{{vars.compose}} exec db psql -U app -d app"
+
+[tasks."stack:seed"]
+description = "Fill the database"
+run = 'eval "$({{vars.compose}} env)" && {{vars.guard}} && uv run --frozen python -m seed'
+
+[tasks."web:dev"]
+run = "npm run dev --workspace @example/web"
+
+[tasks."web:check"]
+run = ["npm run check --workspace @example/web", "npm run lint --workspace @example/web"]
+
+[tasks."web:test"]
+depends = ["web:check"]
+run = "npm run test --workspace @example/web {{vars.quiet}}"
+
+[tasks."web:all"]
+depends = ["web:check", "web:test"]
+
+[tasks."web:parallel"]
+run = [
+  { tasks = ["web:check", "web:test"] },
+  "npm run format",
+]
+
+[tasks."web:wrapped"]
+run = "python3 tools/serial.py -- mise run web:check"
+
+[tasks.cleanup]
+description = "Remove the build folder"
+run = "rm -rf build"
+
+# A bash script at the root, and one for sh.
+[tasks.nightly]
+description = "Run the nightly steps"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+steps=(fetch build)
+for step in "${steps[@]}"; do
+  echo "$step"
+done
+"""
+
+[tasks.quick]
+run = """#!/bin/sh
+echo quick
+"""
+
+[tasks.beside]
+run = ["#!/usr/bin/env bash\necho one", "echo two"]

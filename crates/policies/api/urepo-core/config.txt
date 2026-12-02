@@ -1,0 +1,134 @@
+mod urepo_core::config
+enum urepo_core::config::Checksum #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+variant urepo_core::config::Checksum::Sha256 { hex: String }
+variant urepo_core::config::Checksum::Blake3(Hash)
+impl Display for urepo_core::config::Checksum
+impl FromStr for urepo_core::config::Checksum
+enum urepo_core::config::ConfigError #[derive(Clone, Debug, PartialEq, Eq, Error)]
+variant urepo_core::config::ConfigError::NoWorkspace { start: PathBuf }
+variant urepo_core::config::ConfigError::OldLayout { path: PathBuf }
+variant urepo_core::config::ConfigError::Read { path: PathBuf, source: urepo_sys::Error }
+variant urepo_core::config::ConfigError::Problems { files: Vec<FileProblems> }
+impl Fault for urepo_core::config::ConfigError
+struct urepo_core::config::Configuration #[derive(Clone, Debug, PartialEq, Eq)]
+field urepo_core::config::Configuration.folder: PathBuf
+field urepo_core::config::Configuration.root: RootFile
+field urepo_core::config::Configuration.lock: LockFile
+field urepo_core::config::Configuration.releases: Vec<ReleaseFile>
+field urepo_core::config::Configuration.extensions: Vec<ExtensionFile>
+const urepo_core::config::Configuration::FILE_NAME: &'static str
+const urepo_core::config::Configuration::ROOT_FILE: &'static str
+fn urepo_core::config::Configuration::find_workspace(sys: &dyn Sys, start: &Path) -> Result<PathBuf, ConfigError>
+fn urepo_core::config::Configuration::project_file_path(folder: &Path) -> PathBuf
+fn urepo_core::config::Configuration::holds_workspace(sys: &dyn Sys, folder: &Path) -> bool
+fn urepo_core::config::Configuration::load(sys: &dyn Sys, start: &Path, builtins: &[ExtensionName]) -> Result<Self, Error>
+fn urepo_core::config::Configuration::check_and_load(sys: &dyn Sys, start: &Path, builtins: &[ExtensionName]) -> Result<(Vec<FileCheck>, Option<Self>), ConfigError>
+fn urepo_core::config::Configuration::load_project(&self, sys: &dyn Sys, folder: &Path) -> Result<Option<ProjectFile>, ConfigError>
+fn urepo_core::config::Configuration::check_project(&self, source: &str) -> Result<ProjectFile, Vec<Problem>>
+fn urepo_core::config::Configuration::workspace(&self) -> Workspace
+struct urepo_core::config::ExtensionFile #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::config::ExtensionFile.name: ExtensionName
+field urepo_core::config::ExtensionFile.schema: u32
+field urepo_core::config::ExtensionFile.detect: Option<DetectTable>
+field urepo_core::config::ExtensionFile.tasks: BTreeMap<TaskName, TaskTable>
+field urepo_core::config::ExtensionFile.commands: CommandsTable
+field urepo_core::config::ExtensionFile.line: Option<usize> #[serde(skip)]
+const urepo_core::config::ExtensionFile::FOLDER: &'static str = ".urepo/extensions"
+fn urepo_core::config::ExtensionFile::path(name: &ExtensionName) -> PathBuf
+fn urepo_core::config::ExtensionFile::parse(source: &str) -> Result<Self, Vec<Problem>>
+struct urepo_core::config::FileCheck #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::config::FileCheck.path: PathBuf #[serde(serialize_with = "relative_path::serialize")]
+field urepo_core::config::FileCheck.problems: Vec<ProblemView>
+struct urepo_core::config::FileProblems #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::config::FileProblems.path: PathBuf #[serde(serialize_with = "relative_path::serialize")]
+field urepo_core::config::FileProblems.problems: Vec<Problem>
+impl Display for urepo_core::config::FileProblems
+struct urepo_core::config::LockFile #[derive(Clone, Debug, Default, PartialEq, Eq)]
+field urepo_core::config::LockFile.urepo: Option<LockedUrepo>
+field urepo_core::config::LockFile.archives: Vec<LockedArchive>
+const urepo_core::config::LockFile::PATH: &'static str = ".urepo/urepo.lock"
+fn urepo_core::config::LockFile::archive(&self, tool: &ToolName, version: &Version, platform: Platform) -> Option<&LockedArchive>
+fn urepo_core::config::LockFile::parse(source: &str) -> Result<Self, Vec<Problem>>
+fn urepo_core::config::LockFile::to_toml(&self) -> String
+struct urepo_core::config::LockedArchive #[derive(Clone, Debug, PartialEq, Eq)]
+field urepo_core::config::LockedArchive.tool: ToolName
+field urepo_core::config::LockedArchive.version: Version
+field urepo_core::config::LockedArchive.platform: Platform
+field urepo_core::config::LockedArchive.url: String
+field urepo_core::config::LockedArchive.hash: Checksum
+struct urepo_core::config::LockedUrepo #[derive(Clone, Debug, PartialEq, Eq)]
+field urepo_core::config::LockedUrepo.version: Version
+field urepo_core::config::LockedUrepo.checksums: Vec<PlatformChecksum>
+struct urepo_core::config::PlatformChecksum #[derive(Clone, Debug, PartialEq, Eq)]
+field urepo_core::config::PlatformChecksum.platform: Platform
+field urepo_core::config::PlatformChecksum.checksum: Checksum
+struct urepo_core::config::Problem #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::config::Problem.line: Option<usize>
+field urepo_core::config::Problem.kind: ProblemKind #[serde(flatten)]
+const fn urepo_core::config::Problem::new(line: Option<usize>, kind: ProblemKind) -> Self
+impl Display for urepo_core::config::Problem
+enum urepo_core::config::ProblemKind #[derive(Clone, Debug, PartialEq, Eq, Serialize)] #[serde(tag = "kind", rename_all = "snake_case")]
+variant urepo_core::config::ProblemKind::Syntax { reason: String }
+variant urepo_core::config::ProblemKind::UnknownKey { key: String, nearest: Option<String> }
+variant urepo_core::config::ProblemKind::WrongType { key: String, wants: &'static str }
+variant urepo_core::config::ProblemKind::Missing { key: String }
+variant urepo_core::config::ProblemKind::Misplaced { belongs: String }
+variant urepo_core::config::ProblemKind::Invalid { key: String, reason: String }
+fn urepo_core::config::ProblemKind::key(&self) -> Option<&str>
+impl Display for urepo_core::config::ProblemKind
+struct urepo_core::config::ProblemView #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::config::ProblemView.line: Option<usize>
+field urepo_core::config::ProblemView.message: String
+field urepo_core::config::ProblemView.kind: ProblemKind #[serde(flatten)]
+impl From<Problem> for urepo_core::config::ProblemView
+struct urepo_core::config::ProjectFile #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+field urepo_core::config::ProjectFile.project: Option<ProjectTable>
+field urepo_core::config::ProjectFile.tools: BTreeMap<ToolName, Version>
+field urepo_core::config::ProjectFile.variables: BTreeMap<VariableName, String>
+field urepo_core::config::ProjectFile.tasks: BTreeMap<TaskName, TaskEntry>
+field urepo_core::config::ProjectFile.images: BTreeMap<ImageName, ImageTable>
+field urepo_core::config::ProjectFile.stack: Option<StackTable>
+field urepo_core::config::ProjectFile.releases: Vec<ProjectReleaseTable>
+fn urepo_core::config::ProjectFile::parse(source: &str) -> Result<Self, Vec<Problem>>
+struct urepo_core::config::ReleaseFile #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::config::ReleaseFile.environment: EnvironmentName
+field urepo_core::config::ReleaseFile.project: ProjectName
+field urepo_core::config::ReleaseFile.commit: Commit
+field urepo_core::config::ReleaseFile.requested_by: Option<String>
+field urepo_core::config::ReleaseFile.overrides: Option<Vec<Gate>> #[serde(rename = "override")]
+field urepo_core::config::ReleaseFile.reason: Option<String>
+const urepo_core::config::ReleaseFile::FOLDER: &'static str = ".urepo/releases"
+fn urepo_core::config::ReleaseFile::path(environment: &EnvironmentName, project: &ProjectName) -> PathBuf
+fn urepo_core::config::ReleaseFile::parse(source: &str, environment: EnvironmentName, project: ProjectName) -> Result<Self, Vec<Problem>>
+fn urepo_core::config::ReleaseFile::to_toml(&self) -> String
+struct urepo_core::config::RootFile #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::config::RootFile.workspace: WorkspaceTable
+field urepo_core::config::RootFile.tools: BTreeMap<ToolName, Version>
+field urepo_core::config::RootFile.variables: BTreeMap<VariableName, String>
+field urepo_core::config::RootFile.store: StoreTable
+field urepo_core::config::RootFile.environments: Vec<EnvironmentTable>
+field urepo_core::config::RootFile.contracts: Vec<ContractTable>
+field urepo_core::config::RootFile.project: Option<ProjectFile>
+fn urepo_core::config::RootFile::parse(source: &str) -> Result<Self, Vec<Problem>>
+fn urepo_core::config::RootFile::chain(&self) -> Vec<&EnvironmentTable>
+fn urepo_core::config::RootFile::environment(&self, name: &EnvironmentName) -> Option<&EnvironmentTable>
+enum urepo_core::config::TaskEntry #[derive(Clone, Debug, PartialEq, Eq, Serialize)] #[serde(rename_all = "snake_case")]
+variant urepo_core::config::TaskEntry::Defined(Box<TaskTable>)
+variant urepo_core::config::TaskEntry::Removed
+struct urepo_core::config::TaskTable #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)] #[serde(deny_unknown_fields)]
+field urepo_core::config::TaskTable.run: Vec<String> #[serde(deserialize_with = "one_or_many")]
+field urepo_core::config::TaskTable.description: Option<String> #[serde(default, skip_serializing_if = "Option::is_none")]
+field urepo_core::config::TaskTable.after: Option<Vec<TaskReference>> #[serde(default, skip_serializing_if = "Option::is_none")]
+field urepo_core::config::TaskTable.inputs: Option<Vec<Pattern>> #[serde(default, skip_serializing_if = "Option::is_none")]
+field urepo_core::config::TaskTable.outputs: Option<Vec<String>> #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "checked_outputs")]
+field urepo_core::config::TaskTable.pass: Option<Vec<VariableName>> #[serde(default, skip_serializing_if = "Option::is_none")]
+field urepo_core::config::TaskTable.secrets: Option<Vec<VariableName>> #[serde(default, skip_serializing_if = "Option::is_none")]
+field urepo_core::config::TaskTable.images: Option<Vec<ImageName>> #[serde(default, skip_serializing_if = "Option::is_none")]
+field urepo_core::config::TaskTable.cache: Option<bool> #[serde(default, skip_serializing_if = "Option::is_none")]
+field urepo_core::config::TaskTable.local: Option<bool> #[serde(default, skip_serializing_if = "Option::is_none")]
+field urepo_core::config::TaskTable.confirm: Option<String> #[serde(default, skip_serializing_if = "Option::is_none")]
+field urepo_core::config::TaskTable.platform: Option<PlatformScope> #[serde(default, skip_serializing_if = "Option::is_none")]
+field urepo_core::config::TaskTable.runner: Option<String> #[serde(default, skip_serializing_if = "Option::is_none")]
+field urepo_core::config::TaskTable.cpus: Option<u32> #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "checked_cpus")]
+field urepo_core::config::TaskTable.exclusive: Option<bool> #[serde(default, skip_serializing_if = "Option::is_none")]
+fn urepo_core::config::TaskTable::to_task(&self, name: TaskName, supplier: Supplier) -> Task

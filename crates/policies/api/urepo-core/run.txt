@@ -1,0 +1,131 @@
+mod urepo_core::run
+enum urepo_core::run::CanaryVerdict #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)] #[serde(rename_all = "snake_case")]
+variant urepo_core::run::CanaryVerdict::Agreed
+variant urepo_core::run::CanaryVerdict::OutputsDiffer
+variant urepo_core::run::CanaryVerdict::NowFails
+variant urepo_core::run::CanaryVerdict::Unrecorded
+variant urepo_core::run::CanaryVerdict::Uncompared
+const fn urepo_core::run::CanaryVerdict::disagrees(self) -> bool
+struct urepo_core::run::CiCanaryView #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::run::CiCanaryView.v: u32
+field urepo_core::run::CiCanaryView.tasks: Vec<CanaryReport>
+field urepo_core::run::CiCanaryView.outcome: RunOutcome
+field urepo_core::run::CiCanaryView.remote_problems: Vec<String>
+impl Exits for urepo_core::run::CiCanaryView
+enum urepo_core::run::Confirmation #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+variant urepo_core::run::Confirmation::Ask
+variant urepo_core::run::Confirmation::Given
+fn urepo_core::run::Confirmation::ask(self, sys: &dyn Sys, show: impl FnOnce()) -> Result<(), Reason>
+enum urepo_core::run::FailurePolicy #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+variant urepo_core::run::FailurePolicy::Continue
+variant urepo_core::run::FailurePolicy::Stop
+struct urepo_core::run::InputChange #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::run::InputChange.path: String
+field urepo_core::run::InputChange.change: InputChangeKind
+enum urepo_core::run::InputChangeKind #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)] #[serde(rename_all = "snake_case")]
+variant urepo_core::run::InputChangeKind::Added
+variant urepo_core::run::InputChangeKind::Removed
+variant urepo_core::run::InputChangeKind::Modified
+struct urepo_core::run::KeyChange #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::run::KeyChange.field: String
+field urepo_core::run::KeyChange.before: Option<Value>
+field urepo_core::run::KeyChange.after: Option<Value>
+enum urepo_core::run::Reason #[derive(Clone, Debug, PartialEq, Eq, Serialize)] #[serde(tag = "why", rename_all = "snake_case")]
+variant urepo_core::run::Reason::Recorded
+variant urepo_core::run::Reason::Unrecorded
+variant urepo_core::run::Reason::Missing { path: String }
+variant urepo_core::run::Reason::StoreIgnored
+variant urepo_core::run::Reason::Uncached
+variant urepo_core::run::Reason::Partial
+variant urepo_core::run::Reason::Exited { status: Option<i32> }
+variant urepo_core::run::Reason::Lost { reason: String }
+variant urepo_core::run::Reason::NotConfirmed
+variant urepo_core::run::Reason::NoTerminal
+variant urepo_core::run::Reason::Blocked { by: TaskAddress }
+variant urepo_core::run::Reason::Stopped { by: TaskAddress }
+variant urepo_core::run::Reason::Waiting { on: Vec<TaskAddress> }
+variant urepo_core::run::Reason::Unsupported(Unsupported)
+variant urepo_core::run::Reason::Inherited { from: TaskAddress }
+variant urepo_core::run::Reason::ToolMissing { tool: ToolName, version: Version, missing: MissingTool }
+impl Display for urepo_core::run::Reason
+trait urepo_core::run::RunObserver: Send + Sync
+fn urepo_core::run::RunObserver::confirm(&self, task: &TaskAddress, text: &str) (provided)
+fn urepo_core::run::RunObserver::started(&self, task: &TaskAddress, key: &Key) (provided)
+fn urepo_core::run::RunObserver::output(&self, task: &TaskAddress, stream: Stream, bytes: &[u8]) (provided)
+fn urepo_core::run::RunObserver::settled(&self, report: &TaskReport) (provided)
+enum urepo_core::run::RunOutcome #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)] #[serde(rename_all = "snake_case")]
+variant urepo_core::run::RunOutcome::Succeeded
+variant urepo_core::run::RunOutcome::Failed
+struct urepo_core::run::Scheduler<'call> (private fields) #[derive(Clone, Copy)]
+async fn urepo_core::run::Scheduler::ci_canary(&self, sys: &dyn Sys, confirmation: Confirmation, observer: &dyn RunObserver) -> Result<CiCanaryView, Error>
+async fn urepo_core::run::Scheduler::task_list(&self, sys: &dyn Sys, target: Option<&str>, folder: &Path) -> Result<TaskListView, Error>
+async fn urepo_core::run::Scheduler::task_why(&self, sys: &dyn Sys, address: &str) -> Result<TaskWhyView, Error>
+const fn urepo_core::run::Scheduler::new(graph: &'call Graph, registry: &'call Registry, tools: &'call Toolbox, store: &'call WorkspaceStore<'call>) -> Self
+const fn urepo_core::run::Scheduler::graph(&self) -> &'call Graph
+async fn urepo_core::run::Scheduler::task_run(&self, sys: &dyn Sys, task: &str, target: Option<&str>, folder: &Path, options: &TaskRunRequest, observer: &dyn RunObserver) -> Result<TaskRunView, Error>
+async fn urepo_core::run::Scheduler::run(&self, sys: &dyn Sys, tasks: &[TaskAddress], options: &TaskRunRequest, observer: &dyn RunObserver) -> Result<TaskRunView, Error>
+enum urepo_core::run::StoreUse #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+variant urepo_core::run::StoreUse::Use
+variant urepo_core::run::StoreUse::Ignore
+enum urepo_core::run::TaskKey #[derive(Clone, Debug, PartialEq, Eq, Serialize)] #[serde(tag = "state", rename_all = "snake_case")]
+variant urepo_core::run::TaskKey::Recorded { key: Key, record: Record }
+variant urepo_core::run::TaskKey::Unrecorded { key: Key }
+variant urepo_core::run::TaskKey::Waiting { on: Vec<TaskAddress> }
+variant urepo_core::run::TaskKey::NotApplicable { reason: Reason }
+struct urepo_core::run::TaskListView #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::run::TaskListView.v: u32
+field urepo_core::run::TaskListView.tasks: Vec<TaskStatusEntry>
+impl Exits for urepo_core::run::TaskListView
+struct urepo_core::run::TaskReport #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::run::TaskReport.task: TaskAddress
+field urepo_core::run::TaskReport.state: TaskState
+field urepo_core::run::TaskReport.reason: Reason
+field urepo_core::run::TaskReport.key: Option<Key>
+field urepo_core::run::TaskReport.milliseconds: Option<u64>
+field urepo_core::run::TaskReport.local: bool
+field urepo_core::run::TaskReport.output: Option<String>
+struct urepo_core::run::TaskRunRequest #[derive(Clone, Debug, PartialEq, Eq)]
+field urepo_core::run::TaskRunRequest.store: StoreUse
+field urepo_core::run::TaskRunRequest.dry_run: DryRun
+field urepo_core::run::TaskRunRequest.arguments: Vec<String>
+field urepo_core::run::TaskRunRequest.confirmation: Confirmation
+field urepo_core::run::TaskRunRequest.failure: FailurePolicy
+impl Default for urepo_core::run::TaskRunRequest
+struct urepo_core::run::TaskRunView #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::run::TaskRunView.v: u32
+field urepo_core::run::TaskRunView.dry_run: DryRun
+field urepo_core::run::TaskRunView.partial: bool
+field urepo_core::run::TaskRunView.tasks: Vec<TaskReport>
+field urepo_core::run::TaskRunView.outcome: RunOutcome
+field urepo_core::run::TaskRunView.remote_problems: Vec<String>
+impl Exits for urepo_core::run::TaskRunView
+enum urepo_core::run::TaskState #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)] #[serde(rename_all = "snake_case")]
+variant urepo_core::run::TaskState::Ran
+variant urepo_core::run::TaskState::Current
+variant urepo_core::run::TaskState::Failed
+variant urepo_core::run::TaskState::Blocked
+variant urepo_core::run::TaskState::NotApplicable
+variant urepo_core::run::TaskState::Stale
+variant urepo_core::run::TaskState::Waiting
+variant urepo_core::run::TaskState::KeyUnknown
+const fn urepo_core::run::TaskState::as_str(self) -> &'static str
+impl Display for urepo_core::run::TaskState
+struct urepo_core::run::TaskStatusEntry #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::run::TaskStatusEntry.entry: TaskListEntry #[serde(flatten)]
+field urepo_core::run::TaskStatusEntry.state: TaskState
+field urepo_core::run::TaskStatusEntry.reason: Reason
+struct urepo_core::run::TaskWhyView #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::run::TaskWhyView.v: u32
+field urepo_core::run::TaskWhyView.task: TaskAddress
+field urepo_core::run::TaskWhyView.state: TaskState
+field urepo_core::run::TaskWhyView.reason: Reason
+field urepo_core::run::TaskWhyView.key: Option<Key>
+field urepo_core::run::TaskWhyView.record: Option<Record> #[serde(serialize_with = "record_in_milliseconds")]
+field urepo_core::run::TaskWhyView.failure: Option<Failure> #[serde(serialize_with = "failure_in_milliseconds")]
+field urepo_core::run::TaskWhyView.previous: Option<Key>
+field urepo_core::run::TaskWhyView.changes: Vec<KeyChange>
+field urepo_core::run::TaskWhyView.files: Vec<InputChange>
+impl Exits for urepo_core::run::TaskWhyView
+struct urepo_core::run::Unobserved #[derive(Clone, Copy, Debug, Default)]
+impl RunObserver for urepo_core::run::Unobserved
+async fn urepo_core::run::project_keys(sys: &dyn Sys, graph: &Graph, registry: &Registry, tools: &Toolbox, records: Records<'_>, project: &ProjectName) -> Result<BTreeMap<TaskAddress, TaskKey>, Error>

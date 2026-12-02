@@ -1,0 +1,11 @@
+$ urepo task graph
+# exit 0
+--- stdout
+task        selected  after
+lib:build   yes
+app:build   yes       lib:build
+app:show    yes       app:build
+docs:build  yes       lib:build
+lib:test    yes       lib:build
+tally:lint  yes
+--- stderr

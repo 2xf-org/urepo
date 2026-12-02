@@ -1,0 +1,103 @@
+# The check workflow of urepo. `urepo ci jobs` lists one job per top-level
+# project and runner label with stale work, each job runs on its runner, and
+# `urepo ci result` is the one check a ruleset requires.
+#
+# Repository variables: UREPO_STORE_REGION, the region of the store's
+# bucket; UREPO_STORE_PR_ROLE and UREPO_STORE_TRUSTED_ROLE, the roles that
+# may write under `pr/` and under `trusted`, whose trust policies match the
+# pull request and the main branch of this repository.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: check-${{ github.ref }}
+  # A newer push supersedes a pull request's run; runs on main always finish,
+  # so that every commit of main gets its trusted records.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # Jobs of a pull request write to its own prefix of the store, and jobs on
+  # the main branch write to trusted.
+  UREPO_STORE_WRITE: ${{ github.event_name == 'pull_request' && format('pr/{0}', github.event.pull_request.number) || 'trusted' }}
+
+jobs:
+  jobs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # On main, `urepo ci jobs` also reads what is live from the deployment
+    # records, and the contract files of those commits from git history, to
+    # plan each contract's check against each live peer.
+    permissions:
+      contents: read
+      deployments: read
+      id-token: write
+    outputs:
+      list: ${{ steps.urepo.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+          persist-credentials: false
+      # Pin by commit before use.
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ github.event_name == 'pull_request' && vars.UREPO_STORE_PR_ROLE || vars.UREPO_STORE_TRUSTED_ROLE }}
+          aws-region: ${{ vars.UREPO_STORE_REGION }}
+      - id: urepo
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./urepo ci jobs
+
+  run:
+    needs: jobs
+    if: needs.jobs.outputs.list != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.jobs.outputs.list) }}
+    runs-on: ${{ matrix.job.runner }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Pin by commit before use.
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ github.event_name == 'pull_request' && vars.UREPO_STORE_PR_ROLE || vars.UREPO_STORE_TRUSTED_ROLE }}
+          aws-region: ${{ vars.UREPO_STORE_REGION }}
+      - run: ./urepo tool install
+      - env:
+          JOB: ${{ matrix.job.id }}
+        run: ./urepo ci run "$JOB"
+
+  result:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Pin by commit before use.
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ github.event_name == 'pull_request' && vars.UREPO_STORE_PR_ROLE || vars.UREPO_STORE_TRUSTED_ROLE }}
+          aws-region: ${{ vars.UREPO_STORE_REGION }}
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./urepo ci result

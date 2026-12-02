@@ -1,0 +1,16 @@
+$ urepo --json store status
+# exit 0
+--- stdout
+{
+  "v": 1,
+  "local": {
+    "folder": "$HOME/.urepo/store",
+    "bytes": "<size>",
+    "records": 3,
+    "failures": 0,
+    "blobs": 4,
+    "keep": "20GB"
+  },
+  "remote": null
+}
+--- stderr

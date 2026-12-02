@@ -1,0 +1,48 @@
+{
+  "v": 1,
+  "id": "portal+ubuntu-latest",
+  "project": "portal",
+  "runner": "ubuntu-latest",
+  "run": {
+    "v": 1,
+    "dry_run": false,
+    "partial": false,
+    "tasks": [
+      {
+        "task": "core:build",
+        "state": "current",
+        "reason": {
+          "why": "recorded"
+        },
+        "key": "b3:19e64fa01948010236a371af403b83eec72aaaabbb72c2bd3d653af2568d9b85",
+        "milliseconds": null,
+        "local": false,
+        "output": null
+      },
+      {
+        "task": "portal:build",
+        "state": "ran",
+        "reason": {
+          "why": "unrecorded"
+        },
+        "key": "b3:80ebbf697dc71ff184756c5ffa55fb84da161a9ca69c842a7230148611a2c20b",
+        "milliseconds": 50,
+        "local": false,
+        "output": null
+      },
+      {
+        "task": "portal:test",
+        "state": "ran",
+        "reason": {
+          "why": "unrecorded"
+        },
+        "key": "b3:2238653ec8e2c8f43bc3005d8d3ba9fdb427302dde1b958cd9adb4c6842357bc",
+        "milliseconds": 50,
+        "local": false,
+        "output": null
+      }
+    ],
+    "outcome": "succeeded",
+    "remote_problems": []
+  }
+}

@@ -1,0 +1,3 @@
+# `cargo urepo <group> <action>` runs the `urepo` of this checkout.
+[alias]
+urepo = "run --quiet --locked -p urepo-cli --"

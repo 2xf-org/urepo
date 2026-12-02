@@ -1,0 +1,80 @@
+# The modules of `urepo-ext` and the layer of each. Each module names only the modules in its
+# `may_use`, and `may_use` names only modules of lower layers that it actually uses, so every
+# dependency points down and stays exact. `crates/policies/tests/modules.rs` checks this file.
+
+root = []
+
+[[module]]
+name = "members"
+layer = 0
+responsibility = "Expanding workspace-member globs for manifest-driven extensions."
+may_use = []
+
+[[module]]
+name = "floating_tag"
+layer = 0
+responsibility = "Checking Dockerfiles for base images not pinned by digest."
+may_use = []
+
+[[module]]
+name = "asking"
+layer = 1
+responsibility = "Shared workspace I/O, walks, manifest parsing, process execution, and errors for extensions."
+may_use = ["members"]
+
+[[module]]
+name = "cargo"
+layer = 2
+responsibility = "The built-in `cargo` extension."
+may_use = ["asking"]
+
+[[module]]
+name = "uv"
+layer = 2
+responsibility = "The built-in `uv` extension."
+may_use = ["asking"]
+
+[[module]]
+name = "js"
+layer = 2
+responsibility = "The built-in `js` extension."
+may_use = ["asking"]
+
+[[module]]
+name = "docker"
+layer = 2
+responsibility = "The built-in `docker` extension and image checks."
+may_use = ["asking", "floating_tag"]
+
+[[module]]
+name = "compose"
+layer = 2
+responsibility = "The built-in `compose` extension and Docker Compose stack driver."
+may_use = ["asking"]
+
+[[module]]
+name = "github"
+layer = 2
+responsibility = "The built-in `github` extension for releases, PR comments, and GitHub condition checks."
+may_use = ["asking"]
+
+[[module]]
+name = "local"
+layer = 2
+responsibility = "Running a repository's local extensions from `.urepo/extensions/`."
+may_use = ["asking"]
+
+[[module]]
+name = "catalog"
+layer = 3
+responsibility = "Registry of built-in and local extensions available to a workspace."
+may_use = [
+    "asking",
+    "cargo",
+    "compose",
+    "docker",
+    "github",
+    "js",
+    "local",
+    "uv",
+]

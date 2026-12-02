@@ -1,0 +1,15 @@
+$ urepo config show
+# exit 0
+--- stdout
+workspace  tally
+folder     $ROOT
+urepo      202612.2.0
+extensions none
+store      keep 20GB
+
+project  path  origin
+app      app   explicit
+docs     docs  explicit
+lib      lib   explicit
+tally    .     explicit
+--- stderr

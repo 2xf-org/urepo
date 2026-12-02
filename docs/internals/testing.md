@@ -1,0 +1,58 @@
+# Testing and simulation
+
+Most tests drive real `urepo-core` and `urepo-ext` code inside `urepo_sys::sim::World` so virtual clocks, concurrent task completion order, process crashes, write faults, and lost HTTP replies replay deterministically from a single `u64` seed.
+
+## Verification commands
+
+Run checks in this order before merging or handing off:
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+cargo test --workspace --locked
+```
+
+Run a single crate during development:
+
+| Command | Covers |
+| --- | --- |
+| `cargo test -p urepo-sys` | Real OS seam, simulator, simulated S3 bucket, and `Real`/`World` file conformance |
+| `cargo test -p urepo-core` | Domain rules, key and view golden contracts, and multi-seed simulation invariants |
+| `cargo test -p urepo-ext` | Built-in and local extensions, recorded `cargo metadata`, GitHub replay fixtures, and `github_sim` |
+| `cargo test -p urepo-cli` | Real `urepo` binary exit codes, JSON views, terminal/UI views, examples, and doc sample validation |
+| `cargo test -p urepo-policies` | Crate layers, module DAGs, seam isolation, mechanism homes, API snapshots, and doc checks |
+
+## Test layers
+
+| Layer | Location | Verifies |
+| --- | --- | --- |
+| Unit tests | `#[cfg(test)]` in source files | Names, sizes, periods, windows, gates, ignore matching, canonical hashing, TUI keys |
+| Golden contracts | `crates/core/tests/suite/contracts`, `crates/cli/tests/suite/contracts` | Key stability, archive bytes, JSON view schemas, CLI help text (`UREPO_BLESS=1` to update) |
+| Simulation invariants | `sim::check` in `crates/core/tests/suite` and `crates/sys/tests/suite` | Store durability, scheduler ordering, key determinism, and release safety under injected kills and faults |
+| End-to-end CLI and UI | `crates/cli/tests/suite/command`, `crates/cli/src/acceptance.rs` | Real `urepo` binary exit codes, JSON output, full-screen terminal UI, and `urepo ui` HTTP server |
+| Policies and docs | `crates/policies/tests/`, `crates/cli/tests/suite/{docs,examples}.rs` | Architecture rules, API snapshots, valid TOML/JSON doc samples, CLI command coverage, runnable examples |
+
+## Deterministic simulation
+
+`urepo_sys::sim::check` runs `DEFAULT_SEEDS` seeds per invariant test (200 in debug builds, 1000 in release builds). Override the count with `UREPO_SEEDS`, or replay one failing seed with its full call trace using `UREPO_SEED`:
+
+```bash
+UREPO_SEED=42 cargo test -p urepo-core --test suite store::invariants -- --nocapture
+UREPO_SEEDS=10000 cargo test --release -p urepo-core --test suite key::invariants
+```
+
+Key simulation invariants guarded across seeds:
+
+- Store: readable records always have both blobs present; concurrent writers for one key leave one valid record; `store clean` never deletes a blob referenced by a readable record.
+- Scheduler: tasks run at most once per run, never before prerequisites finish, and `current` tasks always have satisfying records; an interrupted run finishes cleanly on restart.
+- Keys: identical declared inputs yield identical keys across platform classes, and changing any key input field changes the key.
+- Releases: independent projects release without moving siblings; unverified commits, unapproved PRs, and contract disagreements stay held; killed release runs resume from remaining unapplied instances.
+
+## Updating committed snapshots
+
+When intentionally changing a public library interface or golden view contract, regenerate snapshots and inspect `git diff`:
+
+```bash
+UREPO_BLESS=1 cargo test -p urepo-policies --test api --locked
+```

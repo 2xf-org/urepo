@@ -1,0 +1,88 @@
+mod urepo_core::graph
+struct urepo_core::graph::ConfigShowView #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::graph::ConfigShowView.v: u32
+field urepo_core::graph::ConfigShowView.workspace: Workspace
+field urepo_core::graph::ConfigShowView.extensions: Vec<ExtensionFile>
+field urepo_core::graph::ConfigShowView.releases: Vec<ReleaseFile>
+field urepo_core::graph::ConfigShowView.projects: Vec<Project>
+impl Exits for urepo_core::graph::ConfigShowView
+struct urepo_core::graph::Graph (private fields) #[derive(Clone, Debug, PartialEq, Eq)]
+async fn urepo_core::graph::Graph::load(sys: &dyn Sys, configuration: &Configuration, registry: &Registry) -> Result<Self, Error>
+fn urepo_core::graph::Graph::config_show(&self, configuration: &Configuration) -> ConfigShowView
+fn urepo_core::graph::Graph::project_list(&self) -> ProjectListView
+fn urepo_core::graph::Graph::project_show(&self, target: &str) -> Result<ProjectShowView, Error>
+fn urepo_core::graph::Graph::task_graph(&self, target: Option<&str>, current: &Path) -> Result<TaskGraphView, Error>
+fn urepo_core::graph::Graph::image_task_name(image: &ImageName) -> TaskName
+fn urepo_core::graph::Graph::image_task(&self, image: &ImageName) -> Option<TaskAddress>
+fn urepo_core::graph::Graph::workspace(&self) -> &Workspace
+fn urepo_core::graph::Graph::projects(&self) -> impl Iterator<Item = &Project>
+fn urepo_core::graph::Graph::project(&self, name: &ProjectName) -> Option<&Project>
+fn urepo_core::graph::Graph::project_at(&self, path: &Path) -> Option<&Project>
+fn urepo_core::graph::Graph::project_of(&self, folder: &Path) -> Result<&Project, Error>
+fn urepo_core::graph::Graph::nested(&self, name: &ProjectName) -> Vec<&Project>
+fn urepo_core::graph::Graph::extensions_of(&self, name: &ProjectName) -> &[ExtensionName]
+fn urepo_core::graph::Graph::dependencies(&self, name: &ProjectName) -> BTreeSet<&ProjectName>
+fn urepo_core::graph::Graph::dependents(&self, name: &ProjectName) -> BTreeSet<&ProjectName>
+fn urepo_core::graph::Graph::order(&self) -> &[ProjectName]
+fn urepo_core::graph::Graph::task(&self, address: &TaskAddress) -> Option<&Task>
+fn urepo_core::graph::Graph::checks_without_peer(&self) -> Vec<GraphError>
+fn urepo_core::graph::Graph::task_addresses(&self) -> impl Iterator<Item = &TaskAddress>
+fn urepo_core::graph::Graph::predecessors(&self, address: &TaskAddress) -> Option<&BTreeSet<TaskAddress>>
+fn urepo_core::graph::Graph::task_dependents(&self, address: &TaskAddress) -> Option<&BTreeSet<TaskAddress>>
+fn urepo_core::graph::Graph::task_order<'task>(&self, tasks: impl IntoIterator<Item = &'task TaskAddress>) -> Vec<TaskAddress>
+fn urepo_core::graph::Graph::resolve(&self, project: &ProjectName, reference: &TaskReference) -> Result<Vec<TaskAddress>, Error>
+fn urepo_core::graph::Graph::select_projects(&self, target: Option<&str>, current: &Path) -> Result<Vec<&Project>, Error>
+fn urepo_core::graph::Graph::select_tasks(&self, task: &str, target: Option<&str>, current: &Path) -> Result<Vec<TaskAddress>, Error>
+fn urepo_core::graph::Graph::task_address(&self, text: &str) -> Result<TaskAddress, Error>
+fn urepo_core::graph::Graph::release_address(&self, text: &str) -> Result<ReleaseAddress, Error>
+enum urepo_core::graph::GraphError #[derive(Clone, Debug, PartialEq, Eq, Error)]
+variant urepo_core::graph::GraphError::Read { path: PathBuf, source: urepo_sys::Error }
+variant urepo_core::graph::GraphError::Write { path: PathBuf, source: urepo_sys::Error }
+variant urepo_core::graph::GraphError::FolderName { folder: String, source: NameError }
+variant urepo_core::graph::GraphError::DuplicateProject { name: ProjectName, first: String, second: String }
+variant urepo_core::graph::GraphError::UnknownProject { project: ProjectName, key: &'static str, name: ProjectName }
+variant urepo_core::graph::GraphError::UnknownEdge { extension: ExtensionName, project: ProjectName, folder: String }
+variant urepo_core::graph::GraphError::StrayProjectFile { path: PathBuf }
+variant urepo_core::graph::GraphError::ProjectCycle { cycle: Vec<ProjectName> }
+variant urepo_core::graph::GraphError::TaskCycle { cycle: Vec<TaskAddress> }
+variant urepo_core::graph::GraphError::UnknownTask { referrer: String, key: String, reference: TaskReference }
+variant urepo_core::graph::GraphError::DuplicateImage { image: ImageName, first: ProjectName, second: ProjectName }
+variant urepo_core::graph::GraphError::UnknownImage { task: TaskAddress, image: ImageName }
+variant urepo_core::graph::GraphError::NoImageTask { image: ImageName, builder: TaskAddress }
+variant urepo_core::graph::GraphError::Target { source: NameError }
+variant urepo_core::graph::GraphError::NoProject { target: String }
+variant urepo_core::graph::GraphError::NoTask { task: TaskName, target: String }
+variant urepo_core::graph::GraphError::UnknownAddress { address: TaskAddress }
+variant urepo_core::graph::GraphError::NoOwner { folder: PathBuf }
+variant urepo_core::graph::GraphError::OutsideWorkspace { folder: PathBuf, workspace: PathBuf }
+variant urepo_core::graph::GraphError::NoRelease { address: ReleaseAddress }
+variant urepo_core::graph::GraphError::CheckWithoutPeer { contract: ContractName, task: TaskAddress }
+impl Fault for urepo_core::graph::GraphError
+impl From<IgnoreFileError> for urepo_core::graph::GraphError
+struct urepo_core::graph::ProjectListEntry #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::graph::ProjectListEntry.name: ProjectName
+field urepo_core::graph::ProjectListEntry.origin: Origin
+field urepo_core::graph::ProjectListEntry.extensions: Vec<ExtensionName>
+field urepo_core::graph::ProjectListEntry.path: String
+struct urepo_core::graph::ProjectListView #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::graph::ProjectListView.v: u32
+field urepo_core::graph::ProjectListView.projects: Vec<ProjectListEntry>
+impl Exits for urepo_core::graph::ProjectListView
+struct urepo_core::graph::ProjectShowView #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::graph::ProjectShowView.v: u32
+field urepo_core::graph::ProjectShowView.path: String
+field urepo_core::graph::ProjectShowView.extensions: Vec<ExtensionName>
+field urepo_core::graph::ProjectShowView.project: Project
+field urepo_core::graph::ProjectShowView.dependencies: Vec<ProjectName>
+field urepo_core::graph::ProjectShowView.dependents: Vec<ProjectName>
+field urepo_core::graph::ProjectShowView.tools: BTreeMap<ToolName, Version>
+impl Exits for urepo_core::graph::ProjectShowView
+struct urepo_core::graph::TaskGraphView #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::graph::TaskGraphView.v: u32
+field urepo_core::graph::TaskGraphView.nodes: Vec<TaskGraphNode>
+field urepo_core::graph::TaskGraphView.edges: Vec<TaskGraphEdge>
+impl Exits for urepo_core::graph::TaskGraphView
+struct urepo_core::graph::TaskListEntry #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::graph::TaskListEntry.task: TaskAddress
+field urepo_core::graph::TaskListEntry.description: Option<String>
+field urepo_core::graph::TaskListEntry.supplier: Supplier

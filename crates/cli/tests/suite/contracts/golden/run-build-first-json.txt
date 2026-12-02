@@ -1,0 +1,49 @@
+$ urepo --json run build
+# exit 0
+--- stdout
+{
+  "v": 1,
+  "dry_run": false,
+  "partial": false,
+  "tasks": [
+    {
+      "task": "lib:build",
+      "state": "ran",
+      "reason": {
+        "why": "unrecorded"
+      },
+      "key": "<key>",
+      "milliseconds": <duration>,
+      "local": false,
+      "output": null
+    },
+    {
+      "task": "app:build",
+      "state": "ran",
+      "reason": {
+        "why": "unrecorded"
+      },
+      "key": "<key>",
+      "milliseconds": <duration>,
+      "local": false,
+      "output": null
+    },
+    {
+      "task": "docs:build",
+      "state": "ran",
+      "reason": {
+        "why": "unrecorded"
+      },
+      "key": "<key>",
+      "milliseconds": <duration>,
+      "local": false,
+      "output": null
+    }
+  ],
+  "outcome": "succeeded",
+  "remote_problems": []
+}
+--- stderr
+app:build  ran  <duration>
+docs:build  ran  <duration>
+lib:build  ran  <duration>

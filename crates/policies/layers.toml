@@ -1,0 +1,35 @@
+# Which workspace crates may depend on which. A crate belongs to the first group with a path
+# that contains its manifest, and may depend only on crates of the groups in `may_use`, in every
+# dependency kind: normal, build and dev. A group uses its own crates only when it lists itself.
+# A crate outside every group fails the check, so a new crate needs a group here first.
+
+# Layer 0: the only code that touches the clock, files, processes, the network or randomness.
+# It lists itself for one edge: its own tests turn on its `sim` feature through a dev-dependency
+# on the crate itself.
+[[group]]
+name = "sys"
+paths = ["crates/sys"]
+may_use = ["sys"]
+
+# Layer 1: every rule of the specification, written against the seam.
+[[group]]
+name = "core"
+paths = ["crates/core"]
+may_use = ["sys"]
+
+# Layer 2: the extensions compiled into the command.
+[[group]]
+name = "ext"
+paths = ["crates/ext"]
+may_use = ["sys", "core"]
+
+# The `urepo` command, built on the three crates above.
+[[group]]
+name = "cli"
+paths = ["crates/cli"]
+may_use = ["sys", "core", "ext"]
+
+[[group]]
+name = "policies"
+paths = ["crates/policies"]
+may_use = []

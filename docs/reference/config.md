@@ -1,0 +1,214 @@
+# Configuration and variables
+
+urepo reads five TOML file kinds. Unknown keys are errors naming the file, line, and nearest valid key, and every problem across every file reports together. Paths are relative to the file that states them, except in `.urepo/urepo.toml` where paths are relative to the workspace root.
+
+| File | Path | Written by |
+| --- | --- | --- |
+| Root file | `.urepo/urepo.toml` | You |
+| Project file | `<folder>/urepo.toml` | You |
+| Lock file | `.urepo/urepo.lock` | `urepo` |
+| Release file | `.urepo/releases/<environment>/<project>.toml` | `urepo ci request` |
+| Extension file | `.urepo/extensions/<name>.toml` | You |
+
+## Value formats
+
+| Kind | Rules | Examples |
+| --- | --- | --- |
+| Name | ASCII letters, digits, `-`, `_`, `.`, starting with a letter or digit, max 64 chars per segment (`/` joins project segments) | `hub/api`, `test`, `prod` |
+| Variable name | ASCII letter or `_`, followed by letters, digits, or `_` | `HUB_ENVIRONMENT` |
+| Exact version | Starts with a digit; letters, digits, `.`, `-`, `+` (no ranges or wildcards) | `3.11.14`, `0.1.0` |
+| Size | Whole number and unit (`B`..`TB` decimal or `KiB`..`TiB` binary, no space) | `"40GB"`, `"512MiB"` |
+| Period | Whole numbers with `w`, `d`, `h`, `m`, `s`, largest first, each once | `"2d"`, `"1h30m"` |
+| Time of day | `HH:MM` on a 24-hour clock | `"01:00"` |
+| Commit | 4 to 64 lowercase hexadecimal digits | `7c1e0d4a9b1f` |
+
+## Root file
+
+```toml
+# .urepo/urepo.toml
+[workspace]
+name       = "cloud"
+urepo      = "202612.2.0"
+extensions = ["cargo", "uv", "js", "docker", "compose", "github"]
+roots      = ["apps/service", "apps/misc", "packages"]
+
+[tools]
+node   = "24.18.0"
+python = "3.11.14"
+uv     = "0.10.9"
+
+[store]
+remote = "s3://nv-urepo"
+keep   = "40GB"
+
+[environment.dev]
+source = "main"
+auto   = true
+
+[environment.qa]
+after = "dev"
+
+[environment.prod]
+after     = "qa"
+approvals = 1
+approvers = ["felipe"]
+
+[contract.hub-portal]
+paths = ["packages/core/src/platform/hub/**",
+         "packages/core/src/platform/portal/**"]
+binds = ["hub", "portal"]
+check = "hub/api:compatibility"
+```
+
+| Table | Key | Type | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `[workspace]` | `name` | string | required | Workspace name (used in stack and network names) |
+| | `urepo` | string | required | Exact version of `urepo` |
+| | `extensions` | list | `[]` | Enabled built-in or local extensions |
+| | `roots` | list | `[]` | Folder prefixes stripped from project names |
+| `[tools]` | tool name | string | none | Exact tool version (`python`, `node`, `uv`, `pnpm`, `bun`; `rust` is refused) |
+| `[env]` | variable name | string | none | Variable passed to every task and hashed by value |
+| `[store]` | `remote` | string | none | `s3://bucket` or `s3://bucket/prefix` |
+| | `images` | string | none | Container registry for `[image.N]` pushes |
+| | `keep` | string | `"20GB"` | Local store size cap |
+| `[environment.N]` | `source` | string | none | Source branch of the first environment (exactly one environment sets it) |
+| | `after` | string | none | Preceding environment in the chain |
+| | `auto` | bool | `false` | Release passing commits automatically without a release file |
+| | `soak` | string | none | Minimum soak period in the preceding environment |
+| | `approvals` | int | `0` | Required approving reviews (needs `approvers`) |
+| | `approvers` | list | `[]` | GitHub usernames or `org/team` entries |
+| | `window` | table | none | `{ days, from, to, zone }` (`days` from `mon`..`sun`, `zone` IANA TZ) |
+| `[contract.N]` | `paths` | list | required | Workspace-root globs defining the contract |
+| | `binds` | list | required | At least two bound projects |
+| | `check` | string | none | Task address declaring compatible contract changes |
+
+The root file may also contain any project-file table (`[project]`, `[task.N]`, `[image.N]`, `[stack]`, `[release.N]`), making the workspace root a project.
+
+## Project file
+
+```toml
+# apps/service/hub/api/urepo.toml
+[project]
+name     = "hub/api"
+depends  = ["core"]
+requires = ["hub/db"]
+
+[tools]
+python = "3.13.2"
+
+[env]
+HUB_ENVIRONMENT = "test"
+
+[task.test]
+run    = "node tools/testing/python.mjs hub-api"
+after  = ["core:pyext"]
+inputs = [".", "^", "!docs/**"]
+images = ["hub-backend-test"]
+pass   = ["CI"]
+runner = "linux-8cpu"
+
+[task.seed]
+run     = "python tools/seed.py"
+cache   = false
+confirm = "Deletes and refills the local database"
+
+[stack]
+compose = "compose.yaml"
+ports   = ["api", "db"]
+
+[release.prod]
+apply     = "tools/release/deploy {project} {commit}"
+before    = []
+finally   = []
+approvals = 1
+```
+
+Remove an inferred task with `[task] lint = false`.
+
+| Table | Key | Type | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `[project]` | `name` | string | from path | Project name |
+| | `depends` | list | `[]` | Extra project dependencies |
+| | `requires` | list | `[]` | Projects whose stacks start with this project |
+| `[tools]` | tool name | string | none | Overrides the workspace tool pin |
+| `[env]` | variable name | string | none | Overrides workspace `[env]` for this project |
+| `[task.N]` | `run` | string or list | required | Commands executed by `sh -c` in the project folder |
+| | `description` | string | none | Summary for `urepo task list` |
+| | `after` | list | `[]` | Prerequisite task references (`build`, `lib:build`, `^build`) |
+| | `inputs` | list | `[".", "^"]` | Input patterns (`.`, `^`, glob, `!glob`) |
+| | `outputs` | list | `[]` | Output globs inside the project folder |
+| | `pass` | list | `[]` | Caller variables copied and hashed by value |
+| | `secrets` | list | `[]` | Caller variables copied, masked, and hashed by name (stays local) |
+| | `images` | list | `[]` | Image names folded into this task's key |
+| | `cache` | bool | `true` | `false` always runs and never records |
+| | `local` | bool | `false` | `true` keeps records local only |
+| | `confirm` | string | none | Confirmation prompt before running |
+| | `platform` | string | `"host"` | `"host"` or `"any"` |
+| | `runner` | string | none | CI runner label |
+| | `cpus` | int | `1` | Processors granted to the task |
+| | `exclusive` | bool | `false` | Runs alone without concurrent tasks |
+| `[image.N]` | `dockerfile`, `target`, `context` | | `"Dockerfile"`, none, `[".", "^"]` | Dockerfile path, optional stage, build context patterns |
+| `[stack]` | `compose`, `profiles`, `ports` | | `"compose.yaml"`, `[]`, `[]` | Compose file, profiles, published port names |
+| `[release.N]` | `use`, `apply`, `current`, `plan` | string | none | Extension name or inline commands (`apply` required without `use`) |
+| | `before`, `finally` | list | `[]` | Tasks bracketing the rollout |
+| | `instances`, `rollout` | | unnamed, one wave | Instance names (or JSON file path) and rollout waves (`*` for rest) |
+| | `after`, `soak`, `window`, `approvals`, `approvers` | | from environment | Project-specific gate overrides |
+
+## Lock file
+
+```toml
+# .urepo/urepo.lock
+v = 1
+
+[urepo]
+version = "0.1.0"
+
+[urepo.checksums]
+linux-x86_64 = "sha256:0f5ad2c9e8b14a7d3c6f90e1b2a845d7c3e6f1a09b8d24c7e5f3a1b6d9c08e47"
+
+[tools.node."24.18.0".linux-x86_64]
+url  = "https://nodejs.org/dist/v24.18.0/node-v24.18.0-linux-x64.tar.gz"
+hash = "b3:7d19c04e55ab31f8e26c0d94a7b3f15e8c20d6a49b7e13f5c8a2d0e64b91f37a"
+```
+
+Platforms are `linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-aarch64`, `windows-x86_64`, and `windows-aarch64`. Tool archive hashes require `b3:`; `[urepo.checksums]` uses `sha256:`.
+
+## Release file
+
+```toml
+# .urepo/releases/prod/hub.toml
+commit       = "7c1e0d4a9b1f"
+requested_by = "felipe"
+override     = []
+reason       = ""
+```
+
+`override` accepts `after`, `window`, or `contract` and requires a non-empty `reason`; `checks` and `approvals` cannot be waived.
+
+## Extension file
+
+```toml
+# .urepo/extensions/platform.toml
+[extension]
+name   = "platform"
+schema = 1
+
+[commands]
+current = "tools/release/current.sh"
+plan    = "tools/release/plan.sh"
+apply   = "tools/release/apply.sh"
+```
+
+`[extension] name` must match the file stem and cannot be a built-in name or `explicit`. `[detect] file` matches a filename without slashes; `[task.N]` attaches default tasks to detected projects; `[commands]` maps question names to shell commands.
+
+## Environment variables
+
+| Variable | Role |
+| --- | --- |
+| `UREPO_CPUS`, `UREPO_PORT_<PROJECT>_<PORT>`, `UREPO_PEER_COMMIT` | Set by `urepo` for tasks (granted CPUs, leased stack ports, live peer commit for contract checks) |
+| `UREPO_STORE_WRITE` | Remote store write prefix in CI (`trusted` or `pr/<number>`); omitted on laptops |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_ENDPOINT_URL` | S3-compatible remote store credentials, region (`us-east-1` default), and custom endpoint |
+| `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` | GitHub REST API authentication, `owner/name` (falls back to `origin`), and endpoint |
+| `GITHUB_ACTIONS`, `GITHUB_EVENT_PATH`, `GITHUB_OUTPUT`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` | GitHub Actions runner detection, dispatch payload, matrix outputs, and CI summary namespace |
+| `UREPO_RELEASE_WORKFLOW`, `UREPO_APP`, `UREPO_RELEASES` | Overrides for release workflow name (`release.yml`), GitHub App slug (`urepo`), and `./urepo` release download URL |
+| `UREPO_SEEDS`, `UREPO_SEED`, `UREPO_BLESS` | Test controls for simulation seed count, single-seed trace replay, and snapshot/golden blessing |

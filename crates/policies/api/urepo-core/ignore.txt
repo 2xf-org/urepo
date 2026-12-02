@@ -1,0 +1,17 @@
+mod urepo_core::ignore
+enum urepo_core::ignore::EntryKind #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+variant urepo_core::ignore::EntryKind::File
+variant urepo_core::ignore::EntryKind::Folder
+struct urepo_core::ignore::IgnoreFileError #[derive(Debug, Error)]
+field urepo_core::ignore::IgnoreFileError.path: PathBuf
+field urepo_core::ignore::IgnoreFileError.source: urepo_sys::Error
+struct urepo_core::ignore::IgnoreRules (private fields) #[derive(Clone, Debug, Default)]
+const urepo_core::ignore::IgnoreRules::EXCLUDE_FILE: &str = ".git/info/exclude"
+fn urepo_core::ignore::IgnoreRules::root(sys: &dyn Sys, root: &Path) -> Result<Self, IgnoreFileError>
+fn urepo_core::ignore::IgnoreRules::above(sys: &dyn Sys, root: &Path, folder: &str) -> Result<Self, IgnoreFileError>
+fn urepo_core::ignore::IgnoreRules::push_exclude(&mut self, sys: &dyn Sys, root: &Path) -> Result<Option<String>, IgnoreFileError>
+fn urepo_core::ignore::IgnoreRules::push_folder(&mut self, sys: &dyn Sys, root: &Path, folder: &str) -> Result<Option<String>, IgnoreFileError>
+const fn urepo_core::ignore::IgnoreRules::mark(&self) -> usize
+fn urepo_core::ignore::IgnoreRules::truncate(&mut self, mark: usize)
+fn urepo_core::ignore::IgnoreRules::ignores(&self, path: &str, kind: EntryKind) -> bool
+fn urepo_core::ignore::IgnoreRules::ignores_entry(&self, path: &str, kind: EntryKind) -> bool

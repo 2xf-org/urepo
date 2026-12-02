@@ -1,0 +1,206 @@
+//! The one fake of `Extension`: canned answers to the questions it is
+//! given, `None` to the rest, and a count of the questions it was asked.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use urepo_core::config::TaskTable;
+use urepo_core::extension::{
+    DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, InputsAnswer, InputsRequest,
+    InstancesAnswer, InstancesRequest, MessageVersion, Reply, TasksAnswer, TasksRequest,
+};
+use urepo_core::model::{ExtensionName, InstanceName, TaskName};
+use urepo_sys::Sys;
+
+/// The answer to `inputs`, for the one project the request must name.
+#[derive(Clone)]
+struct Inputs {
+    project: String,
+    files: Vec<String>,
+    values: BTreeMap<String, String>,
+}
+
+/// An extension with canned answers. A question with no answer replies
+/// `None`, as the trait's default does.
+#[derive(Clone)]
+pub(crate) struct FakeExtension {
+    name: ExtensionName,
+    schema: u32,
+    projects: Option<Vec<DiscoveredProject>>,
+    tasks: Option<BTreeMap<TaskName, TaskTable>>,
+    inputs: Option<Inputs>,
+    instances: Option<Vec<InstanceName>>,
+    asked: Arc<AtomicUsize>,
+}
+
+impl FakeExtension {
+    /// An extension named `name`, of key schema 1, that answers nothing.
+    pub(crate) fn new(name: &str) -> Self {
+        Self {
+            name: name.parse().expect("the fixture names a valid extension"),
+            schema: 1,
+            projects: None,
+            tasks: None,
+            inputs: None,
+            instances: None,
+            asked: Arc::default(),
+        }
+    }
+
+    /// The version of its key schema.
+    pub(crate) fn schema(mut self, schema: u32) -> Self {
+        self.schema = schema;
+        self
+    }
+
+    /// Answers `discover` with a project in each of `folders`, depending on
+    /// nothing.
+    pub(crate) fn discovers(mut self, folders: &[&str]) -> Self {
+        let projects = folders
+            .iter()
+            .map(|path| DiscoveredProject {
+                path: (*path).to_owned(),
+                depends: Vec::new(),
+                after: Vec::new(),
+            })
+            .collect();
+        self.projects = Some(projects);
+        self
+    }
+
+    /// Answers `discover` with no project.
+    pub(crate) fn discovers_nothing(mut self) -> Self {
+        self.projects = Some(Vec::new());
+        self
+    }
+
+    /// Answers `tasks` with the task `name`, which runs `run`, for every
+    /// project.
+    pub(crate) fn supplies(mut self, name: &str, run: &str) -> Self {
+        let table = TaskTable {
+            run: vec![run.to_owned()],
+            ..TaskTable::default()
+        };
+        let name = name.parse().expect("the fixture names a valid task");
+        self.tasks
+            .get_or_insert_with(BTreeMap::new)
+            .insert(name, table);
+        self
+    }
+
+    /// Answers `inputs` with `files` and `values`, and asserts that the
+    /// request names `project`, the folder the project was found in.
+    pub(crate) fn adds_inputs(
+        mut self,
+        project: &str,
+        files: &[&str],
+        values: &[(&str, &str)],
+    ) -> Self {
+        self.inputs = Some(Inputs {
+            project: project.to_owned(),
+            files: files.iter().map(|file| (*file).to_owned()).collect(),
+            values: values
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect(),
+        });
+        self
+    }
+
+    /// Answers `instances` with `instances`.
+    pub(crate) fn instances(mut self, instances: &[&str]) -> Self {
+        let names = instances
+            .iter()
+            .map(|name| name.parse().expect("the fixture names a valid instance"))
+            .collect();
+        self.instances = Some(names);
+        self
+    }
+
+    /// Counts every question it is asked in `asked`, which outlives it.
+    pub(crate) fn counted(mut self, asked: &Arc<AtomicUsize>) -> Self {
+        self.asked = Arc::clone(asked);
+        self
+    }
+
+    /// The extension, boxed as a registry takes it.
+    pub(crate) fn boxed(self) -> Box<dyn Extension> {
+        Box::new(self)
+    }
+
+    fn ask(&self) {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+impl Extension for FakeExtension {
+    fn name(&self) -> &ExtensionName {
+        &self.name
+    }
+
+    fn schema(&self) -> u32 {
+        self.schema
+    }
+
+    fn discover<'call>(
+        &'call self,
+        _: &'call dyn Sys,
+        _: &'call DiscoverRequest,
+    ) -> Reply<'call, DiscoverAnswer> {
+        self.ask();
+        let answer = self.projects.clone().map(|projects| DiscoverAnswer {
+            v: MessageVersion,
+            read: Vec::new(),
+            projects,
+        });
+        Box::pin(async move { Ok(answer) })
+    }
+
+    fn tasks<'call>(
+        &'call self,
+        _: &'call dyn Sys,
+        _: &'call TasksRequest,
+    ) -> Reply<'call, TasksAnswer> {
+        self.ask();
+        let answer = self.tasks.clone().map(|tasks| TasksAnswer {
+            v: MessageVersion,
+            tasks,
+        });
+        Box::pin(async move { Ok(answer) })
+    }
+
+    fn inputs<'call>(
+        &'call self,
+        _: &'call dyn Sys,
+        request: &'call InputsRequest,
+    ) -> Reply<'call, InputsAnswer> {
+        self.ask();
+        let answer = self.inputs.clone().map(|inputs| {
+            assert_eq!(
+                request.project, inputs.project,
+                "the request names the folder the project was found in"
+            );
+            InputsAnswer {
+                v: MessageVersion,
+                files: inputs.files,
+                values: inputs.values,
+                present: Vec::new(),
+            }
+        });
+        Box::pin(async move { Ok(answer) })
+    }
+
+    fn instances<'call>(
+        &'call self,
+        _: &'call dyn Sys,
+        _: &'call InstancesRequest,
+    ) -> Reply<'call, InstancesAnswer> {
+        self.ask();
+        let answer = self.instances.clone().map(|instances| InstancesAnswer {
+            v: MessageVersion,
+            instances,
+        });
+        Box::pin(async move { Ok(answer) })
+    }
+}
