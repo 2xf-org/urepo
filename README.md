@@ -1,6 +1,6 @@
 # urepo
 
-One CLI for multi-language monorepos: cached tasks, locked tools, isolated stacks, and gated GitHub releases.
+A tool for managing large monorepos.
 
 [Tutorial](docs/tutorial.md) · [Documentation](docs/README.md) · [Examples](#examples)
 
@@ -29,7 +29,7 @@ urepo up api             # start a project's Compose stack on isolated worktree 
 urepo                    # open the three-pane terminal view (or `urepo ui` in a browser)
 ```
 
-Prebuilt binaries for macOS, Linux, and Windows are attached to each [release](https://github.com/2xf-org/urepo/releases) (or install via `cargo binstall urepo-cli`), and `urepo config init` writes a `./urepo` wrapper script that downloads and verifies the exact version pinned in `.urepo/urepo.toml`. See [limits and requirements](docs/reference/limits.md) for platform support and external integrations not yet verified against live services.
+The [tutorial](docs/tutorial.md) goes through each step, and [the requirements](docs/reference/limits.md#requirements) list what urepo needs to run.
 
 ### What `urepo` handles
 
