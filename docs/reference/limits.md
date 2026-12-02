@@ -32,7 +32,7 @@ The `./urepo` wrapper script is POSIX `sh`; Windows users install `urepo` direct
 | Forges and rollbacks | Releases target GitHub directly and do not automatically undo database migrations |
 | Inferred tasks | `js` maps `:` to `-` in script names and keeps `build` tasks uncached when `package.json` declares no output directory; `docker` does not read `.dockerignore` |
 
-## What version 0.1 has not verified against live systems
+## What urepo has not verified against live systems
 
 Most tests run inside the deterministic simulator (`urepo_sys::sim::World`), which cannot catch discrepancies against live external services:
 

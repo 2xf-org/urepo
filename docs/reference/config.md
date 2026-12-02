@@ -161,7 +161,7 @@ Remove an inferred task with `[task] lint = false`.
 v = 1
 
 [urepo]
-version = "0.1.0"
+version = "202612.2.0"
 
 [urepo.checksums]
 linux-x86_64 = "sha256:0f5ad2c9e8b14a7d3c6f90e1b2a845d7c3e6f1a09b8d24c7e5f3a1b6d9c08e47"
