@@ -76,13 +76,13 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             context.report(&view)
         }
         Action::Run { command } => {
-            let project = graph.project_of(context.folder())?;
+            let project = graph.tools_owner(context.folder())?;
             let toolbox = context.session().toolbox()?;
             let (program, arguments) = command
                 .split_first()
                 .expect("clap requires at least the program");
             let ended = toolbox
-                .run(sys, project, context.folder(), program, arguments)
+                .run(sys, &project, context.folder(), program, arguments)
                 .await?;
             Ok(Report {
                 body: String::new(),
@@ -91,10 +91,10 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             })
         }
         Action::Shell { shell } => {
-            let project = graph.project_of(context.folder())?;
+            let project = graph.tools_owner(context.folder())?;
             let toolbox = context.session().toolbox()?;
             let shell = shell.map_or_else(|| Shell::default_for(sys.platform()), Shell::from);
-            let view = tool::shell(sys, toolbox, project, shell)?;
+            let view = tool::shell(sys, toolbox, &project, shell)?;
             context.report(&view)
         }
     }

@@ -4,7 +4,7 @@ $ urepo --json config check
 {
   "v": 1,
   "problems": 0,
-  "unchecked": 3,
+  "unchecked": 0,
   "strictness": "lenient",
   "files": [
     {
@@ -38,46 +38,6 @@ $ urepo --json config check
       "notes": [
         ".urepo/urepo.lock does not pin urepo <version>; nothing reads the pin, since the workspace root has no `urepo` script"
       ]
-    },
-    {
-      "name": "deployment_credentials",
-      "title": "deployment credentials exist only in continuous integration",
-      "status": "not_checked",
-      "problems": [],
-      "not_checked": [
-        "that the deployment environments of releases limit who may deploy: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN"
-      ],
-      "notes": []
-    },
-    {
-      "name": "agent_identity",
-      "title": "coding agents have their own GitHub identity",
-      "status": "passed",
-      "problems": [],
-      "not_checked": [],
-      "notes": [
-        "no environment or release table lists approvers"
-      ]
-    },
-    {
-      "name": "protected_main",
-      "title": "the main branch and release files are protected",
-      "status": "not_checked",
-      "problems": [],
-      "not_checked": [
-        "that a ruleset requires a pull request and review by the owners of the release files, with no account exempt: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN"
-      ],
-      "notes": []
-    },
-    {
-      "name": "urepo_app",
-      "title": "the urepo app is installed with permission to open pull requests, write comments, and write deployment records",
-      "status": "not_checked",
-      "problems": [],
-      "not_checked": [
-        "that the app `urepo` is installed on the repository with its permissions: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN"
-      ],
-      "notes": []
     }
   ]
 }

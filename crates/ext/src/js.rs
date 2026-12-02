@@ -79,10 +79,11 @@ const DOT_OUTPUT_DIRS: [&str; 4] = [".next", ".nuxt", ".output", ".svelte-kit"];
 /// Each workspace root or standalone project with dependencies or a lockfile
 /// gets a local-only `install` task that runs before script tasks and checks
 /// `node_modules` on disk. Build and verification scripts wait on `^build`,
-/// and `build` scripts infer `outputs` from `package.json` artifact fields
-/// (`main`, `module`, `types`, `typings`, `exports`, `files`, `bin`); a build
-/// script with no inferable outputs defaults to `cache = false` until
-/// `outputs` are declared in `urepo.toml`.
+/// and `build`, `compile` and `bundle` scripts infer `outputs` from
+/// `package.json` artifact fields (`main`, `module`, `types`, `typings`,
+/// `exports`, `files`, `bin`); a `build-*` script, or a build script with no
+/// inferable outputs, defaults to `cache = false` until a project file extends
+/// it with `outputs`.
 pub struct Js {
     name: ExtensionName,
     root: PathBuf,
@@ -811,13 +812,14 @@ fn build_tasks(
         }
 
         let (outputs, cache, local, confirm) = match kind {
-            ScriptKind::Build => {
-                if inferred_outputs.is_empty() {
-                    (Vec::new(), Some(false), None, None)
-                } else {
-                    (inferred_outputs.clone(), Some(true), None, None)
-                }
+            // package.json's artifact fields describe the package's own build, so a
+            // `build-*` script, which builds something else (a Storybook, say), infers none.
+            ScriptKind::Build
+                if inferred_outputs.is_empty() || name.as_str().starts_with("build-") =>
+            {
+                (Vec::new(), Some(false), None, None)
             }
+            ScriptKind::Build => (inferred_outputs.clone(), Some(true), None, None),
             ScriptKind::Check => (Vec::new(), Some(true), None, None),
             ScriptKind::Deploy => (
                 Vec::new(),

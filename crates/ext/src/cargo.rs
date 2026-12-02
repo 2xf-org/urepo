@@ -13,7 +13,7 @@ use urepo_core::extension::{
     InputsRequest, MessageVersion, Question, Reply, TasksAnswer, TasksRequest,
 };
 use urepo_core::model::{ExtensionName, Hash, TaskName, relative_path};
-use urepo_sys::{Command, Error as SysError, Input, Output, Sys};
+use urepo_sys::{Command, Error as SysError, Input, Output, Sys, Variables};
 
 use crate::asking::{self, Asking, FileScope};
 
@@ -467,7 +467,7 @@ async fn metadata(asking: &Asking<'_>, manifest_folder: &str) -> Result<Metadata
             .map(str::to_owned)
             .to_vec(),
         folder,
-        variables: asking::recorded(asking.sys).into(),
+        variables: metadata_variables(asking.sys).into(),
         input: Input::Closed,
         output: Output::Captured,
     };
@@ -592,6 +592,18 @@ fn crates<'metadata>(
     Ok(crates)
 }
 
+/// The variables of `cargo metadata`: the recorded ones, with the `PATH` a
+/// task gets after its tools, rustup's `bin` folder then the system's, so
+/// discovery finds the `cargo` that tasks run and not a shim earlier on the
+/// caller's `PATH`.
+fn metadata_variables(sys: &dyn Sys) -> Variables {
+    let operating_system = sys.platform().operating_system;
+    asking::recorded(sys).with(
+        "PATH",
+        operating_system.join_paths(&urepo_core::run::system_path(sys, operating_system)),
+    )
+}
+
 /// A member of a Cargo workspace, where it is and what it declares.
 struct Member<'metadata> {
     /// The folder relative to the urepo workspace root (`""` for the root).
@@ -612,17 +624,17 @@ fn tasks(name: &str) -> BTreeMap<TaskName, TaskTable> {
     BTreeMap::from([
         task(
             "build",
-            format!("cargo build -p {name}"),
+            format!("cargo build -p {name} --locked"),
             "Compile the crate",
         ),
         task(
             "test",
-            format!("cargo test -p {name}"),
+            format!("cargo test -p {name} --locked"),
             "Run the crate's tests",
         ),
         task(
             "lint",
-            format!("cargo clippy -p {name} --all-targets -- -D warnings"),
+            format!("cargo clippy -p {name} --all-targets --locked -- -D warnings"),
             "Check the crate with Clippy, warnings as errors",
         ),
         task(

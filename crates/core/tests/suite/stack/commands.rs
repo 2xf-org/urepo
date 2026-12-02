@@ -255,6 +255,7 @@ fn tasks_get_the_ports_of_the_worktree_as_variables() {
         .unwrap();
     let shown: Vec<(String, String)> = variables
         .iter()
+        .filter(|(name, _)| name.as_str().starts_with("UREPO_PORT_"))
         .map(|(name, port)| (name.to_string(), port.clone()))
         .collect();
     assert_eq!(
@@ -266,10 +267,16 @@ fn tasks_get_the_ports_of_the_worktree_as_variables() {
             ("UREPO_PORT_PORTAL_WEB".to_owned(), "20003".to_owned()),
         ]
     );
+    // Each stack's compose project comes too, the name `urepo stack up` gives it.
+    let api = &variables[&"UREPO_STACK_HUB_API".parse().unwrap()];
+    assert!(
+        api.starts_with("urepo-") && api.ends_with("-hub_2fapi"),
+        "{api}"
+    );
 }
 
 #[test]
-fn a_workspace_that_names_no_port_exports_none_and_leases_nothing() {
+fn a_workspace_that_names_no_port_exports_no_port_and_leases_nothing() {
     let mut world = World::new(1);
     world.set_home_folder(stack::HOME);
     stack::write_workspace(&mut world, ROOT, "[\"compose\"]", &[("api", "[stack]\n")]);
@@ -279,7 +286,8 @@ fn a_workspace_that_names_no_port_exports_none_and_leases_nothing() {
         .finished()
         .unwrap()
         .unwrap();
-    assert!(variables.is_empty());
+    let names: Vec<String> = variables.keys().map(ToString::to_string).collect();
+    assert_eq!(names, ["UREPO_STACK_API"]);
     assert!(stack::leases(world.files()).is_empty());
 }
 

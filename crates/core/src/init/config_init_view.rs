@@ -264,7 +264,7 @@ fn root_file(name: &WorkspaceName, version: &Version, extensions: &[&ExtensionNa
         "# the root file; marks the workspace and pins the version of urepo it uses\n\
          [workspace]\n\
          name       = \"{name}\"\n\
-         urepo    = \"{version}\"\n\
+         urepo      = \"{version}\"\n\
          extensions = [{list}]\n\
          roots      = []\n"
     )

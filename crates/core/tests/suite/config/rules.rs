@@ -273,11 +273,13 @@ fn run_is_a_command_or_a_list_of_commands() {
     assert!(mentions(&empty, "`task.a.run`"), "{empty:?}");
     let blank = project_problems("[task.a]\nrun = [\"make\", \" \"]\n");
     assert!(mentions(&blank, "`task.a.run`"), "{blank:?}");
-    let missing = project_problems("[task.a]\ncache = false\n");
-    assert!(
-        mentions(&missing, "`task.a.run` is required"),
-        "{missing:?}"
-    );
+    // A project file's table without `run` extends the inferred task of its name.
+    assert!(project_problems("[task.a]\ncache = false\n").is_empty());
+    let file = ProjectFile::parse("[task.a]\ncache = false\n").unwrap();
+    assert!(matches!(
+        file.tasks[&"a".parse().unwrap()],
+        TaskEntry::Extended(_)
+    ));
 }
 
 #[test]

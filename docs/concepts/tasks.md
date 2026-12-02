@@ -1,6 +1,6 @@
 # Tasks, keys, and the store
 
-Every build, test, lint, or codegen step is a task. Tasks come from enabled [extensions](extensions.md) or explicit `[task.<name>]` tables in `urepo.toml`. An explicit task with the same name replaces an inferred one, and `[task] lint = false` removes an inferred task.
+Every build, test, lint, or codegen step is a task. Tasks come from enabled [extensions](extensions.md) or explicit `[task.<name>]` tables in `urepo.toml`. An explicit task with the same name replaces an inferred one, a `[task.<name>]` without `run` extends the inferred task with the keys it states (such as `outputs`), and `[task] lint = false` removes an inferred task.
 
 ## Declaring tasks and `after`
 
@@ -23,7 +23,7 @@ Tasks start from an empty environment so undeclared shell state cannot poison ca
 1. `PATH`: the project's locked tool folders followed by `$CARGO_HOME/bin` (or `$HOME/.cargo/bin`) and a fixed OS system path (`PATH` is excluded from keys).
 2. `HOME`, `TMPDIR`, `LANG`, `TERM`, `CARGO_HOME`, and `RUSTUP_HOME` copied from the caller when set (plus `SYSTEMROOT` on Windows). These are excluded from keys.
 3. `UREPO_CPUS`: processors granted to the task.
-4. `UREPO_PORT_<PROJECT>_<PORT>`: ports leased for the worktree's [stacks](tools-and-stacks.md#stacks).
+4. `UREPO_PORT_<PROJECT>_<PORT>`: ports leased for the worktree's [stacks](tools-and-stacks.md#stacks), and `UREPO_STACK_<PROJECT>`: each stack's Docker Compose project name (both excluded from keys).
 5. Workspace `[env]` then project `[env]` (hashed by value).
 6. Caller variables named in `pass` (hashed by value) and `secrets` (hashed by name only; secret values are masked in output, and any task naming `secrets` stays local).
 

@@ -1,16 +1,17 @@
 //! The resolved graph of a workspace: its projects, the edges between them,
 //! and the task graph.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::error::Error;
 use crate::graph::graph_error::GraphError;
 use crate::graph::order;
 use crate::model::relative_path;
 use crate::model::{
-    Contract, ExtensionName, ImageName, Project, ProjectName, ReleaseAddress, Task, TaskAddress,
-    TaskName, TaskReference, Workspace,
+    Contract, ExtensionName, ImageName, Origin, Project, ProjectName, ReleaseAddress, Task,
+    TaskAddress, TaskName, TaskReference, Workspace,
 };
 
 /// The workspace with every project resolved, the edges between projects,
@@ -158,6 +159,43 @@ impl Graph {
             }
             .into()
         })
+    }
+
+    /// The project whose tools a command in `folder` uses: the project that
+    /// owns the folder, or, where no project does, the workspace root with
+    /// no tools of its own, so the root file's `[tools]` apply.
+    ///
+    /// # Errors
+    ///
+    /// [`GraphError::OutsideWorkspace`] when `folder` is outside the
+    /// workspace.
+    ///
+    /// # Panics
+    ///
+    /// Never: a workspace name is one segment of a project name.
+    pub fn tools_owner(&self, folder: &Path) -> Result<Cow<'_, Project>, Error> {
+        match self.project_of(folder) {
+            Ok(project) => Ok(Cow::Borrowed(project)),
+            Err(Error::Graph(GraphError::NoOwner { .. })) => Ok(Cow::Owned(Project {
+                name: self
+                    .workspace
+                    .name
+                    .as_str()
+                    .parse()
+                    .expect("a workspace name is a valid project name"),
+                folder: PathBuf::new(),
+                origin: Origin::Explicit,
+                depends: Vec::new(),
+                requires: Vec::new(),
+                tools: BTreeMap::new(),
+                variables: BTreeMap::new(),
+                tasks: BTreeMap::new(),
+                images: BTreeMap::new(),
+                stack: None,
+                releases: BTreeMap::new(),
+            })),
+            Err(error) => Err(error),
+        }
     }
 
     /// The projects whose folders lie inside the folder of `name`, at any
@@ -320,7 +358,8 @@ impl Graph {
     }
 
     /// The projects a command covers: with a `target`, the project of that
-    /// name and every project below it by name; without one, the project
+    /// name and every project below it by name, and with a trailing `+`, such
+    /// as `hub+`, every project those depend on too; without one, the project
     /// that owns `current` and every project whose folder lies inside its
     /// folder, or every project inside `current` when no project owns it.
     ///
@@ -343,13 +382,17 @@ impl Graph {
                 })
                 .collect());
         };
-        let name: ProjectName = target
+        let (named, with_dependencies) = match target.strip_suffix('+') {
+            Some(named) => (named, true),
+            None => (target, false),
+        };
+        let name: ProjectName = named
             .parse()
             .map_err(|source| GraphError::Target { source })?;
-        let selected: Vec<&Project> = self
+        let mut selected: BTreeSet<&ProjectName> = self
             .projects
-            .values()
-            .filter(|project| name.selects(&project.name))
+            .keys()
+            .filter(|project| name.selects(project))
             .collect();
         if selected.is_empty() {
             return Err(GraphError::NoProject {
@@ -357,24 +400,47 @@ impl Graph {
             }
             .into());
         }
-        Ok(selected)
+        if with_dependencies {
+            let named: Vec<&ProjectName> = selected.iter().copied().collect();
+            for project in named {
+                selected.extend(self.dependencies(project));
+            }
+        }
+        Ok(self
+            .projects
+            .values()
+            .filter(|project| selected.contains(&project.name))
+            .collect())
     }
 
     /// The tasks `urepo task run <task> [target]` runs: when `task` is an
     /// address such as `hub/api:test`, that task, which `target` must
     /// select when given; otherwise the task of that name in every project
-    /// [`Graph::select_projects`] selects that has one.
+    /// [`Graph::select_projects`] selects that has one. Names or addresses
+    /// joined by commas, such as `format,lint,test`, select the tasks of each
+    /// in turn, once each.
     ///
     /// # Errors
     ///
     /// When a name is not valid, the projects cannot be selected, or no
-    /// selected project has the task.
+    /// selected project has one of the tasks.
     pub fn select_tasks(
         &self,
         task: &str,
         target: Option<&str>,
         current: &Path,
     ) -> Result<Vec<TaskAddress>, Error> {
+        if task.contains(',') {
+            let mut selected: Vec<TaskAddress> = Vec::new();
+            for part in task.split(',') {
+                for address in self.select_tasks(part, target, current)? {
+                    if !selected.contains(&address) {
+                        selected.push(address);
+                    }
+                }
+            }
+            return Ok(selected);
+        }
         if task.contains(':') {
             let address = self.task_address(task)?;
             if let Some(target) = target

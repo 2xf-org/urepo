@@ -114,6 +114,7 @@ fn urepo_core::config::RootFile::chain(&self) -> Vec<&EnvironmentTable>
 fn urepo_core::config::RootFile::environment(&self, name: &EnvironmentName) -> Option<&EnvironmentTable>
 enum urepo_core::config::TaskEntry #[derive(Clone, Debug, PartialEq, Eq, Serialize)] #[serde(rename_all = "snake_case")]
 variant urepo_core::config::TaskEntry::Defined(Box<TaskTable>)
+variant urepo_core::config::TaskEntry::Extended(Box<TaskTable>)
 variant urepo_core::config::TaskEntry::Removed
 struct urepo_core::config::TaskTable #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)] #[serde(deny_unknown_fields)]
 field urepo_core::config::TaskTable.run: Vec<String> #[serde(deserialize_with = "one_or_many")]
@@ -132,3 +133,4 @@ field urepo_core::config::TaskTable.runner: Option<String> #[serde(default, skip
 field urepo_core::config::TaskTable.cpus: Option<u32> #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "checked_cpus")]
 field urepo_core::config::TaskTable.exclusive: Option<bool> #[serde(default, skip_serializing_if = "Option::is_none")]
 fn urepo_core::config::TaskTable::to_task(&self, name: TaskName, supplier: Supplier) -> Task
+fn urepo_core::config::TaskTable::extend(&self, task: Task) -> Task

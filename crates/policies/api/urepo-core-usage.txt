@@ -217,6 +217,7 @@ run run::TaskStatusEntry: cli
 run run::TaskWhyView: cli
 run run::Unobserved: tests
 run run::project_keys: tests
+run run::system_path: ext
 session session::Outside: cli
 session session::Session: cli
 stack stack::DriverError: ext
@@ -269,4 +270,4 @@ tool tool::UrepoPinOutcome: cli
 tool tool::install: cli
 tool tool::list: cli
 tool tool::shell: cli
-# 271 names: cli 107, ext 69, ext cli 8, nothing 3, tests 84
+# 272 names: cli 107, ext 70, ext cli 8, nothing 3, tests 84

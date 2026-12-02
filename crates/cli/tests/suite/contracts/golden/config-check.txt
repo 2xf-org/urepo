@@ -4,19 +4,9 @@ $ urepo config check
 file               status
 .urepo/urepo.toml  ok
 
-check                   status
-graph                   ok
-tools                   ok
-lock                    ok
-deployment-credentials  not checked
-agent-identity          ok
-protected-main          not checked
-urepo-app               not checked
-
-3 not checked:
-  - deployment-credentials: that the deployment environments of releases limit who may deploy: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN
-  - protected-main: that a ruleset requires a pull request and review by the owners of the release files, with no account exempt: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN
-  - urepo-app: that the app `urepo` is installed on the repository with its permissions: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN
+check  status
+graph  ok
+tools  ok
+lock   ok
 note, lock: .urepo/urepo.lock does not pin urepo <version>; nothing reads the pin, since the workspace root has no `urepo` script
-note, agent-identity: no environment or release table lists approvers
 --- stderr

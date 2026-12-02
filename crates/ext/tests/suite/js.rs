@@ -459,8 +459,11 @@ fn each_script_maps_colons_to_hyphens_and_infers_build_outputs_and_after() {
         renamed.description.as_deref(),
         Some("npm script `build:prod`: tsc -p prod.json")
     );
-    assert_eq!(renamed.outputs.as_deref(), Some(&["dist".to_owned()][..]));
-    assert_eq!(renamed.cache, Some(true));
+    // A `build-*` script may build something else than package.json describes (a Storybook
+    // into storybook-static/, say), so it infers no outputs and stays uncached until a project
+    // file extends it with its own.
+    assert_eq!(renamed.outputs.as_deref(), Some(&[][..]));
+    assert_eq!(renamed.cache, Some(false));
 
     let build = &answer.tasks[&"build".parse().unwrap()];
     assert_eq!(build.description.as_deref(), Some("npm script: tsc"));

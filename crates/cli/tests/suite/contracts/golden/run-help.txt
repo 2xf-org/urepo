@@ -6,8 +6,8 @@ Run a task and what it waits for, each where it is stale: `urepo task run`
 Usage: urepo run [OPTIONS] <TASK> [TARGET] [-- <ARGUMENTS>...]
 
 Arguments:
-  <TASK>          The task's name, such as `build`, which runs in every selected project that has it
-  [TARGET]        A project such as `hub/api`, or `hub` for it and everything below; the project of the current folder by default
+  <TASK>          The task's name, such as `build`, which runs in every selected project that has it; names joined by commas, such as `format,lint,test`, run each
+  [TARGET]        A project such as `hub/api`, or `hub` for it and everything below, and `hub+` with what they depend on; the project of the current folder by default
   [ARGUMENTS]...  Arguments for the last command of each named task, after `--`; the run records nothing
 
 Options:

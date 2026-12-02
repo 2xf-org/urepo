@@ -129,3 +129,4 @@ impl Exits for urepo_core::run::TaskWhyView
 struct urepo_core::run::Unobserved #[derive(Clone, Copy, Debug, Default)]
 impl RunObserver for urepo_core::run::Unobserved
 async fn urepo_core::run::project_keys(sys: &dyn Sys, graph: &Graph, registry: &Registry, tools: &Toolbox, records: Records<'_>, project: &ProjectName) -> Result<BTreeMap<TaskAddress, TaskKey>, Error>
+fn urepo_core::run::system_path(sys: &dyn Sys, operating_system: OperatingSystem) -> Vec<PathBuf>

@@ -19,6 +19,7 @@ fn urepo_core::graph::Graph::projects(&self) -> impl Iterator<Item = &Project>
 fn urepo_core::graph::Graph::project(&self, name: &ProjectName) -> Option<&Project>
 fn urepo_core::graph::Graph::project_at(&self, path: &Path) -> Option<&Project>
 fn urepo_core::graph::Graph::project_of(&self, folder: &Path) -> Result<&Project, Error>
+fn urepo_core::graph::Graph::tools_owner(&self, folder: &Path) -> Result<Cow<'_, Project>, Error>
 fn urepo_core::graph::Graph::nested(&self, name: &ProjectName) -> Vec<&Project>
 fn urepo_core::graph::Graph::extensions_of(&self, name: &ProjectName) -> &[ExtensionName]
 fn urepo_core::graph::Graph::dependencies(&self, name: &ProjectName) -> BTreeSet<&ProjectName>
@@ -42,6 +43,7 @@ variant urepo_core::graph::GraphError::FolderName { folder: String, source: Name
 variant urepo_core::graph::GraphError::DuplicateProject { name: ProjectName, first: String, second: String }
 variant urepo_core::graph::GraphError::UnknownProject { project: ProjectName, key: &'static str, name: ProjectName }
 variant urepo_core::graph::GraphError::UnknownEdge { extension: ExtensionName, project: ProjectName, folder: String }
+variant urepo_core::graph::GraphError::NothingToExtend { project: ProjectName, task: TaskName }
 variant urepo_core::graph::GraphError::StrayProjectFile { path: PathBuf }
 variant urepo_core::graph::GraphError::ProjectCycle { cycle: Vec<ProjectName> }
 variant urepo_core::graph::GraphError::TaskCycle { cycle: Vec<TaskAddress> }

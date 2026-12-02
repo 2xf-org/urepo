@@ -57,6 +57,7 @@ pub use commands::task_list_view::TaskStatusEntry;
 pub use commands::task_run_view::{RunOutcome, TaskReport};
 pub use commands::task_state::{Reason, TaskState};
 pub use commands::task_why_view::{InputChangeKind, KeyChange};
+pub use execution::task_variables::system_path;
 pub use scheduler::Scheduler;
 pub use task_run_request::{Confirmation, FailurePolicy, StoreUse, TaskRunRequest};
 

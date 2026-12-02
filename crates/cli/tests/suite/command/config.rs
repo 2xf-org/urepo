@@ -113,7 +113,7 @@ fn config_init_in_an_empty_folder_makes_a_workspace_that_checks() {
     assert_eq!(run.status, 0, "{}", run.stderr);
     let root =
         std::fs::read_to_string(workspace.path().join(".urepo/urepo.toml")).expect("a root file");
-    assert!(root.contains("urepo    = \""), "{root}");
+    assert!(root.contains("urepo      = \""), "{root}");
     assert!(workspace.path().join("urepo").exists());
     assert!(workspace.path().join(".urepo/releases").is_dir());
     workspace.pin(&[]);

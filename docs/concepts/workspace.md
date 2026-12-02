@@ -27,6 +27,7 @@ Every task and release has a stable address that needs no shell quoting:
 | Form | Example | Refers to |
 | --- | --- | --- |
 | `<project>` | `hub/api` | One project, or a subtree prefix (`hub` matches `hub` and `hub/*`) |
+| `<project>+` | `hub/api+` | The same projects and every project they depend on, directly or not |
 | `<project>:<task>` | `hub/api:test` | One task of a project |
 | `<project>@<environment>` | `hub/api@prod` | One project's release in an environment |
 

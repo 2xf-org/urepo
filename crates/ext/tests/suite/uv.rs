@@ -247,10 +247,21 @@ fn a_project_has_the_tasks_it_configures() {
     assert_eq!(
         commands(&answer),
         [
-            // mypy is chosen over pyright when both are configured.
-            ("lint".to_owned(), vec!["uv run ruff check .".to_owned()]),
-            ("test".to_owned(), vec!["uv run pytest".to_owned()]),
-            ("types".to_owned(), vec!["uv run mypy .".to_owned()]),
+            // Ruff supplies the lint and format checks, and mypy is chosen over pyright when
+            // both are configured. Each runs with `--locked`, so it never rewrites uv.lock.
+            (
+                "format".to_owned(),
+                vec!["uv run --locked ruff format --check .".to_owned()]
+            ),
+            (
+                "lint".to_owned(),
+                vec!["uv run --locked ruff check .".to_owned()]
+            ),
+            ("test".to_owned(), vec!["uv run --locked pytest".to_owned()]),
+            (
+                "types".to_owned(),
+                vec!["uv run --locked mypy .".to_owned()]
+            ),
         ]
     );
 }
@@ -269,7 +280,7 @@ fn a_tests_folder_is_enough_for_a_test_task() {
     let answer = tasks(&mut world, &uv(), "packages/core").unwrap().unwrap();
     assert_eq!(
         commands(&answer),
-        [("test".to_owned(), vec!["uv run pytest".to_owned()])]
+        [("test".to_owned(), vec!["uv run --locked pytest".to_owned()])]
     );
 }
 
@@ -288,11 +299,17 @@ fn pyright_and_ty_supply_the_types_task_when_mypy_is_absent() {
     let b = tasks(&mut world, &uv(), "packages/b").unwrap().unwrap();
     assert_eq!(
         commands(&a),
-        [("types".to_owned(), vec!["uv run pyright".to_owned()])]
+        [(
+            "types".to_owned(),
+            vec!["uv run --locked pyright".to_owned()]
+        )]
     );
     assert_eq!(
         commands(&b),
-        [("types".to_owned(), vec!["uv run ty check".to_owned()])]
+        [(
+            "types".to_owned(),
+            vec!["uv run --locked ty check".to_owned()]
+        )]
     );
 }
 

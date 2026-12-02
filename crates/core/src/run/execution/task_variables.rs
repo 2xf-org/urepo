@@ -95,7 +95,7 @@ pub(crate) fn variables(
 /// Pin what a task's result depends on as a tool, or run it in an image;
 /// rustup's toolchain is named by `rust-toolchain.toml`, which the cargo
 /// extension adds to the inputs.
-pub(crate) fn system_path(sys: &dyn Sys, operating_system: OperatingSystem) -> Vec<PathBuf> {
+pub fn system_path(sys: &dyn Sys, operating_system: OperatingSystem) -> Vec<PathBuf> {
     let cargo_bin = sys.variable("CARGO_HOME").map_or_else(
         || {
             let home_var = match operating_system {

@@ -123,7 +123,7 @@ finally   = []
 approvals = 1
 ```
 
-Remove an inferred task with `[task] lint = false`.
+Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` extends the task an extension infers under that name: the keys it states replace the inferred task's, and the rest stay, so `[task.build] outputs = ["build"]` caches a `build` task whose outputs the extension cannot infer. Without an inferred task of that name, the table is refused.
 
 | Table | Key | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
@@ -132,7 +132,7 @@ Remove an inferred task with `[task] lint = false`.
 | | `requires` | list | `[]` | Projects whose stacks start with this project |
 | `[tools]` | tool name | string | none | Overrides the workspace tool pin |
 | `[env]` | variable name | string | none | Overrides workspace `[env]` for this project |
-| `[task.N]` | `run` | string or list | required | Commands executed by `sh -c` in the project folder |
+| `[task.N]` | `run` | string or list | required, unless the table extends an inferred task | Commands executed by `sh -c` in the project folder |
 | | `description` | string | none | Summary for `urepo task list` |
 | | `after` | list | `[]` | Prerequisite task references (`build`, `lib:build`, `^build`) |
 | | `inputs` | list | `[".", "^"]` | Input patterns (`.`, `^`, glob, `!glob`) |
@@ -205,7 +205,7 @@ apply   = "tools/release/apply.sh"
 
 | Variable | Role |
 | --- | --- |
-| `UREPO_CPUS`, `UREPO_PORT_<PROJECT>_<PORT>`, `UREPO_PEER_COMMIT` | Set by `urepo` for tasks (granted CPUs, leased stack ports, live peer commit for contract checks) |
+| `UREPO_CPUS`, `UREPO_PORT_<PROJECT>_<PORT>`, `UREPO_STACK_<PROJECT>`, `UREPO_PEER_COMMIT` | Set by `urepo` for tasks (granted CPUs, leased stack ports, stack Compose project names, live peer commit for contract checks) |
 | `UREPO_STORE_WRITE` | Remote store write prefix in CI (`trusted` or `pr/<number>`); omitted on laptops |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_ENDPOINT_URL` | S3-compatible remote store credentials, region (`us-east-1` default), and custom endpoint |
 | `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` | GitHub REST API authentication, `owner/name` (falls back to `origin`), and endpoint |

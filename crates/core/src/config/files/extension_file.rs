@@ -122,7 +122,7 @@ impl ExtensionFile {
         let mut tasks = BTreeMap::new();
         for (key, section) in reader.sections(&top, "task") {
             let name: Option<TaskName> = reader.parse_text(&section, key, key);
-            let table = TaskTable::read(&mut reader, &section);
+            let table = TaskTable::read(&mut reader, &section, true);
             if let Some(name) = name {
                 tasks.insert(name, table);
             }

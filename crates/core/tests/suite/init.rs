@@ -96,7 +96,7 @@ fn the_root_file_names_the_extensions_that_found_a_project_and_loads() {
 
     let root = text(&mut world, "/work/cloud/.urepo/urepo.toml");
     assert!(root.contains("name       = \"cloud\""), "{root}");
-    assert!(root.contains("urepo    = \"0.1.0\""));
+    assert!(root.contains("urepo      = \"0.1.0\""));
     assert!(root.contains("extensions = [\"cargo\", \"uv\"]"));
     assert!(root.contains("roots      = []"));
     let enabled: Vec<(&str, bool)> = view

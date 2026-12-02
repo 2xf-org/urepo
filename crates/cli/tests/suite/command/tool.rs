@@ -128,12 +128,14 @@ fn tool_list_of_a_workspace_without_tools_says_so() {
     assert_eq!(run.stdout, "the workspace names no tools\n");
 }
 
+/// Checks that `urepo tool shell` in a folder no project owns, the workspace root here, answers
+/// with the root file's tools instead of failing.
 #[test]
-fn tool_shell_in_a_folder_no_project_owns_exits_2() {
+fn tool_shell_in_a_folder_no_project_owns_uses_the_root_tools() {
     let workspace = toolless_workspace();
     let run = workspace.urepo_in(Path::new("."), &["tool", "shell"]);
-    assert_eq!(run.status, 2, "{}", run.stderr);
-    assert!(run.stderr.contains("no project owns"), "{}", run.stderr);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("has no tools"), "{}", run.stdout);
 }
 
 #[test]
