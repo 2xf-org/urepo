@@ -8,7 +8,7 @@ A tool for managing large monorepos.
 
 urepo is a command-line tool that builds, tests and releases multi-language monorepos. It reads the `Cargo.toml`, `pyproject.toml` and `package.json` files a repository already has, works out how its Rust, Python and JavaScript projects depend on each other, and runs their tasks, such as `build` and `test`. It reruns only what changed and restores everything else from a cache on your machine or shared through S3.
 
-Around that, urepo pins Python, Node, uv, pnpm and bun so everyone runs the same versions, and gives each git worktree its own Docker Compose stacks on its own ports. It plans CI so only projects with stale work run, and moves releases through environments like `dev` and `prod` as GitHub pull requests, gated by approvals and release windows. Its configuration is one file at the repository root, `.urepo/urepo.toml`, and projects need no files of their own.
+Around that, urepo pins Python, Node, uv, pnpm and bun so everyone runs the same versions, and gives each git worktree its own Docker Compose stacks on its own ports. It plans CI so only projects with stale work run, and moves releases through environments like `dev` and `prod` as GitHub pull requests, gated by approvals and release windows. Its configuration is one file at the repository root, `.urepo/urepo.toml`.
 
 ## Getting started
 
@@ -35,7 +35,7 @@ The [tutorial](docs/tutorial.md) goes through each step, and [the requirements](
 
 | Area | Command | What it does |
 | --- | --- | --- |
-| [Workspaces](docs/concepts/workspace.md) | `urepo project list`, `show` | Discovers nested workspaces and standalone projects with no root manifest required |
+| [Workspaces](docs/concepts/workspace.md) | `urepo project list`, `show` | Discovers nested workspaces and standalone projects from their manifests |
 | [Tasks and store](docs/concepts/tasks.md) | `urepo run`, `urepo task why` | Runs stale tasks, restores outputs from local disk or S3, and explains staleness |
 | [Tools](docs/concepts/tools-and-stacks.md#tools) | `urepo tool install` | Locks exact Python, Node, uv, pnpm, and bun archives in `.urepo/urepo.lock` |
 | [Stacks](docs/concepts/tools-and-stacks.md#stacks) | `urepo up`, `urepo stack down` | Starts Compose stacks and required services on isolated ports per git worktree |
@@ -46,7 +46,7 @@ The [tutorial](docs/tutorial.md) goes through each step, and [the requirements](
 
 ## Example
 
-Take a multi-language monorepo with no root `Cargo.toml`, `package.json`, or `pyproject.toml`, and no per-project `urepo.toml` files:
+Take a monorepo with Rust, JavaScript and Python projects under `apps/` and `packages/`:
 
 ```text
 acme/
