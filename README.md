@@ -6,9 +6,9 @@ One CLI for multi-language monorepos: cached tasks, locked tools, isolated stack
 
 ## How it works
 
-urepo is a content-addressed task runner, tool locker, and release reconciler driven by one dependency graph over an immutable store (local disk and S3). Extensions resolve workspaces and standalone manifests (`Cargo.toml`, `pyproject.toml`, `package.json`) at any depth with no root language workspace required. Each task hashes its commands, locked tools, inputs, and upstream output archives into immutable records, driving early cutoff, stale-only CI matrices, isolated worktree stacks, and gated GitHub releases.
+urepo is a command-line tool that builds, tests and releases multi-language monorepos. It reads the `Cargo.toml`, `pyproject.toml` and `package.json` files a repository already has, works out how its Rust, Python and JavaScript projects depend on each other, and runs their tasks, such as `build` and `test`. It reruns only what changed and restores everything else from a cache on your machine or shared through S3.
 
-Unlike Bazel (open-source Blaze) and Buck2, which replace native toolchains with Starlark `BUILD` graphs and hermetic sandboxes, urepo keeps existing manifests and compilers intact and caches at task granularity. A scheduled `urepo ci canary` rerun catches undeclared inputs by diffing fresh outputs against stored records and evicting mismatches.
+Around that, urepo pins Python, Node, uv, pnpm and bun so everyone runs the same versions, and gives each git worktree its own Docker Compose stacks on its own ports. It plans CI so only projects with stale work run, and moves releases through environments like `dev` and `prod` as GitHub pull requests, gated by approvals and release windows. Its configuration is one file at the repository root, `.urepo/urepo.toml`, and projects need no files of their own.
 
 ## Getting started
 
