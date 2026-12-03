@@ -74,7 +74,7 @@ Configure a shared S3-compatible bucket in `.urepo/urepo.toml`:
 # .urepo/urepo.toml
 [workspace]
 name  = "cloud"
-urepo = "202612.3.8"
+urepo = "202612.3.9"
 
 [store]
 remote = "s3://acme-urepo"
