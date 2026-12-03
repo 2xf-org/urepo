@@ -205,7 +205,8 @@ apply   = "tools/release/apply.sh"
 
 | Variable | Role |
 | --- | --- |
-| `UREPO_CPUS`, `UREPO_PORT_<PROJECT>_<PORT>`, `UREPO_STACK_<PROJECT>`, `UREPO_PEER_COMMIT` | Set by `urepo` for tasks (granted CPUs, leased stack ports, stack Compose project names, live peer commit for contract checks) |
+| `UREPO_CPUS`, `UREPO_ROOT`, `UREPO_PORT_<PROJECT>_<PORT>`, `UREPO_STACK_<PROJECT>`, `UREPO_PEER_COMMIT` | Set by `urepo` for tasks (granted CPUs, absolute workspace root, leased stack ports, stack Compose project names, live peer commit for contract checks) |
+| `UREPO_RELEASE_PROJECT`, `UREPO_RELEASE_ENVIRONMENT`, `UREPO_RELEASE_COMMIT`, `UREPO_RELEASE_FROM` | Set by `urepo` for a release's `before` and `finally` tasks (project, environment, target commit, and the commit live before, empty when none) |
 | `UREPO_STORE_WRITE` | Remote store write prefix in CI (`trusted` or `pr/<number>`); omitted on laptops |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_ENDPOINT_URL` | S3-compatible remote store credentials, region (`us-east-1` default), and custom endpoint |
 | `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` | GitHub REST API authentication, `owner/name` (falls back to `origin`), and endpoint |

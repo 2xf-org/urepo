@@ -53,6 +53,19 @@ pub struct ReleaseAddress {
     pub environment: EnvironmentName,
 }
 
+impl ReleaseAddress {
+    /// The variable that names the project being released to the tasks of
+    /// `before` and `finally`.
+    pub const PROJECT: &'static str = "UREPO_RELEASE_PROJECT";
+    /// The variable that names the environment it is released to.
+    pub const ENVIRONMENT: &'static str = "UREPO_RELEASE_ENVIRONMENT";
+    /// The variable that holds the commit being released.
+    pub const COMMIT: &'static str = "UREPO_RELEASE_COMMIT";
+    /// The variable that holds the commit live before the release, empty
+    /// when none is.
+    pub const FROM: &'static str = "UREPO_RELEASE_FROM";
+}
+
 impl FromStr for ReleaseAddress {
     type Err = NameError;
 

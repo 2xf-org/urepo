@@ -139,6 +139,10 @@ pub(crate) struct FakePull {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct JobLog {
     pub(crate) group: String,
+    /// The release the job applies, `project@environment`, empty for no job.
+    pub(crate) address: String,
+    /// The name and commit of each deployment record the job created.
+    pub(crate) created: Vec<(String, Commit)>,
     pub(crate) task_runs: u32,
     pub(crate) before_ran: bool,
     pub(crate) finally_ran: bool,
@@ -182,6 +186,9 @@ pub(crate) struct Ledger {
     pub(crate) jobs: Vec<JobLog>,
     /// The addresses of each call of the fake scheduler, in order.
     pub(crate) ran_tasks: Vec<Vec<String>>,
+    /// The release variables each call of the fake scheduler saw, as
+    /// `project environment commit 'from'`.
+    pub(crate) contexts: Vec<String>,
     /// Broken guarantees, in words; the simulation asserts it stays empty.
     pub(crate) violations: Vec<String>,
     /// The projects the contract `api` binds, whose concurrency group is
@@ -776,6 +783,9 @@ impl GitHub for FakeGitHub {
                     }
                 }
             }
+            ledger.jobs[self.index]
+                .created
+                .push((environment.to_owned(), commit.clone()));
             let id = DeploymentId(ledger.records.len() as u64 + 1);
             ledger.records.push(DeploymentRecord {
                 id,
@@ -1078,6 +1088,7 @@ impl TaskRunner for FakeTasks {
         Box::pin(async move {
             pause(sys, &self.shared).await;
             let mut ledger = lock(&self.shared);
+            check_release_context(sys, &mut ledger, self.job);
             let failed = !tasks.is_empty() && (ledger.fail_before || ledger.fails());
             let unreachable = ledger.before_unreachable && ledger.jobs[self.job].task_runs == 0;
             ledger
@@ -1112,6 +1123,32 @@ impl TaskRunner for FakeTasks {
                 TasksOutcome::Succeeded
             })
         })
+    }
+}
+
+/// Notes a violation unless the tasks of job `job` see the release the job
+/// applies, and the commit of a deployment record it created for it.
+fn check_release_context(sys: &dyn Sys, ledger: &mut Ledger, job: usize) {
+    let read = |name: &str| sys.variable(name).unwrap_or_default();
+    let project = read(ReleaseAddress::PROJECT);
+    let environment = read(ReleaseAddress::ENVIRONMENT);
+    let commit = read(ReleaseAddress::COMMIT);
+    let from = read(ReleaseAddress::FROM);
+    ledger
+        .contexts
+        .push(format!("{project} {environment} {commit} '{from}'"));
+    let log = &ledger.jobs[job];
+    let prefix = format!("{environment}:{project}");
+    let recorded = log.created.iter().any(|(name, created)| {
+        name.split(':').take(2).collect::<Vec<_>>().join(":") == prefix
+            && created.as_str() == commit
+    });
+    if format!("{project}@{environment}") != log.address || !recorded {
+        let violation = format!(
+            "context: the tasks of {} saw {project}@{environment} at `{commit}`",
+            log.address
+        );
+        ledger.violations.push(violation);
     }
 }
 
@@ -1241,6 +1278,7 @@ impl Lab {
             group: job
                 .map(|address| release::concurrency_group(&self.graph, address))
                 .unwrap_or_default(),
+            address: job.map(ToString::to_string).unwrap_or_default(),
             ..JobLog::default()
         });
         drop(ledger);

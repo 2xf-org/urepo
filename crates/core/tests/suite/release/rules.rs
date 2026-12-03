@@ -1305,3 +1305,21 @@ fn a_release_whose_tools_are_not_installed_stops_before_any_record() {
     assert!(lab.ledger().records.is_empty());
     assert!(shipped.lock().unwrap().is_empty());
 }
+
+#[test]
+fn before_and_finally_see_the_release_they_bracket() {
+    let (mut world, lab) = standard();
+    let first = in_staging(&lab, &mut world, "a");
+    let second = in_staging(&lab, &mut world, "a");
+    let contexts = lab.ledger().contexts.clone();
+    assert_eq!(
+        contexts,
+        [
+            format!("a staging {first} ''"),
+            format!("a staging {first} ''"),
+            format!("a staging {second} '{first}'"),
+            format!("a staging {second} '{first}'"),
+        ]
+    );
+    assert!(lab.ledger().violations.is_empty());
+}

@@ -95,6 +95,8 @@ window    = { days = ["sat", "sun"], from = "01:00",
               to = "06:00", zone = "America/New_York" }
 ```
 
+`before` and `finally` tasks read the release they bracket through `pass`: `UREPO_RELEASE_PROJECT`, `UREPO_RELEASE_ENVIRONMENT`, `UREPO_RELEASE_COMMIT` (the target commit), and `UREPO_RELEASE_FROM`, the commit live on every instance the release moves, empty when none is live or the instances differ. In a joint release, every member's tasks see the values of the release `urepo ci apply` was run for.
+
 Instances run sequentially within each wave. Any failure stops later waves, marks unreached instances failed, and still runs `finally`. Because a killed runner cannot execute `finally`, paused external systems should enforce their own timeout.
 
 ## The five gates

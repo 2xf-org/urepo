@@ -131,6 +131,10 @@ impl FromStr for urepo_core::model::ProjectName
 struct urepo_core::model::ReleaseAddress #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 field urepo_core::model::ReleaseAddress.project: ProjectName
 field urepo_core::model::ReleaseAddress.environment: EnvironmentName
+const urepo_core::model::ReleaseAddress::PROJECT: &'static str = "UREPO_RELEASE_PROJECT"
+const urepo_core::model::ReleaseAddress::ENVIRONMENT: &'static str = "UREPO_RELEASE_ENVIRONMENT"
+const urepo_core::model::ReleaseAddress::COMMIT: &'static str = "UREPO_RELEASE_COMMIT"
+const urepo_core::model::ReleaseAddress::FROM: &'static str = "UREPO_RELEASE_FROM"
 impl Display for urepo_core::model::ReleaseAddress
 impl FromStr for urepo_core::model::ReleaseAddress
 enum urepo_core::model::RolloutEntry #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

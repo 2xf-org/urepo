@@ -30,11 +30,20 @@ impl Loaded {
         sys: &dyn Sys,
         available: Vec<Box<dyn Extension>>,
     ) -> Result<Self, Error> {
+        Self::at(sys, Path::new(ROOT), available).await
+    }
+
+    /// Loads the workspace whose root is `root`.
+    pub(crate) async fn at(
+        sys: &dyn Sys,
+        root: &Path,
+        available: Vec<Box<dyn Extension>>,
+    ) -> Result<Self, Error> {
         let names: Vec<ExtensionName> = available
             .iter()
             .map(|extension| extension.name().clone())
             .collect();
-        let configuration = Configuration::load(sys, Path::new(ROOT), &names)?;
+        let configuration = Configuration::load(sys, root, &names)?;
         let registry = Registry::new(&configuration.workspace().extensions, available)?;
         let graph = Graph::load(sys, &configuration, &registry).await?;
         let tools = Toolbox::load(sys, graph.workspace(), &configuration.lock, sys.platform())?;

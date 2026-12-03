@@ -38,7 +38,8 @@ pub(crate) struct Defined<'call> {
 /// 2. `HOME`, `TMPDIR`, `LANG`, `TERM`, `CARGO_HOME`, and `RUSTUP_HOME` (plus
 ///    `USERPROFILE`, `TEMP`, `TMP`, and `PATHEXT` on Windows), copied from the
 ///    caller.
-/// 3. `UREPO_CPUS` and the worktree's `UREPO_PORT_` variables.
+/// 3. `UREPO_CPUS`, `UREPO_ROOT` (the workspace root), and the worktree's
+///    `UREPO_PORT_` variables.
 /// 4. The `[env]` table of the workspace, then of the project.
 /// 5. The variables named in `pass` and `secrets`, copied from the caller.
 ///
@@ -64,7 +65,9 @@ pub(crate) fn variables(
     if operating_system == OperatingSystem::Windows {
         variables = variables.with_caller(sys, &WINDOWS_COPIED);
     }
-    variables = variables.with("UREPO_CPUS", defined.cpus.to_string());
+    variables = variables
+        .with("UREPO_CPUS", defined.cpus.to_string())
+        .with("UREPO_ROOT", workspace.folder.to_string_lossy());
     for (name, value) in defined.ports {
         variables = variables.with(name.as_str(), value.clone());
     }
