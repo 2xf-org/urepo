@@ -7,7 +7,7 @@ use clap::{Args, Subcommand};
 use urepo_core::check::{CheckStatus, ConfigCheckRequest, ConfigCheckView, Strictness};
 use urepo_core::graph::ConfigShowView;
 use urepo_core::import::{ChangeAction, ConfigImportView, Outcome};
-use urepo_core::init::{ConfigInitRequest, ConfigInitView, FileAction};
+use urepo_core::init::{ConfigInitRequest, ConfigInitView, FileAction, StoreCredentials};
 use urepo_core::model::{DryRun, Instances, Version, relative_path, words};
 use urepo_core::{check, import, init};
 use urepo_ext::{Docker, Github};
@@ -35,6 +35,10 @@ enum Action {
         /// The workspace's name; the folder's own name by default.
         #[arg(long)]
         name: Option<String>,
+        /// Write workflows that reach the store with static keys from secrets,
+        /// for a bucket that takes no AWS IAM role, such as Cloudflare R2.
+        #[arg(long)]
+        store_keys: bool,
     },
     /// Validate every file, the lock, the tools, and GitHub release conditions.
     Check {
@@ -64,9 +68,13 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let graph = context.graph().await?;
             context.report(&graph.config_show(context.configuration()?))
         }
-        Action::Init { name } => {
+        Action::Init { name, store_keys } => {
             let version = Version::urepo();
-            let files = init::default_files();
+            let files = init::default_files(if store_keys {
+                StoreCredentials::Keys
+            } else {
+                StoreCredentials::Roles
+            });
             let request = ConfigInitRequest {
                 name: name.as_deref(),
                 version: &version,

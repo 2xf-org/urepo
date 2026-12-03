@@ -1,3 +1,4 @@
+actions init::StoreCredentials: cli
 check check::Account: ext
 check check::AccountKind: ext
 check check::Asked: ext
@@ -277,4 +278,4 @@ tool tool::install: cli
 tool tool::list: cli
 tool tool::lock: cli
 tool tool::shell: cli
-# 279 names: cli 112, ext 71, ext cli 8, nothing 5, tests 83
+# 280 names: cli 113, ext 71, ext cli 8, nothing 5, tests 83

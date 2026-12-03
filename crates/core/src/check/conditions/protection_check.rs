@@ -1,4 +1,5 @@
-//! Branch protection check: the main branch and release files are protected.
+//! Branch protection check: the main branch and release files are protected,
+//! unless the first environment says its branch takes pushes.
 
 use urepo_sys::Sys;
 
@@ -55,6 +56,18 @@ async fn inspect(
     repository: Result<&RepositoryFacts, &Unanswered>,
     findings: &mut Findings,
 ) -> Result<(), Unanswered> {
+    if let Some(first) = workspace
+        .environments
+        .iter()
+        .find(|environment| environment.pushes)
+    {
+        let branch = first.source.as_deref().unwrap_or_default();
+        findings.note(format!(
+            "`{branch}` takes pushes without a pull request (`pushes` in [environment.{}]), so no rule on it is asked for: whoever can push to it can change the release files and the settings of the gates without review",
+            first.name
+        ));
+        return Ok(());
+    }
     let repository = repository.map_err(Clone::clone)?;
     let branch = workspace
         .environments

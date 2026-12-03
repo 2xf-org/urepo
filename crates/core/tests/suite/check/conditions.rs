@@ -181,6 +181,23 @@ fn a_main_branch_with_no_rule_breaks_the_third_condition() {
 }
 
 #[test]
+fn a_branch_that_takes_pushes_asks_for_no_rule_and_says_who_can_change_releases() {
+    let mut world = world();
+    let root = check::ROOT_FILE.replace("auto   = true\n", "auto   = true\npushes = true\n");
+    world::write(&mut world, &[(".urepo/urepo.toml", &root)]);
+    let mut fake = FakeConditions::compliant();
+    fake.rulesets = Ok(Vec::new());
+    fake.files = BTreeMap::new();
+    let view = check(&mut world, &fake, VERSION, Strictness::Strict);
+    let protection = find(&view, CheckName::ProtectedMain);
+    assert_eq!(protection.status, CheckStatus::Passed, "{protection:#?}");
+    assert_eq!(protection.notes.len(), 1, "{protection:#?}");
+    assert!(protection.notes[0].contains("`main` takes pushes without a pull request"));
+    assert!(protection.notes[0].contains("[environment.staging]"));
+    assert!(protection.notes[0].contains("without review"));
+}
+
+#[test]
 fn a_ruleset_that_exempts_an_account_is_not_enough() {
     let mut world = world();
     let mut fake = FakeConditions::compliant();

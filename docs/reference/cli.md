@@ -182,9 +182,9 @@ Evicts least-recently-used local entries down to `[store] keep`, or removes all 
 
 ## config
 
-### `urepo config init [--name <name>]`
+### `urepo config init [--name <name>] [--store-keys]`
 
-Detects built-in extensions and creates `.urepo/urepo.toml`, `.urepo/extensions/`, `.urepo/releases/`, `.urepo/.gitignore`, `./urepo`, and `.github/workflows/{check,release}.yml` without overwriting existing files.
+Detects built-in extensions and creates `.urepo/urepo.toml`, `.urepo/extensions/`, `.urepo/releases/`, `.urepo/.gitignore`, `./urepo`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [Static keys instead of roles](../guides/ci.md#static-keys-instead-of-roles)).
 
 `--json`: `v`, `dry_run`, `folder`, `name`, `detected`, `entries`.
 
