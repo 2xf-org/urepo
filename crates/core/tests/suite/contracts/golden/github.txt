@@ -65,18 +65,18 @@ earlier=1
 jobs=[{"id":"portal+ubuntu-latest","runner":"ubuntu-latest"}]
 
 # comment on pull request 7 with marker ci-result (written 1 times)
-### Tasks
-
 2 tasks ran and 5 tasks were current.
+
+<details><summary>Tasks and releases</summary>
 
 | Task | Time |
 | --- | --- |
 | `portal:build` | 50ms |
 | `portal:test` | 50ms |
 
-### Releases
-
 | Environment | Affected | Untouched |
 | --- | --- | --- |
 | prod | `portal` | `hub` |
+
+</details>
 

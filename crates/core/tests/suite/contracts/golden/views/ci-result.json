@@ -25,5 +25,5 @@
     }
   ],
   "pull_request": 7,
-  "comment": "### Tasks\n\n2 tasks ran and 5 tasks were current.\n\n| Task | Time |\n| --- | --- |\n| `portal:build` | 50ms |\n| `portal:test` | 50ms |\n\n### Releases\n\n| Environment | Affected | Untouched |\n| --- | --- | --- |\n| prod | `portal` | `hub` |\n"
+  "comment": "2 tasks ran and 5 tasks were current.\n\n<details><summary>Tasks and releases</summary>\n\n| Task | Time |\n| --- | --- |\n| `portal:build` | 50ms |\n| `portal:test` | 50ms |\n\n| Environment | Affected | Untouched |\n| --- | --- | --- |\n| prod | `portal` | `hub` |\n\n</details>\n"
 }
