@@ -743,3 +743,15 @@ fn a_project_depends_on_project_names() {
     let problems = project_problems("[project]\ndepends = [\"core\", \"bad name\"]\n");
     assert!(mentions(&problems, "`project.depends`"), "{problems:?}");
 }
+
+#[test]
+fn a_release_runner_is_a_plain_label_and_defaults_to_ubuntu_latest() {
+    let problems =
+        project_problems("[release.prod]\napply = \"deploy\"\nrunner = \"linux 8cpu\"\n");
+    assert!(mentions(&problems, "runner label"), "{problems:?}");
+    let file = ProjectFile::parse("[release.prod]\napply = \"deploy\"\nrunner = \"linux-8cpu\"\n")
+        .expect("a valid file");
+    assert_eq!(file.releases[0].runner.as_deref(), Some("linux-8cpu"));
+    let file = ProjectFile::parse("[release.prod]\napply = \"deploy\"\n").expect("a valid file");
+    assert_eq!(file.releases[0].runner, None);
+}

@@ -2,10 +2,11 @@
 //!
 //! `names/` holds names and the addresses of tasks and releases, `values/` the values written as
 //! text (commits, sizes, periods, versions, hashes, windows, gates, `DryRun`), and `workspace/` the
-//! resolved workspace; `relative_path`, `words` and `text` are shared by all three.
+//! resolved workspace; `relative_path`, `runner_label`, `words` and `text` are shared by all three.
 
 mod names;
 pub mod relative_path;
+pub(crate) mod runner_label;
 mod text;
 mod values;
 pub mod words;

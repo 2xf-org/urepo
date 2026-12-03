@@ -115,6 +115,8 @@ Every configured gate must pass before a release applies (`checks` is always act
 
 Request a release with `urepo release request gateway@prod --commit <sha>` (omitting `--commit` uses the commit live in the preceding environment). That dispatches `release.yml`, which runs `urepo ci request` as the urepo GitHub App to open a release PR containing the plan. Once reviewed and merged, `release.yml` runs `urepo ci apply --list` and `urepo ci apply <project@environment>` on pushes to `main` and every 15 minutes until live.
 
+Each `urepo ci apply` job runs on the release table's `runner` (`ubuntu-latest` by default) inside the GitHub environment named after the urepo environment, so a release to `prod` reads the secrets of the GitHub environment `prod`. Put deployment credentials there. Leave required reviewers off those GitHub environments: the `approvals` gate already decides who approves a release, and a GitHub reviewer would hold the job a second time. The job sets `deployment: false`, so GitHub writes no deployment record beside urepo's `<environment>:<project>` records.
+
 Pass `--override <gate>` (`after`, `window`, or `contract`) with `--reason "<text>"` to waive a gate in the release file; `checks` and `approvals` cannot be waived. Rollbacks are ordinary release requests targeting an earlier commit.
 
 ## Contracts

@@ -37,6 +37,8 @@ pub struct ReleaseTable {
     pub instances: Instances,
     /// The waves the instances are applied in, in order.
     pub rollout: Vec<Wave>,
+    /// The runner label of the job that applies the release.
+    pub runner: String,
     /// The gate settings that apply to this project in this environment.
     pub gates: Gates,
 }

@@ -6,7 +6,9 @@
 # Repository variables: UREPO_APP_ID, the urepo app; UREPO_STORE_REGION
 # and UREPO_RELEASE_ROLE, the role whose trust policy matches this
 # workflow on the main branch and which may read `trusted` and deploy.
-# Repository secret: UREPO_APP_PRIVATE_KEY.
+# Repository secret: UREPO_APP_PRIVATE_KEY. The deployment credentials of an
+# environment are secrets of the GitHub environment of the same name, which
+# has no required reviewers: the approvals gate decides who approves.
 name: Release
 
 on:
@@ -100,7 +102,13 @@ jobs:
     concurrency:
       group: ${{ matrix.r.group }}
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    # The runner is the release table's `runner`. The GitHub environment named
+    # after the urepo environment holds the deployment credentials; urepo
+    # writes the deployment records itself, so GitHub writes none.
+    runs-on: ${{ matrix.r.runner }}
+    environment:
+      name: ${{ matrix.r.env }}
+      deployment: false
     permissions:
       contents: read
       deployments: write

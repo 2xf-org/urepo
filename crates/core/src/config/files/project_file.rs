@@ -14,7 +14,7 @@ use crate::config::tables::task_table::TaskTable;
 use crate::model::{
     Environment, EnvironmentName, ExtensionName, Image, ImageName, InstanceName, Instances,
     Pattern, PortName, ProjectName, ReleaseTable, RolloutEntry, Stack, TaskName, TaskReference,
-    ToolName, VariableName, Version, Wave,
+    ToolName, VariableName, Version, Wave, runner_label,
 };
 
 /// The tables of a project file.
@@ -27,7 +27,7 @@ pub(crate) const PROJECT_TABLES: [&str; 5] = ["project", "task", "image", "stack
 const PROJECT_KEYS: [&str; 3] = ["name", "depends", "requires"];
 const IMAGE_KEYS: [&str; 3] = ["dockerfile", "target", "context"];
 const STACK_KEYS: [&str; 3] = ["compose", "profiles", "ports"];
-const RELEASE_KEYS: [&str; 8] = [
+const RELEASE_KEYS: [&str; 9] = [
     "use",
     "apply",
     "current",
@@ -36,6 +36,7 @@ const RELEASE_KEYS: [&str; 8] = [
     "finally",
     "instances",
     "rollout",
+    "runner",
 ];
 
 /// A file named `urepo.toml` in a project folder, without a `[workspace]`
@@ -154,6 +155,8 @@ pub struct ProjectReleaseTable {
     pub instances: Option<Instances>,
     /// `rollout`: the waves.
     pub rollout: Option<Vec<Wave>>,
+    /// `runner`: the runner label of the job that applies the release.
+    pub runner: Option<String>,
     /// The gate keys that replace the environment's.
     #[serde(flatten)]
     pub gates: GateTable,
@@ -177,6 +180,10 @@ impl ProjectReleaseTable {
             finally: self.finally.clone().unwrap_or_default(),
             instances: self.instances.clone().unwrap_or_default(),
             rollout: self.rollout.clone().unwrap_or_else(Wave::single),
+            runner: self
+                .runner
+                .clone()
+                .unwrap_or_else(|| runner_label::DEFAULT.to_owned()),
             gates: self.gates.over(&environment.gates),
         }
     }
@@ -320,6 +327,16 @@ fn read_releases(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<ProjectRelea
         let finally = reader.parsed_list(&section, "finally");
         let instances = read_instances(reader, &section);
         let rollout = read_rollout(reader, &section, instances.as_ref());
+        let runner = reader.string(&section, "runner");
+        if let Some(label) = &runner
+            && !runner_label::is_plain(label)
+        {
+            reader.invalid(
+                &section,
+                "runner",
+                "a runner label holds only letters, digits, `-`, `_` and `.`",
+            );
+        }
         let gates = GateTable::read(reader, &section);
         if let Some(environment) = environment {
             releases.push(ProjectReleaseTable {
@@ -332,6 +349,7 @@ fn read_releases(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<ProjectRelea
                 finally,
                 instances,
                 rollout,
+                runner,
                 gates,
                 line: section.line,
             });

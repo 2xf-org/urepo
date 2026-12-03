@@ -656,6 +656,32 @@ fn the_pending_list_names_each_release_with_its_group() {
     );
     let json = serde_json::to_value(&pending.releases[0]).unwrap();
     assert_eq!(json["env"], "staging");
+    assert_eq!(json["runner"], "ubuntu-latest");
+}
+
+#[test]
+fn a_pending_release_runs_on_its_tables_runner() {
+    let mut files = release::standard_files();
+    files[2].1 = files[2].1.replacen(
+        "[release.staging]\n",
+        "[release.staging]\nrunner    = \"deploy-arm\"\n",
+        1,
+    );
+    let mut world = World::new(5);
+    let lab = Lab::custom(files, &[("a", &[]), ("b", &["a"]), ("c", &[])]);
+    lab.install(&mut world);
+    lab.ledger().push(&["b"]);
+    lab.ledger().pass_all();
+    let pending = lab.list(&mut world).finished().unwrap().unwrap();
+    let runners: Vec<(&str, &str)> = pending
+        .releases
+        .iter()
+        .map(|release| (release.id.as_str(), release.runner.as_str()))
+        .collect();
+    assert!(
+        runners.contains(&("b@staging", "deploy-arm")),
+        "{runners:?}"
+    );
 }
 
 /// The release workflow reads the matrix from the step's outputs, which

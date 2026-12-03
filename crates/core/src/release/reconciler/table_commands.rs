@@ -483,6 +483,7 @@ mod tests {
             finally: Vec::new(),
             instances: Instances::Unnamed,
             rollout: Wave::single(),
+            runner: "ubuntu-latest".to_owned(),
             gates: Gates::default(),
         };
         let subject = Subject {

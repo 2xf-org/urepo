@@ -230,7 +230,7 @@ Creates a release branch, writes the release file, and opens the release pull re
 
 ### `urepo ci apply [project@environment] [--list]`
 
-Reconciles one pending release (exiting 0 if live or applied, 1 on failure, 3 if held). With `--list`, outputs pending releases and concurrency groups and appends `releases=<json>` to `GITHUB_OUTPUT`.
+Reconciles one pending release (exiting 0 if live or applied, 1 on failure, 3 if held). With `--list`, outputs pending releases with their concurrency groups and runner labels, and appends `releases=<json>` to `GITHUB_OUTPUT`; each entry holds `project`, `env`, `id`, `group`, `projects`, and `runner`.
 
 `--json`: `v`, `dry_run`, `release` (or `v`, `releases`, `github_output` with `--list`).
 

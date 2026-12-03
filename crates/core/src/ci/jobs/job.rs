@@ -20,11 +20,8 @@ use std::path::{Component, Path};
 
 use crate::ci::ci_error::CiError;
 use crate::graph::Graph;
-use crate::model::{Project, ProjectName, Task, TaskAddress};
+use crate::model::{Project, ProjectName, Task, TaskAddress, runner_label};
 use crate::release::PeerCheck;
-
-/// The runner label of a task without a `runner` key.
-pub(crate) const DEFAULT_RUNNER: &str = "ubuntu-latest";
 
 /// The identifier of a job: `<project>+<runner>`, such as
 /// `hub+linux-8cpu`, or for a contract's check against a peer,
@@ -54,12 +51,12 @@ impl JobId {
         };
         let parts: Vec<&str> = text.split('+').collect();
         match parts.as_slice() {
-            [project, runner] if plain(runner) => Ok(Self {
+            [project, runner] if runner_label::is_plain(runner) => Ok(Self {
                 project: project.parse().map_err(|_| refuse())?,
                 runner: (*runner).to_owned(),
                 check: None,
             }),
-            [task, runner, peer] if plain(runner) => {
+            [task, runner, peer] if runner_label::is_plain(runner) => {
                 let task: TaskAddress = task.parse().map_err(|_| refuse())?;
                 Ok(Self {
                     project: task.project.clone(),
@@ -84,17 +81,9 @@ impl Display for JobId {
     }
 }
 
-/// Whether `label` is a runner label a job identifier can carry.
-fn plain(label: &str) -> bool {
-    !label.is_empty()
-        && label.chars().all(|character| {
-            character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.')
-        })
-}
-
 /// The runner label of `task`.
 pub(crate) fn runner_of(task: &Task) -> &str {
-    task.runner.as_deref().unwrap_or(DEFAULT_RUNNER)
+    task.runner.as_deref().unwrap_or(runner_label::DEFAULT)
 }
 
 /// Every task that continuous integration runs directly, by the job it
@@ -119,7 +108,7 @@ pub(crate) fn jobs_of(graph: &Graph) -> Result<BTreeMap<TaskAddress, JobId>, CiE
                 task: task.name.clone(),
             };
             let runner = runner_of(task);
-            if !plain(runner) {
+            if !runner_label::is_plain(runner) {
                 return Err(CiError::Runner {
                     task: address,
                     runner: runner.to_owned(),

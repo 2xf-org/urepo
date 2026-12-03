@@ -618,10 +618,9 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
                 };
                 let loaded = Loaded::new(sys, vec![Box::new(ext)]).await?;
                 let store = loaded.store(sys)?;
-                let target =
-                    loaded
-                        .graph
-                        .select_tasks("install", None, Path::new(ROOT))?;
+                let target = loaded
+                    .graph
+                    .select_tasks("install", None, Path::new(ROOT))?;
                 loaded
                     .scheduler(&store)
                     .run(sys, &target, &options(), &recorder)
