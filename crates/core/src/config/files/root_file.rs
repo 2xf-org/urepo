@@ -19,7 +19,8 @@ use crate::model::{
 
 /// Top-level tables accepted in the root file: workspace-only tables plus
 /// [`project_file::PROJECT_TABLES`].
-const TOP_KEYS: [&str; 11] = [
+const TOP_KEYS: [&str; 12] = [
+    "ambient",
     "workspace",
     "tools",
     "env",
@@ -46,6 +47,9 @@ pub struct RootFile {
     pub tools: BTreeMap<ToolName, Version>,
     /// `[env]`: the variables given to every task.
     pub variables: BTreeMap<VariableName, String>,
+    /// `ambient`: the variables every task copies from the caller without
+    /// hashing them.
+    pub ambient: Vec<VariableName>,
     /// `[store]`.
     pub store: StoreTable,
     /// Each `[environment.N]`, in the order of the file.
@@ -54,8 +58,8 @@ pub struct RootFile {
     pub contracts: Vec<ContractTable>,
     /// The `[project]`, `[task.N]`, `[image.N]`, `[stack]` and `[release.N]`
     /// tables, when the file has any of them, which make the workspace root a
-    /// project. Its `tools` and `variables` are empty: the root's `[tools]`
-    /// and `[env]` are the workspace's, and so the root project's too.
+    /// project. Its `tools`, `variables` and `ambient` are empty: the root's
+    /// are the workspace's, and so the root project's too.
     pub project: Option<ProjectFile>,
 }
 
@@ -164,6 +168,7 @@ impl RootFile {
         let workspace = workspace.and_then(|section| read_workspace(&mut reader, &section));
         let tools = shared_tables::read_tools(&mut reader, &top);
         let variables = shared_tables::read_variables(&mut reader, &top);
+        let ambient = shared_tables::read_ambient(&mut reader, &top);
         let store = read_store(&mut reader, &top);
         let environments = read_environments(&mut reader, &top);
         check_chain(&mut reader, &environments);
@@ -176,6 +181,7 @@ impl RootFile {
             workspace,
             tools,
             variables,
+            ambient,
             store,
             environments,
             contracts,

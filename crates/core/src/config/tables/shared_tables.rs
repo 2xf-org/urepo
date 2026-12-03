@@ -1,5 +1,5 @@
-//! The `[tools]` and `[env]` tables, which both the root file and project
-//! files may hold.
+//! The `[tools]` and `[env]` tables and the `ambient` list, which both the
+//! root file and project files may hold.
 
 use std::collections::BTreeMap;
 
@@ -31,6 +31,12 @@ pub(crate) fn read_tools(
         }
     }
     tools
+}
+
+/// Reads the top-level `ambient`: the variables every task of the file's
+/// scope copies from the caller without hashing them.
+pub(crate) fn read_ambient(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<VariableName> {
+    reader.parsed_list(top, "ambient").unwrap_or_default()
 }
 
 /// Reads `[env]`: each key a variable, each value a string.

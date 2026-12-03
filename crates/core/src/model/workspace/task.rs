@@ -32,6 +32,9 @@ pub struct Task {
     /// Variables copied from the caller, hashed by name, never printed; they
     /// keep the result off the shared store.
     pub secrets: Vec<VariableName>,
+    /// Variables copied from the caller and kept out of the key: the task's
+    /// own `ambient`, its project file's and the root file's.
+    pub ambient: Vec<VariableName>,
     /// The images whose keys join this task's key.
     pub images: Vec<ImageName>,
     /// When false, the task always runs and is never recorded.

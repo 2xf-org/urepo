@@ -755,3 +755,20 @@ fn a_release_runner_is_a_plain_label_and_defaults_to_ubuntu_latest() {
     let file = ProjectFile::parse("[release.prod]\napply = \"deploy\"\n").expect("a valid file");
     assert_eq!(file.releases[0].runner, None);
 }
+
+#[test]
+fn ambient_is_a_list_of_variables_at_the_top_of_a_file_or_in_a_task() {
+    let file = ProjectFile::parse(
+        "ambient = [\"CI\"]\n\n[project]\nname = \"api\"\n\n[task.test]\nrun = \"t\"\nambient = [\"DOCKER_HOST\"]\n",
+    )
+    .expect("a valid file");
+    assert_eq!(file.ambient.len(), 1);
+    let problems = project_problems("ambient = [\"not a name\"]\n");
+    assert!(!problems.is_empty());
+    let problems = project_problems("[project]\nname = \"api\"\nambient = [\"CI\"]\n");
+    assert!(mentions(&problems, "ambient"), "{problems:?}");
+    let problems = root_problems("");
+    assert!(problems.is_empty(), "{problems:?}");
+    let root = RootFile::parse(&format!("ambient = [\"CI\"]\n{WORKSPACE}")).expect("valid");
+    assert_eq!(root.ambient.len(), 1);
+}

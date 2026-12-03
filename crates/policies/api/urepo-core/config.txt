@@ -85,6 +85,7 @@ struct urepo_core::config::ProjectFile #[derive(Clone, Debug, Default, PartialEq
 field urepo_core::config::ProjectFile.project: Option<ProjectTable>
 field urepo_core::config::ProjectFile.tools: BTreeMap<ToolName, Version>
 field urepo_core::config::ProjectFile.variables: BTreeMap<VariableName, String>
+field urepo_core::config::ProjectFile.ambient: Vec<VariableName>
 field urepo_core::config::ProjectFile.tasks: BTreeMap<TaskName, TaskEntry>
 field urepo_core::config::ProjectFile.images: BTreeMap<ImageName, ImageTable>
 field urepo_core::config::ProjectFile.stack: Option<StackTable>
@@ -105,6 +106,7 @@ struct urepo_core::config::RootFile #[derive(Clone, Debug, PartialEq, Eq, Serial
 field urepo_core::config::RootFile.workspace: WorkspaceTable
 field urepo_core::config::RootFile.tools: BTreeMap<ToolName, Version>
 field urepo_core::config::RootFile.variables: BTreeMap<VariableName, String>
+field urepo_core::config::RootFile.ambient: Vec<VariableName>
 field urepo_core::config::RootFile.store: StoreTable
 field urepo_core::config::RootFile.environments: Vec<EnvironmentTable>
 field urepo_core::config::RootFile.contracts: Vec<ContractTable>
@@ -124,6 +126,7 @@ field urepo_core::config::TaskTable.inputs: Option<Vec<Pattern>> #[serde(default
 field urepo_core::config::TaskTable.outputs: Option<Vec<String>> #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "checked_outputs")]
 field urepo_core::config::TaskTable.pass: Option<Vec<VariableName>> #[serde(default, skip_serializing_if = "Option::is_none")]
 field urepo_core::config::TaskTable.secrets: Option<Vec<VariableName>> #[serde(default, skip_serializing_if = "Option::is_none")]
+field urepo_core::config::TaskTable.ambient: Option<Vec<VariableName>> #[serde(default, skip_serializing_if = "Option::is_none")]
 field urepo_core::config::TaskTable.images: Option<Vec<ImageName>> #[serde(default, skip_serializing_if = "Option::is_none")]
 field urepo_core::config::TaskTable.cache: Option<bool> #[serde(default, skip_serializing_if = "Option::is_none")]
 field urepo_core::config::TaskTable.local: Option<bool> #[serde(default, skip_serializing_if = "Option::is_none")]

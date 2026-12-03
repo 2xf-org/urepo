@@ -10,7 +10,7 @@ use crate::model::{
 };
 
 /// The keys `[task.N]` knows.
-pub(crate) const TASK_KEYS: [&str; 15] = [
+pub(crate) const TASK_KEYS: [&str; 16] = [
     "run",
     "description",
     "after",
@@ -18,6 +18,7 @@ pub(crate) const TASK_KEYS: [&str; 15] = [
     "outputs",
     "pass",
     "secrets",
+    "ambient",
     "images",
     "cache",
     "local",
@@ -59,6 +60,9 @@ pub struct TaskTable {
     /// Variables hashed by name, which keep the result local.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secrets: Option<Vec<VariableName>>,
+    /// Variables copied from the caller and kept out of the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ambient: Option<Vec<VariableName>>,
     /// Images whose keys join the task's key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub images: Option<Vec<ImageName>>,
@@ -103,6 +107,7 @@ impl TaskTable {
             outputs: self.outputs.clone().unwrap_or_default(),
             pass: self.pass.clone().unwrap_or_default(),
             secrets: self.secrets.clone().unwrap_or_default(),
+            ambient: self.ambient.clone().unwrap_or_default(),
             images: self.images.clone().unwrap_or_default(),
             cache: self.cache.unwrap_or(true),
             local: self.local.unwrap_or(false),
@@ -134,6 +139,7 @@ impl TaskTable {
             outputs: self.outputs.clone().unwrap_or(task.outputs),
             pass: self.pass.clone().unwrap_or(task.pass),
             secrets: self.secrets.clone().unwrap_or(task.secrets),
+            ambient: self.ambient.clone().unwrap_or(task.ambient),
             images: self.images.clone().unwrap_or(task.images),
             cache: self.cache.unwrap_or(
                 self.outputs
@@ -183,6 +189,7 @@ impl TaskTable {
             outputs,
             pass: reader.parsed_list(section, "pass"),
             secrets: reader.parsed_list(section, "secrets"),
+            ambient: reader.parsed_list(section, "ambient"),
             images: reader.parsed_list(section, "images"),
             cache: reader.boolean(section, "cache"),
             local: reader.boolean(section, "local"),

@@ -171,6 +171,7 @@ field urepo_core::model::Task.inputs: Vec<Pattern>
 field urepo_core::model::Task.outputs: Vec<String>
 field urepo_core::model::Task.pass: Vec<VariableName>
 field urepo_core::model::Task.secrets: Vec<VariableName>
+field urepo_core::model::Task.ambient: Vec<VariableName>
 field urepo_core::model::Task.images: Vec<ImageName>
 field urepo_core::model::Task.cache: bool
 field urepo_core::model::Task.local: bool

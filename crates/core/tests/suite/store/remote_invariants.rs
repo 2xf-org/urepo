@@ -388,6 +388,7 @@ fn task(local: bool, secrets: &[&str]) -> Task {
             .iter()
             .map(|name| name.parse::<VariableName>().expect("a valid name"))
             .collect(),
+        ambient: Vec::new(),
         images: Vec::new(),
         cache: true,
         local,

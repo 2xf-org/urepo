@@ -25,7 +25,9 @@ Tasks start from an empty environment so undeclared shell state cannot poison ca
 3. `UREPO_CPUS`: processors granted to the task, and `UREPO_ROOT`: the absolute path of the workspace root, so a task can call a shared script as `"$UREPO_ROOT/tools/check.sh"` (excluded from keys, since it differs between machines and worktrees).
 4. `UREPO_PORT_<PROJECT>_<PORT>`: ports leased for the worktree's [stacks](tools-and-stacks.md#stacks), and `UREPO_STACK_<PROJECT>`: each stack's Docker Compose project name (both excluded from keys).
 5. Workspace `[env]` then project `[env]` (hashed by value).
-6. Caller variables named in `pass` (hashed by value) and `secrets` (hashed by name only; secret values are masked in output, and any task naming `secrets` stays local).
+6. Caller variables named in `pass` (hashed by value), `secrets` (hashed by name only; secret values are masked in output, and any task naming `secrets` stays local), and `ambient` (not hashed).
+
+`ambient` is for variables that change how a task runs but not what it produces, such as a build cache's endpoint and token (`ACTIONS_CACHE_URL`, `ACTIONS_RESULTS_URL`, `ACTIONS_RUNTIME_TOKEN`), `CI`, `DOCKER_HOST`, or a worker-count hint. A task lists them in `[task.N] ambient`, and a top-level `ambient = [...]` list, written before the first table, adds names to every task of a project file or, in the root file, of the workspace. Since no key holds them, a record made with one value is reused under another, so a variable that does change the outputs belongs in `pass`.
 
 A release's `before` and `finally` tasks can read which release runs them by naming these in `pass`: `UREPO_RELEASE_PROJECT`, `UREPO_RELEASE_ENVIRONMENT`, `UREPO_RELEASE_COMMIT` (the target commit), and `UREPO_RELEASE_FROM` (the commit live before the release, empty when none is). See [Releases](releases.md#project-release-tables-instances-and-waves).
 

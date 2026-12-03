@@ -41,7 +41,8 @@ pub(crate) struct Defined<'call> {
 /// 3. `UREPO_CPUS`, `UREPO_ROOT` (the workspace root), and the worktree's
 ///    `UREPO_PORT_` variables.
 /// 4. The `[env]` table of the workspace, then of the project.
-/// 5. The variables named in `pass` and `secrets`, copied from the caller.
+/// 5. The variables named in `pass`, `secrets` and `ambient`, copied from the
+///    caller.
 ///
 /// A variable the caller does not set is left out.
 ///
@@ -78,6 +79,7 @@ pub(crate) fn variables(
         .pass
         .iter()
         .chain(&task.secrets)
+        .chain(&task.ambient)
         .map(VariableName::as_str)
         .collect();
     let variables = variables.with_caller(sys, &passed);

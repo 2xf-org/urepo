@@ -62,6 +62,7 @@ check = "hub/api:compatibility"
 
 | Table | Key | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| top level | `ambient` | list | `[]` | Caller variables every task copies without hashing them (written before the first table) |
 | `[workspace]` | `name` | string | required | Workspace name (used in stack and network names) |
 | | `urepo` | string | required | Exact version of `urepo` |
 | | `extensions` | list | `[]` | Enabled built-in or local extensions |
@@ -127,6 +128,7 @@ Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` e
 
 | Table | Key | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| top level | `ambient` | list | `[]` | Caller variables every task of the project copies without hashing them (written before the first table) |
 | `[project]` | `name` | string | from path | Project name |
 | | `depends` | list | `[]` | Extra project dependencies |
 | | `requires` | list | `[]` | Projects whose stacks start with this project |
@@ -139,6 +141,7 @@ Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` e
 | | `outputs` | list | `[]` | Output globs inside the project folder |
 | | `pass` | list | `[]` | Caller variables copied and hashed by value |
 | | `secrets` | list | `[]` | Caller variables copied, masked, and hashed by name (stays local) |
+| | `ambient` | list | `[]` | Caller variables copied and not hashed, added to the file-level `ambient` lists |
 | | `images` | list | `[]` | Image names folded into this task's key |
 | | `cache` | bool | `true` | `false` always runs and never records |
 | | `local` | bool | `false` | `true` keeps records local only |

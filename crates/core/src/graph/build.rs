@@ -17,7 +17,7 @@ use crate::graph::order;
 use crate::model::relative_path;
 use crate::model::{
     ExtensionName, ImageName, Origin, Project, ProjectName, Supplier, Task, TaskAddress, TaskName,
-    TaskReference, Workspace,
+    TaskReference, VariableName, Workspace,
 };
 
 impl Graph {
@@ -56,13 +56,19 @@ impl Graph {
         let walk = walk::walk(sys, &configuration.folder, &detect, &watch)?;
         let files = read_project_files(sys, configuration, &walk.project_files)?;
         let inferences = discovery::discover(sys, configuration, registry, &walk, &files).await?;
-        Ok(Self::build(configuration.workspace(), files, inferences)?)
+        Ok(Self::build(
+            configuration.workspace(),
+            &configuration.root.ambient,
+            files,
+            inferences,
+        )?)
     }
 
     /// Merges project files with what the extensions inferred, and checks
     /// names, edges and task references.
     fn build(
         workspace: Workspace,
+        ambient: &[VariableName],
         mut files: BTreeMap<String, ProjectFile>,
         inferences: Inferences,
     ) -> Result<Self, GraphError> {
@@ -105,8 +111,11 @@ impl Graph {
         for (folder, name) in &folders {
             let file = files.remove(folder).unwrap_or_default();
             let inferred = inferences.get(folder).map_or(&[][..], Vec::as_slice);
-            let project =
+            let mut project =
                 resolve_project(&workspace, &folders, &names, name, folder, file, inferred)?;
+            for task in project.tasks.values_mut() {
+                add_ambient(task, ambient);
+            }
             detected_by.insert(
                 name.clone(),
                 inferred
@@ -339,6 +348,9 @@ fn resolve_project(
         }
     }
 
+    for task in tasks.values_mut() {
+        add_ambient(task, &file.ambient);
+    }
     let releases = file
         .releases
         .iter()
@@ -369,6 +381,15 @@ fn resolve_project(
         stack: file.stack.as_ref().map(|stack| stack.to_stack()),
         releases,
     })
+}
+
+/// Adds each of `ambient`, a file's `ambient` list, to the task's own.
+fn add_ambient(task: &mut Task, ambient: &[VariableName]) {
+    for name in ambient {
+        if !task.ambient.contains(name) {
+            task.ambient.push(name.clone());
+        }
+    }
 }
 
 /// Checks that each of `listed`, which `key` of the file of `project`

@@ -18,8 +18,8 @@ use crate::model::{
 };
 
 /// The tables of a project file.
-const TOP_KEYS: [&str; 7] = [
-    "project", "tools", "env", "task", "image", "stack", "release",
+const TOP_KEYS: [&str; 8] = [
+    "ambient", "project", "tools", "env", "task", "image", "stack", "release",
 ];
 /// The tables of a project file that only a project holds; `[tools]` and
 /// `[env]` are the other two, which a root file holds as the workspace's.
@@ -51,6 +51,9 @@ pub struct ProjectFile {
     pub tools: BTreeMap<ToolName, Version>,
     /// `[env]`: variables given to the project's tasks.
     pub variables: BTreeMap<VariableName, String>,
+    /// `ambient`: variables every task of the project copies from the caller
+    /// without hashing them.
+    pub ambient: Vec<VariableName>,
     /// Each `[task.N]`, or `task.N = false`.
     pub tasks: BTreeMap<TaskName, TaskEntry>,
     /// Each `[image.N]`.
@@ -205,11 +208,12 @@ impl ProjectFile {
         let mut file = Self::read(&mut reader, &top);
         file.tools = shared_tables::read_tools(&mut reader, &top);
         file.variables = shared_tables::read_variables(&mut reader, &top);
+        file.ambient = shared_tables::read_ambient(&mut reader, &top);
         reader.finish(Some(file))
     }
 
     /// Reads the tables of [`PROJECT_TABLES`] at the top of a file, leaving
-    /// `tools` and `variables` empty.
+    /// `tools`, `variables` and `ambient` empty.
     pub(crate) fn read(reader: &mut Reader<'_>, top: &Section<'_>) -> Self {
         let project = reader
             .section(top, "project")
@@ -224,6 +228,7 @@ impl ProjectFile {
             project,
             tools: BTreeMap::new(),
             variables: BTreeMap::new(),
+            ambient: Vec::new(),
             tasks,
             images,
             stack,

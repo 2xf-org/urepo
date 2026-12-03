@@ -699,3 +699,54 @@ fn urepo_root_is_the_workspace_root_and_no_part_of_the_key() {
     assert!(here.is_some());
     assert_eq!(here, moved);
 }
+
+#[test]
+fn ambient_variables_reach_the_task_and_stay_out_of_its_key() {
+    let (mut world, list) = cloud::app(
+        9,
+        "[task.check]\nrun     = \"fake check\"\nambient = [\"CI\"]\n",
+    );
+    let root = format!("ambient = [\"DOCKER_HOST\"]\n\n{}", cloud::ROOT_FILE);
+    world::write(
+        &mut world,
+        &[
+            (".urepo/urepo.toml", &root),
+            (
+                "app/urepo.toml",
+                "ambient = [\"TEST_MAX_WORKERS\"]\n\n[project]\nname = \"app\"\n\n\
+                 [task.check]\nrun     = \"fake check\"\nambient = [\"CI\"]\n",
+            ),
+        ],
+    );
+    let values = [
+        ("CI", "true"),
+        ("DOCKER_HOST", "unix:///a"),
+        ("TEST_MAX_WORKERS", "4"),
+    ];
+    for (name, value) in values {
+        world.set_variable(name, value);
+    }
+    let first = cloud::run(&mut world, "check", &options());
+    let seen = &started(&list)[0].variables;
+    for (name, value) in values {
+        assert_eq!(seen.get(name).map(String::as_str), Some(value), "{name}");
+    }
+    for (name, value) in [
+        ("CI", "1"),
+        ("DOCKER_HOST", "unix:///b"),
+        ("TEST_MAX_WORKERS", "8"),
+    ] {
+        world.set_variable(name, value);
+    }
+    let second = cloud::run(&mut world, "check", &options());
+    assert_eq!(
+        cloud::report(&second, "app:check").key,
+        cloud::report(&first, "app:check").key
+    );
+    assert_eq!(
+        cloud::report(&second, "app:check").state,
+        TaskState::Current
+    );
+    assert_eq!(started(&list).len(), 1, "the second run reuses the record");
+    assert!(!cloud::report(&first, "app:check").local);
+}
