@@ -262,15 +262,19 @@ store store::StoreStatusView: cli
 store store::WorkspaceStore: tests
 tool tool::Catalog: tests
 tool tool::InstallOutcome: cli
+tool tool::LockOutcome: cli
 tool tool::Shell: cli
 tool tool::ToolError: tests
 tool tool::ToolInstallView: cli
 tool tool::ToolListView: cli
+tool tool::ToolLockView: cli
 tool tool::ToolShellView: cli
 tool tool::Toolbox: tests
 tool tool::UREPO_SCRIPT: tests
+tool tool::UrepoPin: cli
 tool tool::UrepoPinOutcome: cli
 tool tool::install: cli
 tool tool::list: cli
+tool tool::lock: cli
 tool tool::shell: cli
-# 275 names: cli 107, ext 71, ext cli 8, nothing 5, tests 84
+# 279 names: cli 111, ext 71, ext cli 8, nothing 5, tests 84

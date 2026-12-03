@@ -75,6 +75,8 @@ jobs:
         with:
           role-to-assume: ${{ github.event_name == 'pull_request' && vars.UREPO_STORE_PR_ROLE || vars.UREPO_STORE_TRUSTED_ROLE }}
           aws-region: ${{ vars.UREPO_STORE_REGION }}
+      # Checks each tool against the hash .urepo/urepo.lock holds for this runner's platform;
+      # `urepo tool lock` records every platform's.
       - run: ./urepo tool install
       - env:
           JOB: ${{ matrix.job.id }}

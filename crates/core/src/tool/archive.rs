@@ -1,4 +1,4 @@
-//! Hashing and unpacking the archives of tools.
+//! Downloading and unpacking the archives of tools.
 //!
 //! The catalog's archives are `.tar.gz`, and `.zip` where a vendor ships one
 //! for Windows. Both are read from memory and written through [`Sys`], so an
@@ -12,10 +12,11 @@ use std::path::{Component, Path, PathBuf};
 use flate2::read::GzDecoder;
 use tar::EntryType;
 use thiserror::Error;
-use urepo_sys::{Created, Sys};
+use urepo_sys::{Created, Method, Request, Sys};
 use zip::ZipArchive;
 
-use crate::model::ArchiveFormat;
+use crate::model::{ArchiveFormat, ToolName, Version};
+use crate::tool::tool_error::ToolError;
 
 /// What went wrong while unpacking.
 #[derive(Debug, Error)]
@@ -37,6 +38,33 @@ impl From<std::io::Error> for UnpackError {
 impl From<zip::result::ZipError> for UnpackError {
     fn from(error: zip::result::ZipError) -> Self {
         Self::Archive(error.to_string())
+    }
+}
+
+/// Reads the whole archive at `url`.
+pub(crate) async fn download(
+    sys: &dyn Sys,
+    tool: &ToolName,
+    version: &Version,
+    url: &str,
+) -> Result<Vec<u8>, ToolError> {
+    let failed = |reason: String| ToolError::Download {
+        tool: tool.clone(),
+        version: version.clone(),
+        url: url.to_owned(),
+        reason,
+    };
+    let request = Request {
+        method: Method::Get,
+        url: url.to_owned(),
+        headers: Vec::new(),
+        body: Vec::new(),
+    };
+    match sys.http(request).await {
+        Ok(response) if response.status == 200 => Ok(response.body),
+        Ok(response) => Err(failed(format!("the server answered {}", response.status))),
+        Err(urepo_sys::Error::Network { reason, .. }) => Err(failed(reason)),
+        Err(error) => Err(error.into()),
     }
 }
 

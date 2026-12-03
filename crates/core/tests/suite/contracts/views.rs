@@ -163,6 +163,17 @@ fn the_views_of_tools() {
         .await
     }));
     golden("tool-install-dry-run", &install);
+    let lock = world::finished(world.run(async |sys| {
+        tool::lock(
+            sys,
+            loaded.graph.workspace(),
+            &projects,
+            Catalog::bundled(),
+            DryRun::On,
+        )
+        .await
+    }));
+    golden("tool-lock-dry-run", &lock);
     let shell = world::finished(world.run(async |sys| {
         let project = loaded
             .graph

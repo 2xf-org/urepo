@@ -7,7 +7,7 @@ Every command follows `urepo <group> <action> [target] [flags] [-- arguments]`. 
 | [`task`](#task) | `run`, `list`, `why`, `graph` |
 | [`stack`](#stack) | `up`, `down`, `status`, `logs` |
 | [`project`](#project) | `list`, `show` |
-| [`tool`](#tool) | `list`, `install`, `run`, `shell` |
+| [`tool`](#tool) | `list`, `install`, `lock`, `run`, `shell` |
 | [`release`](#release) | `status`, `plan`, `request`, `list` |
 | [`store`](#store) | `status`, `clean` |
 | [`config`](#config) | `init`, `show`, `check`, `import mise` |
@@ -118,9 +118,15 @@ Displays workspace tool pins and each project's resolved versions, marking proje
 
 ### `urepo tool install`
 
-Downloads, BLAKE3-verifies, and unpacks every tool for the host platform, updating `.urepo/urepo.lock`. Also pins `urepo` checksums under `[urepo]` when the `./urepo` script is present.
+Downloads, BLAKE3-verifies, and unpacks every tool for the host platform. A tool the lock has no entry for on this platform is recorded in `.urepo/urepo.lock` for this platform only; `urepo tool lock` records the others. Also pins `urepo` checksums under `[urepo]` when the `./urepo` script is present.
 
 `--json`: `v`, `platform`, `dry_run`, `urepo`, `tools`, `empty`.
+
+### `urepo tool lock`
+
+Downloads and BLAKE3-hashes the archive of every pinned tool (the root's and each project's `[tools]`) for every platform its catalog entry or tool file defines, and records each URL and `b3:` hash in `.urepo/urepo.lock` without unpacking anything. An entry already locked at the same URL is kept without a download, and an entry no pin resolves is dropped. Also pins `urepo` checksums under `[urepo]` when the `./urepo` script is present. Each row is `locked`, `already locked`, `would lock`, `dropped`, or `would drop`. When a download fails, the archives already hashed are still recorded and the command exits 4.
+
+`--json`: `v`, `dry_run`, `urepo`, `tools` (each `tool`, `version`, `platform`, `outcome`, `url`, `hash`), `empty`.
 
 ### `urepo tool run -- <command>`
 

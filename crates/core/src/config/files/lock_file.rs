@@ -21,8 +21,9 @@
 //! the repository downloads, with the checksum of its archive per platform;
 //! the script checks it with `sha256sum`, so these checksums are SHA-256.
 //! Each `[tools.<tool>.<version>.<platform>]` records the address and the
-//! BLAKE3 hash of the archive the first resolution found, which later
-//! installations verify. A platform is written as [`Platform`] prints it,
+//! BLAKE3 hash of the archive that `urepo tool lock`, or the first
+//! installation on that platform, downloaded, which later installations
+//! verify. A platform is written as [`Platform`] prints it,
 //! such as `linux-x86_64`. A hash is `sha256:` or `b3:` (BLAKE3) followed by
 //! 64 lowercase hexadecimal digits.
 

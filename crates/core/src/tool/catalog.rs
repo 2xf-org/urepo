@@ -166,6 +166,29 @@ impl Catalog {
                 .collect(),
         })
     }
+
+    /// The archive of `version` of `tool` on each platform the tool has one
+    /// for, in the order of [`Platform::ALL`].
+    ///
+    /// # Errors
+    ///
+    /// When the catalog has no such tool, or does not know a version of a
+    /// tool that needs a release tag.
+    pub(crate) fn sources(
+        &self,
+        tool: &ToolName,
+        version: &Version,
+    ) -> Result<Vec<(Platform, Source)>, ToolError> {
+        let mut sources = Vec::new();
+        for platform in Platform::ALL {
+            match self.source(tool, version, platform) {
+                Ok(source) => sources.push((platform, source)),
+                Err(ToolError::UnsupportedPlatform { .. }) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(sources)
+    }
 }
 
 /// A relative folder with its `.` components dropped.

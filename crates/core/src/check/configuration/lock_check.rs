@@ -86,7 +86,7 @@ impl LockCheck<'_> {
             let key = (archive.tool.clone(), archive.version.clone());
             if !wanted.contains(&key) {
                 findings.problem(format!(
-                    "{} {} on {} is in .urepo/urepo.lock and no project resolves it; it is stale",
+                    "{} {} on {} is in .urepo/urepo.lock and no project resolves it; it is stale, and `urepo tool lock` drops it",
                     archive.tool, archive.version, archive.platform
                 ));
                 continue;

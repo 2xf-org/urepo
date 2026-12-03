@@ -9,6 +9,12 @@ variant urepo_core::tool::InstallOutcome::Installed
 variant urepo_core::tool::InstallOutcome::AlreadyInstalled
 variant urepo_core::tool::InstallOutcome::WouldInstall
 variant urepo_core::tool::InstallOutcome::WouldResolve
+enum urepo_core::tool::LockOutcome #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)] #[serde(rename_all = "snake_case")]
+variant urepo_core::tool::LockOutcome::Locked
+variant urepo_core::tool::LockOutcome::AlreadyLocked
+variant urepo_core::tool::LockOutcome::WouldLock
+variant urepo_core::tool::LockOutcome::Dropped
+variant urepo_core::tool::LockOutcome::WouldDrop
 enum urepo_core::tool::Shell #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)] #[serde(rename_all = "snake_case")]
 variant urepo_core::tool::Shell::Posix
 variant urepo_core::tool::Shell::Fish
@@ -43,6 +49,13 @@ field urepo_core::tool::ToolListView.root: Vec<RootTool>
 field urepo_core::tool::ToolListView.projects: Vec<ProjectTools>
 field urepo_core::tool::ToolListView.empty: Option<String>
 impl Exits for urepo_core::tool::ToolListView
+struct urepo_core::tool::ToolLockView #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::tool::ToolLockView.v: u32
+field urepo_core::tool::ToolLockView.dry_run: DryRun
+field urepo_core::tool::ToolLockView.urepo: Option<UrepoPin>
+field urepo_core::tool::ToolLockView.tools: Vec<LockEntry>
+field urepo_core::tool::ToolLockView.empty: Option<String>
+impl Exits for urepo_core::tool::ToolLockView
 struct urepo_core::tool::ToolShellView #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 field urepo_core::tool::ToolShellView.v: u32
 field urepo_core::tool::ToolShellView.shell: Shell
@@ -62,10 +75,15 @@ fn urepo_core::tool::Toolbox::pins(&self, project: &Project, scope: PlatformScop
 fn urepo_core::tool::Toolbox::search_path(&self, sys: &dyn Sys, project: &Project) -> Result<Vec<PathBuf>, ToolError>
 fn urepo_core::tool::Toolbox::platform(&self) -> Platform
 const urepo_core::tool::UREPO_SCRIPT: &str
+struct urepo_core::tool::UrepoPin #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::tool::UrepoPin.version: Version
+field urepo_core::tool::UrepoPin.outcome: UrepoPinOutcome
+field urepo_core::tool::UrepoPin.platforms: Vec<String>
 enum urepo_core::tool::UrepoPinOutcome #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)] #[serde(rename_all = "snake_case")]
 variant urepo_core::tool::UrepoPinOutcome::Recorded
 variant urepo_core::tool::UrepoPinOutcome::AlreadyRecorded
 variant urepo_core::tool::UrepoPinOutcome::WouldRecord
 async fn urepo_core::tool::install(sys: &dyn Sys, workspace: &Workspace, projects: &[&Project], catalog: &Catalog, dry_run: DryRun) -> Result<ToolInstallView, Error>
 fn urepo_core::tool::list(workspace: &Workspace, projects: &[&Project]) -> ToolListView
+async fn urepo_core::tool::lock(sys: &dyn Sys, workspace: &Workspace, projects: &[&Project], catalog: &Catalog, dry_run: DryRun) -> Result<ToolLockView, Error>
 fn urepo_core::tool::shell(sys: &dyn Sys, toolbox: &Toolbox, project: &Project, shell: Shell) -> Result<ToolShellView, Error>

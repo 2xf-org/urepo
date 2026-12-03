@@ -179,7 +179,7 @@ url  = "https://nodejs.org/dist/v24.18.0/node-v24.18.0-linux-x64.tar.gz"
 hash = "b3:7d19c04e55ab31f8e26c0d94a7b3f15e8c20d6a49b7e13f5c8a2d0e64b91f37a"
 ```
 
-Platforms are `linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-aarch64`, `windows-x86_64`, and `windows-aarch64`. Tool archive hashes require `b3:`; `[urepo.checksums]` uses `sha256:`.
+`urepo tool install` records the archive of the platform it runs on; `urepo tool lock` records every platform's. Platforms are `linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-aarch64`, `windows-x86_64`, and `windows-aarch64`. Tool archive hashes require `b3:`; `[urepo.checksums]` uses `sha256:`.
 
 ## Release file
 

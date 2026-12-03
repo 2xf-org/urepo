@@ -31,11 +31,12 @@ Version ranges and wildcards are refused. The built-in catalog covers `python`, 
 
 A tool the catalog lacks gets a tool file, `.urepo/tools/<tool>.toml`, holding its address template and, for each platform, its archive format and the folders that go on `PATH` (see [Tool file](../reference/config.md#tool-file)). From then on, `[tools]` pins it, `urepo tool install` locks and installs it, and tasks find it on `PATH` like a catalog tool. A tool file named after a catalog tool takes its place.
 
-Run `urepo tool install` to download, BLAKE3-verify, and unpack every locked tool under `~/.urepo/tools/` and record its URL and `b3:` hash in `.urepo/urepo.lock`. Commit `.urepo/urepo.lock` so every machine and CI runner gets identical binaries and task keys.
+Run `urepo tool install` to download, BLAKE3-verify, and unpack every locked tool under `~/.urepo/tools/`. A tool the lock lacks is recorded with its URL and `b3:` hash, but only for this machine's platform. Run `urepo tool lock` to record the archive of every platform the tool's catalog entry or tool file defines, without installing anything, and commit `.urepo/urepo.lock` after it: every machine and CI runner then checks its download against the same hash and gets identical binaries and task keys. `urepo tool lock` keeps the entries it already holds without downloading them again and drops the entries no pin resolves.
 
 Useful tool commands:
 
 - `urepo tool list` shows root pins and per-project overrides.
+- `urepo tool lock` records every platform's archive in `.urepo/urepo.lock`.
 - `urepo tool run -- <command>` runs an interactive program with the current project's tools first on `PATH`.
 - `urepo tool shell` prints `export PATH=...` (or fish / PowerShell syntax) for shell integration.
 

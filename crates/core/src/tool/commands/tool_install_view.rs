@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use futures::future;
 use serde::Serialize;
-use urepo_sys::{Created, Method, Platform, Request, Sys};
+use urepo_sys::{Created, Platform, Sys};
 
 use crate::config::{Checksum, Configuration, LockFile, LockedArchive};
 use crate::error::{Error, Exits};
@@ -197,7 +197,7 @@ async fn install_one(
                 Some(folder),
             );
         }
-        let bytes = download(sys, tool, version, &locked.url).await?;
+        let bytes = archive::download(sys, tool, version, &locked.url).await?;
         let actual = Hash::of(&bytes);
         if actual != expected {
             return Err(ToolError::HashMismatch {
@@ -218,7 +218,7 @@ async fn install_one(
     if installation.dry_run == DryRun::On {
         return done(InstallOutcome::WouldResolve, &source.url, None, None);
     }
-    let bytes = download(sys, tool, version, &source.url).await?;
+    let bytes = archive::download(sys, tool, version, &source.url).await?;
     let hash = Hash::of(&bytes);
     lock_store::record(
         sys,
@@ -263,33 +263,6 @@ fn place(
         Created::New => InstallOutcome::Installed,
         Created::Existed => InstallOutcome::AlreadyInstalled,
     })
-}
-
-/// Reads the whole archive at `url`.
-async fn download(
-    sys: &dyn Sys,
-    tool: &ToolName,
-    version: &Version,
-    url: &str,
-) -> Result<Vec<u8>, ToolError> {
-    let failed = |reason: String| ToolError::Download {
-        tool: tool.clone(),
-        version: version.clone(),
-        url: url.to_owned(),
-        reason,
-    };
-    let request = Request {
-        method: Method::Get,
-        url: url.to_owned(),
-        headers: Vec::new(),
-        body: Vec::new(),
-    };
-    match sys.http(request).await {
-        Ok(response) if response.status == 200 => Ok(response.body),
-        Ok(response) => Err(failed(format!("the server answered {}", response.status))),
-        Err(urepo_sys::Error::Network { reason, .. }) => Err(failed(reason)),
-        Err(error) => Err(error.into()),
-    }
 }
 
 /// The format of an archive a lock file records, which names only its address.
