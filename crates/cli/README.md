@@ -1,6 +1,6 @@
 # urepo
 
-`urepo-cli` implements the `urepo` command. It parses arguments, wires `urepo-ext` into `urepo-core`, calls one core entry function per action, and renders the returned view as text, `--json`, or the full-screen terminal view. It holds no domain rules.
+`urepo-cli` implements the `urepo` command. It parses arguments, wires `urepo-ext` into `urepo-core`, calls one core entry function per action, and renders the returned view as text or `--json`. `urepo` with no command prints its help and exits 0. It holds no domain rules.
 
 The crate exports only `pub async fn main(sys: &dyn Sys) -> ExitCode`. Internal modules follow the 6-layer DAG in [`modules.toml`](modules.toml) with zero exceptions, enforced by `crates/policies/tests/modules.rs`.
 
@@ -29,11 +29,10 @@ Groups: `task`, `stack`, `project`, `tool`, `release`, `store`, `config`, and `c
 | 0 | `exit`, `flags`, `names`, `table`, `capabilities` | Exit codes, global flags, inline name formatting, column alignment, and lazy `ReleaseCapabilities` (`Github`, `Repository`, `TrustedRecords`, optional `Scheduler`) |
 | 1 | `context`, `view` | `Context` wrapping flags + `Session` (`dry_run`, `confirmation`, `stacks`, `report`, `report_with_text`), and `View` / `Report` / `Refused` |
 | 2 | `progress`, `release_view` | Shared `LineWriter<K>` (with `Destination::{Stdout, Stderr, Silent}`) used by `Progress` and `stack::Prefixed`, plus shared release view rendering (`ReleaseStatusView`, `ReleasePlanView`) |
-| 3 | `ci`, `config`, `project`, `release`, `stack`, `store`, `task`, `tool`, `panes` | One module per command group (no cross-group imports), plus `panes/` (`Document`, `TaskRow`, `Recorder`, `Pane`, `load`) |
-| 4 | `screen` | Full-screen terminal view (`ratatui`/`crossterm`) |
-| 5 | `cli` | Clap argument tree and top-level dispatch |
+| 3 | `ci`, `config`, `project`, `release`, `stack`, `store`, `task`, `tool` | One module per command group (no cross-group imports) |
+| 4 | `cli` | Clap argument tree and top-level dispatch |
 
-`crates/policies/tests/calls.rs` confines `#[expect(clippy::disallowed_methods)]` to the five stdio/terminal files (`lib.rs`, `progress.rs`, `stack.rs`, `screen/session.rs`, `screen/terminal_keys.rs`).
+`crates/policies/tests/calls.rs` confines `#[expect(clippy::disallowed_methods)]` to the three stdio files (`lib.rs`, `progress.rs`, `stack.rs`).
 
 ## Adding a command group
 
@@ -41,10 +40,3 @@ Groups: `task`, `stack`, `project`, `tool`, `release`, `store`, `config`, and `c
 2. Call one `urepo-core` entry function, pass the view to `context.report(&view)` (or `context.report_with_text`), and let `urepo_core::Error` propagate with `?` so its exit status stays intact. Use `Table` for columns and `context.confirmation()` for destructive prompts.
 3. Register the module in `src/cli.rs`, `src/lib.rs`, and `crates/cli/modules.toml`.
 4. Add command integration tests under `tests/suite/command/<group>.rs` and document the new commands in `docs/reference/cli.md` (verified by `tests/suite/docs.rs`).
-
-## The full-screen view
-
-The terminal view (`urepo` with no arguments on a terminal; non-terminal prints help and exits 2) draws `panes::Document`, which holds `TaskStatusEntry` rows from `urepo task list`, live output from `Recorder` (ANSI-stripped, up to 2000 lines per task), run status, and `ReleaseStatusView` from `urepo release status`. It computes no staleness or gate of its own.
-
-- The full-screen terminal view (`src/screen/`) uses `keys.rs` for pure state transitions (`up`/`down`/`k`/`j`, `enter`/`r`, `a`, `tab`, `q`/`esc`/`Ctrl-C`), `draw.rs` for rendering the three panes with clamped viewport scrolling, and `session.rs` to poll keyboard events, task runs, release status loads, and redraw ticks together while running tasks under `urepo_sys::Overlay::unattended`.
-- Acceptance tests in `src/acceptance.rs` verify that the view renders a running task, its output, and release status from one document.

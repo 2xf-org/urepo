@@ -20,7 +20,7 @@ use crate::{ci, config, project, release, stack, store, task, tool};
 pub(crate) struct Cli {
     #[command(flatten)]
     pub(crate) flags: Flags,
-    /// Without one, `urepo` opens the full-screen view on a terminal.
+    /// Without one, `urepo` prints its help.
     #[command(subcommand)]
     pub(crate) command: Option<Command>,
 }

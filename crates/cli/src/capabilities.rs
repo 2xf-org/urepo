@@ -1,5 +1,4 @@
-//! Building the release capabilities shared by `urepo release`, `urepo ci`, and the
-//! release pane of the full-screen view.
+//! Building the release capabilities shared by `urepo release` and `urepo ci`.
 
 use urepo_core::Error;
 use urepo_core::ci::TrustedRecords;
@@ -8,9 +7,8 @@ use urepo_core::release::Capabilities;
 use urepo_core::session::Session;
 use urepo_ext::Github;
 
-/// Owns the concrete implementations backing [`Capabilities`] for one command
-/// or pane refresh, without eagerly constructing a scheduler or progress
-/// observer.
+/// Owns the concrete implementations backing [`Capabilities`] for one command,
+/// without eagerly constructing a scheduler or progress observer.
 pub(crate) struct ReleaseCapabilities<'session> {
     github: Github,
     history: Repository,

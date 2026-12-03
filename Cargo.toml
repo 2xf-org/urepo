@@ -28,13 +28,9 @@ urepo-ext = { path = "crates/ext", version = "=202612.3.8" }
 urepo-sys = { path = "crates/sys", version = "=202612.3.8" }
 
 anyhow = "1.0"
-# Encodes the file a release pull request changes, and reads it back in the simulated GitHub.
 # BLAKE3, the hash of keys, records and the graph's cached answers.
 blake3 = "1.8"
 clap = { version = "4.5", features = ["derive"] }
-# Reads the keys of the full-screen view as a stream that any executor polls;
-# the version is the one `ratatui` draws with.
-crossterm = { version = "0.29", features = ["event-stream"] }
 # Unpacks the `.tar.gz` archives of tools, on the pure-Rust backend.
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 # Concurrent work inside the core is futures polled together, never spawned
@@ -54,8 +50,6 @@ quote = { version = "1.0", default-features = false }
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 # Ends a process group on Unix without `unsafe`.
 rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
-# Draws the full-screen view of `urepo` on the terminal.
-ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 # Hashes the archives of tools; the lock file records SHA-256 because publishers do.

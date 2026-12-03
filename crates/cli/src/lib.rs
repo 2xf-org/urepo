@@ -9,9 +9,6 @@
 //! - `context` is what every command receives, `capabilities` builds the shared
 //!   release capabilities, `view` is what a view implements, and `exit` maps
 //!   outcomes and errors to exit codes 0 through 4;
-//! - `panes` and `screen` are the full-screen view of `urepo` with no
-//!   arguments: `screen` draws the document that `panes` builds from the
-//!   core's views;
 //! - `table`, `names` and `progress` are the shared rendering and streaming
 //!   helpers.
 
@@ -20,8 +17,6 @@ use std::io::{self, Write};
 use clap::{CommandFactory as _, Parser};
 use urepo_sys::Sys;
 
-#[cfg(test)]
-mod acceptance;
 mod capabilities;
 mod ci;
 mod cli;
@@ -30,12 +25,10 @@ mod context;
 mod exit;
 mod flags;
 mod names;
-mod panes;
 mod progress;
 mod project;
 mod release;
 mod release_view;
-mod screen;
 mod stack;
 mod store;
 mod table;
@@ -65,11 +58,11 @@ pub async fn main(sys: &dyn Sys) -> u8 {
         Err(error) => return refuse(&error),
     };
     let json = cli.flags.json;
-    let result = match cli.command {
-        Some(command) => run(sys, cli.flags, command).await,
-        None if sys.terminal() => open_screen(sys, cli.flags).await,
-        None => return refuse(&missing_command()),
+    let Some(command) = cli.command else {
+        let _ = Cli::command().print_help();
+        return Exit::SUCCESS.code();
     };
+    let result = run(sys, cli.flags, command).await;
     finish(
         result,
         json,
@@ -116,20 +109,6 @@ fn asked_for_json() -> bool {
         )
         .get_matches()
         .get_flag("json")
-}
-
-/// What clap says of `urepo` run with no command where no person can answer: its
-/// help, and status 2.
-fn missing_command() -> clap::Error {
-    Cli::command()
-        .arg_required_else_help(true)
-        .try_get_matches_from(["urepo"])
-        .expect_err("a command that requires an argument refuses none")
-}
-
-/// Opens the full-screen view, which `urepo` with no command does on a terminal.
-async fn open_screen(sys: &dyn Sys, flags: Flags) -> anyhow::Result<Report> {
-    screen::run(&Context::new(sys, flags)?).await
 }
 
 /// Builds the context and runs the command.

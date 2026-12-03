@@ -5,7 +5,7 @@ allow-unwrap-in-tests = true
 # the environment, threads, the terminal or a random source. The workspace lints deny these three
 # lists, `crates/sys`, `crates/policies` and the tests that need a real disk exempt themselves
 # with one crate-level `#![allow]`, and the command marks each function that writes its standard
-# streams or drives the screen with `#[expect]`. Clippy matches a path after type resolution, so an
+# streams with `#[expect]`. Clippy matches a path after type resolution, so an
 # alias, a glob import, a macro expansion and a method call are caught, and comments and strings are
 # not. A module cannot be listed, only its functions and types.
 
@@ -95,13 +95,6 @@ disallowed-methods = [
     { path = "getrandom::fill_uninit", reason = "randomness goes through `Sys`" },
     { path = "getrandom::u32", reason = "randomness goes through `Sys`" },
     { path = "getrandom::u64", reason = "randomness goes through `Sys`" },
-    { path = "ratatui::init", reason = "only the full-screen session draws the terminal" },
-    { path = "ratatui::try_init", reason = "only the full-screen session draws the terminal" },
-    { path = "ratatui::restore", reason = "only the full-screen session draws the terminal" },
-    { path = "ratatui::try_restore", reason = "only the full-screen session draws the terminal" },
-    { path = "crossterm::event::EventStream::new", reason = "only the full-screen session reads keys" },
-    { path = "crossterm::terminal::enable_raw_mode", reason = "only the full-screen session draws the terminal" },
-    { path = "crossterm::terminal::disable_raw_mode", reason = "only the full-screen session draws the terminal" },
 ]
 
 disallowed-macros = [

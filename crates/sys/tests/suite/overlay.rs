@@ -43,24 +43,6 @@ fn a_replaced_answer_hides_the_one_beneath() {
 }
 
 #[test]
-fn an_unattended_world_has_no_terminal_and_reads_no_line() {
-    let outcome = world().run(async |sys| {
-        let unattended = Overlay::new(sys).unattended();
-        let attended = Overlay::new(sys);
-        (
-            unattended.terminal(),
-            unattended.read_line(),
-            attended.terminal(),
-            attended.read_line(),
-        )
-    });
-    assert_eq!(
-        outcome,
-        Outcome::Finished((false, Ok(None), true, Ok(Some("yes".to_owned()))))
-    );
-}
-
-#[test]
 fn every_other_call_reaches_the_world_beneath() {
     let mut world = world();
     world.serve("https://api.test/", |_: &Request, _| Response {
