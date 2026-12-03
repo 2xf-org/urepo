@@ -14,7 +14,20 @@ A task's `run` value is a single shell string or a list of commands executed in 
 | `lib:build` | Task `build` in project `lib` |
 | `^build` | Task `build` in every project listed in this project's `depends` (projects without `build` are skipped) |
 
-Other task options include `inputs` (default `[".", "^"]`), `outputs` (globs inside the project folder; git-tracked files cannot be outputs), `cache = false` (always run, never record), `local = true` (record locally only), `confirm = "<prompt>"` (prompt before running unless `--yes` is passed), `platform = "any"` (share one key across OS and CPU platforms), `runner`, `cpus`, and `exclusive = true`.
+`inputs` (default `[".", "^"]`) lists patterns applied in order, each adding files to or removing them from the task's key:
+
+| Pattern | Selects |
+| --- | --- |
+| `.` | The project's tree |
+| `^` | The trees of every project it depends on |
+| `src/**/*.py` | Files of the project's tree, relative to the project folder |
+| `!docs/**` | Removes files under the project folder |
+| `/compose.yaml`, `/tools/testing/**` | Files relative to the workspace root, such as a shared script or configuration |
+| `!/tools/testing/fixtures/**` | Removes files relative to the workspace root |
+
+A pattern without wildcards that names a file adds it even when git ignores it. A `/` glob walks the tree of its folders before the first wildcard, which stops at nested projects as every tree does. No pattern may contain a `..` segment. The key records every selected path relative to the workspace root.
+
+Other task options include `outputs` (globs inside the project folder; git-tracked files cannot be outputs), `cache = false` (always run, never record), `local = true` (record locally only), `confirm = "<prompt>"` (prompt before running unless `--yes` is passed), `platform = "any"` (share one key across OS and CPU platforms), `runner`, `cpus`, and `exclusive = true`.
 
 ## Task environment variables
 

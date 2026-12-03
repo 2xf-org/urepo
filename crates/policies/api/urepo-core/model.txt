@@ -105,6 +105,8 @@ variant urepo_core::model::Pattern::Project
 variant urepo_core::model::Pattern::Dependencies
 variant urepo_core::model::Pattern::Include(String)
 variant urepo_core::model::Pattern::Exclude(String)
+variant urepo_core::model::Pattern::RootInclude(String)
+variant urepo_core::model::Pattern::RootExclude(String)
 fn urepo_core::model::Pattern::defaults() -> Vec<Self>
 impl Display for urepo_core::model::Pattern
 impl FromStr for urepo_core::model::Pattern

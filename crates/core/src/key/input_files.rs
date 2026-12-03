@@ -185,7 +185,10 @@ impl InputFiles<'_> {
     /// without wildcards that names a file adds that file even when git
     /// ignores it or a nested project owns it. `!` removes the files under
     /// the project folder that its glob selects, and the task's own
-    /// `outputs` remove what they select last.
+    /// `outputs` remove what they select last. A glob after `/` does the same
+    /// from the workspace root: it adds the files it selects of the tree of
+    /// its folders before the first wildcard, and `!/` removes what it
+    /// selects anywhere.
     ///
     /// # Errors
     ///
@@ -235,6 +238,26 @@ impl InputFiles<'_> {
                         !relative_path::inside(path, &project)
                             || !selector.selects(within(&project, path))
                     });
+                }
+                Pattern::RootInclude(glob) => {
+                    let selector = self.selector(glob)?;
+                    if let Some(literal) = selector.literal()
+                        && let Some(metadata) = sys.metadata(&self.workspace.join(literal))?
+                        && metadata.kind != Kind::Folder
+                    {
+                        selected.insert(literal.to_owned());
+                        continue;
+                    }
+                    let base = PathSelector::fixed_prefix(glob);
+                    let chosen = self
+                        .cached_tree(sys, Path::new(&base), cache)?
+                        .iter()
+                        .filter(|path| selector.selects(path));
+                    selected.extend(chosen.cloned());
+                }
+                Pattern::RootExclude(glob) => {
+                    let selector = self.selector(glob)?;
+                    selected.retain(|path| !selector.selects(path));
                 }
             }
         }

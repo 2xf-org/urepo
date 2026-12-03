@@ -138,7 +138,7 @@ Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` e
 | `[task.N]` | `run` | string or list | required, unless the table extends an inferred task | Commands executed by `sh -c` in the project folder |
 | | `description` | string | none | Summary for `urepo task list` |
 | | `after` | list | `[]` | Prerequisite task references (`build`, `lib:build`, `^build`) |
-| | `inputs` | list | `[".", "^"]` | Input patterns (`.`, `^`, glob, `!glob`) |
+| | `inputs` | list | `[".", "^"]` | Input patterns (`.`, `^`, glob, `!glob`, `/glob`, `!/glob`) |
 | | `outputs` | list | `[]` | Output globs inside the project folder |
 | | `pass` | list | `[]` | Caller variables copied and hashed by value |
 | | `secrets` | list | `[]` | Caller variables copied, masked, and hashed by name (stays local) |
@@ -151,7 +151,7 @@ Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` e
 | | `runner` | string | none | CI runner label |
 | | `cpus` | int | `1` | Processors granted to the task |
 | | `exclusive` | bool | `false` | Runs alone without concurrent tasks, and in a CI job of its own |
-| `[image.N]` | `dockerfile`, `target`, `context` | | `"Dockerfile"`, none, `[".", "^"]` | Dockerfile path, optional stage, build context patterns |
+| `[image.N]` | `dockerfile`, `target`, `context` | | `"Dockerfile"`, none, `[".", "^"]` | Dockerfile path, optional stage, build context patterns (the same forms as `inputs`) |
 | `[stack]` | `compose` | string or list | `"compose.yaml"` | Compose files, passed to Compose in order |
 | | `profiles`, `ports` | list | `[]` | Compose profiles, published port names |
 | | `build` | bool | `false` | `true` builds the images on `up` |

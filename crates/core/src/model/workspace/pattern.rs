@@ -8,8 +8,9 @@ use crate::model::relative_path;
 use crate::model::text::text_serde;
 
 /// One entry of `inputs`, or of the `context` of an image, relative to the
-/// project folder. The patterns of a list apply in order, so an exclusion
-/// removes files that earlier patterns added.
+/// project folder, or to the workspace root after a `/`. The patterns of a
+/// list apply in order, so an exclusion removes files that earlier patterns
+/// added.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Pattern {
     /// `.`: the tree of the project.
@@ -20,6 +21,12 @@ pub enum Pattern {
     Include(String),
     /// `!docs/**`: a glob of files to remove, written without its `!`.
     Exclude(String),
+    /// `/tools/testing/**`: a glob of files to add, relative to the workspace
+    /// root, written without its `/`.
+    RootInclude(String),
+    /// `!/tools/testing/fixtures/**`: a glob of files to remove, relative to
+    /// the workspace root, written without its `!/`.
+    RootExclude(String),
 }
 
 impl Pattern {
@@ -41,19 +48,33 @@ impl FromStr for Pattern {
             "^" => Self::Dependencies,
             "" => return Err(refuse("a pattern is not empty")),
             _ => match text.strip_prefix('!') {
-                Some("" | "." | "^") => {
+                Some("" | "." | "^" | "/") => {
                     return Err(refuse("`!` is followed by a glob of files"));
                 }
-                Some(glob) => Self::Exclude(glob.to_owned()),
-                None => Self::Include(text.to_owned()),
+                Some(glob) => match glob.strip_prefix('/') {
+                    Some(rooted) => Self::RootExclude(rooted.to_owned()),
+                    None => Self::Exclude(glob.to_owned()),
+                },
+                None => match text.strip_prefix('/') {
+                    Some("") => return Err(refuse("`/` is followed by a glob of files")),
+                    Some(rooted) => Self::RootInclude(rooted.to_owned()),
+                    None => Self::Include(text.to_owned()),
+                },
             },
         };
-        if let Self::Include(glob) | Self::Exclude(glob) = &pattern
-            && relative_path::check(glob).is_err()
-        {
-            return Err(refuse("a pattern stays inside the project folder"));
+        match &pattern {
+            Self::Include(glob) | Self::Exclude(glob) if relative_path::check(glob).is_err() => {
+                Err(refuse(
+                    "a pattern stays inside the project folder, or starts with `/` for the workspace root",
+                ))
+            }
+            Self::RootInclude(glob) | Self::RootExclude(glob)
+                if relative_path::check(glob).is_err() =>
+            {
+                Err(refuse("a pattern after `/` stays inside the workspace"))
+            }
+            _ => Ok(pattern),
         }
-        Ok(pattern)
     }
 }
 
@@ -64,6 +85,8 @@ impl Display for Pattern {
             Self::Dependencies => formatter.write_str("^"),
             Self::Include(glob) => formatter.write_str(glob),
             Self::Exclude(glob) => write!(formatter, "!{glob}"),
+            Self::RootInclude(glob) => write!(formatter, "/{glob}"),
+            Self::RootExclude(glob) => write!(formatter, "!/{glob}"),
         }
     }
 }
@@ -76,10 +99,17 @@ mod tests {
 
     #[test]
     fn a_pattern_reads_the_two_marks_and_exclusions() {
-        let patterns: Vec<Pattern> = [".", "^", "!docs/**", "**/*.{c,cc}"]
-            .iter()
-            .map(|text| text.parse().unwrap())
-            .collect();
+        let patterns: Vec<Pattern> = [
+            ".",
+            "^",
+            "!docs/**",
+            "**/*.{c,cc}",
+            "/compose.yaml",
+            "!/tools/testing/fixtures/**",
+        ]
+        .iter()
+        .map(|text| text.parse().unwrap())
+        .collect();
         assert_eq!(
             patterns,
             [
@@ -87,6 +117,8 @@ mod tests {
                 Pattern::Dependencies,
                 Pattern::Exclude("docs/**".to_owned()),
                 Pattern::Include("**/*.{c,cc}".to_owned()),
+                Pattern::RootInclude("compose.yaml".to_owned()),
+                Pattern::RootExclude("tools/testing/fixtures/**".to_owned()),
             ]
         );
         for pattern in patterns {
@@ -96,7 +128,18 @@ mod tests {
 
     #[test]
     fn a_pattern_stays_inside_the_project() {
-        for text in ["", "!", "!.", "/etc/passwd", "../other/**", "!a/../../b"] {
+        for text in [
+            "",
+            "!",
+            "!.",
+            "/",
+            "!/",
+            "//etc/passwd",
+            "../other/**",
+            "!a/../../b",
+            "/../outside",
+            "!/a/../../b",
+        ] {
             assert!(text.parse::<Pattern>().is_err(), "{text:?} was accepted");
         }
     }
