@@ -592,16 +592,23 @@ fn crates<'metadata>(
     Ok(crates)
 }
 
-/// The variables of `cargo metadata`: the recorded ones, with the `PATH` a
-/// task gets after its tools, rustup's `bin` folder then the system's, so
-/// discovery finds the `cargo` that tasks run and not a shim earlier on the
-/// caller's `PATH`.
+/// The variables of `cargo metadata`: the recorded ones, with the folders a
+/// task's `PATH` has after its tools (rustup's `bin` folder, then the
+/// system's) ahead of the caller's `PATH`, so discovery finds the `cargo`
+/// that tasks run before a shim the caller puts first, and still finds a
+/// `cargo` that only the caller's `PATH` has.
 fn metadata_variables(sys: &dyn Sys) -> Variables {
     let operating_system = sys.platform().operating_system;
-    asking::recorded(sys).with(
-        "PATH",
-        operating_system.join_paths(&urepo_core::run::system_path(sys, operating_system)),
-    )
+    let mut folders = urepo_core::run::system_path(sys, operating_system);
+    if let Some(caller) = sys.variable("PATH") {
+        folders.extend(
+            caller
+                .split(operating_system.path_separator())
+                .filter(|folder| !folder.is_empty())
+                .map(PathBuf::from),
+        );
+    }
+    asking::recorded(sys).with("PATH", operating_system.join_paths(&folders))
 }
 
 /// A member of a Cargo workspace, where it is and what it declares.

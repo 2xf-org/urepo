@@ -17,9 +17,10 @@ fn cargo() -> Cargo {
     Cargo::new(Path::new(ROOT))
 }
 
-/// The `PATH` that `cargo metadata` runs with: the one a task gets after its tools, rustup's
-/// `bin` folder then the system's, never the caller's, where a shim may come first.
-const TASK_PATH: &str = "/home/ann/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+/// The `PATH` that `cargo metadata` runs with: the folders a task gets after its tools, rustup's
+/// `bin` folder then the system's, ahead of the caller's, where a shim comes first.
+const TASK_PATH: &str = "/home/ann/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:\
+                         /home/ann/.shims:/usr/bin";
 
 /// A world where `cargo metadata` prints `output` and exits with `status`. The caller's `PATH`
 /// puts a shim folder first, which `cargo metadata` must not see.

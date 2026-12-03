@@ -15,7 +15,7 @@ Six extensions ship compiled into `urepo`:
 | `compose` | None (uses `[stack]` in `urepo.toml`) | None | None (supplies Docker Compose stack driver) | None |
 | `github` | None | None | None (supplies GitHub API for releases, PR comments, and `urepo config check`) | None |
 
-`cargo` runs `cargo metadata` with the `PATH` a task gets after its tools (rustup's `bin` folder, then the system's), so it finds the `cargo` that tasks run, never a shim earlier on your `PATH`.
+`cargo` runs `cargo metadata` with the folders a task's `PATH` has after its tools (rustup's `bin` folder, then the system's) ahead of your `PATH`, so it finds the `cargo` that tasks run before a shim earlier on your `PATH`.
 
 None of the language extensions require a manifest at the repository root. `cargo`, `uv`, and `js` each discover nested sub-workspaces and standalone projects across the tree (skipping hidden dot-folders such as `.railway` or `.github`), connecting projects through relative path dependencies even when no root workspace file exists.
 
