@@ -111,6 +111,8 @@ pub(crate) struct FakeDriver {
     pub(crate) specs: Mutex<Vec<StackSpec>>,
     pub(crate) failing: Option<&'static str>,
     pub(crate) services: Vec<StackService>,
+    /// The projects whose stacks list `services`; `hub/db` alone when empty.
+    pub(crate) serving: Vec<&'static str>,
 }
 
 impl FakeDriver {
@@ -208,7 +210,11 @@ impl StackDriver for FakeDriver {
     ) -> BoxFuture<'call, Result<Vec<StackService>, DriverError>> {
         Box::pin(async move {
             sys.sleep(Duration::from_millis(1)).await;
-            let running = stack.project.as_str() == "hub/db";
+            let running = if self.serving.is_empty() {
+                stack.project.as_str() == "hub/db"
+            } else {
+                self.serving.contains(&stack.project.as_str())
+            };
             Ok(if running {
                 self.services.clone()
             } else {

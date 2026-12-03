@@ -6,3 +6,4 @@ mod commands;
 mod isolation;
 mod leases;
 mod selection;
+mod shared;

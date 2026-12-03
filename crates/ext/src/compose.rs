@@ -59,6 +59,9 @@ impl StackDriver for Compose {
             StackAction::Up => {
                 let mut command = compose(stack);
                 command.extend(words(&["--file", "-", "up", "--wait"]));
+                if stack.build {
+                    command.push("--build".to_owned());
+                }
                 command
             }
             StackAction::Down(volumes) => {
@@ -185,11 +188,13 @@ impl StackDriver for Compose {
 }
 
 /// The start of every `docker compose` command of a stack: the compose
-/// project, the file, and the profiles.
+/// project, the files in order, and the profiles.
 fn compose(stack: &StackSpec) -> Vec<String> {
     let mut command = words(&["docker", "compose", "--project-name", &stack.name]);
-    command.push("--file".to_owned());
-    command.push(stack.file.to_string_lossy().into_owned());
+    for file in &stack.files {
+        command.push("--file".to_owned());
+        command.push(file.to_string_lossy().into_owned());
+    }
     for profile in &stack.profiles {
         command.push("--profile".to_owned());
         command.push(profile.clone());

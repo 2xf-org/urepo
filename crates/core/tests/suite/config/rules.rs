@@ -842,3 +842,35 @@ fn a_tool_file_is_checked_like_every_file_with_its_lines() {
         },
     );
 }
+
+#[test]
+fn a_stack_names_one_compose_file_or_a_list_and_may_build() {
+    let one = ProjectFile::parse("[stack]\ncompose = \"compose.yaml\"\n").expect("valid");
+    let stack = one.stack.expect("a stack").to_stack();
+    assert_eq!(stack.compose, [PathBuf::from("compose.yaml")]);
+    assert!(!stack.build);
+    let many = ProjectFile::parse(
+        "[stack]\ncompose = [\"../compose.yaml\", \"compose.dev.yaml\"]\nbuild = true\n",
+    )
+    .expect("valid");
+    let stack = many.stack.expect("a stack").to_stack();
+    assert_eq!(
+        stack.compose,
+        [
+            PathBuf::from("../compose.yaml"),
+            PathBuf::from("compose.dev.yaml")
+        ]
+    );
+    assert!(stack.build);
+    let default = ProjectFile::parse("[stack]\n").expect("valid");
+    assert_eq!(
+        default.stack.expect("a stack").to_stack().compose,
+        [PathBuf::from("compose.yaml")]
+    );
+    assert!(mentions(
+        &project_problems("[stack]\ncompose = []\n"),
+        "at least one"
+    ));
+    assert!(!project_problems("[stack]\ncompose = 3\n").is_empty());
+    assert!(!project_problems("[stack]\nbuild = \"yes\"\n").is_empty());
+}

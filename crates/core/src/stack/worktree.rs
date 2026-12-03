@@ -1,10 +1,10 @@
 //! A worktree's identity and the names it gives to compose.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::model::{ProjectName, Workspace, WorkspaceName};
+use crate::model::{ProjectName, Workspace, WorkspaceName, relative_path};
 
 /// The prefix of every compose project and network that urepo names.
 const PREFIX: &str = "urepo";
@@ -44,6 +44,21 @@ impl Worktree {
     #[must_use]
     pub fn compose_project(&self, project: &ProjectName) -> String {
         format!("{}-{}", self.network, part(project.as_str()))
+    }
+
+    /// The compose project name that the stacks whose first compose file is
+    /// in `folder`, relative to the workspace root, share: the network's name
+    /// and the folder, or the workspace's name for the root, joined by `_`.
+    /// A project's own name has `-` there, so the two never meet.
+    #[must_use]
+    pub fn shared_compose_project(&self, folder: &Path) -> String {
+        let folder = relative_path::slashed(folder);
+        let named = if folder.is_empty() {
+            self.workspace.as_str()
+        } else {
+            folder.as_str()
+        };
+        format!("{}_{}", self.network, part(named))
     }
 }
 

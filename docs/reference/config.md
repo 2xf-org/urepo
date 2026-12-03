@@ -152,7 +152,9 @@ Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` e
 | | `cpus` | int | `1` | Processors granted to the task |
 | | `exclusive` | bool | `false` | Runs alone without concurrent tasks, and in a CI job of its own |
 | `[image.N]` | `dockerfile`, `target`, `context` | | `"Dockerfile"`, none, `[".", "^"]` | Dockerfile path, optional stage, build context patterns |
-| `[stack]` | `compose`, `profiles`, `ports` | | `"compose.yaml"`, `[]`, `[]` | Compose file, profiles, published port names |
+| `[stack]` | `compose` | string or list | `"compose.yaml"` | Compose files, passed to Compose in order |
+| | `profiles`, `ports` | list | `[]` | Compose profiles, published port names |
+| | `build` | bool | `false` | `true` builds the images on `up` |
 | `[release.N]` | `use`, `apply`, `current`, `plan` | string | none | Extension name or inline commands (`apply` required without `use`) |
 | | `before`, `finally` | list | `[]` | Tasks bracketing the rollout |
 | | `instances`, `rollout` | | unnamed, one wave | Instance names (or JSON file path) and rollout waves (`*` for rest) |

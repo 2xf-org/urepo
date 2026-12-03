@@ -7,7 +7,7 @@ use serde::Serialize;
 use toml_edit::Value;
 
 use crate::config::problem::Problem;
-use crate::config::reader::{INSTANCES, Reader, Section};
+use crate::config::reader::{INSTANCES, RUN, Reader, Section};
 use crate::config::tables::gate_table::GateTable;
 use crate::config::tables::shared_tables;
 use crate::config::tables::task_table::TaskTable;
@@ -26,7 +26,7 @@ const TOP_KEYS: [&str; 8] = [
 pub(crate) const PROJECT_TABLES: [&str; 5] = ["project", "task", "image", "stack", "release"];
 const PROJECT_KEYS: [&str; 3] = ["name", "depends", "requires"];
 const IMAGE_KEYS: [&str; 3] = ["dockerfile", "target", "context"];
-const STACK_KEYS: [&str; 3] = ["compose", "profiles", "ports"];
+const STACK_KEYS: [&str; 4] = ["compose", "profiles", "ports", "build"];
 const RELEASE_KEYS: [&str; 9] = [
     "use",
     "apply",
@@ -116,22 +116,30 @@ impl ImageTable {
 /// `[stack]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct StackTable {
-    /// `compose`, relative to the project folder.
-    pub compose: Option<String>,
+    /// `compose`: one file or a list, relative to the project folder.
+    pub compose: Option<Vec<String>>,
     /// `profiles`: the profiles of a shared compose file.
     pub profiles: Option<Vec<String>>,
     /// `ports`: the names of the published ports.
     pub ports: Option<Vec<PortName>>,
+    /// `build`: whether `up` builds the images first.
+    pub build: Option<bool>,
 }
 
 impl StackTable {
-    /// The stack with default compose file and empty profiles and ports applied.
+    /// The stack with default compose file, empty profiles and ports, and no
+    /// build applied.
     #[must_use]
     pub fn to_stack(&self) -> Stack {
+        let compose = match &self.compose {
+            Some(files) => files.iter().map(PathBuf::from).collect(),
+            None => vec![PathBuf::from("compose.yaml")],
+        };
         Stack {
-            compose: PathBuf::from(self.compose.as_deref().unwrap_or("compose.yaml")),
+            compose,
             profiles: self.profiles.clone().unwrap_or_default(),
             ports: self.ports.clone().unwrap_or_default(),
+            build: self.build.unwrap_or(false),
         }
     }
 }
@@ -306,10 +314,29 @@ fn read_images(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<ImageName
 /// Reads `[stack]`.
 fn read_stack(reader: &mut Reader<'_>, section: &Section<'_>) -> StackTable {
     reader.known_keys(section, &STACK_KEYS);
+    let compose = match reader.item(section, "compose") {
+        Some(item) if item.is_str() => item.as_str().map(|file| vec![file.to_owned()]),
+        Some(item) if item.is_array() => reader.strings(section, "compose"),
+        Some(_) => {
+            reader.wrong_type(section, "compose", RUN);
+            None
+        }
+        None => None,
+    };
+    if let Some(files) = &compose
+        && (files.is_empty() || files.iter().any(|file| file.trim().is_empty()))
+    {
+        reader.invalid(
+            section,
+            "compose",
+            "a compose file or a list of them, at least one, none empty",
+        );
+    }
     StackTable {
-        compose: reader.string(section, "compose"),
+        compose,
         profiles: reader.strings(section, "profiles"),
         ports: reader.parsed_list(section, "ports"),
+        build: reader.boolean(section, "build"),
     }
 }
 

@@ -38,8 +38,9 @@ fn spec() -> StackSpec {
         name: "urepo-cloud-ab12cd34-hub_2fdb".to_owned(),
         network: "urepo-cloud-ab12cd34".to_owned(),
         folder: PathBuf::from("/work/hub/db"),
-        file: PathBuf::from("/work/hub/db/compose.yaml"),
+        files: vec![PathBuf::from("/work/hub/db/compose.yaml")],
         profiles: vec!["data".to_owned(), "debug".to_owned()],
+        build: false,
         variables: [("UREPO_PORT_HUB_DB_DB".to_owned(), "20001".to_owned())].into(),
     }
 }
@@ -122,6 +123,33 @@ fn each_action_has_its_exact_command() {
     assert_eq!(
         compose.command(&spec, StackAction::Follow),
         words(format!("{base} logs --follow"))
+    );
+}
+
+#[test]
+fn several_files_are_passed_in_order_and_build_builds_on_up() {
+    let compose = Compose::new();
+    let spec = StackSpec {
+        files: vec![
+            PathBuf::from("/work/compose.yaml"),
+            PathBuf::from("/work/hub/db/compose.dev.yaml"),
+            PathBuf::from("/work/compose.override.yaml"),
+        ],
+        build: true,
+        ..spec()
+    };
+    let base = "docker compose --project-name urepo-cloud-ab12cd34-hub_2fdb \
+                --file /work/compose.yaml --file /work/hub/db/compose.dev.yaml \
+                --file /work/compose.override.yaml --profile data --profile debug";
+    let words =
+        |text: String| -> Vec<String> { text.split_whitespace().map(str::to_owned).collect() };
+    assert_eq!(
+        compose.command(&spec, StackAction::Up),
+        words(format!("{base} --file - up --wait --build"))
+    );
+    assert_eq!(
+        compose.command(&spec, StackAction::Down(Volumes::Keep)),
+        words(format!("{base} down"))
     );
 }
 
