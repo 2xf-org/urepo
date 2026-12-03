@@ -87,13 +87,6 @@ pub enum StoreError {
         /// What is wrong with it.
         reason: String,
     },
-    /// The event of a pull request's run cannot be read, so its prefix of the
-    /// remote store is not known.
-    #[error("the GitHub event of this pull request's run cannot be read: {reason}")]
-    Event {
-        /// What is wrong with the event.
-        reason: String,
-    },
     /// The remote store did not do what was asked of it.
     #[error("the remote store {address} cannot {action}: {reason}")]
     Remote {
@@ -105,27 +98,23 @@ pub enum StoreError {
         reason: String,
     },
     /// The bucket refused a write, so the credentials may not write under
-    /// the prefix of this run.
+    /// `trusted`.
     #[error(
-        "the remote store {address} refused the write under `{prefix}`: these credentials may not write there"
+        "the remote store {address} refused the write under `trusted`: these credentials may not write there"
     )]
     RemoteRefused {
         /// The store's address.
         address: String,
-        /// The prefix that was written to, `trusted` or `pr/<number>`.
-        prefix: String,
     },
     /// The bucket refused a write sent without credentials, because the
     /// caller set none.
     #[error(
-        "the remote store {address} refused a write under `{prefix}` sent without credentials: \
+        "the remote store {address} refused a write under `trusted` sent without credentials: \
          set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY"
     )]
     NoCredentials {
         /// The store's address.
         address: String,
-        /// The prefix that was written to, `trusted` or `pr/<number>`.
-        prefix: String,
     },
     /// The world refused a call.
     #[error(transparent)]
@@ -149,7 +138,6 @@ impl Fault for StoreError {
             Self::TrackedOutput { .. }
             | Self::Pattern { .. }
             | Self::RemoteSetting { .. }
-            | Self::Event { .. }
             | Self::NoCredentials { .. }
             | Self::NoGit { .. } => ExitStatus::Invalid,
             Self::MissingBlob { .. }

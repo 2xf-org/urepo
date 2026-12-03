@@ -18,4 +18,4 @@ pub use repository::Repository;
 pub use git_error::GitError;
 pub use tracked::Tracked;
 
-pub(crate) use commit_tree::{CommitTree, head};
+pub(crate) use commit_tree::CommitTree;

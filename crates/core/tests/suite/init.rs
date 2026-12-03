@@ -145,11 +145,11 @@ fn a_comment_above_the_table_says_what_it_is_for() {
 }
 
 #[test]
-fn the_urepo_folder_has_its_subfolders_and_a_gitignore_for_machine_state() {
+fn the_urepo_folder_has_a_gitignore_for_machine_state_and_no_subfolders() {
     let mut world = World::new(1);
     init(&mut world, "/work/cloud", &[], DryRun::Off).expect("init succeeds");
     let all = paths(&mut world);
-    assert!(all.contains(&PathBuf::from("/work/cloud/.urepo/extensions")));
+    assert!(!all.contains(&PathBuf::from("/work/cloud/.urepo/extensions")));
     assert!(!all.contains(&PathBuf::from("/work/cloud/.urepo/releases")));
     assert_eq!(
         text(&mut world, "/work/cloud/.urepo/.gitignore"),
@@ -177,12 +177,11 @@ fn the_extra_files_are_written_with_their_executable_bit() {
     );
 }
 
-/// The check workflow with store keys fails until GitHub has the
-/// environments `urepo-trusted` and `urepo-pr`, so init names them; the one
-/// with roles needs neither.
+/// Both forms of the check workflow write `trusted` in the GitHub
+/// environment `urepo-trusted`, so init names it once.
 #[test]
-fn the_check_workflow_with_keys_names_the_environments_to_create() {
-    for (credentials, steps) in [(StoreCredentials::Keys, 2), (StoreCredentials::Roles, 0)] {
+fn the_check_workflow_names_the_environment_to_create() {
+    for credentials in [StoreCredentials::Keys, StoreCredentials::Roles] {
         let mut world = World::new(1);
         let view = init(
             &mut world,
@@ -191,18 +190,9 @@ fn the_check_workflow_with_keys_names_the_environments_to_create() {
             DryRun::Off,
         )
         .expect("init succeeds");
-        assert_eq!(view.github_setup.len(), steps, "{credentials:?}");
+        assert_eq!(view.github_setup.len(), 1, "{credentials:?}");
+        assert!(view.github_setup[0].contains("`urepo-trusted`"));
     }
-    let mut world = World::new(1);
-    let view = init(
-        &mut world,
-        "/work/cloud",
-        &init::default_files(StoreCredentials::Keys),
-        DryRun::Off,
-    )
-    .unwrap();
-    assert!(view.github_setup[0].contains("`urepo-trusted`"));
-    assert!(view.github_setup[1].contains("`urepo-pr`"));
 }
 
 #[test]

@@ -144,13 +144,12 @@ web:build     ran      12ms
 
 ### CI
 
-`urepo ci jobs` turns stale work into a GitHub Actions matrix with one job per project. After the `button.js` edit, only `ui` and `web` get jobs. `urepo config init` writes the workflow that calls it. [CI workflows](docs/guides/ci.md)
+`urepo ci jobs` turns stale work into a GitHub Actions matrix with one job per runner label. After the `button.js` edit, only `ui:build` and `web:build` are stale. `urepo config init` writes the workflow that calls it. [CI workflows](docs/guides/ci.md)
 
 ```bash
 $ urepo ci jobs
-job                runner         stale tasks
-ui+ubuntu-latest   ubuntu-latest  ui:build
-web+ubuntu-latest  ubuntu-latest  web:build
+runner         stale tasks
+ubuntu-latest  ui:build, web:build
 ```
 
 ### Tools

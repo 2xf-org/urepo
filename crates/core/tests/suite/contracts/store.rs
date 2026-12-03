@@ -19,11 +19,11 @@ use crate::support::world::ROOT;
 /// The bucket's address.
 pub(crate) const BASE: &str = "https://s3.test/bucket";
 
-/// The key of pull request 1042's jobs.
-const PULL_REQUEST: &str = "AKIAPULLREQUEST";
+/// The key of the main branch's jobs.
+const MAIN: &str = "AKIAMAINBRANCH";
 
 /// The `atlas` world with `[store] remote` and the bucket, whose caller
-/// writes under `pr/1042`.
+/// writes under `trusted`.
 pub(crate) fn shared_world(seed: u64) -> World {
     let mut world = atlas::world(seed, LINUX, Arc::default());
     let root = Path::new(ROOT).join(".urepo/urepo.toml");
@@ -34,13 +34,13 @@ pub(crate) fn shared_world(seed: u64) -> World {
     world.serve(
         BASE,
         Bucket::new(BASE)
-            .allow_read(PULL_REQUEST, "")
-            .allow_write(PULL_REQUEST, "pr/1042/"),
+            .allow_read(MAIN, "")
+            .allow_write(MAIN, "trusted/"),
     );
     world.set_variable("AWS_ENDPOINT_URL", "https://s3.test");
-    world.set_variable("AWS_ACCESS_KEY_ID", PULL_REQUEST);
+    world.set_variable("AWS_ACCESS_KEY_ID", MAIN);
     world.set_variable("AWS_SECRET_ACCESS_KEY", "SECRET");
-    store::write_to(&mut world, "pr/1042");
+    store::job_of(&mut world, store::Job::Main);
     world
 }
 

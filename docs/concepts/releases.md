@@ -151,7 +151,7 @@ If a joint release succeeds on one partner and fails on another, `urepo release 
 
 The release protocol relies on three external repository conditions checked by `urepo config check` (add `--strict` to treat unchecked items as failures):
 
-1. Deployment credentials exist only in continuous integration, never on developer laptops. With store keys, the GitHub environments `urepo-trusted`, limited to the main branch, and `urepo-pr` exist.
+1. Deployment credentials exist only in continuous integration, never on developer laptops. The GitHub environment `urepo-trusted` exists and is limited to the main branch.
 2. Coding agents use their own GitHub identities and do not appear as human `approvers`.
 3. The main branch and `.urepo/` configuration files are protected by rulesets (or branch protection) and `CODEOWNERS`, so no one changes `approvals`, `approvers` or `release.yml` without review.
 

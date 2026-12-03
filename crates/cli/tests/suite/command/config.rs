@@ -155,8 +155,8 @@ fn config_init_writes_the_two_workflows() {
     let workspace = Workspace::new();
     assert_eq!(workspace.urepo(&["config", "init"]).status, 0);
     for (file, command) in [
-        ("check.yml", "./urepo ci jobs"),
-        ("release.yml", "./urepo ci apply --list"),
+        ("check.yml", "run: urepo ci jobs"),
+        ("release.yml", "run: urepo ci apply --list"),
     ] {
         let text = std::fs::read_to_string(workspace.path().join(".github/workflows").join(file))
             .expect("the workflow");

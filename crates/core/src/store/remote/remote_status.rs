@@ -7,12 +7,10 @@ use serde::Serialize;
 pub struct RemoteStatus {
     /// The address, such as `s3://acme-urepo`.
     pub address: String,
-    /// The prefixes a lookup reads, in order: `pr/1042`, then `trusted`.
-    pub read: Vec<String>,
-    /// The prefix this machine writes to, from its GitHub Actions event, or
-    /// `None` when it writes only locally.
-    pub write: Option<String>,
-    /// Whether the bucket answered a listing of the first prefix read.
+    /// Whether this machine writes `trusted`: a job of GitHub Actions for a
+    /// push to the main branch. Every other caller only reads it.
+    pub writes: bool,
+    /// Whether the bucket answered a listing of `trusted`.
     pub answered: bool,
     /// Why it did not, when it did not.
     pub problem: Option<String>,

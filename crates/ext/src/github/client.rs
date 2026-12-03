@@ -7,7 +7,6 @@ use std::sync::OnceLock;
 use urepo_core::check::{
     Account, Asked, Conditions, DeploymentEnvironment, RepositoryFacts, Ruleset, Unanswered,
 };
-use urepo_core::ci::PullRequestComment;
 use urepo_core::extension::Extension;
 use urepo_core::git::Repository;
 use urepo_core::model::{Commit, ExtensionName};
@@ -19,7 +18,6 @@ use urepo_sys::Sys;
 
 use crate::asking;
 use crate::github::api::Api;
-use crate::github::comments;
 use crate::github::settings::Settings;
 use crate::github::{accounts, branches, deployments, rulesets, runs};
 
@@ -77,20 +75,6 @@ impl Extension for Github {
 
     fn schema(&self) -> u32 {
         1
-    }
-}
-
-impl PullRequestComment for Github {
-    fn keep<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        pull_request: u64,
-        marker: &'call str,
-        body: &'call str,
-    ) -> Answer<'call, ()> {
-        Box::pin(
-            async move { comments::keep(&self.api(sys).await?, pull_request, marker, body).await },
-        )
     }
 }
 

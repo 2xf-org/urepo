@@ -9,7 +9,6 @@ use crate::store::objects::Objects;
 use crate::store::remote::credentials::Credentials;
 use crate::store::remote::remote_address::RemoteAddress;
 use crate::store::remote::remote_objects::RemoteObjects;
-use crate::store::remote::remote_prefix::RemotePrefix;
 use crate::store::remote::signature::{self, Signer, Unsigned};
 use crate::store::store_error::StoreError;
 
@@ -117,17 +116,16 @@ impl<'sys> Remote<'sys> {
         self.address.to_string()
     }
 
-    /// The objects of the store under `prefix`: `trusted/v1/...` or
-    /// `pr/1042/v1/...` inside the bucket's folder.
+    /// The objects of the store, `trusted/v1/...` inside the bucket's folder.
     #[must_use]
-    pub fn objects(&self, prefix: RemotePrefix) -> impl Objects + '_ {
-        self.prefix_objects(prefix)
+    pub fn objects(&self) -> impl Objects + '_ {
+        self.trusted()
     }
 
-    /// The concrete remote object view under `prefix`, for internal operations
-    /// beyond [`Objects`] such as probing, replacing and deleting.
-    pub(crate) fn prefix_objects(&self, prefix: RemotePrefix) -> RemoteObjects<'_> {
-        RemoteObjects::new(self, prefix)
+    /// The concrete remote object view, for internal operations beyond
+    /// [`Objects`] such as probing and replacing.
+    pub(crate) fn trusted(&self) -> RemoteObjects<'_> {
+        RemoteObjects::new(self)
     }
 
     /// Whether the caller set credentials, so that calls are signed.
@@ -135,19 +133,19 @@ impl<'sys> Remote<'sys> {
         self.credentials.is_some()
     }
 
-    /// The folder inside the bucket that holds `trusted` and `pr`, or empty.
+    /// The folder inside the bucket that holds `trusted`, or empty.
     pub(crate) fn folder(&self) -> &str {
         &self.address.folder
     }
 
-    /// Asks the bucket for the first object under `prefix`, to learn whether
-    /// it answers and lets these credentials read there.
+    /// Asks the bucket for the first object under `trusted`, to learn
+    /// whether it answers and lets these credentials read there.
     ///
     /// # Errors
     ///
     /// When the call gets no answer or is refused.
-    pub(crate) async fn answers(&self, prefix: RemotePrefix) -> Result<(), StoreError> {
-        self.prefix_objects(prefix).probe().await
+    pub(crate) async fn answers(&self) -> Result<(), StoreError> {
+        self.trusted().probe().await
     }
 
     /// Sends `call` and returns the answer, whatever its status, once it is

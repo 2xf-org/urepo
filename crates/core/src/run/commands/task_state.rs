@@ -1,5 +1,5 @@
 //! The state of a task and the reason for it, which `urepo task run`, `urepo task list`, `urepo task
-//! why` and `urepo ci result` report.
+//! why` and `urepo ci run` report.
 
 use std::fmt::{self, Display};
 
@@ -48,7 +48,7 @@ pub enum Reason {
         /// The missing path, relative to the workspace root.
         path: String,
     },
-    /// `--all` or the canary ignores the store.
+    /// `--all` ignores the store.
     StoreIgnored,
     /// It sets `cache = false`, so it always runs.
     Uncached,

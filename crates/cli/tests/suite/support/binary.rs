@@ -27,7 +27,7 @@ fn real_home(default: &str, variable: &str) -> PathBuf {
 
 /// The variables that would make `urepo` call GitHub or a bucket, or read a
 /// workflow run that is not the test's, such as the run CI tests in.
-const OUTSIDE_VARIABLES: [&str; 13] = [
+const OUTSIDE_VARIABLES: [&str; 14] = [
     "GITHUB_TOKEN",
     "GH_TOKEN",
     "GITHUB_ACTIONS",
@@ -39,6 +39,7 @@ const OUTSIDE_VARIABLES: [&str; 13] = [
     "GITHUB_REPOSITORY",
     "GITHUB_RUN_ATTEMPT",
     "GITHUB_RUN_ID",
+    "GITHUB_STEP_SUMMARY",
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
 ];

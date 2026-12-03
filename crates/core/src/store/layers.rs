@@ -1,5 +1,5 @@
-//! Read-only layered access over the local store and the remote prefixes in
-//! lookup order, without copying hits locally.
+//! Read-only layered access over the local store and `trusted`, without
+//! copying hits locally.
 
 use std::collections::BTreeMap;
 use std::iter;
@@ -17,12 +17,12 @@ use crate::store::store_error::StoreError;
 pub(crate) struct Layers<'store> {
     /// The local store's objects.
     local: &'store dyn Objects,
-    /// The remote prefixes, in the order they are read.
-    remote: Vec<RemoteObjects<'store>>,
+    /// `trusted`, when a remote store is in use.
+    remote: Option<RemoteObjects<'store>>,
 }
 
 impl<'store> Layers<'store> {
-    pub(crate) fn new(local: &'store dyn Objects, remote: Vec<RemoteObjects<'store>>) -> Self {
+    pub(crate) fn new(local: &'store dyn Objects, remote: Option<RemoteObjects<'store>>) -> Self {
         Self { local, remote }
     }
 

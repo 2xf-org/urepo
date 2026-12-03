@@ -3,35 +3,32 @@
 //!
 //! Every answer computes keys in the commit's own tree, with its own root
 //! file, lock and extensions, and looks them up under `trusted` only: never
-//! in the local store and never under a pull request's prefix, so that
-//! *only tested commits* and *no local builds* hold. With
+//! in the local store, so that *only tested commits* and *no local builds* hold. With
 //! `UREPO_STORE_REMOTE=off` every answer is an error, since nothing is read.
 //!
 //! *Checks* asks for "every cached task". A task with `cache = false` has no
 //! record by design, and one with `local = true` or `secrets` never reaches
 //! the shared store, so neither can be required: the gate asks
-//! for every cached task whose result is shared. A task's key is tried for
-//! every platform it may run on, since a runner label does not say which
-//! (see `platforms`); a task that can run on none is left out.
+//! for every cached task whose result is shared. Each task is keyed for the
+//! platform of its runner, as `urepo ci jobs` keys it; a task that cannot
+//! run there is left out.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::slice;
 use std::sync::Mutex;
 
-use urepo_sys::Sys;
+use urepo_sys::{Overlay, Sys};
 
-use crate::ci::jobs::peer_commit;
-use crate::ci::jobs::platforms;
 use crate::error::Error;
 use crate::extension::ExtensionCatalog;
 use crate::git::CommitTree;
 use crate::graph::Graph;
-use crate::model::{Commit, ImageName, ProjectName, TaskAddress};
+use crate::model::{Commit, Contract, ImageName, ProjectName, TaskAddress};
 use crate::release::{Answer, ReleaseError, Trusted};
 use crate::run::{self, TaskKey};
 use crate::session::{Outside, Session};
-use crate::store::{Archive, Records, Remote, RemotePrefix, Sharing};
+use crate::store::{Archive, Records, Remote, Sharing};
 use crate::tool::Toolbox;
 
 /// [`Trusted`] over the remote store, for a reconciler running in the
@@ -48,8 +45,9 @@ pub struct TrustedRecords<'call> {
 struct Loaded<'sys> {
     session: Session<'sys>,
     graph: Graph,
-    /// A toolbox for each platform a task may run on.
-    tools: Vec<Toolbox>,
+    /// The tools of the commit, which each task's key takes as the lock pins
+    /// them for its platform.
+    tools: Toolbox,
     remote: Remote<'sys>,
 }
 
@@ -219,7 +217,7 @@ impl<'call> TrustedRecords<'call> {
         let Some(TaskKey::Recorded { record, .. }) = keys.get(&builder) else {
             return Ok(None);
         };
-        let objects = loaded.remote.objects(RemotePrefix::Trusted);
+        let objects = loaded.remote.objects();
         let records = Records::new(&objects);
         let unreadable = |error: String| ReleaseError::Trusted {
             reason: format!("the outputs of {builder} at commit {commit}: {error}"),
@@ -262,7 +260,7 @@ impl<'call> TrustedRecords<'call> {
                 reason: format!("commit {commit} has no task {check}"),
             });
         }
-        let with_peer = peer_commit::with_peer(sys, peer);
+        let with_peer = Overlay::new(sys).with_variable(Contract::PEER_COMMIT, peer.to_string());
         let keys = loaded
             .keys(&with_peer, commit, slice::from_ref(check))
             .await?;
@@ -283,7 +281,7 @@ impl<'call> TrustedRecords<'call> {
         session.configuration().map_err(wrong)?;
         session.registry().map_err(wrong)?;
         let graph = session.graph().await.map_err(wrong)?.clone();
-        let tools = platforms::toolboxes(session.toolbox().map_err(wrong)?);
+        let tools = session.toolbox().map_err(wrong)?.clone();
         let Some(address) = &graph.workspace().store.remote else {
             return Err(ReleaseError::Trusted {
                 reason: format!(
@@ -310,23 +308,22 @@ impl<'call> TrustedRecords<'call> {
 }
 
 impl Loaded<'_> {
-    /// The keys of `tasks` and of what they wait for, looked up under
-    /// `trusted` only, each tested when its key for any platform it may run
-    /// on has a record (see `platforms`).
+    /// The keys of `tasks` and of what they wait for, each for the platform
+    /// of its runner, looked up under `trusted` only.
     async fn keys(
         &self,
         sys: &dyn Sys,
         commit: &Commit,
         tasks: &[TaskAddress],
     ) -> Result<BTreeMap<TaskAddress, TaskKey>, ReleaseError> {
-        let objects = self.remote.objects(RemotePrefix::Trusted);
+        let objects = self.remote.objects();
         let registry = self
             .session
             .registry()
             .map_err(|error| ReleaseError::Trusted {
                 reason: format!("the workspace at commit {commit}: {error}"),
             })?;
-        run::task_keys_on_any_platform(
+        run::ci_task_keys(
             sys,
             &self.graph,
             registry,

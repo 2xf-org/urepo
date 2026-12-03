@@ -58,7 +58,6 @@ $ urepo --json config show
           "platform": "host",
           "runner": null,
           "cpus": 1,
-          "exclusive": false,
           "supplier": {
             "id": "explicit",
             "schema": 1
@@ -85,7 +84,6 @@ $ urepo --json config show
           "platform": "host",
           "runner": null,
           "cpus": 1,
-          "exclusive": false,
           "supplier": {
             "id": "explicit",
             "schema": 1
@@ -131,7 +129,6 @@ $ urepo --json config show
           "platform": "host",
           "runner": null,
           "cpus": 1,
-          "exclusive": false,
           "supplier": {
             "id": "explicit",
             "schema": 1
@@ -175,7 +172,6 @@ $ urepo --json config show
           "platform": "host",
           "runner": null,
           "cpus": 1,
-          "exclusive": false,
           "supplier": {
             "id": "explicit",
             "schema": 1
@@ -202,7 +198,6 @@ $ urepo --json config show
           "platform": "host",
           "runner": null,
           "cpus": 1,
-          "exclusive": false,
           "supplier": {
             "id": "explicit",
             "schema": 1
@@ -243,7 +238,6 @@ $ urepo --json config show
           "platform": "host",
           "runner": null,
           "cpus": 1,
-          "exclusive": false,
           "supplier": {
             "id": "explicit",
             "schema": 1

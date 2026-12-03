@@ -88,10 +88,9 @@ impl View for StoreStatusView {
                 text.push_str("\n\n");
                 text.push_str(&table::fields([
                     ("remote", remote.address.clone()),
-                    ("reads", remote.read.join(", ")),
                     (
                         "writes",
-                        remote.write.clone().unwrap_or_else(|| "nothing".to_owned()),
+                        if remote.writes { "trusted" } else { "nothing" }.to_owned(),
                     ),
                     ("status", answer),
                 ]));

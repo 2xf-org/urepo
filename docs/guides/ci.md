@@ -1,174 +1,118 @@
 # Continuous integration
 
-urepo replaces hand-maintained path filters and ad-hoc cache steps in GitHub Actions with one check workflow that plans and runs only stale tasks, then posts a single summary comment on the pull request.
+urepo replaces path filters and cache steps in GitHub Actions with one check workflow. It runs only the tasks that are stale, one job per runner label.
 
 ## Generated workflows
 
-`urepo config init` creates two starter workflows under `.github/workflows/`:
+`urepo config init` writes two workflows under `.github/workflows/`. Both pass on a new repository with no store, no variables and no secrets: the steps that need them skip, and urepo uses the local store of each machine.
 
-1. `check.yml` runs on pull requests and pushes to `main`. The `jobs` job runs `./urepo ci jobs` to emit a matrix with one job per top-level project and runner label holding stale work, one job per stale task with `exclusive = true`, which runs alone on a machine of its own, and contract compatibility checks on `main`. Local-only setup tasks with no outputs (such as `js` `install`) do not create standalone jobs; they run automatically as prerequisites inside any job that depends on them. Each matrix job runs `./urepo ci run <job>` on its runner (`ubuntu-latest` by default). A final `result` job always runs `./urepo ci result` to serve as the single required branch check.
-2. `release.yml` runs `urepo ci request` on a dispatch (a request or an approval), then `urepo ci apply --list` / `urepo ci apply`, which it also runs on pushes to `main` and a 15-minute schedule. Its `run-name` writes the dispatch's inputs into the run's name, which the reconciler reads back to trust the records the run writes. Every job uses the workflow's own token, with `deployments: write` and `actions: read`; no GitHub App is needed. Each apply job runs on its release table's `runner` and in the GitHub environment named after the urepo environment, which holds that environment's deployment secrets; limit it to the main branch, and leave required reviewers off it, since the `approvals` gate does that. The request job runs in no GitHub environment and gets no deployment secrets. See [Releases and contracts](../concepts/releases.md).
+`check.yml` runs on pull requests and on pushes to `main`. It has three jobs:
 
-Both call `./urepo`, so every runner executes the exact version pinned in `.urepo/urepo.toml`.
+1. `plan` runs `urepo ci jobs`, which lists the runner labels that have stale tasks.
+2. `run` is a matrix over those labels. Each job runs `urepo ci run <runner>` on its runner. That command runs every stale task on that label, with the tasks it waits for, and writes a table of its tasks to the job's summary page.
+3. `result` always runs and fails unless `plan` succeeded and `run` succeeded or was skipped. Make it the one required check of your branch ruleset.
+
+`release.yml` runs after each successful check of `main` and on each dispatch. Its `pending` job runs `urepo ci apply --list`, and its `apply` jobs run `urepo ci apply <project>@<environment>`, each in the GitHub environment of its urepo environment. See [Releases](../concepts/releases.md).
+
+Every job installs urepo with the installer, which then runs the version `[workspace] urepo` pins.
 
 Try the planner locally in `examples/tally`:
 
 ```bash
 $ urepo ci jobs
-job                 runner         stale tasks
-app+ubuntu-latest   ubuntu-latest  app:build, app:show
-docs+ubuntu-latest  ubuntu-latest  docs:build
-lib+ubuntu-latest   ubuntu-latest  lib:build, lib:test
+runner         stale tasks
+ubuntu-latest  app:build, app:show, docs:build, lib:build, lib:test, tally:lint
 ```
 
-Job identifiers take three forms:
+With `GITHUB_OUTPUT` set, `urepo ci jobs` also appends `runners=<json>` for the matrix. With `GITHUB_STEP_SUMMARY` set, `urepo ci run` appends its table there. `urepo ci run` checks staleness again before it runs, so work an earlier job finished counts as done.
 
-| Form | Example | Runs |
-| --- | --- | --- |
-| `<project>+<runner>` | `hub+linux-8cpu` | The stale tasks of a top-level project and the projects nested in it on that runner |
-| `<project>:<task>+<runner>` | `hub:e2e+ubuntu-latest` | One task with `exclusive = true` |
-| `<project>:<task>+<runner>+<commit>` | `hub:compat+ubuntu-latest+7c1e0d4a` | A contract's `check` against a peer's live commit |
+The `ci` commands do not show in `urepo --help`, since the workflows call them. `urepo ci --help` lists them.
 
-Each job also runs the stale tasks its tasks wait for. With `GITHUB_OUTPUT` set, `urepo ci jobs` also appends `jobs=<json>` for the matrix. Each `urepo ci run <job>` re-checks staleness before running so work finished by an earlier job is reused immediately.
+## Which tasks run, and where
 
-## Repository variables and store roles
+Continuous integration runs every task except tasks with `confirm` and local tasks without outputs, such as a dependency install. A local task still runs before the tasks that wait for it.
 
-Set `[store] remote = "s3://bucket"` in `.urepo/urepo.toml` and define three GitHub repository variables:
+A task runs on its `runner` label, or `ubuntu-latest` without one. urepo keys each task for the platform of its runner, so a laptop plans what each runner will find. It reads the platform from labels GitHub hosts:
+
+| Label | Platform |
+| --- | --- |
+| `ubuntu-*` | `linux-x86_64`, or `linux-aarch64` when the label ends in `-arm` |
+| `macos-*` | `macos-aarch64`, or `macos-x86_64` when the label ends in `-intel` |
+| `windows-*` | `windows-x86_64`, or `windows-aarch64` when the label ends in `-arm` |
+
+Any other label, such as a self-hosted runner's, needs `platform` beside it:
+
+```toml
+[task.e2e]
+run      = "pnpm e2e"
+runner   = "linux-8cpu"
+platform = "linux-x86_64"
+```
+
+A task with `platform = "any"` has one key for every platform, so its label needs no platform. In GitHub Actions, `urepo ci run` refuses a machine whose platform differs from the one its tasks are keyed for, since the planner would never find what it records.
+
+## The store
+
+Set `[store] remote = "s3://bucket"` in `.urepo/urepo.toml`. Every job reads the store. Only a push to `main` writes it, under `trusted/`. A pull request reads `trusted/` and writes nothing there, so its jobs share nothing with each other through the bucket. A laptop also only reads.
+
+urepo reads whether to write from the GitHub Actions event: it writes when `GITHUB_EVENT_NAME` is `push` and `GITHUB_REF` is the main branch. The bucket decides what each key may do, so give pull requests a key that can only read.
+
+On `main`, the `plan` and `run` jobs run in the GitHub environment `urepo-trusted`. Create it before the first push, limit its deployment branches to `main`, and put nothing else in it. GitHub matches that limit against the run's ref, and a pull request's ref is `refs/pull/<number>/merge`, so a pull request that edits the workflow to name `urepo-trusted` gets neither its secrets nor its role. `urepo config init` names this step.
+
+Pull request jobs run in no GitHub environment: the environment name is `${{ github.event_name == 'push' && 'urepo-trusted' || '' }}`, which is empty on a pull request.
+
+Without credentials, a step that sets them skips, and urepo uses only the local store of each machine. Set `UREPO_STORE_REMOTE=off` to make urepo ignore `[store] remote` for one process.
+
+### With roles
+
+`urepo config init` writes workflows that assume an AWS IAM role through GitHub's identity token. Define three repository variables:
 
 | Variable | Value |
 | --- | --- |
-| `UREPO_STORE_REGION` | Bucket region |
-| `UREPO_STORE_PR_ROLE` | IAM role permitted to write under `pr/` (trust policy scoped to pull requests) |
-| `UREPO_STORE_TRUSTED_ROLE` | IAM role permitted to write under `trusted/` (trust policy scoped to `main`) |
+| `UREPO_STORE_REGION` | The bucket's region |
+| `UREPO_STORE_ROLE` | A role that reads the bucket. Trust `repo:<owner>/<repository>:*` |
+| `UREPO_STORE_TRUSTED_ROLE` | A role that reads the bucket and writes under `trusted/`. Trust only `repo:<owner>/<repository>:environment:urepo-trusted` |
 
-Pin third-party actions in `check.yml` (such as `aws-actions/configure-aws-credentials`) to full commit SHAs before enabling the workflow.
+The store step skips until `UREPO_STORE_REGION` is set, and on pull requests from forks and Dependabot, which get no identity token.
 
-urepo reads the prefix a job writes to from the GitHub Actions event that started it, so no workflow sets it:
+### With static keys
 
-| Run | Prefix |
-| --- | --- |
-| `push`, `schedule` or `workflow_dispatch` on the main branch: the `source` of the first environment, or `main` without environments | `trusted` |
-| `pull_request` from a branch of the same repository, not opened by Dependabot | `pr/<number>` |
-| Any other run, such as a pull request from a fork or Dependabot, or a push to another branch | None: the job reads the store and writes nothing to it |
-
-Outside GitHub Actions (`GITHUB_ACTIONS` is not `true`) urepo writes to no prefix, so a laptop never writes to the remote store. The bucket's policies still decide what each role's credentials may write.
-
-## Static keys instead of roles
-
-A bucket that takes no IAM role, such as Cloudflare R2, is reached with static keys. `urepo config init --store-keys` writes workflows whose jobs read them from secrets and set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` and `AWS_ENDPOINT_URL` on each `./urepo` step that reaches the store. Define:
+A bucket that takes no IAM role, such as Cloudflare R2, is reached with static keys. `urepo config init --store-keys` writes workflows whose store step reads keys from secrets and sets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` and `AWS_ENDPOINT_URL` for the steps after it. Define:
 
 | Where | Name | Value |
 | --- | --- | --- |
-| Repository variable | `UREPO_STORE_REGION` | Bucket region (`auto` for R2) |
+| Repository variable | `UREPO_STORE_REGION` | The bucket's region, `auto` for R2 |
 | Repository variable | `UREPO_STORE_ENDPOINT` | The service's address, such as `https://<account>.r2.cloudflarestorage.com`; empty for Amazon S3 |
-| Repository secrets | `UREPO_STORE_ACCESS_KEY_ID`, `UREPO_STORE_SECRET_ACCESS_KEY` | The pull request key: reads the bucket and writes under `pr/` |
-| Secrets of the GitHub environment `urepo-trusted` | `UREPO_STORE_TRUSTED_ACCESS_KEY_ID`, `UREPO_STORE_TRUSTED_SECRET_ACCESS_KEY` | The trusted key: writes under `trusted` |
+| Repository secrets | `UREPO_STORE_ACCESS_KEY_ID`, `UREPO_STORE_SECRET_ACCESS_KEY` | A key that only reads the bucket |
+| Secrets of the GitHub environment `urepo-trusted` | `UREPO_STORE_TRUSTED_ACCESS_KEY_ID`, `UREPO_STORE_TRUSTED_SECRET_ACCESS_KEY` | A key that reads the bucket and writes under `trusted/` |
 
-The check jobs run in the GitHub environment `urepo-trusted` on `main` and in `urepo-pr`, which holds nothing, on pull requests; both use `deployment: false`. Create both before the first run, since a job that names a missing environment fails; `urepo config init --store-keys` lists them, and `urepo config check` reports either one missing. Limit the deployment branches of `urepo-trusted` to `main`. GitHub matches that rule against the run's ref, and a pull request's run has `refs/pull/<number>/merge`, so a pull request that edits the workflow to name `urepo-trusted` never gets the trusted key. A repository secret, by contrast, reaches any workflow that a pull request from a branch of this repository changes.
+The store step skips until `UREPO_STORE_REGION` is set. A pull request from a fork gets no secrets, so it reads the bucket without a key, which a private bucket refuses; its tasks then run as if nothing were recorded.
 
-That keeps the trusted key from pull requests, not the `trusted` prefix: a role's policy limits it to a prefix, and a static key reaches every prefix its provider lets it reach. Where the provider cannot limit a key to `pr/`, a pull request can write records under `trusted`, which the `checks` gate trusts. To close that, make the pull request key read-only and run pull requests as in [Without a shared store](#without-a-shared-store), with `UREPO_STORE_REMOTE` set to `off` only on pull requests.
+The release jobs use the read-only key or role: they read `trusted/` for the `checks` gate. A command a release runs sees the store's key in `AWS_ACCESS_KEY_ID`, so a deployment to AWS sets its own variables.
 
-The release jobs read `trusted` with the pull request key: the request job for the `checks` gate of the plan it prints, and the apply jobs for every gate. Every command a release runs sees the store's key in `AWS_ACCESS_KEY_ID`, as it sees a role's key in the generated `release.yml`, so a deployment to AWS sets its own variables.
+### Expire old objects
 
-## Pull request summary and canary
+Records and blobs under `trusted/` are never deleted by urepo. Add one lifecycle rule to the bucket that expires objects 90 days after they are written. A record whose blob has expired counts as missing, and the next push to `main` that runs the task writes both again.
 
-`urepo ci result` reads the job plan and per-job summaries written under `v1/ci/<run>/<attempt>/` in the job's prefix (or in `.urepo/local/trail`, see [Without a shared store](#without-a-shared-store)), re-evaluates staleness, and creates or edits one pull request comment. The comment opens with one line counting the tasks that ran and the tasks that were current, lists any failures below it, and folds the task durations and each environment's affected projects into a collapsed section. Any planned job that left no summary counts as failed and exits with status 1.
+With Amazon S3, save this as `lifecycle.json`:
 
-The comment carries a hidden marker. Each run edits the latest comment with that marker. If the token cannot edit it, for example because someone ran `urepo ci result` with their own token, the run adds a new comment below it. Use the workflow's `GITHUB_TOKEN` with `pull-requests: write` so the comment comes from `github-actions[bot]`.
-
-To catch undeclared task inputs, schedule `urepo ci canary` on `main`, where a scheduled run writes to `trusted`:
-
-```yaml
-name: Canary
-
-on:
-  schedule:
-    - cron: "0 3 * * *"
-
-permissions:
-  contents: read
-  id-token: write
-
-jobs:
-  canary:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7  # pin by commit SHA
-      - uses: aws-actions/configure-aws-credentials@v5
-        with:
-          role-to-assume: ${{ vars.UREPO_STORE_TRUSTED_ROLE }}
-          aws-region: ${{ vars.UREPO_STORE_REGION }}
-      - run: ./urepo ci canary
+```json
+{
+  "Rules": [
+    {
+      "ID": "urepo-expire",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "" },
+      "Expiration": { "Days": 90 }
+    }
+  ]
+}
 ```
 
-When a rerun disagrees with its stored record, `urepo ci canary` reports the task, deletes the bad record, and exits with status 1.
+Then apply it:
 
-## Without a shared store
-
-A workspace with `[store] remote` can still run the check workflow when a run cannot reach the bucket: before the bucket exists, or on pull requests from forks and Dependabot, which get no credentials for it and no prefix to write to. `UREPO_STORE_REMOTE=off` makes that work. It makes urepo ignore `[store] remote` for the process: it neither reads nor writes the bucket, and the local store works as usual. The job's event still names the pull request whose comment `urepo ci result` keeps.
-
-Without a remote store in use, either because of that variable or because `[store]` names no `remote`, the jobs keep their trail in `.urepo/local/trail` under the workspace root, with the same layout as in the bucket: `v1/ci/<run>/<attempt>/jobs.json` for the plan and `v1/ci/<run>/<attempt>/jobs/<job>.json` for each summary. `<job>` is the job identifier percent-encoded (`hub:e2e+ubuntu-latest` becomes `hub%3Ae2e%2Bubuntu-latest`), so the names work on Linux, macOS and Windows and in artifacts. With a remote store in use, a job whose event gives it no prefix is refused, since it would share nothing.
-
-Each job uploads that folder as an artifact, and the `result` job downloads them all into it before `urepo ci result`. Start from the generated `check.yml`, drop the `aws-actions/configure-aws-credentials` steps and the `id-token: write` permissions, and change the rest as below:
-
-```yaml
-env:
-  # Quoted, since YAML can read a bare off as false.
-  UREPO_STORE_REMOTE: 'off'
-
-jobs:
-  jobs:
-    # runs-on, permissions and outputs as generated.
-    steps:
-      - uses: actions/checkout@v7  # pin by commit SHA
-      - id: urepo
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: ./urepo ci jobs
-      - uses: actions/upload-artifact@v4  # pin by commit SHA
-        with:
-          name: urepo-trail-jobs
-          path: .urepo/local/trail
-          include-hidden-files: true
-
-  run:
-    # needs, if, strategy and runs-on as generated.
-    steps:
-      - uses: actions/checkout@v7  # pin by commit SHA
-      - run: ./urepo tool install
-      - env:
-          JOB: ${{ matrix.job.id }}
-        run: ./urepo ci run "$JOB"
-      # An artifact name takes no `/` or `:`, which a job identifier may hold.
-      - id: artifact
-        if: always()
-        shell: bash
-        env:
-          JOB: ${{ matrix.job.id }}
-        run: |
-          name="${JOB//\//%2F}"
-          echo "name=urepo-trail-run-${name//:/%3A}" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4  # pin by commit SHA
-        if: always()
-        with:
-          name: ${{ steps.artifact.outputs.name }}
-          path: .urepo/local/trail
-          include-hidden-files: true
-
-  result:
-    # needs, if, runs-on and permissions as generated.
-    steps:
-      - uses: actions/checkout@v7  # pin by commit SHA
-      - uses: actions/download-artifact@v4  # pin by commit SHA
-        with:
-          pattern: urepo-trail-*
-          merge-multiple: true
-          path: .urepo/local/trail
-      - env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: ./urepo ci result
+```bash
+aws s3api put-bucket-lifecycle-configuration --bucket <bucket> --lifecycle-configuration file://lifecycle.json
 ```
 
-The folder starts with `.`, so each upload sets `include-hidden-files`. The upload in `run` has `if: always()`, so a job whose tasks failed still leaves its summary. An empty `UREPO_STORE_REMOTE` leaves the store on, so one workflow can turn the store off only where it has no credentials, for example `UREPO_STORE_REMOTE: ${{ github.event.pull_request.head.repo.fork && 'off' || '' }}`.
-
-Without the store, tasks share nothing: each job builds what its tasks wait for again, and no record reaches `trusted`. A release's `checks` gate reads trusted records, so a workspace that releases needs the store on `main`.
+With Cloudflare R2, add the same rule in the bucket's settings under object lifecycle rules: delete objects 90 days after upload.

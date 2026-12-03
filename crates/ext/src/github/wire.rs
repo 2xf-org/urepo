@@ -78,12 +78,6 @@ pub(crate) struct Repository {
     pub(crate) owner: Option<Account>,
 }
 
-#[derive(Deserialize)]
-pub(crate) struct Comment {
-    pub(crate) id: u64,
-    pub(crate) body: Option<String>,
-}
-
 /// A commit as GitHub spells it.
 pub(crate) fn commit_of(sha: &str) -> Result<Commit, ReleaseError> {
     sha.parse().map_err(|_| ReleaseError::GitHub {

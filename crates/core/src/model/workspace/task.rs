@@ -5,9 +5,11 @@ use std::str::FromStr;
 
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
+use urepo_sys::Platform;
 
 use crate::model::names::address::TaskReference;
 use crate::model::names::name::{ExtensionName, ImageName, NameError, TaskName, VariableName};
+use crate::model::runner_label;
 use crate::model::text::text_serde;
 use crate::model::workspace::pattern::Pattern;
 
@@ -43,14 +45,13 @@ pub struct Task {
     pub local: bool,
     /// Text a person confirms before the task runs.
     pub confirm: Option<String>,
-    /// Which platforms share one key.
+    /// Which platforms share one key, or the platform of a `runner` GitHub
+    /// does not host.
     pub platform: PlatformScope,
     /// The runner label for continuous integration.
     pub runner: Option<String>,
     /// How many processors the task uses.
     pub cpus: u32,
-    /// When true, the task runs with nothing else.
-    pub exclusive: bool,
     /// Who supplied the task, which the key records.
     pub supplier: Supplier,
 }
@@ -63,15 +64,28 @@ pub enum PlatformScope {
     Host,
     /// `"any"`: one key serves every platform.
     Any,
+    /// A platform such as `"linux-aarch64"`: each platform has its own key,
+    /// as with `"host"`, and the task's `runner` is this platform.
+    Runner(Platform),
 }
 
-impl PlatformScope {
-    /// The scope as `platform` writes it.
+impl Task {
+    /// The platform the task runs on in continuous integration: the one
+    /// `platform` names, or the one its runner label names. A label of a
+    /// runner GitHub hosts names one: `ubuntu-*` is Linux, `macos-*` macOS
+    /// and `windows-*` Windows; a label ending in `-arm` is ARM, as is every
+    /// macOS label but one ending in `-intel`, and any other is x86-64. A
+    /// task with `platform = "any"` on a label that names none is keyed as
+    /// on the default runner, since its key is the same everywhere. `None`
+    /// when neither names one.
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Host => "host",
-            Self::Any => "any",
+    pub fn ci_platform(&self) -> Option<Platform> {
+        let label = self.runner.as_deref().unwrap_or(runner_label::DEFAULT);
+        match self.platform {
+            PlatformScope::Runner(platform) => Some(platform),
+            PlatformScope::Host => runner_label::platform(label),
+            PlatformScope::Any => runner_label::platform(label)
+                .or_else(|| runner_label::platform(runner_label::DEFAULT)),
         }
     }
 }
@@ -83,18 +97,24 @@ impl FromStr for PlatformScope {
         match text {
             "host" => Ok(Self::Host),
             "any" => Ok(Self::Any),
-            _ => Err(NameError::new(
-                text,
-                "platform",
-                "it is \"host\" or \"any\"",
-            )),
+            _ => text.parse().map(Self::Runner).map_err(|_| {
+                NameError::new(
+                    text,
+                    "platform",
+                    "it is \"host\", \"any\", or a platform such as \"linux-aarch64\"",
+                )
+            }),
         }
     }
 }
 
 impl Display for PlatformScope {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.as_str())
+        match self {
+            Self::Host => formatter.write_str("host"),
+            Self::Any => formatter.write_str("any"),
+            Self::Runner(platform) => Display::fmt(platform, formatter),
+        }
     }
 }
 

@@ -20,12 +20,12 @@
 | `tool/` | 3 | Bundled `OnceLock`-cached `Catalog`, single-pass `Archive` unpacking, lock writer, `./urepo` script/pin, `Toolbox`, and `tool install` / `list` / `shell` views |
 | `store/` | 3 | `records/`, `local/`, `remote/` (`Remote::objects(...) -> impl Objects + '_`), `layers.rs`, `WorkspaceStore`, and `store status` / `clean` views |
 | `stack/` | 4 | `Stacks`, `StackDriver`, worktree port leases (`ports/`), and `stack up` / `down` / `status` / `logs` views |
-| `run/` | 5 | `Scheduler` (`Scheduler::new`, `graph()`), concurrent `walk.rs`, `survey.rs`, `keys/`, `execution/`, and `task run` / `why` / `list` / `ci canary` views |
+| `run/` | 5 | `Scheduler` (`Scheduler::new`, `graph()`), concurrent `walk.rs`, `survey.rs`, `keys/`, `execution/`, `task run` / `why` / `list` views, and the keys of continuous integration |
 | `session/` | 6 | `Session`: opens a workspace once and builds `configuration`, `registry`, `graph`, `toolbox`, `store`, `scheduler`, and `stacks` lazily |
 | `release/` | 7 | `capabilities/`, `gates/`, `reconciler/`, `contracts/` (including caching `JointPlanner`), and `release status` / `plan` / `request` / `list` / `ci request` / `ci apply` views |
 | `check/` | 7 | `config check`: `configuration/`, `conditions/` (GitHub release conditions), and `github/` (`Conditions`, `ProjectChecks`) |
 | `init/` | 7 | `config init` (`init::workspace`, `init::default_files`) |
-| `ci/` | 8 | `jobs/` (`ci jobs`, `ci run`, contract jobs), `result/` (`ci result`), `CiStore`, and `TrustedRecords` |
+| `ci/` | 8 | `ci jobs`, `ci run`, the tasks of continuous integration by runner label, and `TrustedRecords` |
 
 `config` holds files as written (absent keys remain `None`); `graph` merges defaults and extension inferences into `model`.
 

@@ -101,31 +101,30 @@ fn a_release_environment_that_anyone_may_deploy_to_breaks_the_first_condition() 
     assert!(problem.contains("`prod:hub`"), "{problem}");
 }
 
-/// A check workflow with store keys runs in `urepo-trusted` and `urepo-pr`,
-/// so each must exist, and `urepo-trusted` must limit its branches.
+/// A check workflow runs on main in `urepo-trusted`, which must exist and
+/// limit its branches.
 #[test]
-fn a_check_workflow_with_keys_needs_its_two_environments() {
+fn a_check_workflow_needs_the_trusted_environment() {
     let mut world = world();
     world::write(
         &mut world,
         &[(
             ".github/workflows/check.yml",
-            "environment:\n  name: ${{ github.event_name == 'pull_request' && 'urepo-pr' || 'urepo-trusted' }}\n",
+            "environment:\n  name: ${{ github.event_name == 'push' && 'urepo-trusted' || '' }}\n",
         )],
     );
     let mut fake = FakeConditions::compliant();
     let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
     let problems = &find(&view, CheckName::DeploymentCredentials).problems;
-    assert_eq!(problems.len(), 2, "{problems:#?}");
+    assert_eq!(problems.len(), 1, "{problems:#?}");
     assert!(problems[0].contains("`urepo-trusted`, which does not exist"));
-    assert!(problems[1].contains("`urepo-pr`, which does not exist"));
 
     let environment = |name: &str| DeploymentEnvironment {
         name: name.to_owned(),
         branch_policy: false,
         reviewers: false,
     };
-    fake.environments = Ok(vec![environment("urepo-trusted"), environment("urepo-pr")]);
+    fake.environments = Ok(vec![environment("urepo-trusted")]);
     let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
     let problem = only_problem(&view, CheckName::DeploymentCredentials);
     assert!(
@@ -133,13 +132,10 @@ fn a_check_workflow_with_keys_needs_its_two_environments() {
         "{problem}"
     );
 
-    fake.environments = Ok(vec![
-        DeploymentEnvironment {
-            branch_policy: true,
-            ..environment("urepo-trusted")
-        },
-        environment("urepo-pr"),
-    ]);
+    fake.environments = Ok(vec![DeploymentEnvironment {
+        branch_policy: true,
+        ..environment("urepo-trusted")
+    }]);
     let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
     assert_eq!(
         status(&view, CheckName::DeploymentCredentials),

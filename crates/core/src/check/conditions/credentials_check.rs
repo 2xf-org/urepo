@@ -167,10 +167,9 @@ async fn environments(
     }
 }
 
-/// A check workflow that reaches the store with keys runs its jobs in the
-/// GitHub environment `urepo-trusted` on the main branch and `urepo-pr` on
-/// pull requests, and fails until both exist. `urepo-trusted` holds the
-/// trusted key, so it must limit its deployment branches.
+/// A check workflow runs its jobs on the main branch in the GitHub
+/// environment `urepo-trusted`, which holds the trusted key, so it must
+/// limit its deployment branches.
 fn store_environments(
     sys: &dyn Sys,
     workspace: &Workspace,
@@ -194,11 +193,5 @@ fn store_environments(
             actions::TRUSTED_ENVIRONMENT
         )),
         Some(_) => {}
-    }
-    if named(actions::PULL_REQUEST_ENVIRONMENT).is_none() {
-        findings.problem(format!(
-            "the check workflow runs pull requests in the GitHub environment `{}`, which does not exist: create it, with no secrets",
-            actions::PULL_REQUEST_ENVIRONMENT
-        ));
     }
 }

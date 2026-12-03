@@ -1,10 +1,8 @@
 //! The `ci` group: commands called by the check and release workflows.
 
 use clap::{Args, Subcommand};
-use urepo_core::ci::{self, CiJobsView, CiResultView, CiRunView};
+use urepo_core::ci::{self, CiJobsView, CiRunView};
 use urepo_core::release::{self, ReleaseRequest, ReleaseTasks};
-use urepo_core::run::{CanaryVerdict, CiCanaryView};
-use urepo_ext::Github;
 
 use crate::capabilities::ReleaseCapabilities;
 use crate::context::Context;
@@ -27,15 +25,13 @@ pub(crate) struct Arguments {
     reason = "clap prints these comments as help text, which names variables as they are spelled"
 )]
 enum Action {
-    /// Print the jobs that have stale work, as a matrix; with GITHUB_OUTPUT set, also write it there.
+    /// Print the runner labels that have stale work, as a matrix; with GITHUB_OUTPUT set, also write it there.
     Jobs,
-    /// Run one job: resolve again, then run what is still stale.
+    /// Run the stale tasks of one runner label; with GITHUB_STEP_SUMMARY set, also write their table there.
     Run {
-        /// The job, `<project>+<runner>`, as `urepo ci jobs` prints it.
-        job: String,
+        /// The runner label, as `urepo ci jobs` prints it.
+        runner: String,
     },
-    /// Summarize all jobs, update the pull request comment, and exit 1 if any task failed.
-    Result,
     /// In the release workflow, record the request or approval of the workflow_dispatch event at GITHUB_EVENT_PATH.
     Request,
     /// Run the reconciler for one pending release, or with --list print the pending ones.
@@ -47,8 +43,6 @@ enum Action {
         #[arg(long, conflicts_with = "release")]
         list: bool,
     },
-    /// Run the canary: every task again, ignoring the store, compared with its record.
-    Canary,
 }
 
 /// Runs the action of `arguments` and reports its view.
@@ -56,21 +50,15 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
     let session = context.session();
     match arguments.action {
         Action::Jobs => {
-            let capabilities = ReleaseCapabilities::open(session).await?;
-            let view = ci::jobs(session, capabilities.borrow()).await?;
+            let view = ci::jobs(session).await?;
             context.report(&view)
         }
-        Action::Run { job } => {
+        Action::Run { runner } => {
             let progress = Progress::new(context);
-            let ran = ci::run(session, &job, &progress).await;
+            let ran = ci::run(session, &runner, &progress).await;
             progress.finish();
             let view = ran?;
             progress::warn(&view.run.remote_problems);
-            context.report(&view)
-        }
-        Action::Result => {
-            let github = Github::new(&context.graph().await?.workspace().folder);
-            let view = ci::result(session, &github).await?;
             context.report(&view)
         }
         Action::Request => {
@@ -112,17 +100,6 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             }
             (None, false) => unreachable!("clap requires a release unless --list is given"),
         },
-        Action::Canary => {
-            let scheduler = context.scheduler().await?;
-            let progress = Progress::new(context);
-            let ran = scheduler
-                .ci_canary(context.sys(), context.confirmation(), &progress)
-                .await;
-            progress.finish();
-            let view = ran?;
-            progress::warn(&view.remote_problems);
-            context.report(&view)
-        }
     }
 }
 
@@ -131,9 +108,9 @@ impl View for CiJobsView {
         if self.jobs.is_empty() {
             return "no job has stale work".to_owned();
         }
-        let mut table = Table::new(["job", "runner", "stale tasks"]);
+        let mut table = Table::new(["runner", "stale tasks"]);
         for job in &self.jobs {
-            table.push([job.id.clone(), job.runner.clone(), names::list(&job.stale)]);
+            table.push([job.runner.clone(), names::list(&job.stale)]);
         }
         table.render()
     }
@@ -141,40 +118,6 @@ impl View for CiJobsView {
 
 impl View for CiRunView {
     fn text(&self) -> String {
-        format!("job  {}\n\n{}", self.id, self.run.text())
-    }
-}
-
-/// The comment `urepo ci result` keeps on the pull request, in Markdown.
-impl View for CiResultView {
-    fn text(&self) -> String {
-        self.comment.trim_end().to_owned()
-    }
-}
-
-impl View for CiCanaryView {
-    fn text(&self) -> String {
-        let mut table = Table::new(["task", "state", "verdict", "note"]);
-        for report in &self.tasks {
-            let verdict = match report.verdict {
-                CanaryVerdict::Agreed => "agreed",
-                CanaryVerdict::OutputsDiffer => "outputs differ",
-                CanaryVerdict::NowFails => "now fails",
-                CanaryVerdict::Unrecorded => "unrecorded",
-                CanaryVerdict::Uncompared => "not compared",
-            };
-            let note = if report.removed {
-                "its record was removed"
-            } else {
-                ""
-            };
-            table.push([
-                report.task.to_string(),
-                report.state.to_string(),
-                verdict.to_owned(),
-                note.to_owned(),
-            ]);
-        }
-        table.render()
+        format!("runner  {}\n\n{}", self.runner, self.run.text())
     }
 }

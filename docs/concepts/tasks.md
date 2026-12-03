@@ -27,7 +27,7 @@ A task's `run` value is a single shell string or a list of commands executed in 
 
 A pattern without wildcards that names a file adds it even when git ignores it. A `/` glob walks everything under its folders before the first wildcard, the files of nested projects included, since it names workspace paths: `/**/*.py` is every Python file the workspace tracks. No pattern may contain a `..` segment. The key records every selected path relative to the workspace root.
 
-Other task options include `outputs` (globs inside the project folder; git-tracked files cannot be outputs), `cache = false` (always run, never record), `local = true` (record locally only), `confirm = "<prompt>"` (prompt before running unless `--yes` is passed), `platform = "any"` (share one key across OS and CPU platforms), `runner`, `cpus`, and `exclusive = true`.
+Other task options include `outputs` (globs inside the project folder; git-tracked files cannot be outputs), `cache = false` (always run, never record), `local = true` (record locally only), `confirm = "<prompt>"` (prompt before running unless `--yes` is passed), `platform = "any"` (share one key across OS and CPU platforms), `runner` (the CI runner label, with `platform` naming its platform when GitHub does not host it), and `cpus`.
 
 ## Task environment variables
 
@@ -64,7 +64,7 @@ Run `urepo task why <project>:<task>` to compare the current key document agains
 
 ## Scheduling and states
 
-The scheduler runs ready tasks in parallel up to the machine's CPU count (respecting `cpus` and `exclusive = true`). In continuous integration, a task with `exclusive = true` gets a job of its own, `<project>:<task>+<runner>`, so it also runs alone on its machine. Every task finishes in one of five states: `ran`, `current`, `failed`, `blocked` (an upstream task failed or `--fail-fast` halted scheduling), or `not applicable` (a required tool has no archive for the host platform). Dry runs and `urepo task list` also report `stale` and `waiting`.
+The scheduler runs ready tasks in parallel up to the machine's CPU count, respecting `cpus`. Every task finishes in one of five states: `ran`, `current`, `failed`, `blocked` (an upstream task failed or `--fail-fast` halted scheduling), or `not applicable` (a required tool has no archive for the host platform). Dry runs and `urepo task list` also report `stale` and `waiting`.
 
 ## Local and remote stores
 
@@ -83,12 +83,8 @@ remote = "s3://acme-urepo"
 keep   = "40GB"
 ```
 
-The remote bucket separates writes under two prefixes: `pr/<number>/` for pull request jobs and `trusted/` for jobs on `main`. urepo reads a job's prefix from its GitHub Actions event (see [Continuous integration](../guides/ci.md#repository-variables-and-store-roles)); a pull request from a fork or Dependabot gets none. Lookups check the local store, then the job's prefix if it has one, then `trusted/`, copying remote hits locally and restoring outputs atomically without touching git-tracked files. Outside GitHub Actions urepo never writes to the remote bucket.
+The remote bucket holds records under `trusted/`, which only a GitHub Actions job for a push to `main` writes (see [The store](../guides/ci.md#the-store)). Pull requests and laptops only read it. Lookups check the local store, then `trusted/`, copying remote hits locally and restoring outputs atomically without touching git-tracked files.
 
 `UREPO_STORE_REMOTE=off` turns the remote store off for one process: urepo neither reads nor writes the bucket, as if `[store]` named no `remote`, and uses the local store alone. Use it for runs that have no credentials for the bucket, such as pull requests from forks. Any value other than `off` or empty is an error.
 
 Inspect and trim the local store with `urepo store status` and `urepo store clean` (or `urepo store clean --all`).
-
-## The canary
-
-Tasks are not sandboxed, so a task can accidentally read an undeclared file. `urepo ci canary` ignores the store, reruns every cached task, and compares each rerun's exit status and outputs against its stored record. Any disagreement deletes the bad record and exits with status 1.
