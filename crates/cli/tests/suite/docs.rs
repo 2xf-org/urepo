@@ -20,17 +20,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::str::FromStr;
 
 use serde::de::DeserializeOwned;
 use urepo_core::config::{
-    ExtensionFile, LockFile, Problem, ProjectFile, ReleaseFile, RootFile, ToolFile,
+    ExtensionFile, LockFile, Problem, ProjectFile, RootFile, ToolFile,
 };
 use urepo_core::extension::{
     ApplyAnswer, CurrentAnswer, DiscoverAnswer, InputsAnswer, InstancesAnswer, PlanAnswer,
     Question, Request, TasksAnswer,
 };
-use urepo_core::model::{EnvironmentName, ProjectName};
 use urepo_core::store::Record;
 
 /// The page whose `json` blocks are messages.
@@ -52,10 +50,6 @@ enum Kind {
     Root,
     Project,
     Lock,
-    Release {
-        environment: String,
-        project: String,
-    },
     Extension {
         name: String,
     },
@@ -138,16 +132,6 @@ fn kind(path: &str) -> Result<Kind, String> {
     if path.ends_with("/urepo.toml") {
         return Ok(Kind::Project);
     }
-    if let Some(rest) = path.strip_prefix(".urepo/releases/") {
-        let rest = rest.trim_end_matches(".toml");
-        return rest
-            .split_once('/')
-            .map(|(environment, project)| Kind::Release {
-                environment: environment.to_owned(),
-                project: project.to_owned(),
-            })
-            .ok_or_else(|| format!("`{path}` names no environment and project"));
-    }
     if let Some(name) = path
         .strip_prefix(".urepo/extensions/")
         .and_then(|rest| rest.strip_suffix(".toml"))
@@ -195,19 +179,6 @@ fn toml_problems(page: &str, block: &Block<'_>) -> Vec<String> {
             ProjectFile::parse(&text).map_or_else(|p| located(page, block, &p), |_| vec![])
         }
         Kind::Lock => LockFile::parse(&text).map_or_else(|p| located(page, block, &p), |_| vec![]),
-        Kind::Release {
-            environment,
-            project,
-        } => {
-            let Ok(environment) = EnvironmentName::from_str(&environment) else {
-                return at(format!("`{environment}` is not an environment name"));
-            };
-            let Ok(project) = ProjectName::from_str(&project) else {
-                return at(format!("`{project}` is not a project name"));
-            };
-            ReleaseFile::parse(&text, environment, project)
-                .map_or_else(|p| located(page, block, &p), |_| vec![])
-        }
         Kind::Extension { name } => match ExtensionFile::parse(&text) {
             Err(problems) => located(page, block, &problems),
             Ok(file) if file.name.as_str() == name => Vec::new(),
@@ -391,13 +362,12 @@ fn the_docs_hold_a_sample_of_each_kind_of_file() {
                 Kind::Root => "root",
                 Kind::Project => "project",
                 Kind::Lock => "lock",
-                Kind::Release { .. } => "release",
                 Kind::Extension { .. } => "extension",
                 Kind::Tool { .. } => "tool",
             }));
         }
     }
-    for wanted in ["root", "project", "lock", "release", "extension", "tool"] {
+    for wanted in ["root", "project", "lock", "extension", "tool"] {
         assert!(kinds.contains(&wanted), "no sample of a {wanted} file");
     }
 }

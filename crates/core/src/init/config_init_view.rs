@@ -83,7 +83,7 @@ pub enum FileAction {
 impl Exits for ConfigInitView {}
 
 /// The folders `.urepo` holds that urepo creates.
-const FOLDERS: [&str; 2] = [".urepo/extensions", ".urepo/releases"];
+const FOLDERS: [&str; 1] = [".urepo/extensions"];
 
 /// Relative path of the gitignore file that keeps machine state out of git.
 const GITIGNORE_PATH: &str = ".urepo/.gitignore";
@@ -99,8 +99,7 @@ struct PlannedFile<'a> {
 }
 
 /// Detects the built-in extensions that find a project in the session's folder, and writes
-/// the root file, `.urepo/extensions`, `.urepo/releases`, a
-/// `.urepo/.gitignore` that ignores `local/`, and the files of
+/// the root file, `.urepo/extensions`, a `.urepo/.gitignore` that ignores `local/`, and the files of
 /// `request.files`. A file that exists is left alone. A check workflow it
 /// writes that needs GitHub environments names them in `github_setup`. With
 /// [`DryRun::On`] the view says the same and nothing is written.

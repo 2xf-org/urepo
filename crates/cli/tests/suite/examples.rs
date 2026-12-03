@@ -234,17 +234,6 @@ fn the_release_table_of_the_gateway_has_instances_waves_a_window_and_brackets() 
 }
 
 #[test]
-fn the_release_example_holds_one_release_file() {
-    let example = Example::new("release");
-    let document = example.urepo(&["config", "show", "--json"]).document();
-    assert_eq!(
-        document["releases"].as_array().map(Vec::len),
-        Some(1),
-        "{document}"
-    );
-}
-
-#[test]
 fn the_tests_of_the_release_example_run_in_a_dry_run_and_for_real() {
     let example = Example::new("release");
     let dry = example.urepo(&["--dry-run", "run", "test"]);

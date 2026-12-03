@@ -11,11 +11,6 @@
       "action": "create"
     },
     {
-      "path": ".urepo/releases",
-      "kind": "folder",
-      "action": "create"
-    },
-    {
       "path": ".urepo/urepo.toml",
       "kind": "file",
       "action": "create"

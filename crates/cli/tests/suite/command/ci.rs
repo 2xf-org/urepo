@@ -180,11 +180,11 @@ fn event(workspace: &Workspace, inputs: &str) -> String {
 }
 
 #[test]
-fn request_without_a_project_says_where_it_looked() {
+fn request_without_an_event_says_where_it_runs() {
     let workspace = release_workspace();
     let run = workspace.urepo(&["ci", "request"]);
     assert_eq!(run.status, 2, "{}", run.stderr);
-    assert!(run.stderr.contains("--project"), "{}", run.stderr);
+    assert!(run.stderr.contains("release workflow"), "{}", run.stderr);
 }
 
 #[test]
@@ -192,27 +192,26 @@ fn request_reads_its_inputs_from_the_event() {
     let workspace = release_workspace();
     let path = event(
         &workspace,
-        r#"{"project": "api", "environment": "prod", "commit": "7c1e0d4a", "override": "checks", "reason": "urgent"}"#,
+        r#"{"action": "request", "project": "api", "environment": "prod", "commit": "7c1e0d4a", "override": "checks", "reason": "urgent"}"#,
     );
-    let run = workspace.urepo_with(&["ci", "request"], &[("GITHUB_EVENT_PATH", &path)]);
+    let run = workspace.urepo_with(
+        &["ci", "request"],
+        &[("GITHUB_EVENT_PATH", &path), ("GITHUB_RUN_ID", "41")],
+    );
     assert_eq!(run.status, 2, "{}", run.stderr);
     assert!(run.stderr.contains("checks"), "{}", run.stderr);
 }
 
 #[test]
-fn a_flag_wins_over_the_event() {
+fn request_needs_the_run_that_vouches_for_it() {
     let workspace = release_workspace();
     let path = event(
         &workspace,
-        r#"{"project": "ghost", "environment": "prod", "commit": "7c1e0d4a", "override": "checks", "reason": "urgent"}"#,
+        r#"{"action": "request", "project": "api", "environment": "prod", "commit": "7c1e0d4a"}"#,
     );
-    let run = workspace.urepo_with(
-        &["ci", "request", "--project", "api"],
-        &[("GITHUB_EVENT_PATH", &path)],
-    );
+    let run = workspace.urepo_with(&["ci", "request"], &[("GITHUB_EVENT_PATH", &path)]);
     assert_eq!(run.status, 2, "{}", run.stderr);
-    assert!(!run.stderr.contains("ghost"), "{}", run.stderr);
-    assert!(run.stderr.contains("checks"), "{}", run.stderr);
+    assert!(run.stderr.contains("GITHUB_RUN_ID"), "{}", run.stderr);
 }
 
 #[test]
