@@ -5,21 +5,11 @@
 //! ```toml
 //! v = 1
 //!
-//! [urepo]
-//! version = "202612.3.8"
-//!
-//! [urepo.checksums]
-//! linux-x86_64 = "sha256:<64 hexadecimal digits>"
-//! macos-aarch64 = "sha256:<64 hexadecimal digits>"
-//!
 //! [tools.node."24.18.0".linux-x86_64]
 //! url = "https://nodejs.org/dist/v24.18.0/node-v24.18.0-linux-x64.tar.xz"
 //! hash = "b3:<64 hexadecimal digits>"
 //! ```
 //!
-//! `[urepo]` pins the release of `urepo` that the `urepo` script at the root of
-//! the repository downloads, with the checksum of its archive per platform;
-//! the script checks it with `sha256sum`, so these checksums are SHA-256.
 //! Each `[tools.<tool>.<version>.<platform>]` records the address and the
 //! BLAKE3 hash of the archive that `urepo tool lock`, or the first
 //! installation on that platform, downloaded, which later installations
@@ -39,35 +29,14 @@ use crate::model::{Hash, NameError, ToolName, Version};
 
 /// The version of the lock file's form.
 const LOCK_VERSION: u32 = 1;
-const TOP_KEYS: [&str; 3] = ["v", "urepo", "tools"];
-const UREPO_KEYS: [&str; 2] = ["version", "checksums"];
+const TOP_KEYS: [&str; 2] = ["v", "tools"];
 const ARCHIVE_KEYS: [&str; 2] = ["url", "hash"];
 
 /// The contents of `urepo.lock`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LockFile {
-    /// The pinned release of `urepo`, once it is resolved.
-    pub urepo: Option<LockedUrepo>,
     /// Every resolved archive of a tool, sorted by tool, version and platform.
     pub archives: Vec<LockedArchive>,
-}
-
-/// The release of `urepo` the workspace pins.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LockedUrepo {
-    /// Its version, equal to `urepo` of `[workspace]`.
-    pub version: Version,
-    /// The checksum of its archive on each platform.
-    pub checksums: Vec<PlatformChecksum>,
-}
-
-/// The checksum of an archive for one platform.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PlatformChecksum {
-    /// The platform.
-    pub platform: Platform,
-    /// The checksum.
-    pub checksum: Checksum,
 }
 
 /// One archive of one version of a tool for one platform.
@@ -85,9 +54,7 @@ pub struct LockedArchive {
     pub hash: Checksum,
 }
 
-/// The hash of a file the lock records: SHA-256 for the archives of `urepo`
-/// itself, which the `urepo` script checks with `sha256sum`, and BLAKE3 for the
-/// archives of tools.
+/// The hash of an archive the lock records.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Checksum {
     /// `sha256:<hex>`.
@@ -175,46 +142,12 @@ impl LockFile {
                 format!("this urepo reads lock files of version {LOCK_VERSION}, not {version}"),
             );
         }
-        let urepo = reader
-            .section(&top, "urepo")
-            .and_then(|section| read_urepo(&mut reader, &section));
         let archives = match reader.section(&top, "tools") {
             Some(tools) => read_archives(&mut reader, &tools),
             None => Vec::new(),
         };
-        reader.finish(Some(Self { urepo, archives }))
+        reader.finish(Some(Self { archives }))
     }
-}
-
-/// Reads `[urepo]`.
-fn read_urepo(reader: &mut Reader<'_>, section: &Section<'_>) -> Option<LockedUrepo> {
-    reader.known_keys(section, &UREPO_KEYS);
-    let version = reader.parsed(section, "version");
-    let version = reader.require(section, "version", version);
-    let mut checksums = Vec::new();
-    if let Some(table) = reader.section(section, "checksums") {
-        for (key, _) in table.table.iter() {
-            let platform = match key.parse::<Platform>() {
-                Ok(platform) => Some(platform),
-                Err(error) => {
-                    reader.invalid(
-                        &table,
-                        key,
-                        NameError::new(key, "platform", error.to_string()).to_string(),
-                    );
-                    None
-                }
-            };
-            let checksum = reader.parsed(&table, key);
-            if let (Some(platform), Some(checksum)) = (platform, checksum) {
-                checksums.push(PlatformChecksum { platform, checksum });
-            }
-        }
-    }
-    Some(LockedUrepo {
-        version: version?,
-        checksums,
-    })
 }
 
 /// Reads `[tools.<tool>.<version>.<platform>]`.
@@ -276,18 +209,6 @@ impl LockFile {
     pub fn to_toml(&self) -> String {
         let mut document = DocumentMut::new();
         document["v"] = value(i64::from(LOCK_VERSION));
-        if let Some(urepo) = &self.urepo {
-            let mut table = Table::new();
-            table["version"] = value(urepo.version.as_str());
-            let mut checksums = Table::new();
-            let mut sorted: Vec<&PlatformChecksum> = urepo.checksums.iter().collect();
-            sorted.sort_by_key(|checksum| checksum.platform.to_string());
-            for checksum in sorted {
-                checksums[&checksum.platform.to_string()] = value(checksum.checksum.to_string());
-            }
-            table["checksums"] = Item::Table(checksums);
-            document["urepo"] = Item::Table(table);
-        }
         let mut archives: Vec<&LockedArchive> = self.archives.iter().collect();
         archives.sort_by_key(|archive| {
             (

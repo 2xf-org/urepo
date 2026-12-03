@@ -78,6 +78,15 @@ pub(crate) fn tools(sys: &dyn Sys) -> urepo_sys::Result<PathBuf> {
     Ok(home(sys)?.join("tools"))
 }
 
+/// The releases of `urepo` that workspaces pin, one folder per version.
+///
+/// # Errors
+///
+/// When the machine has no home folder.
+pub(crate) fn versions(sys: &dyn Sys) -> urepo_sys::Result<PathBuf> {
+    Ok(home(sys)?.join("versions"))
+}
+
 /// The leases of port blocks, one file per block.
 ///
 /// # Errors

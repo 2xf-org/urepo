@@ -8,6 +8,7 @@
 use sha2::{Digest, Sha256};
 use urepo_sys::Timestamp;
 
+pub(crate) use crate::model::sha256_hex;
 use crate::store::remote::credentials::Credentials;
 
 /// The algorithm's name, which opens the string to sign and the header.
@@ -96,11 +97,6 @@ impl Signer<'_> {
 /// `20261201T140211Z`.
 pub(crate) fn amz_date(when: Timestamp) -> String {
     when.to_string().replace(['-', ':'], "")
-}
-
-/// The SHA-256 of `bytes` in lower-case hexadecimal.
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    hex(&Sha256::digest(bytes))
 }
 
 fn hex(bytes: &[u8]) -> String {

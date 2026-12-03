@@ -2,7 +2,6 @@
   "v": 1,
   "platform": "linux-x86_64",
   "dry_run": true,
-  "urepo": null,
   "tools": [
     {
       "tool": "node",

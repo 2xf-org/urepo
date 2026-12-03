@@ -129,6 +129,10 @@ pub trait Sys: Send + Sync {
     /// [`Error::Network`] when no response arrives. A response of any status is `Ok`.
     fn http(&self, request: Request) -> BoxFuture<'_, Result<Response>>;
 
+    /// The arguments the command was started with, without the program's
+    /// own name. An argument that is not Unicode is converted lossily.
+    fn arguments(&self) -> Vec<String>;
+
     /// A variable of the caller.
     fn variable(&self, name: &str) -> Option<String>;
 

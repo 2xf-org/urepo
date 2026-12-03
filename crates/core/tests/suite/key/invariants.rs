@@ -110,10 +110,7 @@ fn lock_of(seed: u64, reversed: bool) -> (BTreeMap<String, String>, LockFile) {
         .into_iter()
         .map(|(tool, version)| (tool.to_owned(), version.to_owned()))
         .collect();
-    let lock = LockFile {
-        urepo: None,
-        archives,
-    };
+    let lock = LockFile { archives };
     (tools, lock)
 }
 

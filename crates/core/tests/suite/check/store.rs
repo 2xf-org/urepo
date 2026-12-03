@@ -3,7 +3,7 @@
 use urepo_core::check::{CheckName, CheckStatus, Strictness};
 use urepo_sys::sim::Bucket;
 
-use crate::support::check::{FakeConditions, ROOT_FILE, VERSION, check, find, world};
+use crate::support::check::{FakeConditions, ROOT_FILE, check, find, world};
 use crate::support::world;
 
 const BUCKET: &str = "https://acme-store.s3.us-east-1.amazonaws.com";
@@ -29,7 +29,6 @@ fn a_workspace_with_no_remote_has_no_store_check() {
     let view = check(
         &mut world,
         &FakeConditions::compliant(),
-        VERSION,
         Strictness::Lenient,
     );
     assert!(
@@ -51,7 +50,6 @@ fn a_bucket_that_answers_passes() {
     let view = check(
         &mut world,
         &FakeConditions::compliant(),
-        VERSION,
         Strictness::Lenient,
     );
     assert_eq!(find(&view, CheckName::Store).status, CheckStatus::Passed);
@@ -66,7 +64,6 @@ fn a_bucket_that_refuses_the_key_is_a_problem() {
     let view = check(
         &mut world,
         &FakeConditions::compliant(),
-        VERSION,
         Strictness::Lenient,
     );
     let store = find(&view, CheckName::Store);
@@ -84,7 +81,6 @@ fn a_remote_without_a_key_is_not_checked() {
     let view = check(
         &mut world,
         &FakeConditions::compliant(),
-        VERSION,
         Strictness::Lenient,
     );
     let store = find(&view, CheckName::Store);

@@ -22,7 +22,6 @@ use crate::tool::catalog::Catalog;
 use crate::tool::lock_store;
 use crate::tool::tool_error::ToolError;
 use crate::tool::toolbox;
-use crate::tool::urepo_pin::{self, UrepoPin};
 
 /// How many archives download at once; each stays in memory until it is hashed.
 const DOWNLOADS: usize = 4;
@@ -69,9 +68,6 @@ pub struct ToolLockView {
     pub v: u32,
     /// Whether anything was changed.
     pub dry_run: DryRun,
-    /// The pin of `urepo` itself, `None` when the workspace root has no `urepo`
-    /// script to read it.
-    pub urepo: Option<UrepoPin>,
     /// Every archive of every tool the workspace pins, and every entry
     /// dropped, sorted by tool, version and platform.
     pub tools: Vec<LockEntry>,
@@ -98,14 +94,11 @@ impl Wanted<'_> {
 
 /// Records in the lock file the archive of every platform of every tool that
 /// the root's `[tools]` table and `projects` pin, and drops every other
-/// archive. Up to four archives download together. When the `urepo`
-/// script is at the root, `urepo` itself is pinned first, from its release's
-/// `SHA256SUMS`.
+/// archive. Up to four archives download together.
 ///
 /// # Errors
 ///
-/// When the catalog cannot address a tool, before any download; when `urepo`
-/// cannot be pinned, before any tool; otherwise the first failure, in the
+/// When the catalog cannot address a tool, before any download; otherwise the first failure, in the
 /// order of the archives. The other archives finish first, and those that
 /// were hashed are recorded.
 pub async fn lock(
@@ -131,7 +124,6 @@ pub async fn lock(
         }
     }
     let lock = Configuration::read_lock(sys, &workspace.folder)?;
-    let urepo = urepo_pin::pin(sys, workspace, &lock, dry_run).await?;
     let results: Vec<Result<(LockOutcome, Option<Hash>), ToolError>> = stream::iter(&wanted)
         .map(|wanted| lock_one(sys, &lock, wanted, dry_run))
         .buffered(DOWNLOADS)
@@ -203,7 +195,6 @@ pub async fn lock(
     Ok(ToolLockView {
         v: 1,
         dry_run,
-        urepo,
         tools,
         empty: pins
             .is_empty()

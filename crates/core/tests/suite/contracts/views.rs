@@ -254,7 +254,6 @@ fn the_views_of_config_check() {
     let lenient = check::check(
         &mut world,
         &check::FakeConditions::compliant(),
-        check::VERSION,
         Strictness::Lenient,
     );
     golden("config-check", &lenient);
@@ -263,7 +262,6 @@ fn the_views_of_config_check() {
     let broken = check::check(
         &mut world,
         &check::FakeConditions::without_token(),
-        "0.2.0",
         Strictness::Strict,
     );
     golden("config-check-problems", &broken);
@@ -277,9 +275,8 @@ fn the_views_of_init_and_import() {
         .write("/new/packages/core/src.txt", "fn core\n");
     let version: Version = "0.1.0".parse().expect("a version");
     let files = [FileToWrite {
-        path: "urepo".into(),
-        bytes: b"#!/bin/sh\n".to_vec(),
-        executable: true,
+        path: ".github/workflows/check.yml".into(),
+        bytes: b"name: check\n".to_vec(),
     }];
     let init = world
         .run(async |sys| {

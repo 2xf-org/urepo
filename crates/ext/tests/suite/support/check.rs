@@ -17,8 +17,6 @@ use super::github::{self, TOKEN};
 use super::github_sim::{GitHub as SimulatedGitHub, GitHubEnvironment, GitHubRuleset};
 use super::questions::ROOT;
 
-pub(crate) const VERSION: &str = "0.1.0";
-
 const ROOT_FILE: &str = r#"[workspace]
 name    = "shop"
 urepo = "0.1.0"
@@ -67,8 +65,7 @@ fn lock() -> String {
         .expect("the catalog knows uv");
     let hash = format!("sha256:{}", "a".repeat(64));
     let text = format!(
-        "v = 1\n\n[urepo]\nversion = \"{VERSION}\"\n\n[urepo.checksums]\nlinux-x86_64 = \"{hash}\"\n\n\
-         [tools.uv.\"0.6.0\".linux-x86_64]\nurl = \"{}\"\nhash = \"{hash}\"\n",
+        "v = 1\n\n[tools.uv.\"0.6.0\".linux-x86_64]\nurl = \"{}\"\nhash = \"{hash}\"\n",
         source.url
     );
     LockFile::parse(&text)
@@ -112,7 +109,6 @@ pub(crate) fn compliant_repository() -> SimulatedGitHub {
 
 /// Runs `urepo config check` in `world`.
 pub(crate) fn check(world: &mut World, strictness: Strictness) -> ConfigCheckView {
-    let running = VERSION.parse().expect("a version");
     let root = Path::new(ROOT);
     let github = github::github();
     let docker = Docker::new(root);
@@ -120,7 +116,6 @@ pub(crate) fn check(world: &mut World, strictness: Strictness) -> ConfigCheckVie
     world
         .run(async |sys| {
             let request = ConfigCheckRequest {
-                running: &running,
                 strictness,
                 conditions: &github,
                 images: &docker,

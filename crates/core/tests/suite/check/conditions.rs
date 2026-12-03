@@ -8,7 +8,7 @@ use urepo_core::check::{
 };
 
 use crate::support::check::{
-    self, CONDITIONS, FakeConditions, VERSION, check, find, protecting_ruleset, status, world,
+    self, CONDITIONS, FakeConditions, check, find, protecting_ruleset, status, world,
 };
 use crate::support::world;
 
@@ -21,12 +21,7 @@ fn only_problem(view: &urepo_core::check::ConfigCheckView, name: CheckName) -> S
 #[test]
 fn a_compliant_repository_passes_every_condition() {
     let mut world = world();
-    let view = check(
-        &mut world,
-        &FakeConditions::compliant(),
-        VERSION,
-        Strictness::Strict,
-    );
+    let view = check(&mut world, &FakeConditions::compliant(), Strictness::Strict);
     for name in CONDITIONS {
         assert_eq!(status(&view, name), CheckStatus::Passed, "{name:?}");
     }
@@ -40,7 +35,6 @@ fn a_platform_token_on_a_laptop_breaks_the_first_condition_and_is_never_printed(
     let view = check(
         &mut world,
         &FakeConditions::compliant(),
-        VERSION,
         Strictness::Lenient,
     );
     let problem = only_problem(&view, CheckName::DeploymentCredentials);
@@ -58,7 +52,6 @@ fn a_secret_that_a_release_task_names_is_a_credential_a_laptop_must_not_hold() {
     let view = check(
         &mut world,
         &FakeConditions::compliant(),
-        VERSION,
         Strictness::Lenient,
     );
     let problem = only_problem(&view, CheckName::DeploymentCredentials);
@@ -78,7 +71,6 @@ fn the_same_variables_are_not_inspected_in_continuous_integration() {
     let view = check(
         &mut world,
         &FakeConditions::compliant(),
-        VERSION,
         Strictness::Lenient,
     );
     assert_eq!(
@@ -96,7 +88,7 @@ fn a_release_environment_that_anyone_may_deploy_to_breaks_the_first_condition() 
         branch_policy: false,
         reviewers: false,
     }]);
-    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
+    let view = check(&mut world, &fake, Strictness::Lenient);
     let problem = only_problem(&view, CheckName::DeploymentCredentials);
     assert!(problem.contains("`prod:hub`"), "{problem}");
 }
@@ -114,7 +106,7 @@ fn a_check_workflow_with_keys_needs_its_two_environments() {
         )],
     );
     let mut fake = FakeConditions::compliant();
-    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
+    let view = check(&mut world, &fake, Strictness::Lenient);
     let problems = &find(&view, CheckName::DeploymentCredentials).problems;
     assert_eq!(problems.len(), 2, "{problems:#?}");
     assert!(problems[0].contains("`urepo-trusted`, which does not exist"));
@@ -126,7 +118,7 @@ fn a_check_workflow_with_keys_needs_its_two_environments() {
         reviewers: false,
     };
     fake.environments = Ok(vec![environment("urepo-trusted"), environment("urepo-pr")]);
-    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
+    let view = check(&mut world, &fake, Strictness::Lenient);
     let problem = only_problem(&view, CheckName::DeploymentCredentials);
     assert!(
         problem.contains("limits no deployment branches"),
@@ -140,7 +132,7 @@ fn a_check_workflow_with_keys_needs_its_two_environments() {
         },
         environment("urepo-pr"),
     ]);
-    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
+    let view = check(&mut world, &fake, Strictness::Lenient);
     assert_eq!(
         status(&view, CheckName::DeploymentCredentials),
         CheckStatus::Passed
@@ -158,7 +150,7 @@ fn an_approver_that_is_a_bot_breaks_the_second_condition() {
             kind: AccountKind::Bot,
         },
     );
-    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
+    let view = check(&mut world, &fake, Strictness::Lenient);
     let problem = only_problem(&view, CheckName::AgentIdentity);
     assert!(problem.starts_with("`ann` is a bot account"), "{problem}");
     assert_eq!(
@@ -179,7 +171,6 @@ fn the_app_listed_as_an_approver_is_caught_by_its_login_without_asking_github() 
     let view = check(
         &mut world,
         &FakeConditions::without_token(),
-        VERSION,
         Strictness::Lenient,
     );
     let check = find(&view, CheckName::AgentIdentity);
@@ -198,7 +189,6 @@ fn an_approver_that_is_no_account_and_a_team_of_another_organization_are_reporte
     let view = check(
         &mut world,
         &FakeConditions::compliant(),
-        VERSION,
         Strictness::Lenient,
     );
     let problems = find(&view, CheckName::AgentIdentity).problems.join("\n");
@@ -212,7 +202,7 @@ fn a_main_branch_with_no_rule_breaks_the_third_condition() {
     let mut world = world();
     let mut fake = FakeConditions::compliant();
     fake.rulesets = Ok(Vec::new());
-    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
+    let view = check(&mut world, &fake, Strictness::Lenient);
     let problems = &find(&view, CheckName::ProtectedMain).problems;
     assert!(
         problems[0].contains("requires a pull request"),
@@ -234,7 +224,7 @@ fn a_branch_that_takes_pushes_asks_for_no_rule_and_says_who_can_change_releases(
     let mut fake = FakeConditions::compliant();
     fake.rulesets = Ok(Vec::new());
     fake.files = BTreeMap::new();
-    let view = check(&mut world, &fake, VERSION, Strictness::Strict);
+    let view = check(&mut world, &fake, Strictness::Strict);
     let protection = find(&view, CheckName::ProtectedMain);
     assert_eq!(protection.status, CheckStatus::Passed, "{protection:#?}");
     assert_eq!(protection.notes.len(), 1, "{protection:#?}");
@@ -250,7 +240,7 @@ fn a_ruleset_that_exempts_an_account_is_not_enough() {
     let mut ruleset = protecting_ruleset();
     ruleset.exempt = vec!["the repository role admin".to_owned()];
     fake.rulesets = Ok(vec![ruleset]);
-    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
+    let view = check(&mut world, &fake, Strictness::Lenient);
     let problems = find(&view, CheckName::ProtectedMain).problems.join("\n");
     assert!(problems.contains("exempts someone"), "{problems}");
     assert!(problems.contains("the repository role admin"), "{problems}");
@@ -263,7 +253,7 @@ fn a_ruleset_that_only_evaluates_enforces_nothing() {
     let mut ruleset = protecting_ruleset();
     ruleset.enforcement = Enforcement::Evaluate;
     fake.rulesets = Ok(vec![ruleset]);
-    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
+    let view = check(&mut world, &fake, Strictness::Lenient);
     let problems = find(&view, CheckName::ProtectedMain).problems.join("\n");
     assert!(
         problems.contains("ruleset `main` is not enforced"),
@@ -281,7 +271,7 @@ fn a_ruleset_for_another_branch_does_not_protect_the_main_branch() {
         exclude: Vec::new(),
     });
     fake.rulesets = Ok(vec![ruleset]);
-    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
+    let view = check(&mut world, &fake, Strictness::Lenient);
     assert_eq!(status(&view, CheckName::ProtectedMain), CheckStatus::Failed);
 }
 
@@ -293,7 +283,7 @@ fn a_codeowners_file_that_leaves_configuration_unowned_is_reported_with_the_file
         ".github/CODEOWNERS".to_owned(),
         "/.urepo/urepo.toml @acme/owners\n".to_owned(),
     );
-    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
+    let view = check(&mut world, &fake, Strictness::Lenient);
     let problem = only_problem(&view, CheckName::ProtectedMain);
     assert!(
         problem.contains(".urepo/extensions/example.toml")
@@ -308,7 +298,7 @@ fn a_main_branch_with_no_codeowners_file_is_reported() {
     let mut world = world();
     let mut fake = FakeConditions::compliant();
     fake.files.clear();
-    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
+    let view = check(&mut world, &fake, Strictness::Lenient);
     let problem = only_problem(&view, CheckName::ProtectedMain);
     assert!(problem.contains("no CODEOWNERS file"), "{problem}");
 }
@@ -320,7 +310,7 @@ fn a_denied_question_is_not_checked_and_a_pass_is_never_claimed() {
     fake.rulesets = Err(Unanswered::Denied {
         needs: "administration: read".to_owned(),
     });
-    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
+    let view = check(&mut world, &fake, Strictness::Lenient);
     let check = find(&view, CheckName::ProtectedMain);
     assert_eq!(check.status, CheckStatus::NotChecked);
     assert!(
@@ -348,7 +338,6 @@ fn a_workspace_that_releases_nothing_skips_the_release_conditions() {
     let view = check(
         &mut world,
         &FakeConditions::without_token(),
-        VERSION,
         Strictness::Strict,
     );
     for name in CONDITIONS {

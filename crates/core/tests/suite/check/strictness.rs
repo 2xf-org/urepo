@@ -3,7 +3,7 @@
 
 use urepo_core::check::{CheckStatus, Strictness};
 
-use crate::support::check::{CONDITIONS, FakeConditions, VERSION, check, status, world};
+use crate::support::check::{CONDITIONS, FakeConditions, check, status, world};
 
 #[test]
 fn without_a_token_every_condition_is_not_checked_and_the_status_is_zero() {
@@ -11,7 +11,6 @@ fn without_a_token_every_condition_is_not_checked_and_the_status_is_zero() {
     let view = check(
         &mut world,
         &FakeConditions::without_token(),
-        VERSION,
         Strictness::Lenient,
     );
     for name in CONDITIONS {
@@ -27,7 +26,6 @@ fn without_a_token_the_strict_mode_fails_the_command() {
     let view = check(
         &mut world,
         &FakeConditions::without_token(),
-        VERSION,
         Strictness::Strict,
     );
     assert_eq!(view.problems, view.unchecked);

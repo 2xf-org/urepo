@@ -5,7 +5,6 @@ use urepo_core::model::Project;
 use urepo_core::tool;
 use urepo_core::tool::{
     InstallOutcome, LockOutcome, Shell, ToolInstallView, ToolListView, ToolLockView, ToolShellView,
-    UrepoPin, UrepoPinOutcome,
 };
 
 use crate::context::Context;
@@ -162,17 +161,16 @@ impl View for ToolListView {
 
 impl View for ToolInstallView {
     fn text(&self) -> String {
-        let tools = match &self.empty {
+        match &self.empty {
             Some(empty) => empty.clone(),
             None => tools_table(self),
-        };
-        with_pin(self.urepo.as_ref(), tools)
+        }
     }
 }
 
 impl View for ToolLockView {
     fn text(&self) -> String {
-        let tools = match &self.empty {
+        match &self.empty {
             Some(empty) => empty.clone(),
             None => {
                 let mut table = Table::new(["tool", "version", "platform", "outcome", "url"]);
@@ -194,30 +192,7 @@ impl View for ToolLockView {
                 }
                 table.render()
             }
-        };
-        with_pin(self.urepo.as_ref(), tools)
-    }
-}
-
-/// `tools` under a line that says what happened to the pin of `urepo`, when
-/// the workspace has the `urepo` script.
-fn with_pin(pin: Option<&UrepoPin>, tools: String) -> String {
-    let Some(pin) = pin else {
-        return tools;
-    };
-    let outcome = match pin.outcome {
-        UrepoPinOutcome::Recorded => "pinned",
-        UrepoPinOutcome::AlreadyRecorded => "already pinned",
-        UrepoPinOutcome::WouldRecord => "would pin",
-    };
-    if pin.platforms.is_empty() {
-        format!("urepo {}  {outcome}\n\n{tools}", pin.version)
-    } else {
-        format!(
-            "urepo {}  {outcome} for {}\n\n{tools}",
-            pin.version,
-            pin.platforms.join(", ")
-        )
+        }
     }
 }
 

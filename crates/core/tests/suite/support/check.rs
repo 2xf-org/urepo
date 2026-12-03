@@ -19,9 +19,6 @@ use urepo_sys::sim::World;
 use super::session;
 use super::world::{self, ROOT};
 
-/// The running `urepo`, which is the version the root file pins.
-pub(crate) const VERSION: &str = "0.1.0";
-
 pub(crate) const ROOT_FILE: &str = r#"[workspace]
 name    = "shop"
 urepo = "0.1.0"
@@ -57,8 +54,7 @@ finally = ["resume"]
 
 pub(crate) const CODEOWNERS: &str = "/.urepo/ @acme/owners\n/hub/urepo.toml @acme/owners\n";
 
-/// A lock file that matches the workspace on Linux on x86-64: `urepo` and
-/// `uv 0.6.0`.
+/// A lock file that matches the workspace on Linux on x86-64: `uv 0.6.0`.
 pub(crate) fn lock_file() -> LockFile {
     let platform = "linux-x86_64"
         .parse::<urepo_sys::Platform>()
@@ -72,8 +68,7 @@ pub(crate) fn lock_file() -> LockFile {
         .expect("the catalog knows uv");
     let hash = format!("sha256:{}", "a".repeat(64));
     let text = format!(
-        "v = 1\n\n[urepo]\nversion = \"{VERSION}\"\n\n[urepo.checksums]\nlinux-x86_64 = \"{hash}\"\n\n\
-         [tools.uv.\"0.6.0\".linux-x86_64]\nurl = \"{}\"\nhash = \"{hash}\"\n",
+        "v = 1\n\n[tools.uv.\"0.6.0\".linux-x86_64]\nurl = \"{}\"\nhash = \"{hash}\"\n",
         source.url
     );
     LockFile::parse(&text).expect("the lock file reads")
@@ -225,19 +220,15 @@ impl ProjectChecks for NoImageProblems {
     }
 }
 
-/// Runs `urepo config check` in `world` against `fake`, as the version
-/// `running`.
+/// Runs `urepo config check` in `world` against `fake`.
 pub(crate) fn check(
     world: &mut World,
     fake: &FakeConditions,
-    running: &str,
     strictness: Strictness,
 ) -> ConfigCheckView {
-    let running = running.parse().expect("a version");
     world
         .run(async |sys| {
             let request = ConfigCheckRequest {
-                running: &running,
                 strictness,
                 conditions: fake,
                 images: &NoImageProblems,

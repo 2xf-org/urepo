@@ -306,8 +306,11 @@ node 24.18.0 is not installed (/home/user/.urepo/tools/node-24.18.0-1111); run `
 ## Tool::NoUrepoRelease exit 2
 urepo 0.9.0 has no release: https://github.com/2xf-org/urepo/releases/download/v0.9.0/ is not there; set `urepo` in .urepo/urepo.toml to a released version
 
-## Tool::UrepoChecksums exit 4
-cannot read the checksums of urepo 0.1.0 from https://github.com/2xf-org/urepo/releases/download/v0.1.0/sha256sums.txt: status 500
+## Tool::NoUrepoArchive exit 2
+urepo 0.1.0 has no archive urepo-v0.1.0-x86_64-apple-darwin.tar.gz for macos-x86_64
+
+## Tool::UrepoDownload exit 4
+cannot download urepo 0.1.0 from https://github.com/2xf-org/urepo/releases/download/v0.1.0/SHA256SUMS: the server answered 500
 
 ## Tool::Sys exit 4
 cannot read /work/.urepo/urepo.toml: permission denied

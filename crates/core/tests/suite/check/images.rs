@@ -3,7 +3,7 @@
 
 use urepo_core::check::{CheckName, Strictness};
 
-use crate::support::check::{FakeConditions, VERSION, check, world};
+use crate::support::check::{FakeConditions, check, world};
 
 #[test]
 fn a_workspace_without_images_has_no_images_check() {
@@ -11,7 +11,6 @@ fn a_workspace_without_images_has_no_images_check() {
     let view = check(
         &mut world,
         &FakeConditions::compliant(),
-        VERSION,
         Strictness::Lenient,
     );
     assert!(

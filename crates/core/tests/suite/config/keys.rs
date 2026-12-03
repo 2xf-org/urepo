@@ -176,8 +176,6 @@ const KEYS: &[Key] = &[
     key(File::Extension, "commands", "plan", Type::String),
     key(File::Extension, "commands", "apply", Type::String),
     key(File::Lock, "", "v", Type::Integer),
-    key(File::Lock, "urepo", "version", Type::String),
-    key(File::Lock, "urepo", "checksums", Type::Table),
     key(
         File::Lock,
         "tools.node.\"24.18.0\".linux-x86_64",
@@ -275,11 +273,6 @@ run = "cmake --build build"
         .to_owned(),
         File::Lock => r#"
 v = 1
-
-[urepo]
-version = "0.1.0"
-
-[urepo.checksums]
 
 [tools.node."24.18.0".linux-x86_64]
 url = "https://nodejs.org/node.tar.xz"

@@ -2,11 +2,19 @@
 
 This tutorial builds `tally`, a three-project workspace that needs only `sh`: `lib` sorts a word list, `app` counts the sorted words, and `docs` appends the list to a page. The finished workspace lives in [`examples/tally`](../examples/tally) and is verified by [`crates/cli/tests/suite/examples.rs`](../crates/cli/tests/suite/examples.rs).
 
-Install `urepo`:
+Install `urepo` once. On Linux and macOS:
 
 ```bash
-cargo install --locked urepo-cli
+curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
 ```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex
+```
+
+The installer puts `urepo` in `~/.urepo/bin` and adds that folder to your `PATH`. Open a new shell after it runs.
 
 ## Create the workspace
 
@@ -15,7 +23,7 @@ mkdir tally && cd tally
 urepo config init
 ```
 
-`urepo config init` checks for Cargo, uv, JS, Docker, Compose, and GitHub files, creates `.urepo/urepo.toml`, `.urepo/.gitignore`, `.urepo/extensions/`, the `./urepo` wrapper script, and starter workflows under `.github/workflows/`.
+`urepo config init` checks for Cargo, uv, JS, Docker, Compose, and GitHub files, creates `.urepo/urepo.toml`, `.urepo/.gitignore`, `.urepo/extensions/`, and starter workflows under `.github/workflows/`.
 
 ## Add the first project
 

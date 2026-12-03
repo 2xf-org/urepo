@@ -40,9 +40,9 @@ Useful tool commands:
 - `urepo tool run -- <command>` runs an interactive program with the current project's tools first on `PATH`.
 - `urepo tool shell` prints `export PATH=...` (or fish / PowerShell syntax) for shell integration.
 
-### The `./urepo` script
+### The pinned `urepo`
 
-`urepo config init` writes a POSIX `sh` wrapper script `./urepo` at the repository root. When invoked, it checks `~/.urepo/versions/<version>/urepo`, downloads the matching release archive if missing, verifies its SHA-256 checksum from `[urepo.checksums]` in `.urepo/urepo.lock`, and executes it. Set `UREPO_RELEASES` to point at an internal release mirror.
+`urepo` in `[workspace]` pins the version of urepo itself. You install `urepo` once, with `install.sh` or `install.ps1` (see the [tutorial](../tutorial.md)). When you run it in a workspace that pins another version, it downloads that release's archive for your platform into `~/.urepo/versions/<version>/`, checks it against the release's `SHA256SUMS`, and runs it with the same arguments. The download happens once per version and machine. Everyone on the repository, and every CI runner, then runs the same urepo.
 
 ## Stacks
 

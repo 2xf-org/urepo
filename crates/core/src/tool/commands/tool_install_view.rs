@@ -22,7 +22,6 @@ use crate::tool::catalog::Catalog;
 use crate::tool::lock_store;
 use crate::tool::tool_error::ToolError;
 use crate::tool::toolbox;
-use crate::tool::urepo_pin::{self, UrepoPin};
 
 /// What happened to one tool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -65,9 +64,6 @@ pub struct ToolInstallView {
     pub platform: String,
     /// Whether anything was changed.
     pub dry_run: DryRun,
-    /// The pin of `urepo` itself, `None` when the workspace root has no `urepo`
-    /// script to read it.
-    pub urepo: Option<UrepoPin>,
     /// Every tool the projects resolve, sorted by tool and version.
     pub tools: Vec<InstalledTool>,
     /// When there is no tool to install, the line text prints instead of
@@ -90,14 +86,11 @@ struct Installation<'call> {
 ///
 /// A tool the lock file has no archive of is resolved through the catalog,
 /// and its address and hash are recorded in `.urepo/urepo.lock`. A tool the
-/// lock file has is checked against its hash. When the `urepo` script is at
-/// the root, `urepo` itself is pinned first, from its release's
-/// `SHA256SUMS`.
+/// lock file has is checked against its hash.
 ///
 /// # Errors
 ///
-/// When `urepo` cannot be pinned, before any tool; otherwise the first
-/// failure, in the order of the tools. The other tools finish first, and
+/// The first failure, in the order of the tools. The other tools finish first, and
 /// a tool that failed leaves nothing installed.
 pub async fn install(
     sys: &dyn Sys,
@@ -114,18 +107,6 @@ pub async fn install(
         wanted.extend(workspace.tools_of(project));
     }
     let lock = Configuration::read_lock(sys, &workspace.folder)?;
-    let urepo = urepo_pin::pin(sys, workspace, &lock, dry_run).await?;
-    let lock = if matches!(
-        urepo,
-        Some(UrepoPin {
-            outcome: urepo_pin::UrepoPinOutcome::Recorded,
-            ..
-        })
-    ) {
-        Configuration::read_lock(sys, &workspace.folder)?
-    } else {
-        lock
-    };
     let tools = toolbox::tools_folder(sys)?;
     if dry_run == DryRun::Off {
         urepo_sys::remove_stale_partials(sys, &tools);
@@ -148,7 +129,6 @@ pub async fn install(
         v: 1,
         platform: installation.platform.to_string(),
         dry_run,
-        urepo,
         tools: outcomes.into_iter().collect::<Result<_, _>>()?,
         empty: wanted
             .is_empty()

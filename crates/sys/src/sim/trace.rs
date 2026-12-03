@@ -167,6 +167,12 @@ impl Describe for PathBuf {
     }
 }
 
+impl Describe for Vec<String> {
+    fn describe(&self) -> String {
+        format!("{self:?}")
+    }
+}
+
 impl Describe for String {
     fn describe(&self) -> String {
         format!("{self:?}")

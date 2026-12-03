@@ -856,12 +856,21 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Tool::UrepoChecksums",
-            ToolError::UrepoChecksums {
+            "Tool::NoUrepoArchive",
+            ToolError::NoUrepoArchive {
                 version: parse("0.1.0"),
-                url: "https://github.com/2xf-org/urepo/releases/download/v0.1.0/sha256sums.txt"
+                name: "urepo-v0.1.0-x86_64-apple-darwin.tar.gz".to_owned(),
+                platform: "macos-x86_64".to_owned(),
+            }
+            .into(),
+        ),
+        (
+            "Tool::UrepoDownload",
+            ToolError::UrepoDownload {
+                version: parse("0.1.0"),
+                url: "https://github.com/2xf-org/urepo/releases/download/v0.1.0/SHA256SUMS"
                     .to_owned(),
-                reason: "status 500".to_owned(),
+                reason: "the server answered 500".to_owned(),
             }
             .into(),
         ),

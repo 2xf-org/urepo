@@ -48,7 +48,7 @@ impl CheckName {
         match self {
             Self::Graph => "the configuration resolves into projects and tasks",
             Self::Tools => "every tool is in the catalog for this platform",
-            Self::Lock => "the lock matches the tools and pins the running urepo",
+            Self::Lock => "the lock matches the tools",
             Self::Images => "base images are pinned by digest",
             Self::Store => "the remote store answers and a laptop never writes to it",
             Self::DeploymentCredentials => {

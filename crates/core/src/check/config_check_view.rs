@@ -7,14 +7,14 @@ use serde::Serialize;
 use crate::check::check::{Check, CheckName, Findings, Strictness};
 use crate::check::conditions::{agent_check, credentials_check, protection_check};
 use crate::check::configuration::graph_check::Resolved;
-use crate::check::configuration::lock_check::{LockCheck, UrepoScript};
+use crate::check::configuration::lock_check::LockCheck;
 use crate::check::configuration::project_checks::ProjectChecks;
 use crate::check::configuration::{graph_check, image_check, store_check};
 use crate::check::github::conditions::Conditions;
 use crate::config::{Configuration, FileCheck};
 use crate::error::Error;
 use crate::error::{ExitStatus, Exits};
-use crate::model::{Project, Version};
+use crate::model::Project;
 use crate::session::Session;
 
 /// Every file checked, each with its problems, and the checks beyond parsing:
@@ -52,8 +52,6 @@ impl Exits for ConfigCheckView {
 /// What one run of `urepo config check` needs beyond the session.
 #[derive(Clone, Copy)]
 pub struct ConfigCheckRequest<'call> {
-    /// The version of the `urepo` that runs.
-    pub running: &'call Version,
     /// What the items that were not checked count for.
     pub strictness: Strictness,
     /// Read-only GitHub queries for release conditions.
@@ -122,17 +120,11 @@ async fn checks(
     files.extend(project_files);
     let workspace = configuration.workspace();
     let projects: Vec<&Project> = graph.iter().flat_map(|graph| graph.projects()).collect();
-    let script = match sys.metadata(&workspace.folder.join("urepo")) {
-        Ok(Some(_)) => UrepoScript::Present,
-        Ok(None) | Err(_) => UrepoScript::Absent,
-    };
     let [tools, lock] = LockCheck {
         configuration,
         workspace: &workspace,
         projects: &projects,
         platform: sys.platform(),
-        running: request.running,
-        script,
     }
     .run();
     let conditions = request.conditions;

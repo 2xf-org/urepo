@@ -12,11 +12,19 @@ Around that, urepo pins Python, Node, uv, pnpm and bun so everyone runs the same
 
 ## Getting started
 
-Installing:
+Installing, on Linux and macOS:
 
 ```bash
-cargo install --locked urepo-cli
+curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
 ```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex
+```
+
+You install urepo once. In a repository whose `.urepo/urepo.toml` pins another version, `urepo` downloads that version, checks it, and runs it in its own place.
 
 Using:
 

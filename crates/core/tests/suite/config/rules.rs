@@ -5,8 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::support::world::in_world;
 use urepo_core::config::{
-    Checksum, ConfigError, Configuration, LockFile, LockedArchive, LockedUrepo, PlatformChecksum,
-    ProjectFile, RootFile, TaskEntry,
+    Checksum, ConfigError, Configuration, LockFile, LockedArchive, ProjectFile, RootFile, TaskEntry,
 };
 use urepo_core::model::ExtensionName;
 use urepo_core::{ExitStatus, Fault};
@@ -657,13 +656,6 @@ fn a_lock_file_reads_what_it_writes() {
     let checksum: Checksum = format!("sha256:{}", "a".repeat(64)).parse().unwrap();
     let platform = "linux-x86_64".parse::<urepo_sys::Platform>().unwrap();
     let lock = LockFile {
-        urepo: Some(LockedUrepo {
-            version: "0.1.0".parse().unwrap(),
-            checksums: vec![PlatformChecksum {
-                platform,
-                checksum: checksum.clone(),
-            }],
-        }),
         archives: vec![LockedArchive {
             tool: "node".parse().unwrap(),
             version: "24.18.0".parse().unwrap(),

@@ -64,7 +64,7 @@ check = "hub/api:compatibility"
 | --- | --- | --- | --- | --- |
 | top level | `ambient` | list | `[]` | Caller variables every task copies without hashing them (written before the first table) |
 | `[workspace]` | `name` | string | required | Workspace name (used in stack and network names) |
-| | `urepo` | string | required | Exact version of `urepo` |
+| | `urepo` | string | required | Exact version of `urepo`; an installed `urepo` of another version downloads and runs this one |
 | | `extensions` | list | `[]` | Enabled built-in or local extensions |
 | | `roots` | list | `[]` | Folder prefixes stripped from project names |
 | `[tools]` | tool name | string | none | Exact tool version (`python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`; `rust` is refused) |
@@ -171,18 +171,12 @@ A project file has no top-level `ambient`: urepo refuses one and asks to move it
 # .urepo/urepo.lock
 v = 1
 
-[urepo]
-version = "202612.3.8"
-
-[urepo.checksums]
-linux-x86_64 = "sha256:0f5ad2c9e8b14a7d3c6f90e1b2a845d7c3e6f1a09b8d24c7e5f3a1b6d9c08e47"
-
 [tools.node."24.18.0".linux-x86_64]
 url  = "https://nodejs.org/dist/v24.18.0/node-v24.18.0-linux-x64.tar.gz"
 hash = "b3:7d19c04e55ab31f8e26c0d94a7b3f15e8c20d6a49b7e13f5c8a2d0e64b91f37a"
 ```
 
-`urepo tool install` records the archive of the platform it runs on; `urepo tool lock` records every platform's. Platforms are `linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-aarch64`, `windows-x86_64`, and `windows-aarch64`. Tool archive hashes require `b3:`; `[urepo.checksums]` uses `sha256:`.
+`urepo tool install` records the archive of the platform it runs on; `urepo tool lock` records every platform's. Platforms are `linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-aarch64`, `windows-x86_64`, and `windows-aarch64`. Tool archive hashes require `b3:`.
 
 ## Extension file
 
@@ -239,5 +233,5 @@ bin    = ["example-tool-v{version}-{target}"]
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_ENDPOINT_URL` | S3-compatible remote store credentials, region (`us-east-1` default), and custom endpoint |
 | `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` | GitHub REST API authentication, `owner/name` (falls back to `origin`), and endpoint |
 | `GITHUB_ACTIONS`, `GITHUB_EVENT_NAME`, `GITHUB_EVENT_PATH`, `GITHUB_REF`, `GITHUB_ACTOR`, `GITHUB_OUTPUT`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` | GitHub Actions runner detection; the event, its payload, ref and actor, which give a job its remote store prefix (`trusted` or `pr/<number>`, see [Continuous integration](../guides/ci.md#repository-variables-and-store-roles)) and the dispatch inputs; matrix outputs; and CI summary namespace |
-| `UREPO_RELEASE_WORKFLOW`, `UREPO_RELEASES` | Overrides for release workflow name (`release.yml`) and `./urepo` release download URL |
+| `UREPO_RELEASE_WORKFLOW` | Override for the release workflow name (`release.yml`) |
 | `UREPO_SEEDS`, `UREPO_SEED`, `UREPO_BLESS` | Test controls for simulation seed count, single-seed trace replay, and snapshot/golden blessing |

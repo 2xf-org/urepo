@@ -12,9 +12,9 @@
 
 ## Platforms
 
-`urepo` targets Linux, macOS, and Windows across `x86_64` and `aarch64` (`windows-aarch64` is covered in the bundled tool catalog; release archives target Linux x86_64/aarch64, macOS x86_64/aarch64, and Windows x86_64).
+`urepo` targets Linux, macOS, and Windows across `x86_64` and `aarch64` (`windows-aarch64` is covered in the bundled tool catalog; release archives target Linux x86_64/aarch64, macOS x86_64/aarch64, and Windows x86_64, which Windows on Arm also runs).
 
-The `./urepo` wrapper script is POSIX `sh`; Windows users install `urepo` directly or run inside Git Bash. On Windows, stopping a child process terminates the process itself rather than a POSIX process group.
+`install.sh` needs `curl`, `tar`, and `sha256sum` or `shasum`; `install.ps1` needs Windows PowerShell 5.1 or PowerShell 7. On Windows, stopping a child process terminates the process itself rather than a POSIX process group.
 
 ## Design and operational limits
 
@@ -42,6 +42,5 @@ Most tests run inside the deterministic simulator (`urepo_sys::sim::World`), whi
 | Remote S3 store | Verified against `urepo_sys::sim::Bucket` (access-key prefix grants without live SigV4 checks); not tested against a real bucket |
 | Docker and Compose | Verified with simulated processes and parsed sample output; not tested against a live Docker daemon |
 | Tool catalog | Archive URLs and inner layouts have not been downloaded end to end on a clean machine |
-| `./urepo` wrapper script | Verified against a local `file://` archive in a real shell; no published GitHub release has been fetched |
 
 See [Testing and simulation](../internals/testing.md) for what the workspace test suite covers.

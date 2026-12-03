@@ -22,6 +22,7 @@ pub use values::commit::Commit;
 pub use values::dry_run::DryRun;
 pub use values::gate::Gate;
 pub use values::hash::Hash;
+pub(crate) use values::hash::sha256_hex;
 pub use values::version::Version;
 pub use workspace::image::Image;
 pub use workspace::pattern::Pattern;

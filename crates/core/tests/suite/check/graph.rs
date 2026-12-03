@@ -2,7 +2,7 @@
 
 use urepo_core::check::{CheckName, CheckStatus, Strictness};
 
-use crate::support::check::{self, FakeConditions, VERSION, check, find, status, world};
+use crate::support::check::{self, FakeConditions, check, find, status, world};
 use crate::support::world;
 
 #[test]
@@ -18,7 +18,6 @@ fn a_task_that_waits_for_nothing_is_a_problem_of_the_graph_and_the_other_checks_
     let view = check(
         &mut world,
         &FakeConditions::compliant(),
-        VERSION,
         Strictness::Lenient,
     );
     let graph = find(&view, CheckName::Graph);
@@ -38,7 +37,6 @@ fn a_project_file_with_problems_leaves_the_graph_to_say_the_files_are_why() {
     let view = check(
         &mut world,
         &FakeConditions::compliant(),
-        VERSION,
         Strictness::Lenient,
     );
     assert!(view.files.iter().any(|file| !file.problems.is_empty()));
@@ -62,7 +60,6 @@ fn a_root_file_that_does_not_read_leaves_one_item_not_checked() {
     let view = check(
         &mut world,
         &FakeConditions::compliant(),
-        VERSION,
         Strictness::Lenient,
     );
     assert_eq!(view.checks.len(), 1);
@@ -106,7 +103,6 @@ fn a_contract_check_that_does_not_pass_the_peer_commit_is_a_problem_of_the_graph
     let view = check(
         &mut world,
         &FakeConditions::compliant(),
-        VERSION,
         Strictness::Lenient,
     );
     let graph = find(&view, CheckName::Graph);
@@ -123,7 +119,6 @@ fn a_contract_check_that_passes_the_peer_commit_gets_a_note_about_ordinary_jobs(
     let view = check(
         &mut world,
         &FakeConditions::compliant(),
-        VERSION,
         Strictness::Lenient,
     );
     let graph = find(&view, CheckName::Graph);

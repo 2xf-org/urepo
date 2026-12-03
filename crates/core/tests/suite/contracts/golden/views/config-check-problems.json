@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "problems": 8,
+  "problems": 7,
   "unchecked": 5,
   "strictness": "strict",
   "files": [
@@ -46,11 +46,9 @@
     },
     {
       "name": "lock",
-      "title": "the lock matches the tools and pins the running urepo",
-      "status": "failed",
-      "problems": [
-        "this urepo is 0.2.0 and .urepo/urepo.toml pins 0.1.0; run urepo through the `urepo` script at the root of the workspace, which downloads the pinned version"
-      ],
+      "title": "the lock matches the tools",
+      "status": "passed",
+      "problems": [],
       "not_checked": [],
       "notes": []
     },

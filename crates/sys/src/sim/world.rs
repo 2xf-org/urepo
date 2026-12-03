@@ -112,6 +112,14 @@ impl World {
             .unwrap_or_default()
     }
 
+    /// Sets the arguments the command was started with.
+    pub fn set_arguments(&mut self, arguments: &[&str]) {
+        self.state().host.arguments = arguments
+            .iter()
+            .map(|&argument| argument.to_owned())
+            .collect();
+    }
+
     /// Sets a variable of the caller.
     pub fn set_variable(&mut self, name: impl Into<String>, value: impl Into<String>) {
         self.state()

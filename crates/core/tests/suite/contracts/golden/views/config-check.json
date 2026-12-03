@@ -32,7 +32,7 @@
     },
     {
       "name": "lock",
-      "title": "the lock matches the tools and pins the running urepo",
+      "title": "the lock matches the tools",
       "status": "passed",
       "problems": [],
       "not_checked": [],

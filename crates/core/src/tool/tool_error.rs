@@ -130,15 +130,27 @@ pub enum ToolError {
         /// The address of its `SHA256SUMS`.
         url: String,
     },
-    /// The checksums of a release of `urepo` cannot be read.
-    #[error("cannot read the checksums of urepo {version} from {url}: {reason}")]
-    UrepoChecksums {
+    /// The release of `urepo` the root file names has no archive for this
+    /// platform.
+    #[error("urepo {version} has no archive {name} for {platform}")]
+    NoUrepoArchive {
         /// The version.
         version: Version,
-        /// The address of its `SHA256SUMS`.
+        /// The archive's name.
+        name: String,
+        /// The platform, such as `windows-aarch64`.
+        platform: String,
+    },
+    /// A file of the release of `urepo` the root file names cannot be
+    /// downloaded or read.
+    #[error("cannot download urepo {version} from {url}: {reason}")]
+    UrepoDownload {
+        /// The version.
+        version: Version,
+        /// The address.
         url: String,
         /// The status the server answered with, what the network reported,
-        /// or what is wrong with the text.
+        /// or what is wrong with the file.
         reason: String,
     },
     /// The world refused a call.
@@ -156,9 +168,10 @@ impl Fault for ToolError {
             | Self::NotLocked { .. }
             | Self::NotLockedForTasks { .. }
             | Self::NotInstalled { .. }
-            | Self::NoUrepoRelease { .. } => ExitStatus::Invalid,
+            | Self::NoUrepoRelease { .. }
+            | Self::NoUrepoArchive { .. } => ExitStatus::Invalid,
             Self::Download { .. }
-            | Self::UrepoChecksums { .. }
+            | Self::UrepoDownload { .. }
             | Self::HashMismatch { .. }
             | Self::Unpack { .. }
             | Self::Sys(_) => ExitStatus::Failed,

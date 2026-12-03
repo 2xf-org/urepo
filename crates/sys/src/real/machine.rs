@@ -135,6 +135,13 @@ impl Sys for Real {
         Box::pin(network::send(&self.client, request))
     }
 
+    fn arguments(&self) -> Vec<String> {
+        env::args_os()
+            .skip(1)
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect()
+    }
+
     fn variable(&self, name: &str) -> Option<String> {
         env::var(name).ok()
     }

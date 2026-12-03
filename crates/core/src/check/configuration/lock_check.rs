@@ -13,26 +13,13 @@ use crate::tool::Catalog;
 pub(crate) struct LockCheck<'call> {
     /// The configuration, whose lock file is read.
     pub(crate) configuration: &'call Configuration,
-    /// The workspace, with its pinned `urepo` and its root tools.
+    /// The workspace, with its root tools.
     pub(crate) workspace: &'call Workspace,
     /// Every project; empty when the graph did not resolve, which leaves the
     /// root's tools.
     pub(crate) projects: &'call [&'call Project],
     /// The platform `urepo` runs on.
     pub(crate) platform: Platform,
-    /// The version of the `urepo` that runs.
-    pub(crate) running: &'call Version,
-    /// Whether the `urepo` script, which reads the pin, is at the root.
-    pub(crate) script: UrepoScript,
-}
-
-/// Whether the workspace root holds the `urepo` script.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum UrepoScript {
-    /// It does, so the lock must pin `urepo` for it to read.
-    Present,
-    /// It does not, and nothing reads the pin.
-    Absent,
 }
 
 impl LockCheck<'_> {
@@ -44,7 +31,6 @@ impl LockCheck<'_> {
         let mut lock = Findings::default();
         self.tools(catalog, &wanted, &mut tools);
         self.archives(catalog, &wanted, &mut lock);
-        self.urepo(&mut lock);
         [
             tools.into_check(CheckName::Tools),
             lock.into_check(CheckName::Lock),
@@ -116,51 +102,6 @@ impl LockCheck<'_> {
                     self.platform
                 ));
             }
-        }
-    }
-
-    /// The lock pins the `urepo` the root file names, with a checksum for this
-    /// platform, and the running `urepo` is that version. Only the `urepo` script
-    /// reads the pin, so without it a missing or wrong pin is a note.
-    fn urepo(&self, findings: &mut Findings) {
-        let pinned = &self.workspace.urepo;
-        let mut wrong = Vec::new();
-        match &self.configuration.lock.urepo {
-            None => wrong.push(format!(".urepo/urepo.lock does not pin urepo {pinned}")),
-            Some(locked) => {
-                if locked.version != *pinned {
-                    wrong.push(format!(
-                        ".urepo/urepo.lock pins urepo {} and .urepo/urepo.toml names {pinned}",
-                        locked.version
-                    ));
-                }
-                if !locked
-                    .checksums
-                    .iter()
-                    .any(|entry| entry.platform == self.platform)
-                {
-                    wrong.push(format!(
-                        ".urepo/urepo.lock has no checksum of urepo {} for {}",
-                        locked.version, self.platform
-                    ));
-                }
-            }
-        }
-        for sentence in wrong {
-            match self.script {
-                UrepoScript::Present => findings.problem(format!(
-                    "{sentence}, and the `urepo` script reads the pin; run `urepo tool install`"
-                )),
-                UrepoScript::Absent => findings.note(format!(
-                    "{sentence}; nothing reads the pin, since the workspace root has no `urepo` script"
-                )),
-            }
-        }
-        if self.running != pinned {
-            findings.problem(format!(
-                "this urepo is {} and .urepo/urepo.toml pins {pinned}; run urepo through the `urepo` script at the root of the workspace, which downloads the pinned version",
-                self.running
-            ));
         }
     }
 }

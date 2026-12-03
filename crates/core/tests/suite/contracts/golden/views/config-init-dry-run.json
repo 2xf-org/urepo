@@ -21,7 +21,7 @@
       "action": "create"
     },
     {
-      "path": "urepo",
+      "path": ".github/workflows/check.yml",
       "kind": "file",
       "action": "create"
     }

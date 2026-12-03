@@ -120,6 +120,10 @@ impl Sys for Overlay<'_> {
         }
     }
 
+    fn arguments(&self) -> Vec<String> {
+        self.sys.arguments()
+    }
+
     fn variables(&self) -> Vec<(String, String)> {
         let mut variables = self.sys.variables();
         if !self.variables.is_empty() {

@@ -38,6 +38,7 @@ impl Shared {
 
 /// The machine's answers about itself.
 pub(crate) struct Host {
+    pub(crate) arguments: Vec<String>,
     pub(crate) variables: BTreeMap<String, String>,
     pub(crate) platform: Platform,
     pub(crate) processors: usize,
@@ -109,6 +110,7 @@ impl State {
             faults: Faults::NONE,
             files,
             host: Host {
+                arguments: Vec::new(),
                 variables: BTreeMap::new(),
                 platform: Platform {
                     operating_system: OperatingSystem::Linux,

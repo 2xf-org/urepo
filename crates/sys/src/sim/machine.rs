@@ -300,6 +300,13 @@ impl Sys for Sim {
         })
     }
 
+    fn arguments(&self) -> Vec<String> {
+        self.step(format_args!("arguments"), |state| {
+            state.host.arguments.clone()
+        })
+        .unwrap_or_default()
+    }
+
     fn variable(&self, name: &str) -> Option<String> {
         self.step(format_args!("variable {name}"), |state| Variable {
             secret: trace::is_secret(name),

@@ -72,11 +72,9 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             context.report(&view)
         }
         Action::Check { strict } => {
-            let running = Version::urepo();
             let github = Github::new(context.folder());
             let docker = Docker::new(context.folder());
             let request = ConfigCheckRequest {
-                running: &running,
                 strictness: if strict {
                     Strictness::Strict
                 } else {

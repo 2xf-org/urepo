@@ -117,13 +117,13 @@ Displays workspace tool pins and each project's resolved versions, marking proje
 
 ### `urepo tool install`
 
-Downloads, BLAKE3-verifies, and unpacks every tool for the host platform. A tool the lock has no entry for on this platform is recorded in `.urepo/urepo.lock` for this platform only; `urepo tool lock` records the others. Also pins `urepo` checksums under `[urepo]` when the `./urepo` script is present.
+Downloads, BLAKE3-verifies, and unpacks every tool for the host platform. A tool the lock has no entry for on this platform is recorded in `.urepo/urepo.lock` for this platform only; `urepo tool lock` records the others.
 
 `--json`: `v`, `platform`, `dry_run`, `urepo`, `tools`, `empty`.
 
 ### `urepo tool lock`
 
-Downloads and BLAKE3-hashes the archive of every pinned tool (the root's and each project's `[tools]`) for every platform its catalog entry or tool file defines, and records each URL and `b3:` hash in `.urepo/urepo.lock` without unpacking anything. An entry already locked at the same URL is kept without a download, and an entry no pin resolves is dropped. Also pins `urepo` checksums under `[urepo]` when the `./urepo` script is present. Each row is `locked`, `already locked`, `would lock`, `dropped`, or `would drop`. When a download fails, the archives already hashed are still recorded and the command exits 4.
+Downloads and BLAKE3-hashes the archive of every pinned tool (the root's and each project's `[tools]`) for every platform its catalog entry or tool file defines, and records each URL and `b3:` hash in `.urepo/urepo.lock` without unpacking anything. An entry already locked at the same URL is kept without a download, and an entry no pin resolves is dropped. Each row is `locked`, `already locked`, `would lock`, `dropped`, or `would drop`. When a download fails, the archives already hashed are still recorded and the command exits 4.
 
 `--json`: `v`, `dry_run`, `urepo`, `tools` (each `tool`, `version`, `platform`, `outcome`, `url`, `hash`), `empty`.
 
@@ -189,7 +189,7 @@ Evicts least-recently-used local entries down to `[store] keep`, or removes all 
 
 ### `urepo config init [--name <name>] [--store-keys]`
 
-Detects built-in extensions and creates `.urepo/urepo.toml`, `.urepo/extensions/`, `.urepo/.gitignore`, `./urepo`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [Static keys instead of roles](../guides/ci.md#static-keys-instead-of-roles)), and the command lists the GitHub environments to create before the check workflow runs.
+Detects built-in extensions and creates `.urepo/urepo.toml`, `.urepo/extensions/`, `.urepo/.gitignore`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [Static keys instead of roles](../guides/ci.md#static-keys-instead-of-roles)), and the command lists the GitHub environments to create before the check workflow runs.
 
 `--json`: `v`, `dry_run`, `folder`, `name`, `detected`, `entries`, `github_setup`.
 

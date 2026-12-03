@@ -16,7 +16,6 @@ use urepo_core::model::{
 use urepo_core::tool;
 use urepo_core::tool::{
     Catalog, InstallOutcome, LockOutcome, Shell, ToolError, ToolInstallView, ToolLockView, Toolbox,
-    UrepoPinOutcome,
 };
 use urepo_core::{Error, Fault};
 use urepo_sys::sim::{Faults, Kill, Outcome, World};
@@ -902,93 +901,6 @@ fn a_zip_archive_unpacks_like_a_tar() {
     assert!(binary.executable);
 }
 
-/// What the release workflow writes for urepo 0.1.0: `sha256sum` over the
-/// archive of each target.
-fn sha256sums() -> Vec<u8> {
-    format!(
-        "{}  urepo-v0.1.0-x86_64-unknown-linux-gnu.tar.gz\n\
-         {}  urepo-v0.1.0-aarch64-apple-darwin.tar.gz\n\
-         {}  urepo-v0.1.0-x86_64-pc-windows-msvc.zip\n",
-        "1".repeat(64),
-        "2".repeat(64),
-        "3".repeat(64)
-    )
-    .into_bytes()
-}
-
-const SUMS: &str = "https://github.com/2xf-org/urepo/releases/download/v0.1.0/SHA256SUMS";
-
-/// A world that serves `sums` at `url`, with the `urepo` script at the root.
-fn script_world(url: &str, sums: Vec<u8>) -> (World, Requests) {
-    let (mut world, requests) = world(1, vec![(url.to_owned(), sums)]);
-    world.files_mut().write("/work/urepo", b"#!/bin/sh\n");
-    (world, requests)
-}
-
-#[test]
-fn install_pins_urepo_for_every_platform_its_release_lists() {
-    let (mut world, requests) = script_world(SUMS, sha256sums());
-    let view = install(&mut world, &workspace(&[]), &[], DryRun::Off).unwrap();
-    let pin = view.urepo.expect("the script reads a pin");
-    assert_eq!(pin.outcome, UrepoPinOutcome::Recorded);
-    assert_eq!(
-        pin.platforms,
-        ["linux-x86_64", "macos-aarch64", "windows-x86_64"]
-    );
-    assert_eq!(*requests.lock().unwrap(), [SUMS]);
-    let locked = lock(&mut world).urepo.expect("urepo is pinned");
-    assert_eq!(locked.version.as_str(), "0.1.0");
-    let linux = locked
-        .checksums
-        .iter()
-        .find(|entry| entry.platform == platform())
-        .expect("a checksum for linux");
-    assert_eq!(
-        linux.checksum.to_string(),
-        format!("sha256:{}", "1".repeat(64))
-    );
-    let again = install(&mut world, &workspace(&[]), &[], DryRun::Off).unwrap();
-    assert_eq!(
-        again.urepo.unwrap().outcome,
-        UrepoPinOutcome::AlreadyRecorded
-    );
-    assert_eq!(count(&requests), 1, "a pinned urepo is not fetched again");
-}
-
-#[test]
-fn a_mirror_named_by_urepo_releases_replaces_the_address() {
-    let mirror = "https://mirror.test/urepo/v0.1.0/SHA256SUMS";
-    let (mut world, requests) = script_world(mirror, sha256sums());
-    world.set_variable("UREPO_RELEASES", "https://mirror.test/urepo");
-    install(&mut world, &workspace(&[]), &[], DryRun::Off).unwrap();
-    assert_eq!(*requests.lock().unwrap(), [mirror]);
-}
-
-#[test]
-fn a_version_without_a_release_is_an_error_that_leaves_the_lock_alone() {
-    let (mut world, _) = script_world("https://elsewhere.test/SHA256SUMS", Vec::new());
-    world
-        .files_mut()
-        .write("/work/.urepo/urepo.lock", b"v = 1\n");
-    let error = install(&mut world, &workspace(&[]), &[], DryRun::Off).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        format!(
-            "urepo 0.1.0 has no release: {SUMS} is not there; set `urepo` in .urepo/urepo.toml to a released version"
-        )
-    );
-    assert_eq!(error.exit_status().code(), 2);
-    assert_eq!(lock(&mut world), LockFile::default());
-}
-
-#[test]
-fn without_the_script_install_leaves_urepo_unpinned_and_asks_nothing() {
-    let (mut world, requests) = world(1, vec![(SUMS.to_owned(), sha256sums())]);
-    let view = install(&mut world, &workspace(&[]), &[], DryRun::Off).unwrap();
-    assert_eq!(view.urepo, None);
-    assert_eq!(count(&requests), 0);
-}
-
 /// A tool the catalog lacks, as `.urepo/tools/example-tool.toml` defines it.
 const EXAMPLE_TOOL: &str = r#"url = "https://example.com/releases/download/v{version}/example-tool-v{version}-{target}.{format}"
 
@@ -1353,24 +1265,6 @@ fn a_failed_download_exits_4_and_keeps_the_archives_that_were_hashed() {
         7,
         "the hashed archives are not fetched again"
     );
-}
-
-#[test]
-fn lock_pins_urepo_like_install() {
-    let (mut world, requests) = script_world(SUMS, sha256sums());
-    let view = lock_tools(
-        &mut world,
-        &workspace(&[]),
-        &[],
-        Catalog::bundled(),
-        DryRun::Off,
-    )
-    .expect("locks");
-    let pin = view.urepo.expect("the script reads a pin");
-    assert_eq!(pin.outcome, UrepoPinOutcome::Recorded);
-    assert_eq!(view.empty.as_deref(), Some("the workspace names no tools"));
-    assert_eq!(*requests.lock().unwrap(), [SUMS]);
-    assert!(lock(&mut world).urepo.is_some());
 }
 
 /// Installs on macOS from a lock that `urepo tool lock` wrote on Linux.
