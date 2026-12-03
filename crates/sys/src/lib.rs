@@ -31,6 +31,7 @@ mod overlay;
 mod process;
 pub mod real;
 mod replace;
+mod signal;
 #[cfg(feature = "sim")]
 pub mod sim;
 mod sys;
@@ -45,5 +46,6 @@ pub use lines::Lines;
 pub use overlay::Overlay;
 pub use process::{Child, Chunk, Command, Exit, Finished, Input, Output, Stream};
 pub use replace::{PARTIAL, partial, place_folder, remove_stale_partials, replace};
+pub use signal::Signal;
 pub use sys::{BoxFuture, Sys};
 pub use variables::Variables;

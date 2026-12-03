@@ -6,7 +6,8 @@ use urepo_core::ExitStatus;
 /// release; an error says whether the command or urepo is at fault.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Exit {
-    /// One of the five standard exit codes (0 through 4).
+    /// One of the five standard exit codes (0 through 4), or the status of
+    /// the signal that stopped a run.
     Status(ExitStatus),
     /// The status of a program that `urepo tool run` ran, which is its own.
     Program(u8),
@@ -40,6 +41,7 @@ impl Exit {
             Self::Status(ExitStatus::Invalid) => "invalid",
             Self::Status(ExitStatus::Held) => "held",
             Self::Status(ExitStatus::Failed) => "error",
+            Self::Status(ExitStatus::Stopped(_)) => "stopped",
         }
     }
 

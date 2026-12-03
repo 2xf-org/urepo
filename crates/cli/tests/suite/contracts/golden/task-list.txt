@@ -1,13 +1,13 @@
 $ urepo task list
 # exit 0
 --- stdout
-task        state    supplier  after      description
-app:build   waiting  explicit  lib:build  Count the words of the library
-app:show    waiting  explicit  app:build  Print the report
-docs:build  waiting  explicit  lib:build  Join the page and the vocabulary
-lib:build   stale    explicit             Sort the words and drop the repeats
-lib:test    waiting  explicit  lib:build  Check that the vocabulary is not empty
-tally:lint  stale    explicit             Check that every script stops at its first error
+task        state    ci        supplier  after      description
+app:build   waiting  cached    explicit  lib:build  Count the words of the library
+app:show    waiting  uncached  explicit  app:build  Print the report
+docs:build  waiting  cached    explicit  lib:build  Join the page and the vocabulary
+lib:build   stale    cached    explicit             Sort the words and drop the repeats
+lib:test    waiting  cached    explicit  lib:build  Check that the vocabulary is not empty
+tally:lint  stale    cached    explicit             Check that every script stops at its first error
 
 app:build waits for the outputs of lib:build
 app:show waits for the outputs of app:build

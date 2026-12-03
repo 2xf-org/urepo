@@ -127,6 +127,27 @@ impl<'call> Session<'call> {
         Ok(self.configuration.get_or_init(|| loaded))
     }
 
+    /// The configuration as [`Session::configuration`] loads it, for
+    /// `urepo tool lock`, which replaces the lock file: the lock file's
+    /// problems are left out, and one with problems counts as empty. The
+    /// session keeps it for every later stage.
+    ///
+    /// # Errors
+    ///
+    /// When there is no workspace, or a file other than the lock file is
+    /// wrong or unreadable.
+    pub fn configuration_to_replace_lock(&self) -> Result<&Configuration, Error> {
+        if let Some(configuration) = self.configuration.get() {
+            return Ok(configuration);
+        }
+        let loaded = Configuration::load_to_replace_lock(
+            self.sys,
+            &self.folder,
+            self.catalog.built_in_names,
+        )?;
+        Ok(self.configuration.get_or_init(|| loaded))
+    }
+
     /// Every file of the configuration checked, each with its problems, and the configuration
     /// when the root file has none, which the session then keeps.
     ///

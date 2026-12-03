@@ -10,6 +10,7 @@ use crate::file::{Created, Entry, Metadata};
 use crate::host::Platform;
 use crate::http::{Request, Response};
 use crate::process::{Child, Command};
+use crate::signal::Signal;
 use crate::sys::{BoxFuture, Sys};
 
 /// `sys` with some of the caller's variables replaced. Every other call goes
@@ -151,5 +152,9 @@ impl Sys for Overlay<'_> {
 
     fn read_line(&self) -> Result<Option<String>> {
         self.sys.read_line()
+    }
+
+    fn signal(&self) -> BoxFuture<'_, Signal> {
+        self.sys.signal()
     }
 }

@@ -27,6 +27,10 @@
 //!   and they write nothing.
 //! - A confirmation refused, or missing a terminal, fails the task without
 //!   keeping a failure in the store: nothing ran.
+//! - A signal that asks `urepo` to stop, `SIGINT` or `SIGTERM`, stops the
+//!   processes of every running task and ends the run with
+//!   [`RunError::Stopped`], which names those tasks; nothing they did is
+//!   recorded.
 //!
 //! `keys/` holds the key documents the walk joins, `execution/` running one task with its variables
 //! and masked secrets, `commands/` the views of `urepo task run`, `why` and `list` and
@@ -36,6 +40,7 @@
 mod commands;
 mod execution;
 mod keys;
+mod run_error;
 mod run_observer;
 mod scheduler;
 mod survey;
@@ -55,6 +60,9 @@ pub use commands::task_why_view::{InputChangeKind, KeyChange};
 pub use execution::task_variables::system_path;
 pub use scheduler::Scheduler;
 pub use task_run_request::{Confirmation, FailurePolicy, StoreUse, TaskRunRequest};
+
+// Errors.
+pub use run_error::RunError;
 
 // Capability traits.
 pub use run_observer::RunObserver;

@@ -95,6 +95,31 @@ fn a_dry_run_lock_names_each_platform_and_writes_nothing() {
     );
 }
 
+/// A lock file an older `urepo` wrote, with a BLAKE3 checksum.
+const OLD_LOCK: &str = r#"v = 1
+
+[tools.node."24.18.0".linux-x86_64]
+url = "https://nodejs.org/dist/v24.18.0/node-v24.18.0-linux-x64.tar.gz"
+hash = "b3:0000000000000000000000000000000000000000000000000000000000000000"
+"#;
+
+#[test]
+fn lock_runs_over_a_lock_file_of_an_older_urepo_that_other_commands_refuse() {
+    let workspace = explicit_workspace();
+    workspace.write(".urepo/urepo.lock", OLD_LOCK);
+    let refused = workspace.urepo(&["tool", "install", "--dry-run"]);
+    assert_eq!(refused.status, 2, "{}", refused.stderr);
+    assert!(refused.stderr.contains("urepo.lock"), "{}", refused.stderr);
+    let run = workspace.urepo(&["tool", "lock", "--dry-run", "--json"]);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    let document: serde_json::Value = serde_json::from_str(&run.stdout).expect("one document");
+    let tools = document["tools"].as_array().expect("a list");
+    assert_eq!(tools.len(), 12, "two node versions on six platforms");
+    assert!(tools.iter().all(|entry| entry["outcome"] == "would_lock"));
+    let kept = std::fs::read_to_string(workspace.path().join(".urepo/urepo.lock")).expect("a lock");
+    assert_eq!(kept, OLD_LOCK, "a dry run writes nothing");
+}
+
 #[test]
 fn tool_run_ends_with_the_status_of_the_program() {
     let workspace = toolless_workspace();

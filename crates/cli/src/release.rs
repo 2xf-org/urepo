@@ -85,7 +85,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let capabilities = ReleaseCapabilities::open(session).await?;
             let graph = context.graph().await?;
             let address = graph.release_address(&target)?;
-            let progress = Progress::new();
+            let progress = Progress::new(context.sys());
             let tasks = ReleaseTasks {
                 scheduler: context.scheduler().await?,
                 catalog: session.catalog(),

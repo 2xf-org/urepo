@@ -25,6 +25,9 @@ mod trusted_records;
 pub use ci_jobs_view::jobs;
 pub use ci_run_view::run;
 
+// Whether the caller is a job of GitHub Actions, whose log the command folds.
+pub use crate::actions::running;
+
 // Views.
 pub use ci_jobs_view::CiJobsView;
 pub use ci_run_view::CiRunView;

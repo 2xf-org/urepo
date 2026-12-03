@@ -15,6 +15,7 @@ use crate::sim::faults::{Faults, Kill};
 use crate::sim::files::Files;
 use crate::sim::network::Network;
 use crate::sim::processes::Processes;
+use crate::sim::signals::Signals;
 use crate::sim::split_mix::SplitMix;
 use crate::sim::timers::{Event, Sleeps, Ticket, Timers};
 use crate::sim::trace::{Step, Trace};
@@ -90,6 +91,7 @@ pub(crate) struct State {
     pub(crate) processes: Processes,
     timers: Timers,
     sleeps: Sleeps,
+    pub(crate) signals: Signals,
 }
 
 impl State {
@@ -128,6 +130,7 @@ impl State {
             processes: Processes::default(),
             timers: Timers::default(),
             sleeps: Sleeps::default(),
+            signals: Signals::default(),
         }
     }
 
@@ -158,6 +161,7 @@ impl State {
         self.run_start = self.clock;
         self.killed = false;
         self.refusals = 0;
+        self.signals.begin_run(self.clock, &mut self.timers);
     }
 
     /// Forgets every wait of the run that ended; its processes end with it.
@@ -326,6 +330,20 @@ impl State {
                     .output(id, self.clock, &mut self.timers, &mut wakers)
             }
             Event::End(id) => self.processes.end(id, &mut self.files, &mut wakers),
+            Event::Signal(_) => match self.signals.deliver() {
+                (signal, Some(woken)) => {
+                    wakers.extend(woken);
+                    format!("received {signal}")
+                }
+                (signal, None) => {
+                    self.killed = true;
+                    self.record(
+                        trace,
+                        format!("received {signal} with nothing waiting: killed"),
+                    );
+                    return Fired::Killed;
+                }
+            },
         };
         self.record(trace, text);
         Fired::Woke(wakers)

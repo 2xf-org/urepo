@@ -31,7 +31,9 @@ Two more flags go after the command that takes them:
 
 `urepo` with no command prints its help and exits 0.
 
-Standard output receives the command view (text or JSON); standard error receives live task progress and prefixed output.
+Standard output receives the command view (text or JSON); standard error receives the progress of every command that runs tasks (`task run`, `run`, `ci run`, `release plan`, `ci apply`). When standard output and standard error are both a terminal, each line a task writes appears as it is written, after the task's address and ` | `, and a line follows as each task ends. Otherwise, as in a pipe, a file or CI, the progress is plain lines with no colour or cursor movement: `<task>  started` when a task's commands start, and `<task>  <state>  <time>` when it ends, followed by every line the task wrote, each after `<task> | `, so that tasks running together never mix their lines. When `GITHUB_ACTIONS` is `true`, each task's output is folded instead in a `::group::` that the end line titles, closed by `::endgroup::`.
+
+When `urepo` receives `SIGINT` or `SIGTERM` (Ctrl-C or Ctrl-Break on Windows) while tasks run, it stops the processes of every running task, writes the output they had written so far after `<task>  did not finish` when the progress is plain lines, prints `error: SIGTERM stopped the run while these tasks were running: <tasks>`, and exits with the signal's status. A signal while no task runs stops the command the same way, with `urepo: stopped by <signal>`. A second signal ends `urepo` at once.
 
 | Exit status | Meaning |
 | --- | --- |
@@ -40,6 +42,8 @@ Standard output receives the command view (text or JSON); standard error receive
 | 2 | Invalid arguments or configuration |
 | 3 | `urepo release plan` found a gate that holds the release |
 | 4 | Internal, subprocess, or network failure |
+| 130 | `SIGINT` (Ctrl-C) stopped the command |
+| 143 | `SIGTERM` (Ctrl-Break on Windows) stopped the command |
 
 `urepo tool run` exits with the invoked program's own exit status.
 
@@ -55,9 +59,9 @@ Flags: `--all` ignores the store and reruns every task (still recording successe
 
 ### `urepo task list [target]`
 
-Lists tasks with their description, supplier, the tasks each waits for (`after`), and local state (`current`, `stale`, `waiting`, `failed`, or `not applicable`). Reads only the local store.
+Lists tasks with their description, supplier, the tasks each waits for (`after`), local state (`current`, `stale`, `waiting`, `failed`, or `not applicable`), and in the `ci` column whether continuous integration runs the task: `cached` when it does and records the result, `uncached` when it does and the task sets `cache = false`, so it runs in every check, and `no` when `urepo ci jobs` never plans it (see [which tasks run](../guides/ci.md#which-tasks-run-and-where)). Reads only the local store.
 
-`--json`: `v`, `tasks`.
+`--json`: `v`, `tasks` (each `task`, `description`, `supplier`, `after`, `ci`, `cache`, `state`, `reason`). `ci` and `cache` are booleans.
 
 ### `urepo task why <project:task>`
 
@@ -123,7 +127,7 @@ Downloads, checks against `.urepo/urepo.lock`, and unpacks every tool for the ho
 
 ### `urepo tool lock`
 
-Records the archive of every pinned tool (the root's and each project's `[tools]`) for every platform its catalog entry or tool file defines in `.urepo/urepo.lock`, with its URL and SHA-256 checksum. The checksum comes from the vendor's published checksum file; a tool without one is downloaded and hashed. For Python, it first finds the newest python-build-standalone release that holds the version and records its tag. Nothing is unpacked. An entry already locked at the same URL is kept without a download, and an entry no pin resolves is dropped. Each row is `locked`, `already locked`, `would lock`, `dropped`, or `would drop`. When a download fails, the archives already read are still recorded and the command exits 4. This is the only command that writes the lock.
+Records the archive of every pinned tool (the root's and each project's `[tools]`) for every platform its catalog entry or tool file defines in `.urepo/urepo.lock`, with its URL and SHA-256 checksum. The checksum comes from the vendor's published checksum file; a tool without one is downloaded and hashed. For Python, it first finds the newest python-build-standalone release that holds the version and records its tag. Nothing is unpacked. An entry already locked at the same URL is kept without a download, and an entry no pin resolves is dropped. Each row is `locked`, `already locked`, `would lock`, `dropped`, or `would drop`. When a download fails, the archives already read are still recorded and the command exits 4. This is the only command that writes the lock, so it runs over a lock file that every other command refuses, such as one with the `b3:` checksums of an older urepo: it reads such a file as empty and replaces it whole.
 
 `--json`: `v`, `dry_run`, `tools` (each `tool`, `version`, `platform`, `outcome`, `url`, `hash`), `empty`.
 

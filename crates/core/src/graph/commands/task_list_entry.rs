@@ -20,6 +20,12 @@ pub struct TaskListEntry {
     pub supplier: Supplier,
     /// The tasks it waits for directly, by address.
     pub after: Vec<TaskAddress>,
+    /// Whether continuous integration runs it, as `urepo ci jobs` plans it
+    /// (see [`Task::in_ci`](crate::model::Task::in_ci)).
+    pub ci: bool,
+    /// Whether its result is recorded, so that a run with the same key
+    /// finds it current: its `cache`.
+    pub cache: bool,
 }
 
 impl Graph {
@@ -52,6 +58,8 @@ impl Graph {
                     description: task.description.clone(),
                     supplier: task.supplier.clone(),
                     after,
+                    ci: task.in_ci(),
+                    cache: task.cache,
                 });
             }
         }

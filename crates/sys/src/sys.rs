@@ -13,6 +13,7 @@ use crate::file::{Created, Entry, Metadata};
 use crate::host::Platform;
 use crate::http::{Request, Response};
 use crate::process::{Child, Command};
+use crate::signal::Signal;
 
 /// A future that a [`Sys`] returns, boxed so that the trait stays object safe.
 pub type BoxFuture<'sys, T> = Pin<Box<dyn Future<Output = T> + Send + 'sys>>;
@@ -174,4 +175,10 @@ pub trait Sys: Send + Sync {
     ///
     /// [`Error::Host`] when the input cannot be read.
     fn read_line(&self) -> Result<Option<String>>;
+
+    /// Waits until something outside asks `urepo` to stop, and says how. It
+    /// is ready at once when that already happened. A caller that waits for
+    /// it stops its own work, such as the processes it started, and ends
+    /// with the signal's [`exit_status`](Signal::exit_status).
+    fn signal(&self) -> BoxFuture<'_, Signal>;
 }

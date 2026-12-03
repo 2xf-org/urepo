@@ -6,6 +6,7 @@ mod files;
 mod machine;
 mod network;
 mod run;
+mod signals;
 
 pub use machine::Real;
 pub use run::run;

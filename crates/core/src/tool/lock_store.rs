@@ -5,27 +5,18 @@ use std::path::Path;
 
 use urepo_sys::Sys;
 
-use crate::config::{Configuration, LockFile, LockedArchive};
+use crate::config::{LockFile, LockedArchive};
 use crate::error::Error;
 
-/// Replaces every archive in the lock file with `archives`, and writes the
-/// file sorted.
+/// Replaces the lock file with one that holds `archives`, written sorted,
+/// whatever the file held before. The file is replaced whole, so it is whole
+/// or as it was.
 pub(crate) fn record_all(
     sys: &dyn Sys,
     folder: &Path,
     archives: Vec<LockedArchive>,
 ) -> Result<(), Error> {
-    rewrite(sys, folder, |lock| lock.archives = archives)
-}
-
-/// Reads the lock file, applies `change`, and writes it.
-///
-/// The file is read and written without waiting in between, so two
-/// installations in one process never drop each other's entries. The file
-/// is replaced whole, so it is whole or as it was.
-fn rewrite(sys: &dyn Sys, folder: &Path, change: impl FnOnce(&mut LockFile)) -> Result<(), Error> {
-    let mut lock = Configuration::read_lock(sys, folder)?;
-    change(&mut lock);
+    let lock = LockFile { archives };
     urepo_sys::replace(sys, &folder.join(LockFile::PATH), lock.to_toml().as_bytes())?;
     Ok(())
 }

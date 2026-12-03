@@ -148,7 +148,29 @@ impl Configuration {
     /// Every problem of every file in one [`ConfigError::Problems`], or why
     /// the workspace or a file cannot be read.
     pub fn load(sys: &dyn Sys, start: &Path, builtins: &[ExtensionName]) -> Result<Self, Error> {
-        let loaded = load(sys, start, builtins)?;
+        Self::without_problems(load(sys, start, builtins)?)
+    }
+
+    /// Loads the workspace as [`Configuration::load`] does, for
+    /// `urepo tool lock`, which replaces the lock file whatever it holds: the
+    /// lock file's problems are left out, and a lock file with problems, such
+    /// as one an older `urepo` wrote, counts as empty.
+    ///
+    /// # Errors
+    ///
+    /// As [`Configuration::load`], for every file but the lock file.
+    pub fn load_to_replace_lock(
+        sys: &dyn Sys,
+        start: &Path,
+        builtins: &[ExtensionName],
+    ) -> Result<Self, Error> {
+        let mut loaded = load(sys, start, builtins)?;
+        loaded.problems.remove(Path::new(LockFile::PATH));
+        Self::without_problems(loaded)
+    }
+
+    /// The configuration `loaded` holds, when no file has a problem.
+    fn without_problems(loaded: Loaded) -> Result<Self, Error> {
         let files: Vec<FileProblems> = loaded
             .problems
             .into_iter()
@@ -243,6 +265,24 @@ impl Configuration {
         };
         LockFile::parse(&source)
             .map_err(|problems| ConfigError::single_file(PathBuf::from(LockFile::PATH), problems))
+    }
+
+    /// Reads `.urepo/urepo.lock` as [`Configuration::read_lock`] does, for
+    /// `urepo tool lock`, which replaces it: `None` when the file has
+    /// problems, such as the checksums of an older `urepo`.
+    ///
+    /// # Errors
+    ///
+    /// Why the file cannot be read.
+    pub(crate) fn read_lock_to_replace(
+        sys: &dyn Sys,
+        folder: &Path,
+    ) -> Result<Option<LockFile>, ConfigError> {
+        match Self::read_lock(sys, folder) {
+            Ok(lock) => Ok(Some(lock)),
+            Err(ConfigError::Problems { .. }) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// The workspace with configuration defaults applied and environments in

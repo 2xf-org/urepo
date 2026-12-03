@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use futures::StreamExt;
+use futures::future::{self, Either};
 use futures::stream::FuturesUnordered;
 use urepo_sys::{BoxFuture, Sys};
 
@@ -21,6 +22,7 @@ use crate::run::execution::mask::Mask;
 use crate::run::execution::task_variables::{self, Defined};
 use crate::run::keys::keying::{Earlier, Keying, TaskDocument};
 use crate::run::keys::last_key::LastKey;
+use crate::run::run_error::RunError;
 use crate::run::run_observer::RunObserver;
 use crate::run::scheduler::{self, Scheduler, Settled};
 use crate::run::survey::{self, Freshness};
@@ -108,7 +110,9 @@ impl Walk<'_> {
             .clear();
     }
 
-    /// Settles every task of the plan.
+    /// Settles every task of the plan, or stops with [`RunError::Stopped`]
+    /// when a signal arrives, dropping the futures of the running tasks,
+    /// which stops their processes.
     pub(crate) async fn run(&self) -> Result<Vec<Settled>, Error> {
         let processors = self.sys.processors().max(1);
         let catalog = self.keying.toolbox.catalog();
@@ -124,6 +128,7 @@ impl Walk<'_> {
         let mut running = 0_usize;
         let mut ports: Option<BTreeMap<VariableName, String>> = None;
         let mut stopped: Option<TaskAddress> = None;
+        let mut signal = self.sys.signal();
         loop {
             self.evaluate_waiting(catalog, &positions, &mut slots, &mut pending, running == 0);
             // A task refused before starting settles here, and what waits for
@@ -177,8 +182,19 @@ impl Walk<'_> {
             if refused {
                 continue;
             }
-            let Some(event) = pending.next().await else {
-                break;
+            let event = match future::select(pending.next(), &mut signal).await {
+                Either::Left((Some(event), _)) => event,
+                Either::Left((None, _)) => break,
+                Either::Right((signal, _)) => {
+                    let running = self
+                        .plan
+                        .iter()
+                        .zip(&slots)
+                        .filter(|(_, slot)| matches!(slot, Slot::Running { .. }))
+                        .map(|(address, _)| address.clone())
+                        .collect();
+                    return Err(RunError::Stopped { signal, running }.into());
+                }
             };
             match event {
                 Event::Evaluated { index, result } => match result? {
