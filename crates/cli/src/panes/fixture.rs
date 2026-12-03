@@ -1,11 +1,8 @@
 //! Core views and rows for the tests of the views.
 
 use urepo_core::graph::TaskListEntry;
-use urepo_core::model::{Gate, Hash, Supplier, TaskAddress};
-use urepo_core::release::{
-    DeploymentState, DisagreeingProject, Disagreement, GateReport, GateState, ReleaseStatusRow,
-    ReleaseStatusView, StatusGroup,
-};
+use urepo_core::model::{Gate, Supplier, TaskAddress};
+use urepo_core::release::{GateReport, GateState, ReleaseStatusRow, ReleaseStatusView};
 use urepo_core::run::{Reason, TaskState, TaskStatusEntry};
 
 use crate::panes::{Document, ReleasePane, TaskRow};
@@ -38,8 +35,7 @@ pub(crate) fn confirming(task: &str) -> TaskRow {
     TaskRow::new(entry(task, TaskState::Stale), /* confirms */ true)
 }
 
-/// A release status of `hub/api` held by its window in `prod`, with two
-/// projects disagreeing about a contract.
+/// A release status of `hub/api` held by *after* in `prod`.
 pub(crate) fn release() -> ReleaseStatusView {
     let commit = |text: &str| text.parse().expect("the fixture's commit is valid");
     ReleaseStatusView {
@@ -48,56 +44,24 @@ pub(crate) fn release() -> ReleaseStatusView {
             ReleaseStatusRow {
                 project: "hub/api".parse().expect("a project"),
                 environment: "prod".parse().expect("an environment"),
-                instance: None,
                 live: Some(commit("7c1e0d4a9b1f")),
-                latest: Some(DeploymentState::Success),
                 desired: Some(commit("a3f9c2d41e07")),
+                requested_by: Some("mara".to_owned()),
                 held_by: Some(GateReport {
-                    gate: Gate::Window,
+                    gate: Gate::After,
                     state: GateState::Held,
-                    reason: "outside the window".to_owned(),
+                    reason: "a3f9c2d41e07 is not live in qa".to_owned(),
                 }),
-                contracts: Vec::new(),
             },
             ReleaseStatusRow {
                 project: "portal".parse().expect("a project"),
                 environment: "dev".parse().expect("an environment"),
-                instance: None,
                 live: None,
-                latest: None,
                 desired: None,
+                requested_by: None,
                 held_by: None,
-                contracts: Vec::new(),
             },
         ],
-        groups: vec![
-            StatusGroup {
-                project: "hub/api".parse().expect("a project"),
-                environment: "prod".parse().expect("an environment"),
-                first: 0,
-                instances: 1,
-                uniform: false,
-            },
-            StatusGroup {
-                project: "portal".parse().expect("a project"),
-                environment: "dev".parse().expect("an environment"),
-                first: 1,
-                instances: 1,
-                uniform: true,
-            },
-        ],
-        disagreements: vec![Disagreement {
-            contract: "wire".parse().expect("a contract"),
-            environment: "prod".parse().expect("an environment"),
-            instance: None,
-            projects: vec![DisagreeingProject {
-                project: "hub/api".parse().expect("a project"),
-                live: commit("7c1e0d4a9b1f"),
-                hash: Hash::of(b"one"),
-                latest: Some(DeploymentState::Success),
-            }],
-            reason: "the older one is released first".to_owned(),
-        }],
     }
 }
 

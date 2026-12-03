@@ -1,15 +1,13 @@
-//! The commands of a release table, `apply`, `current` and `plan`, or the
-//! answers of the extension `use` names in their place.
+//! The commands of a release table, `apply` and `plan`, or the answers of
+//! the extension `use` names in their place.
 //!
 //! An inline command runs as `sh -c` in the workspace root of the checkout the
 //! release runs in, after urepo replaces `{project}`, `{environment}`,
-//! `{instance}`, `{commit}`, `{from}` (`plan` and `apply` only) and
-//! `{image:NAME}`. Any other text in braces, such
-//! as `${HOME}`, is left to the shell. `plan` and `apply` run in a
-//! [`Checkout`] of the target commit, so what they deploy is that commit's
-//! files; `current` runs in the workspace. The tasks of the table's `prepare`
-//! run in that checkout first. An extension gets the same root and the
-//! project's folder in its request.
+//! `{commit}`, `{from}` and `{image:NAME}`. Any other text in braces, such
+//! as `${HOME}`, is left to the shell. Both run in a [`Checkout`] of the
+//! target commit, so what they deploy is that commit's files. The tasks of
+//! the table's `prepare` run in that checkout first. An extension gets the
+//! same root and the project's folder in its request.
 //!
 //! It sees the caller's whole environment with the tools the lock pins for
 //! the project first on `PATH`, as `urepo tool run` gives them, unlike a
@@ -26,17 +24,15 @@ use serde::Serialize;
 use urepo_sys::{Command, Sys, Variables};
 
 use crate::error::Error;
-use crate::extension::{
-    ApplyRequest, CurrentRequest, Extension, MessageVersion, PlanRequest, Registry, Step,
-};
+use crate::extension::{ApplyRequest, Extension, MessageVersion, PlanRequest, Registry, Step};
 use crate::graph::Graph;
-use crate::model::{Commit, ImageName, InstanceName, relative_path};
+use crate::model::{Commit, ImageName, relative_path};
 use crate::release::capabilities::capabilities::Reach;
 use crate::release::capabilities::history::History;
 use crate::release::release_error::ReleaseError;
 use crate::release::subject::Subject;
 
-/// How applying one instance ended.
+/// How applying a release ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Applied {
     /// The command or the extension reported success.
@@ -94,7 +90,7 @@ fn path(subject: &Subject<'_>) -> String {
     relative_path::shown(&relative_path::slashed(&subject.project.folder)).to_owned()
 }
 
-/// What `plan` printed for one instance.
+/// What `plan` printed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", content = "content", rename_all = "snake_case")]
 pub enum PlanOutput {
@@ -104,16 +100,14 @@ pub enum PlanOutput {
     Steps(Vec<Step>),
 }
 
-/// The values of the placeholders of one instance.
+/// The values of the placeholders of a release.
 pub(crate) struct Placeholders<'call> {
     /// The release.
     pub(crate) subject: &'call Subject<'call>,
-    /// The instance, `None` for the unnamed one.
-    pub(crate) instance: Option<&'call InstanceName>,
-    /// The commit, `None` for `current`, which has none.
-    pub(crate) commit: Option<&'call Commit>,
-    /// The commit live on the instance before the release, `None` when none
-    /// is. `{from}` is empty then, and unknown for `current`.
+    /// The commit to release.
+    pub(crate) commit: &'call Commit,
+    /// The commit live before the release, `None` when none is. `{from}` is
+    /// empty then.
     pub(crate) from: Option<&'call Commit>,
     /// The trusted digest of each image the command names.
     pub(crate) images: &'call BTreeMap<ImageName, String>,
@@ -149,11 +143,8 @@ impl Placeholders<'_> {
         match name {
             "project" => Some(self.subject.project.name.to_string()),
             "environment" => Some(self.subject.environment.name.to_string()),
-            "instance" => Some(self.instance.map(ToString::to_string).unwrap_or_default()),
-            "commit" => self.commit.map(ToString::to_string),
-            "from" => self
-                .commit
-                .map(|_| self.from.map(ToString::to_string).unwrap_or_default()),
+            "commit" => Some(self.commit.to_string()),
+            "from" => Some(self.from.map(ToString::to_string).unwrap_or_default()),
             _ => {
                 let image: ImageName = name.strip_prefix("image:")?.parse().ok()?;
                 self.images.get(&image).cloned()
@@ -184,20 +175,19 @@ pub(crate) fn images_named(subject: &Subject<'_>) -> BTreeSet<ImageName> {
     names
 }
 
-/// The trusted digest of every image in `names` at `commit`, or the first
-/// image that has none, as a sentence.
+/// The trusted digest of every image [`images_named`] names at `commit`, or
+/// the first image that has none, as a sentence.
 pub(crate) async fn digests(
     sys: &dyn Sys,
-    capabilities: Reach<'_>,
+    reach: Reach<'_>,
     subject: &Subject<'_>,
-    names: &BTreeSet<ImageName>,
     commit: &Commit,
 ) -> Result<Result<BTreeMap<ImageName, String>, String>, ReleaseError> {
     let mut digests = BTreeMap::new();
-    for name in names {
-        let digest = capabilities
+    for name in images_named(subject) {
+        let digest = reach
             .trusted
-            .image_digest(sys, &subject.project.name, name, commit)
+            .image_digest(sys, &subject.project.name, &name, commit)
             .await?;
         let Some(digest) = digest else {
             return Ok(Err(format!(
@@ -205,12 +195,12 @@ pub(crate) async fn digests(
                 subject.project.name
             )));
         };
-        digests.insert(name.clone(), digest);
+        digests.insert(name, digest);
     }
     Ok(Ok(digests))
 }
 
-/// Applies one instance.
+/// Applies the release.
 pub(crate) async fn apply(
     sys: &dyn Sys,
     registry: &Registry,
@@ -225,11 +215,8 @@ pub(crate) async fn apply(
             root: root.to_string_lossy().into_owned(),
             path: path(subject),
             environment: subject.environment.name.clone(),
-            instance: placeholders.instance.cloned(),
-            commit: placeholders
-                .commit
-                .expect("an instance is applied at a commit")
-                .clone(),
+            instance: None,
+            commit: placeholders.commit.clone(),
             images: placeholders.images.clone(),
         };
         match extension.apply(sys, &request).await {
@@ -258,70 +245,13 @@ pub(crate) async fn apply(
     }
 }
 
-/// The commit the platform reports live on one instance: `Some(None)` when
-/// it reports none, and `None` when the release table has no `current`
-/// command and its extension does not answer.
-pub(crate) async fn current(
-    sys: &dyn Sys,
-    graph: &Graph,
-    registry: &Registry,
-    subject: &Subject<'_>,
-    instance: Option<&InstanceName>,
-) -> Result<Option<Option<Commit>>, Error> {
-    if let Some(extension) = extension(registry, subject)? {
-        let request = CurrentRequest {
-            v: MessageVersion,
-            project: subject.project.name.clone(),
-            root: graph.workspace().folder.to_string_lossy().into_owned(),
-            path: path(subject),
-            environment: subject.environment.name.clone(),
-            instance: instance.cloned(),
-        };
-        if let Some(answer) = extension.current(sys, &request).await? {
-            return Ok(Some(answer.commit));
-        }
-    }
-    let Some(template) = &subject.table.current else {
-        return Ok(None);
-    };
-    let fail = |reason: String| ReleaseError::Command {
-        address: subject.address(),
-        key: "current",
-        reason,
-    };
-    let no_images = BTreeMap::new();
-    let script = Placeholders {
-        subject,
-        instance,
-        commit: None,
-        from: None,
-        images: &no_images,
-    }
-    .fill(template);
-    let ran = run(sys, &graph.workspace().folder, &script)
-        .await
-        .map_err(|error| fail(error.to_string()))?;
-    if !ran.success {
-        return Err(fail(ran.output).into());
-    }
-    let printed = ran.stdout.trim();
-    if printed.is_empty() {
-        return Ok(Some(None));
-    }
-    let commit = printed
-        .parse()
-        .map_err(|error| fail(format!("it printed `{printed}`: {error}")))?;
-    Ok(Some(Some(commit)))
-}
-
-/// What a release of one instance from `from` to `to` would do, run in the
-/// checkout at `root`, or `None` when the table has no `plan` command and its
-/// extension does not answer.
+/// What a release from `from` to `to` would do, run in the checkout at
+/// `root`, or `None` when the table has no `plan` command and its extension
+/// does not answer.
 pub(crate) async fn plan(
     sys: &dyn Sys,
     registry: &Registry,
     subject: &Subject<'_>,
-    instance: Option<&InstanceName>,
     from: Option<&Commit>,
     to: &Commit,
     root: &Path,
@@ -333,7 +263,7 @@ pub(crate) async fn plan(
             root: root.to_string_lossy().into_owned(),
             path: path(subject),
             environment: subject.environment.name.clone(),
-            instance: instance.cloned(),
+            instance: None,
             from: from.cloned(),
             to: to.clone(),
         };
@@ -352,8 +282,7 @@ pub(crate) async fn plan(
     let no_images = BTreeMap::new();
     let script = Placeholders {
         subject,
-        instance,
-        commit: Some(to),
+        commit: to,
         from,
         images: &no_images,
     }
@@ -417,20 +346,20 @@ async fn run(sys: &dyn Sys, root: &Path, script: &str) -> urepo_sys::Result<Ran>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Environment, Gates, Instances, Origin, Project, ReleaseTable, Wave};
+    use crate::model::{Environment, Origin, Project, ReleaseTable};
 
     #[test]
     fn a_template_keeps_braces_it_does_not_know() {
         let mut images = BTreeMap::new();
         images.insert("api".parse().unwrap(), "sha256:41d7".to_owned());
         let filled = fill_with(
-            "deploy {project} {environment} '{instance}' {commit} {image:api} ${HOME} {other}",
+            "deploy {project} {environment} {commit} {image:api} ${HOME} {other}",
             &images,
             None,
         );
         assert_eq!(
             filled,
-            "deploy hub prod '' 7c1e0d4a sha256:41d7 ${HOME} {other}"
+            "deploy hub prod 7c1e0d4a sha256:41d7 ${HOME} {other}"
         );
     }
 
@@ -448,8 +377,7 @@ mod tests {
         );
     }
 
-    /// Fills `template` for `hub@prod` at `7c1e0d4a` from `from`, unnamed
-    /// instance.
+    /// Fills `template` for `hub@prod` at `7c1e0d4a` from `from`.
     fn fill_with(
         template: &str,
         images: &BTreeMap<ImageName, String>,
@@ -473,21 +401,16 @@ mod tests {
             source: None,
             auto: false,
             pushes: false,
-            gates: Gates::default(),
+            after: None,
         };
         let table = ReleaseTable {
             environment: environment.name.clone(),
             extension: None,
             apply: Some(template.to_owned()),
-            current: None,
             plan: None,
             prepare: Vec::new(),
-            before: Vec::new(),
-            finally: Vec::new(),
-            instances: Instances::Unnamed,
-            rollout: Wave::single(),
             runner: "ubuntu-latest".to_owned(),
-            gates: Gates::default(),
+            after: None,
         };
         let subject = Subject {
             project: &project,
@@ -497,8 +420,7 @@ mod tests {
         let commit = "7c1e0d4a".parse().unwrap();
         Placeholders {
             subject: &subject,
-            instance: None,
-            commit: Some(&commit),
+            commit: &commit,
             from,
             images,
         }

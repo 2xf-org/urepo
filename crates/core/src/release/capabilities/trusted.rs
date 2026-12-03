@@ -2,7 +2,7 @@
 
 use urepo_sys::Sys;
 
-use crate::model::{Commit, ImageName, ProjectName, TaskAddress};
+use crate::model::{Commit, ImageName, ProjectName};
 use crate::release::capabilities::github::Answer;
 
 /// The records under `trusted` for the tree of a commit. The scheduler and
@@ -30,15 +30,4 @@ pub trait Trusted: Send + Sync {
         image: &'call ImageName,
         commit: &'call Commit,
     ) -> Answer<'call, Option<String>>;
-
-    /// Whether the task `check` has a record under `trusted` for `commit`
-    /// with the variable `UREPO_PEER_COMMIT` set to `peer`: the contract's check
-    /// declared the change compatible with a peer live on `peer`.
-    fn compatible<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        check: &'call TaskAddress,
-        commit: &'call Commit,
-        peer: &'call Commit,
-    ) -> Answer<'call, bool>;
 }

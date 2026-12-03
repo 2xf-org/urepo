@@ -1,6 +1,6 @@
 # Releases
 
-The five published crates (`urepo-sys`, `urepo-core`, `urepo-ext`, `urepo-cli`, and `urepo-import`) release together at `workspace.package.version`, pinning one another with exact `=YYYYMM.DD.N` requirements. `urepo-policies` has `publish = false` and never publishes. This page covers releasing urepo itself; see [Releases and contracts](../concepts/releases.md) for releasing projects with urepo.
+The five published crates (`urepo-sys`, `urepo-core`, `urepo-ext`, `urepo-cli`, and `urepo-import`) release together at `workspace.package.version`, pinning one another with exact `=YYYYMM.DD.N` requirements. `urepo-policies` has `publish = false` and never publishes. This page covers releasing urepo itself; see [Releases](../concepts/releases.md) for releasing projects with urepo.
 
 ## Versions
 

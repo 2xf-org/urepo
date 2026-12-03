@@ -6,11 +6,10 @@ Run the jobs of the check workflow and the release workflow
 Usage: urepo ci [OPTIONS] <COMMAND>
 
 Commands:
-  jobs     Print the runner labels that have stale work, as a matrix; with GITHUB_OUTPUT set, also write it there
-  run      Run the stale tasks of one runner label; with GITHUB_STEP_SUMMARY set, also write their table there
-  request  In the release workflow, record the request or approval of the workflow_dispatch event at GITHUB_EVENT_PATH
-  apply    Run the reconciler for one pending release, or with --list print the pending ones
-  help     Print this message or the help of the given subcommand(s)
+  jobs   Print the runner labels that have stale work, as a matrix; with GITHUB_OUTPUT set, also write it there
+  run    Run the stale tasks of one runner label; with GITHUB_STEP_SUMMARY set, also write their table there
+  apply  Apply one release, or with --list print the releases to apply and summarize the held ones
+  help   Print this message or the help of the given subcommand(s)
 
 Options:
       --json     Print one JSON document on standard output and everything else on standard error

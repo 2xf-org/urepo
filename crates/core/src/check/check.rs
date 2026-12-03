@@ -19,8 +19,6 @@ pub enum CheckName {
     Store,
     /// Deployment credentials exist only in continuous integration.
     DeploymentCredentials,
-    /// Named approvers resolve to real accounts or teams and never bots.
-    AgentIdentity,
     /// The main branch and the configuration are protected by rulesets and `CODEOWNERS`.
     ProtectedMain,
 }
@@ -37,7 +35,6 @@ impl CheckName {
             Self::Images => "images",
             Self::Store => "store",
             Self::DeploymentCredentials => "deployment-credentials",
-            Self::AgentIdentity => "agent-identity",
             Self::ProtectedMain => "protected-main",
         }
     }
@@ -54,7 +51,6 @@ impl CheckName {
             Self::DeploymentCredentials => {
                 "deployment credentials exist only in continuous integration"
             }
-            Self::AgentIdentity => "coding agents have their own GitHub identity",
             Self::ProtectedMain => "the main branch and the configuration are protected",
         }
     }

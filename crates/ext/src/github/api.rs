@@ -192,11 +192,6 @@ impl<'call> Api<'call> {
         format!("/repos/{}{rest}", self.settings.repository)
     }
 
-    /// The workflow file of the release workflow.
-    pub(crate) fn release_workflow(&self) -> &str {
-        &self.settings.release_workflow
-    }
-
     /// The login of the account or organization that owns the repository.
     pub(crate) fn owner(&self) -> &str {
         self.settings
@@ -239,45 +234,28 @@ impl<'call> Api<'call> {
         call: &Call,
         field: Option<&str>,
     ) -> Result<Vec<T>, ApiError> {
-        let mut address = self.address(call);
-        let mut visited = BTreeSet::from([address.clone()]);
+        let mut pages = self.paged(call, field);
         let mut items = Vec::new();
-        loop {
-            let response = self.exchange(call, &address).await?;
-            match field {
-                None => items.extend(self.decode::<Vec<T>>(call, &response)?),
-                Some(field) => {
-                    let mut page: Value = self.decode(call, &response)?;
-                    let list = page.get_mut(field).map(Value::take).ok_or_else(|| {
-                        self.refusal(call, &format!("answered without the list `{field}`"))
-                    })?;
-                    let list: Vec<T> = serde_json::from_value(list).map_err(|error| {
-                        self.refusal(
-                            call,
-                            &format!(
-                                "answered with `{field}` that is not the documented JSON ({error})"
-                            ),
-                        )
-                    })?;
-                    items.extend(list);
-                }
-            }
-            let Some(next) = response.header("link").and_then(next_page) else {
-                return Ok(items);
-            };
-            if !within_api(&self.settings.api, &next) {
-                return Err(self.refusal(call, "announced a next page outside the API"));
-            }
-            if next == address {
-                return Err(self.refusal(call, "announced the page it just returned as the next"));
-            }
-            if !visited.insert(next.clone()) {
-                return Err(self.refusal(call, "announced a page it already returned as the next"));
-            }
-            if visited.len() > MAX_PAGES {
-                return Err(self.refusal(call, "exceeded the page limit"));
-            }
-            address = next;
+        while let Some(page) = pages.next().await? {
+            items.extend(page);
+        }
+        Ok(items)
+    }
+
+    /// The pages of a list one at a time, for a caller that may stop before
+    /// the last; `field` as [`Api::pages_under`] takes it.
+    pub(crate) fn paged<'pages>(
+        &'pages self,
+        call: &'pages Call,
+        field: Option<&'pages str>,
+    ) -> Pages<'pages, 'call> {
+        let address = self.address(call);
+        Pages {
+            api: self,
+            call,
+            field,
+            visited: BTreeSet::from([address.clone()]),
+            next: Some(address),
         }
     }
 
@@ -381,6 +359,60 @@ impl<'call> Api<'call> {
                 message,
             },
         }
+    }
+}
+
+/// The pages of one list, which follow `Link: rel="next"` headers.
+pub(crate) struct Pages<'pages, 'call> {
+    api: &'pages Api<'call>,
+    call: &'pages Call,
+    field: Option<&'pages str>,
+    visited: BTreeSet<String>,
+    next: Option<String>,
+}
+
+impl Pages<'_, '_> {
+    /// The items of the next page in the order GitHub gave them, or `None`
+    /// after the last page.
+    pub(crate) async fn next<T: DeserializeOwned>(&mut self) -> Result<Option<Vec<T>>, ApiError> {
+        let Some(address) = self.next.take() else {
+            return Ok(None);
+        };
+        let (api, call) = (self.api, self.call);
+        let response = api.exchange(call, &address).await?;
+        let items = match self.field {
+            None => api.decode::<Vec<T>>(call, &response)?,
+            Some(field) => {
+                let mut page: Value = api.decode(call, &response)?;
+                let list = page.get_mut(field).map(Value::take).ok_or_else(|| {
+                    api.refusal(call, &format!("answered without the list `{field}`"))
+                })?;
+                serde_json::from_value(list).map_err(|error| {
+                    api.refusal(
+                        call,
+                        &format!(
+                            "answered with `{field}` that is not the documented JSON ({error})"
+                        ),
+                    )
+                })?
+            }
+        };
+        if let Some(next) = response.header("link").and_then(next_page) {
+            if !within_api(&api.settings.api, &next) {
+                return Err(api.refusal(call, "announced a next page outside the API"));
+            }
+            if next == address {
+                return Err(api.refusal(call, "announced the page it just returned as the next"));
+            }
+            if !self.visited.insert(next.clone()) {
+                return Err(api.refusal(call, "announced a page it already returned as the next"));
+            }
+            if self.visited.len() > MAX_PAGES {
+                return Err(api.refusal(call, "exceeded the page limit"));
+            }
+            self.next = Some(next);
+        }
+        Ok(Some(items))
     }
 }
 

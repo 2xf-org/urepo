@@ -1,6 +1,6 @@
 //! The environment a GitHub Actions job provides to `urepo`: continuous
 //! integration detection, whether the job writes the remote store, step
-//! outputs, the step summary, and workflow run identity.
+//! outputs and the step summary.
 //!
 //! Continuous integration is a caller whose `GITHUB_ACTIONS` is `true`;
 //! anything else is a laptop.
@@ -18,9 +18,6 @@ const OUTPUT: &str = "GITHUB_OUTPUT";
 /// The variable that names the file of the step's summary, in Markdown.
 const SUMMARY: &str = "GITHUB_STEP_SUMMARY";
 
-/// The variable that names the JSON file of the triggering GitHub event.
-const EVENT_PATH: &str = "GITHUB_EVENT_PATH";
-
 /// The variable that names the triggering event, such as `push`.
 const EVENT_NAME: &str = "GITHUB_EVENT_NAME";
 
@@ -37,60 +34,9 @@ pub(crate) fn writes_trusted(sys: &dyn Sys, main_branch: &str) -> bool {
         && sys.variable(REF).as_deref() == Some(format!("refs/heads/{main_branch}").as_str())
 }
 
-/// The variable that holds the number of the workflow run.
-pub(crate) const RUN_ID: &str = "GITHUB_RUN_ID";
-
-/// The variable that holds which attempt at the workflow run this is.
-const RUN_ATTEMPT: &str = "GITHUB_RUN_ATTEMPT";
-
 /// Whether the caller is a job of GitHub Actions.
 pub(crate) fn running(sys: &dyn Sys) -> bool {
     sys.variable(ACTIONS).as_deref() == Some("true")
-}
-
-/// One workflow run of GitHub Actions, and which attempt at it this is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct RunIdentity {
-    pub(crate) run: u64,
-    pub(crate) attempt: u64,
-}
-
-/// A variable of the workflow run that is missing or is not a number.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct NotANumber {
-    /// [`RUN_ID`] or [`RUN_ATTEMPT`].
-    pub(crate) name: &'static str,
-    /// Its value, when it has one.
-    pub(crate) value: Option<String>,
-}
-
-/// The workflow run the caller is a job of, or `None` when [`RUN_ID`] is
-/// not set. A missing or empty [`RUN_ATTEMPT`] is the first attempt.
-///
-/// # Errors
-///
-/// When [`RUN_ID`] is set and is not a number, or [`RUN_ATTEMPT`] is set
-/// and is not a number.
-pub(crate) fn run_identity(sys: &dyn Sys) -> Result<Option<RunIdentity>, NotANumber> {
-    if sys.variable(RUN_ID).is_none() {
-        return Ok(None);
-    }
-    Ok(Some(RunIdentity {
-        run: number(sys, RUN_ID, None)?,
-        attempt: number(sys, RUN_ATTEMPT, Some(1))?,
-    }))
-}
-
-/// The variable `name` as a number, or `default` when it is not set.
-fn number(sys: &dyn Sys, name: &'static str, default: Option<u64>) -> Result<u64, NotANumber> {
-    let value = sys.variable(name).filter(|value| !value.is_empty());
-    match (&value, default) {
-        (None, Some(default)) => Ok(default),
-        _ => value
-            .as_deref()
-            .and_then(|text| text.parse().ok())
-            .ok_or(NotANumber { name, value }),
-    }
 }
 
 /// Appends the line `<name>=<value>` to the file that `GITHUB_OUTPUT`
@@ -149,24 +95,6 @@ fn append(sys: &dyn Sys, name: &str, text: &str) -> urepo_sys::Result<Option<Pat
     bytes.extend_from_slice(text.as_bytes());
     urepo_sys::replace(sys, &path, &bytes)?;
     Ok(Some(path))
-}
-
-/// Reads the event file named by `GITHUB_EVENT_PATH`, or returns `None` when
-/// the variable is unset or empty.
-///
-/// # Errors
-///
-/// When the world refuses to read the file.
-pub(crate) fn event_bytes(sys: &dyn Sys) -> urepo_sys::Result<Option<(PathBuf, Vec<u8>)>> {
-    let Some(path) = sys
-        .variable(EVENT_PATH)
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
-    else {
-        return Ok(None);
-    };
-    let bytes = sys.read(&path)?;
-    Ok(Some((path, bytes)))
 }
 
 #[cfg(test)]

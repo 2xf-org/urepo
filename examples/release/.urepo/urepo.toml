@@ -12,11 +12,4 @@ auto   = true
 after = "dev"
 
 [environment.prod]
-after     = "qa"
-approvals = 1
-approvers = ["mara"]
-
-[contract.ledger-gateway]
-paths = ["messages/**"]
-binds = ["ledger", "gateway"]
-check = "ledger:compatibility"
+after = "qa"

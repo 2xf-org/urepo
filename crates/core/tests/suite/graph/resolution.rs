@@ -183,7 +183,7 @@ fn a_project_file_keeps_its_tables() {
     assert_eq!(api.variables[&"HUB_ENVIRONMENT".parse().unwrap()], "test");
     assert!(api.stack.is_some());
     let prod = &api.releases[&"prod".parse().unwrap()];
-    assert_eq!(prod.gates.approvers, ["felipe"]);
+    assert_eq!(prod.after.as_ref().unwrap().as_str(), "qa");
     let seed = &api.tasks[&"seed".parse().unwrap()];
     assert!(!seed.cache);
 }

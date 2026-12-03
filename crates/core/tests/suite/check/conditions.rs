@@ -3,8 +3,7 @@
 use std::collections::BTreeMap;
 
 use urepo_core::check::{
-    Account, AccountKind, CheckName, CheckStatus, DeploymentEnvironment, Enforcement, Strictness,
-    Unanswered,
+    CheckName, CheckStatus, DeploymentEnvironment, Enforcement, Strictness, Unanswered,
 };
 
 use crate::support::check::{
@@ -46,7 +45,6 @@ fn a_platform_token_on_a_laptop_breaks_the_first_condition_and_is_never_printed(
     let problem = only_problem(&view, CheckName::DeploymentCredentials);
     assert!(problem.starts_with("VERCEL_TOKEN is set outside continuous integration"));
     assert!(!format!("{view:?}").contains("vc_SecretValue"));
-    assert_eq!(status(&view, CheckName::AgentIdentity), CheckStatus::Passed);
     assert_eq!(status(&view, CheckName::ProtectedMain), CheckStatus::Passed);
     assert_eq!(view.problems, 1);
 }
@@ -66,7 +64,7 @@ fn a_secret_that_a_release_task_names_is_a_credential_a_laptop_must_not_hold() {
         problem.contains("`secrets` of task `hub:pause`"),
         "{problem}"
     );
-    assert!(problem.contains("release.prod.before"), "{problem}");
+    assert!(problem.contains("release.prod.prepare"), "{problem}");
 }
 
 #[test]
@@ -144,66 +142,6 @@ fn a_check_workflow_needs_the_trusted_environment() {
 }
 
 #[test]
-fn an_approver_that_is_a_bot_breaks_the_second_condition() {
-    let mut world = world();
-    let mut fake = FakeConditions::compliant();
-    fake.accounts.insert(
-        "ann".to_owned(),
-        Account {
-            login: "ann".to_owned(),
-            kind: AccountKind::Bot,
-        },
-    );
-    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
-    let problem = only_problem(&view, CheckName::AgentIdentity);
-    assert!(problem.starts_with("`ann` is a bot account"), "{problem}");
-    assert_eq!(
-        status(&view, CheckName::DeploymentCredentials),
-        CheckStatus::Passed
-    );
-    assert_eq!(status(&view, CheckName::ProtectedMain), CheckStatus::Passed);
-}
-
-#[test]
-fn the_app_listed_as_an_approver_is_caught_by_its_login_without_asking_github() {
-    let mut world = world();
-    let root = check::ROOT_FILE.replace(
-        "approvers = [\"ann\", \"acme/owners\"]",
-        "approvers = [\"ann\", \"urepo[bot]\"]",
-    );
-    world::write(&mut world, &[(".urepo/urepo.toml", &root)]);
-    let view = check(
-        &mut world,
-        &FakeConditions::without_token(),
-        VERSION,
-        Strictness::Lenient,
-    );
-    let check = find(&view, CheckName::AgentIdentity);
-    assert_eq!(check.status, CheckStatus::Failed);
-    assert!(check.problems[0].starts_with("`urepo[bot]` is a bot account"));
-}
-
-#[test]
-fn an_approver_that_is_no_account_and_a_team_of_another_organization_are_reported() {
-    let mut world = world();
-    let root = check::ROOT_FILE.replace(
-        "approvers = [\"ann\", \"acme/owners\"]",
-        "approvers = [\"ghost\", \"other/owners\", \"acme/missing\"]",
-    );
-    world::write(&mut world, &[(".urepo/urepo.toml", &root)]);
-    let view = check(
-        &mut world,
-        &FakeConditions::compliant(),
-        VERSION,
-        Strictness::Lenient,
-    );
-    let problems = find(&view, CheckName::AgentIdentity).problems.join("\n");
-    assert!(problems.contains("`ghost` in approvers is not a GitHub account"));
-    assert!(problems.contains("`other/owners` is not a team of acme"));
-    assert!(problems.contains("acme has no team `missing`"));
-}
-
-#[test]
 fn a_main_branch_with_no_rule_breaks_the_third_condition() {
     let mut world = world();
     let mut fake = FakeConditions::compliant();
@@ -219,7 +157,6 @@ fn a_main_branch_with_no_rule_breaks_the_third_condition() {
         status(&view, CheckName::DeploymentCredentials),
         CheckStatus::Passed
     );
-    assert_eq!(status(&view, CheckName::AgentIdentity), CheckStatus::Passed);
 }
 
 #[test]

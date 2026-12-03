@@ -1,14 +1,13 @@
-//! Branches, files on branches, and dispatching the release workflow.
+//! Branches and files on branches.
 
 use base64::engine::general_purpose::STANDARD;
-use serde_json::json;
 use urepo_core::check::Unanswered;
 use urepo_core::model::Commit;
-use urepo_core::release::{ReleaseError, ReleaseInputs};
+use urepo_core::release::ReleaseError;
 use urepo_sys::Method;
 
 use crate::github::api::{Api, Call};
-use crate::github::wire::{self, Branch, Content, Repository};
+use crate::github::wire::{self, Branch, Content};
 
 /// The head commit of `branch`.
 pub(crate) async fn head(api: &Api<'_>, branch: &str) -> Result<Commit, ReleaseError> {
@@ -22,13 +21,6 @@ pub(crate) async fn head(api: &Api<'_>, branch: &str) -> Result<Commit, ReleaseE
     );
     let found: Branch = api.json(&read).await?;
     wire::commit_of(&found.commit.sha)
-}
-
-/// The branch the repository opens on, which a workflow dispatch runs on.
-pub(crate) async fn default_branch(api: &Api<'_>) -> Result<String, ReleaseError> {
-    let read = Call::new(Method::Get, api.repository(""), "metadata: read");
-    let found: Repository = api.json(&read).await?;
-    Ok(found.default_branch)
 }
 
 /// The text of `path` on `branch`, or `None` when the branch has no such file.
@@ -66,24 +58,4 @@ pub(crate) async fn file_text(
             reason: format!("{path} is not valid base64 ({error})"),
         })?;
     Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
-}
-
-/// Dispatches the release workflow on the default branch with the inputs of
-/// a request or an approval.
-pub(crate) async fn dispatch_workflow(
-    api: &Api<'_>,
-    inputs: &ReleaseInputs,
-) -> Result<(), ReleaseError> {
-    let branch = default_branch(api).await?;
-    let dispatch = Call::new(
-        Method::Post,
-        api.repository(&format!(
-            "/actions/workflows/{}/dispatches",
-            urepo_sys::percent_encode(api.release_workflow())
-        )),
-        "actions: write",
-    )
-    .body(json!({"ref": branch, "inputs": inputs.to_dispatch()}));
-    api.send(&dispatch).await?;
-    Ok(())
 }

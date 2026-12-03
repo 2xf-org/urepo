@@ -2,12 +2,9 @@
   "v": 1,
   "dry_run": false,
   "inputs": {
-    "action": "request",
-    "project": "a",
-    "with": [],
-    "environment": "prod",
-    "commit": "10000001",
-    "override": [],
-    "reason": null
-  }
+    "address": "a@prod",
+    "commit": "1000000100000000000000000000000000000000",
+    "override": null
+  },
+  "run_name": "release a@prod 1000000100000000000000000000000000000000"
 }

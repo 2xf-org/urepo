@@ -4,6 +4,7 @@ use crate::config::files::extension_file::ExtensionFile;
 use crate::config::files::project_file::ProjectFile;
 use crate::config::files::root_file::RootFile;
 use crate::config::problem::{Problem, ProblemKind};
+use crate::config::tables::after_key::After;
 use crate::model::{ExtensionName, Supplier};
 
 /// The problems of the root file against the extensions that exist: each
@@ -67,8 +68,8 @@ pub(crate) fn extension_file(
 }
 
 /// The problems of a project file against the root file: each release table
-/// names an environment, an `after` that precedes it, an enabled `use`
-/// extension, and approvers when it needs approvals.
+/// names an environment, an `after` that precedes it, and an enabled `use`
+/// extension.
 pub(crate) fn project_file(root: &RootFile, file: &ProjectFile) -> Vec<Problem> {
     let mut problems = Vec::new();
     let chain = root.chain();
@@ -99,7 +100,7 @@ pub(crate) fn project_file(root: &RootFile, file: &ProjectFile) -> Vec<Problem> 
             ));
             continue;
         };
-        if let Some(after) = table.gates.preceding()
+        if let Some(after) = table.after.as_ref().and_then(After::preceding)
             && !chain[..position]
                 .iter()
                 .any(|environment| environment.name == *after)
@@ -121,20 +122,6 @@ pub(crate) fn project_file(root: &RootFile, file: &ProjectFile) -> Vec<Problem> 
                 .any(|enabled| enabled == extension)
         {
             invalid("use", format!("`{extension}` is not an enabled extension"));
-        }
-        let gates = table.gates.over(&chain[position].to_environment().gates);
-        let sets_approvals = table.gates.approvals.is_some() || table.gates.approvers.is_some();
-        if sets_approvals && gates.approvals > 0 && gates.approvers.is_empty() {
-            invalid(
-                "approvers",
-                "approvals need approvers whose reviews count".to_owned(),
-            );
-        }
-        if gates.soak.is_some() && gates.after.is_none() {
-            invalid(
-                "soak",
-                "a release with no preceding environment has nothing to soak in".to_owned(),
-            );
         }
     }
     problems

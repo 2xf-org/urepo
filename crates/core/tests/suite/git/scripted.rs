@@ -162,25 +162,30 @@ fn a_missing_git_says_to_install_it() {
     assert!(reason.contains("install git and put it on the PATH"));
 }
 
-fn ancestor(world: &mut World, branch: &str) -> Result<bool, ReleaseError> {
+fn on_branch(world: &mut World, branch: &str) -> Result<Option<Commit>, ReleaseError> {
     let repository = Repository::new(Path::new("/work"));
-    let tested = commit(OLD);
+    let named = commit(&OLD[..8]);
     world
-        .run(async |sys| History::is_ancestor(&repository, sys, &tested, branch).await)
+        .run(async |sys| History::on_branch(&repository, sys, &named, branch).await)
         .finished()
         .expect("the run is not killed")
 }
 
-/// A git that has `refs/remotes/origin/main`, or only `refs/heads/main`, and
+/// A git that knows the commit `OLD` by its abbreviation, has
+/// `refs/remotes/origin/main` or only `refs/heads/main` when `branch`, and
 /// answers `merge-base` with `status`.
-fn branch_world(remote: bool, status: i32) -> (World, Arc<Mutex<Vec<Command>>>) {
+fn branch_world(remote: bool, branch: bool, status: i32) -> (World, Arc<Mutex<Vec<Command>>>) {
     world(move |arguments| match arguments {
         ["rev-parse", "--verify", "--quiet", revision] => {
-            let found = if remote {
-                *revision == "refs/remotes/origin/main^{commit}"
-            } else {
-                *revision == "refs/heads/main^{commit}"
-            };
+            if revision.starts_with(&OLD[..8]) {
+                return Some(Behaviour::exit(0).stdout(format!("{OLD}\n")));
+            }
+            let found = branch
+                && if remote {
+                    *revision == "refs/remotes/origin/main^{commit}"
+                } else {
+                    *revision == "refs/heads/main^{commit}"
+                };
             Some(if found {
                 Behaviour::exit(0).stdout(format!("{NEW}\n"))
             } else {
@@ -199,82 +204,54 @@ fn branch_world(remote: bool, status: i32) -> (World, Arc<Mutex<Vec<Command>>>) 
 }
 
 #[test]
-fn an_ancestor_is_asked_of_the_remote_branch_first() {
-    let (mut world, started) = branch_world(true, 0);
-    assert!(ancestor(&mut world, "main").expect("git answers"));
+fn a_commit_on_the_branch_is_named_in_full_and_asked_of_the_remote_branch_first() {
+    let (mut world, started) = branch_world(true, true, 0);
     assert_eq!(
-        arguments(&started)[1],
+        on_branch(&mut world, "main").expect("git answers"),
+        Some(commit(OLD))
+    );
+    assert_eq!(
+        arguments(&started)[2],
         ["merge-base", "--is-ancestor", OLD, NEW]
     );
-    assert_eq!(arguments(&started).len(), 2);
-}
-
-#[test]
-fn a_commit_that_is_not_an_ancestor_answers_false() {
-    let (mut world, _) = branch_world(true, 1);
-    assert!(!ancestor(&mut world, "main").expect("git answers"));
-}
-
-#[test]
-fn without_the_remote_branch_the_local_branch_answers() {
-    let (mut world, started) = branch_world(false, 0);
-    assert!(ancestor(&mut world, "main").expect("git answers"));
     assert_eq!(arguments(&started).len(), 3);
 }
 
 #[test]
-fn a_clone_without_the_branch_is_told_to_fetch() {
+fn a_commit_that_is_not_an_ancestor_is_not_on_the_branch() {
+    let (mut world, _) = branch_world(true, true, 1);
+    assert_eq!(on_branch(&mut world, "main").expect("git answers"), None);
+}
+
+#[test]
+fn a_commit_the_clone_does_not_know_is_not_on_the_branch() {
     let (mut world, _) = world(|_| Some(Behaviour::exit(1)));
-    let reason = reason(ancestor(&mut world, "main").expect_err("no branch"));
+    assert_eq!(on_branch(&mut world, "main").expect("git answers"), None);
+}
+
+#[test]
+fn without_the_remote_branch_the_local_branch_answers() {
+    let (mut world, started) = branch_world(false, true, 0);
+    assert!(
+        on_branch(&mut world, "main")
+            .expect("git answers")
+            .is_some()
+    );
+    assert_eq!(arguments(&started).len(), 4);
+}
+
+#[test]
+fn a_clone_without_the_branch_is_told_to_fetch() {
+    let (mut world, _) = branch_world(true, false, 0);
+    let reason = reason(on_branch(&mut world, "main").expect_err("no branch"));
     assert!(reason.contains("fetch-depth: 0"), "{reason}");
 }
 
 #[test]
-fn a_commit_the_clone_lacks_is_an_error_and_not_false() {
-    let (mut world, _) = branch_world(true, 128);
-    let reason = reason(ancestor(&mut world, "main").expect_err("missing commit"));
+fn a_comparison_git_cannot_make_is_an_error_and_not_false() {
+    let (mut world, _) = branch_world(true, true, 128);
+    let reason = reason(on_branch(&mut world, "main").expect_err("missing commit"));
     assert!(reason.contains("fetch-depth: 0"), "{reason}");
-}
-
-fn file(world: &mut World, path: &str) -> Result<Option<String>, ReleaseError> {
-    let repository = Repository::new(Path::new("/work"));
-    let commit = commit(NEW);
-    world
-        .run(async |sys| History::file(&repository, sys, &commit, Path::new(path)).await)
-        .finished()
-        .expect("the run is not killed")
-}
-
-#[test]
-fn a_file_is_read_with_git_show_relative_to_the_root() {
-    let (mut world, started) = world(|_| Some(Behaviour::exit(0).stdout("commit = \"abc\"\n")));
-    assert_eq!(
-        file(&mut world, ".urepo/releases/prod/hub.toml").expect("git answers"),
-        Some("commit = \"abc\"\n".to_owned())
-    );
-    assert_eq!(
-        arguments(&started),
-        [["show", &format!("{NEW}:./.urepo/releases/prod/hub.toml")]]
-    );
-}
-
-#[test]
-fn a_file_the_commit_lacks_is_none_whichever_way_git_says_so() {
-    for message in [
-        format!("fatal: path 'x.toml' does not exist in '{NEW}'\n"),
-        format!("fatal: path 'x.toml' exists on disk, but not in '{NEW}'\n"),
-    ] {
-        let (mut world, _) = world(move |_| Some(Behaviour::exit(128).stderr(message.clone())));
-        assert_eq!(file(&mut world, "x.toml").expect("git answers"), None);
-    }
-}
-
-#[test]
-fn any_other_failure_to_read_a_file_is_an_error() {
-    let (mut world, _) =
-        world(|_| Some(Behaviour::exit(128).stderr("fatal: not a git repository\n")));
-    let reason = reason(file(&mut world, "x.toml").expect_err("not a repository"));
-    assert!(reason.contains("not a git repository"), "{reason}");
 }
 
 #[test]

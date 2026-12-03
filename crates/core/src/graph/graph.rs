@@ -10,8 +10,8 @@ use crate::graph::graph_error::GraphError;
 use crate::graph::order;
 use crate::model::relative_path;
 use crate::model::{
-    Contract, ExtensionName, ImageName, Origin, Project, ProjectName, ReleaseAddress, Task,
-    TaskAddress, TaskName, TaskReference, Workspace,
+    ExtensionName, ImageName, Origin, Project, ProjectName, ReleaseAddress, Task, TaskAddress,
+    TaskName, TaskReference, Workspace,
 };
 
 /// The workspace with every project resolved, the edges between projects,
@@ -258,29 +258,6 @@ impl Graph {
             .get(&address.project)?
             .tasks
             .get(&address.task)
-    }
-
-    /// [`GraphError::CheckWithoutPeer`] for every contract whose `check`
-    /// task does not name `UREPO_PEER_COMMIT` in `pass`: the rule
-    /// `urepo ci jobs` refuses and `urepo config check` reports.
-    #[must_use]
-    pub fn checks_without_peer(&self) -> Vec<GraphError> {
-        self.workspace
-            .contracts
-            .values()
-            .filter_map(|contract| {
-                let check = contract.check.as_ref()?;
-                let passes = self.task(check).is_some_and(|task| {
-                    task.pass
-                        .iter()
-                        .any(|name| name.as_str() == Contract::PEER_COMMIT)
-                });
-                (!passes).then(|| GraphError::CheckWithoutPeer {
-                    contract: contract.name.clone(),
-                    task: check.clone(),
-                })
-            })
-            .collect()
     }
 
     /// The address of every task, sorted.

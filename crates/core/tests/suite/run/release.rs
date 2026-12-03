@@ -38,7 +38,7 @@ fn try_release_tasks(world: &mut World, tasks: &[&str]) -> Result<TasksOutcome, 
                 observer: &Unobserved,
                 confirmation: Confirmation::Ask,
             };
-            runner.run(sys, &addresses).await
+            runner.run(sys, Path::new(ROOT), &addresses).await
         })
         .finished()
         .expect("the run is not killed")
@@ -102,8 +102,8 @@ fn the_release_runner_prepares_in_the_root_it_is_given() {
                 observer: &Unobserved,
                 confirmation: Confirmation::Ask,
             };
-            let here = runner.prepare(sys, Path::new(ROOT), &build).await;
-            let there = runner.prepare(sys, &tree, &build).await;
+            let here = runner.run(sys, Path::new(ROOT), &build).await;
+            let there = runner.run(sys, &tree, &build).await;
             (
                 here.expect("the workspace runs"),
                 there.expect("the checkout runs"),

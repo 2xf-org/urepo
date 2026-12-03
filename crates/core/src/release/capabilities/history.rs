@@ -27,33 +27,15 @@ pub trait History: Send + Sync {
         paths: &'call [PathBuf],
     ) -> Answer<'call, Vec<Commit>>;
 
-    /// Whether `commit` is `branch`'s head or one of its ancestors.
-    fn is_ancestor<'call>(
+    /// The full commit that `commit` names, which may be abbreviated, when
+    /// it is `branch`'s head or one of its ancestors, or `None` when the
+    /// clone has no such commit or it is not on `branch`.
+    fn on_branch<'call>(
         &'call self,
         sys: &'call dyn Sys,
         commit: &'call Commit,
         branch: &'call str,
-    ) -> Answer<'call, bool>;
-
-    /// Every file of the tree of `commit` under one of `folders` (relative to
-    /// the workspace root; the empty path is the whole repository), as paths
-    /// relative to the workspace root, sorted. A contract hash lists the
-    /// files its globs can match with it.
-    fn files<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        commit: &'call Commit,
-        folders: &'call [PathBuf],
-    ) -> Answer<'call, Vec<PathBuf>>;
-
-    /// The text of the file at `path`, relative to the workspace root, as it
-    /// is at `commit`, or `None` when the commit has no such file.
-    fn file<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        commit: &'call Commit,
-        path: &'call Path,
-    ) -> Answer<'call, Option<String>>;
+    ) -> Answer<'call, Option<Commit>>;
 
     /// A folder that holds the tree of `commit`, with the workspace root at
     /// the place it has in the repository, for a release's `plan` and
@@ -86,40 +68,14 @@ impl History for Repository {
         })
     }
 
-    fn is_ancestor<'call>(
+    fn on_branch<'call>(
         &'call self,
         sys: &'call dyn Sys,
         commit: &'call Commit,
         branch: &'call str,
-    ) -> Answer<'call, bool> {
+    ) -> Answer<'call, Option<Commit>> {
         Box::pin(async move {
-            Repository::is_ancestor(self, sys, commit, branch)
-                .await
-                .map_err(ReleaseError::from_git_history)
-        })
-    }
-
-    fn files<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        commit: &'call Commit,
-        folders: &'call [PathBuf],
-    ) -> Answer<'call, Vec<PathBuf>> {
-        Box::pin(async move {
-            Repository::files(self, sys, commit, folders)
-                .await
-                .map_err(ReleaseError::from_git_history)
-        })
-    }
-
-    fn file<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        commit: &'call Commit,
-        path: &'call Path,
-    ) -> Answer<'call, Option<String>> {
-        Box::pin(async move {
-            Repository::file(self, sys, commit, path)
+            Repository::on_branch(self, sys, commit, branch)
                 .await
                 .map_err(ReleaseError::from_git_history)
         })

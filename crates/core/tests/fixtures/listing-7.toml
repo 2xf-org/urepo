@@ -1,10 +1,6 @@
 [release.prod]
-apply     = "tools/release/portal {instance} {commit}"
-instances = "tools/release/portals.json"
-rollout   = [["demo"], ["*"]]
-before    = ["hub:pause-portals"]
-finally   = ["hub:resume-portals"]
-approvals = 2
-approvers = ["felipe", "portal-owners"]
-window    = { days = ["sat", "sun"], from = "01:00",
-              to = "06:00", zone = "America/New_York" }
+apply   = "tools/release/portal {commit}"
+plan    = "tools/release/portal --dry-run {commit}"
+prepare = ["hub:build-portals"]
+runner  = "ubuntu-24.04"
+after   = "dev"

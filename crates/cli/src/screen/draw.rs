@@ -479,7 +479,7 @@ mod tests {
         let drawn = screen(&fixture::document(), &State::new());
         assert!(row_with(&drawn, "hub/api  ").contains("prod"));
         assert!(row_with(&drawn, "hub/api  ").contains("7c1e0d4a9b1f"));
-        assert!(row_with(&drawn, "hub/api  ").contains("window"));
+        assert!(row_with(&drawn, "hub/api  ").contains("after"));
         assert!(row_with(&drawn, "portal").contains("dev"));
     }
 

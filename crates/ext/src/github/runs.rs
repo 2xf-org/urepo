@@ -1,45 +1,75 @@
-//! Runs of the release workflow, which vouch for the release records they write.
+//! Runs of the release workflow: the requests, and dispatching one.
 
-use urepo_core::release::{ReleaseError, ReleaseRun};
+use serde_json::json;
+use urepo_core::model::ReleaseAddress;
+use urepo_core::release::{ReleaseError, ReleaseInputs, Request};
 use urepo_sys::Method;
 
 use crate::github::api::{Api, Call};
-use crate::github::wire::{self, Run};
+use crate::github::wire::Run;
 
-/// The run `run`, or `None` when no run has that number or it is a run of
-/// another workflow than the release workflow.
-pub(crate) async fn release_run(
+/// The workflow file of the release workflow, which `urepo config init`
+/// writes.
+const RELEASE_WORKFLOW: &str = "release.yml";
+
+/// The newest request for `address`: of the runs of the release workflow a
+/// `workflow_dispatch` started on `branch`, newest first, the first that
+/// succeeded or is still running and whose name asks for `address`. It reads
+/// one page after another and stops at the first match.
+pub(crate) async fn newest_request(
     api: &Api<'_>,
-    run: u64,
-) -> Result<Option<ReleaseRun>, ReleaseError> {
-    let read = Call::new(
+    address: &ReleaseAddress,
+    branch: &str,
+) -> Result<Option<Request>, ReleaseError> {
+    let list = Call::new(
         Method::Get,
-        api.repository(&format!("/actions/runs/{run}")),
+        api.repository(&format!("/actions/workflows/{RELEASE_WORKFLOW}/runs")),
         "actions: read",
     )
-    .tolerating(404);
-    let response = api.send(&read).await?;
-    if response.status == 404 {
-        return Ok(None);
+    .query("event", "workflow_dispatch")
+    .query("branch", branch)
+    .query("per_page", "100");
+    let mut pages = api.paged(&list, Some("workflow_runs"));
+    while let Some(runs) = pages.next::<Run>().await? {
+        for run in runs {
+            let counts = run.status.as_deref() != Some("completed")
+                || run.conclusion.as_deref() == Some("success");
+            if !counts {
+                continue;
+            }
+            let Some(inputs) = ReleaseInputs::from_run_name(&run.display_title) else {
+                continue;
+            };
+            if inputs.address != *address {
+                continue;
+            }
+            let actor = run
+                .triggering_actor
+                .or(run.actor)
+                .map(|account| account.login)
+                .unwrap_or_default();
+            return Ok(Some(Request {
+                inputs,
+                actor,
+                run: run.id,
+            }));
+        }
     }
-    let found: Run = api.decode(&read, &response)?;
-    let workflow = format!(".github/workflows/{}", api.release_workflow());
-    if found.path != workflow {
-        return Ok(None);
-    }
-    let actor = found
-        .triggering_actor
-        .or(found.actor)
-        .map(|account| account.login)
-        .unwrap_or_default();
-    Ok(Some(ReleaseRun {
-        id: found.id,
-        branch: found.head_branch.unwrap_or_default(),
-        event: found.event,
-        actor,
-        name: found.display_title,
-        created: wire::timestamp(&found.created_at)?,
-        updated: wire::timestamp(&found.updated_at)?,
-        completed: found.status.as_deref() == Some("completed"),
-    }))
+    Ok(None)
+}
+
+/// Dispatches the release workflow on `branch` with `inputs`.
+pub(crate) async fn dispatch(
+    api: &Api<'_>,
+    branch: &str,
+    inputs: &ReleaseInputs,
+) -> Result<(), ReleaseError> {
+    let dispatch = Call::new(
+        Method::Post,
+        api.repository(&format!("/actions/workflows/{RELEASE_WORKFLOW}/dispatches")),
+        "actions: write",
+    )
+    .body(json!({"ref": branch, "inputs": inputs.to_dispatch()}));
+    api.send(&dispatch).await?;
+    Ok(())
 }

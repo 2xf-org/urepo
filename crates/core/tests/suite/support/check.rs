@@ -34,9 +34,7 @@ source = "main"
 auto   = true
 
 [environment.prod]
-after     = "staging"
-approvals = 1
-approvers = ["ann", "acme/owners"]
+after = "staging"
 "#;
 
 pub(crate) const PROJECT_FILE: &str = r#"[project]
@@ -46,13 +44,9 @@ name = "hub"
 run     = "pause hub"
 secrets = ["HUB_PAUSE_KEY"]
 
-[task.resume]
-run = "resume hub"
-
 [release.prod]
-apply   = "deploy {project} {environment} {instance} {commit}"
-before  = ["pause"]
-finally = ["resume"]
+apply   = "deploy {project} {environment} {commit}"
+prepare = ["pause"]
 "#;
 
 pub(crate) const CODEOWNERS: &str = "/.urepo/ @acme/owners\n/hub/urepo.toml @acme/owners\n";
@@ -262,9 +256,6 @@ pub(crate) fn status(view: &ConfigCheckView, name: CheckName) -> CheckStatus {
     find(view, name).status
 }
 
-/// The three conditions, in the order `config check` lists them.
-pub(crate) const CONDITIONS: [CheckName; 3] = [
-    CheckName::DeploymentCredentials,
-    CheckName::AgentIdentity,
-    CheckName::ProtectedMain,
-];
+/// The conditions, in the order `config check` lists them.
+pub(crate) const CONDITIONS: [CheckName; 2] =
+    [CheckName::DeploymentCredentials, CheckName::ProtectedMain];

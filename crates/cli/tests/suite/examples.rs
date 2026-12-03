@@ -194,7 +194,7 @@ fn the_graph_draws_the_three_forms_of_after() {
 }
 
 #[test]
-fn the_release_example_names_a_chain_of_environments_and_a_contract() {
+fn the_release_example_names_a_chain_of_environments() {
     let example = Example::new("release");
     let document = example.urepo(&["config", "show", "--json"]).document();
     let environments: Vec<&str> = document["workspace"]["environments"]
@@ -204,33 +204,19 @@ fn the_release_example_names_a_chain_of_environments_and_a_contract() {
         .map(|environment| environment["name"].as_str().expect("a name"))
         .collect();
     assert_eq!(environments, ["dev", "qa", "prod"]);
-    let contract = &document["workspace"]["contracts"]["ledger-gateway"];
-    assert_eq!(contract["binds"], serde_json::json!(["ledger", "gateway"]));
-    assert_eq!(contract["check"], "ledger:compatibility");
 }
 
 #[test]
-fn the_release_table_of_the_gateway_has_instances_waves_a_window_and_brackets() {
+fn the_release_table_of_the_gateway_prepares_plans_and_runs_on_its_runner() {
     let example = Example::new("release");
     let document = example
         .urepo(&["project", "show", "gateway", "--json"])
         .document();
     let table = &document["project"]["releases"]["prod"];
-    assert_eq!(table["instances"]["file"], "instances.json");
-    assert_eq!(
-        table["rollout"][0]["instances"],
-        serde_json::json!(["pilot"])
-    );
-    assert_eq!(
-        table["before"],
-        serde_json::json!(["ledger:pause-gateways"])
-    );
-    assert_eq!(
-        table["finally"],
-        serde_json::json!(["ledger:resume-gateways"])
-    );
-    assert_eq!(table["gates"]["window"]["zone"], "America/New_York");
-    assert_eq!(table["gates"]["approvals"], 2);
+    assert_eq!(table["prepare"], serde_json::json!(["bundle"]));
+    assert_eq!(table["runner"], "ubuntu-24.04");
+    assert_eq!(table["after"], "qa");
+    assert!(table["plan"].is_string(), "{table}");
 }
 
 #[test]
@@ -240,19 +226,4 @@ fn the_tests_of_the_release_example_run_in_a_dry_run_and_for_real() {
     assert_eq!(dry.status, 0, "{}", dry.stderr);
     let run = example.run("test");
     assert_eq!(run.states(), ["gateway:test ran", "ledger:test ran"]);
-}
-
-#[test]
-fn the_check_of_the_contract_sees_the_peer_commit_it_is_given() {
-    let example = Example::new("release");
-    let run = example.urepo_with(
-        &["run", "compatibility", "ledger"],
-        &[("UREPO_PEER_COMMIT", "7c1e0d4a9b1f")],
-    );
-    assert_eq!(run.status, 0, "{}", run.stderr);
-    assert!(
-        run.stderr.contains("the gateway at 7c1e0d4a9b1f"),
-        "{}",
-        run.stderr
-    );
 }

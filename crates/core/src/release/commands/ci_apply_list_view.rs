@@ -1,18 +1,18 @@
-//! `urepo ci apply --list`: the pending releases, as a matrix for the release
-//! workflow.
+//! `urepo ci apply --list`: the releases to apply now, as a matrix for the
+//! release workflow, and the releases a gate holds.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use serde::Serialize;
 
 use crate::actions;
 use crate::error::{Error, Exits};
-use crate::graph::Graph;
-use crate::model::{EnvironmentName, ProjectName, ReleaseAddress};
+use crate::model::{Commit, EnvironmentName, ProjectName};
 use crate::release::capabilities::capabilities::{Capabilities, Reach};
-use crate::release::contracts::contract_hashes::{self, ContractHashes};
-use crate::release::contracts::joint_plan::JointPlanner;
-use crate::release::subject::{self, Subject};
+use crate::release::reconciler::gates::{self, GateReport};
+use crate::release::reconciler::survey::{self, Survey};
+use crate::release::subject::Subject;
 use crate::session::Session;
 
 /// The view of `urepo ci apply --list`.
@@ -20,58 +20,68 @@ use crate::session::Session;
 pub struct CiApplyListView {
     /// The version of the view.
     pub v: u32,
-    /// Each release with an instance not live on its desired commit, by
-    /// project and then in chain order.
+    /// Each release whose desired commit is not live and whose gates pass,
+    /// by project and then in chain order.
     pub releases: Vec<PendingRelease>,
+    /// Each release whose desired commit is not live and that a gate holds.
+    pub held: Vec<HeldRelease>,
     /// The file `GITHUB_OUTPUT` names, to which the line
     /// `releases=<matrix>` was appended, when the variable is set.
     pub github_output: Option<PathBuf>,
+    /// The file `GITHUB_STEP_SUMMARY` names, to which the held releases were
+    /// appended, when the variable is set and a release is held.
+    pub step_summary: Option<PathBuf>,
 }
 
 /// The name of the step output the release workflow reads as
 /// `steps.urepo.outputs.releases`.
 const OUTPUT: &str = "releases";
 
-/// One matrix entry read by `release.yml` (`env`, `project`, `id`, the
-/// concurrency `group`, and the `runner` label).
+/// One matrix entry the release workflow reads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PendingRelease {
-    /// The project whose release the job runs.
+    /// The project.
     pub project: ProjectName,
-    /// The environment.
+    /// The environment, which names the job's GitHub environment.
     #[serde(rename = "env")]
     pub environment: EnvironmentName,
     /// What `urepo ci apply` takes: the release address, `project@environment`.
     pub id: String,
-    /// The concurrency group: `urepo-<environment>-<project>`, or for a project
-    /// a contract binds, `urepo-<environment>-<a>+<b>` over every project bound
-    /// with it, so that a joint release and a release of either partner
-    /// alone never run at once.
+    /// The concurrency group of the job: `urepo-<environment>-<project>`.
     pub group: String,
-    /// The projects the release moves: the project, and the partners of a
-    /// joint release, which get no entry of their own.
-    pub projects: Vec<ProjectName>,
-    /// The runner label of the job that applies it, the release table's
-    /// `runner`.
+    /// The runner label of the job, the release table's `runner`.
     pub runner: String,
 }
 
-/// The releases whose desired commit is not live on every instance, a joint
-/// release as one entry.
+/// A release that a gate holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct HeldRelease {
+    /// The project.
+    pub project: ProjectName,
+    /// The environment.
+    pub environment: EnvironmentName,
+    /// The desired commit.
+    pub desired: Commit,
+    /// The first gate that holds it.
+    pub gate: GateReport,
+}
+
+/// The releases whose desired commit is not live, split into those whose
+/// gates pass now and those a gate holds.
 ///
 /// The list says only which releases to run. Each `urepo ci apply <id>`
-/// computes its desired commit, its live commits, its partners and its gates
-/// again inside its concurrency group, so nothing computed here is trusted
-/// later; a release held by a gate is listed too, and its run reports the
-/// gate.
+/// computes its desired commit, its live commit and its gates again inside
+/// its concurrency group, so nothing computed here is trusted later.
 ///
 /// When `GITHUB_OUTPUT` is set, the line `releases=<json>` is appended to
-/// it, the JSON being the list of releases.
+/// it, the JSON being the list of releases to apply. When
+/// `GITHUB_STEP_SUMMARY` is set and a release is held, a table of the held
+/// releases and their gates is appended to it.
 ///
 /// # Errors
 ///
-/// When the configuration on the main branch is wrong, GitHub, the history
-/// or the store fails to answer, or the output file cannot be written.
+/// When GitHub, the history or the store fails to answer, or an output file
+/// cannot be written.
 ///
 /// # Panics
 ///
@@ -82,69 +92,63 @@ pub async fn ci_apply_list(
 ) -> Result<CiApplyListView, Error> {
     let sys = session.sys();
     let graph = session.graph().await?;
-    let capabilities = Reach::of(capabilities, session, graph)?;
-    let main = capabilities
-        .github
-        .branch_head(sys, subject::main_branch(graph)?)
-        .await?;
-    let hashes = ContractHashes::default();
-    let mut planner = JointPlanner::new(sys, graph, capabilities, &hashes, &main);
-    let mut releases: Vec<PendingRelease> = Vec::new();
+    let reach = Reach::of(capabilities, session, graph)?;
+    let main = survey::main_head(sys, graph, reach).await?;
+    let mut releases = Vec::new();
+    let mut held = Vec::new();
     for subject in Subject::all(graph) {
-        let address = subject.address();
-        let covered = releases.iter().any(|release| {
-            release.environment == address.environment
-                && release.projects.contains(&address.project)
-        });
-        if covered {
+        let survey = Survey::take(sys, graph, reach, &subject, &main).await?;
+        let Some(target) = survey.pending() else {
             continue;
+        };
+        let gated = gates::evaluate(sys, graph, reach, &subject, &survey.desired, target).await?;
+        let address = subject.address();
+        match gated.held_by() {
+            Some(gate) => held.push(HeldRelease {
+                project: address.project,
+                environment: address.environment,
+                desired: target.clone(),
+                gate: gate.clone(),
+            }),
+            None => releases.push(PendingRelease {
+                group: format!("urepo-{}-{}", address.environment, address.project),
+                id: address.to_string(),
+                project: address.project,
+                environment: address.environment,
+                runner: subject.table.runner.clone(),
+            }),
         }
-        let survey = planner.survey(&subject).await?.clone();
-        let target = match survey.desired.commit() {
-            Some(target) if survey.pending() => target.clone(),
-            _ => continue,
-        };
-        let plan = planner.plan(subject, survey, target).await?;
-        let projects = if plan.held() {
-            vec![address.project.clone()]
-        } else {
-            plan.members
-                .iter()
-                .map(|member| member.subject.project.name.clone())
-                .collect()
-        };
-        releases.push(PendingRelease {
-            group: concurrency_group(graph, &address),
-            id: address.to_string(),
-            project: address.project,
-            environment: address.environment,
-            projects,
-            runner: subject.table.runner.clone(),
-        });
     }
     let matrix = serde_json::to_string(&releases).expect("the matrix is JSON");
     let github_output = actions::append_output(sys, OUTPUT, &matrix)?;
+    let step_summary = if held.is_empty() {
+        None
+    } else {
+        actions::append_summary(sys, &summary(&held))?
+    };
     Ok(CiApplyListView {
         v: 1,
         releases,
+        held,
         github_output,
+        step_summary,
     })
 }
 
-impl Exits for CiApplyListView {}
-
-/// The concurrency group of a release of `address`, which every job that
-/// applies it must hold.
-///
-/// GitHub gives a job one group, and a joint release moves several projects,
-/// so every project that contracts bind together, directly or through
-/// others, shares one group per environment: `urepo-<environment>-<a>+<b>` with
-/// the names sorted. A standalone project keeps `urepo-<environment>-<project>`.
-/// Every release of a bound project, alone or joint, then excludes every
-/// other release of its partners.
-#[must_use]
-pub fn concurrency_group(graph: &Graph, address: &ReleaseAddress) -> String {
-    let members = contract_hashes::bound_together(graph, &address.project);
-    let names: Vec<&str> = members.iter().map(|name| name.as_str()).collect();
-    format!("urepo-{}-{}", address.environment, names.join("+"))
+/// The held releases as a Markdown table for the step summary.
+fn summary(held: &[HeldRelease]) -> String {
+    let mut markdown =
+        "### Held releases\n\n| release | desired | gate | reason |\n| --- | --- | --- | --- |\n"
+            .to_owned();
+    for release in held {
+        let reason = release.gate.reason.replace('|', "\\|").replace('\n', " ");
+        let _ = writeln!(
+            markdown,
+            "| `{}@{}` | `{}` | {} | {reason} |",
+            release.project, release.environment, release.desired, release.gate.gate
+        );
+    }
+    markdown
 }
+
+impl Exits for CiApplyListView {}

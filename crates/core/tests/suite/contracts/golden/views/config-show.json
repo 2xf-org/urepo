@@ -18,8 +18,7 @@
       "images": null,
       "keep": "20GB"
     },
-    "environments": [],
-    "contracts": {}
+    "environments": []
   },
   "extensions": [],
   "projects": [

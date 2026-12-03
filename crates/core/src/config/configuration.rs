@@ -250,11 +250,6 @@ impl Configuration {
                 .into_iter()
                 .map(|table| table.to_environment())
                 .collect(),
-            contracts: root
-                .contracts
-                .iter()
-                .map(|table| (table.name.clone(), table.to_contract()))
-                .collect(),
         }
     }
 }
@@ -318,8 +313,6 @@ fn load(sys: &dyn Sys, start: &Path, builtins: &[ExtensionName]) -> Result<Loade
             Err(found) => record(path, found),
         }
     }
-
-    retired_releases(sys, &folder, &mut record)?;
 
     let configuration = root.ok().map(|root| {
         record(
@@ -388,32 +381,6 @@ fn tool_paths(
         }
     }
     Ok(paths)
-}
-
-/// The folder of the release files that requests were once merged as.
-const RETIRED_RELEASES: &str = ".urepo/releases";
-
-/// A problem on `.urepo/releases` when it holds anything: a release is now a
-/// request that the release workflow records.
-fn retired_releases(
-    sys: &dyn Sys,
-    folder: &Path,
-    record: &mut impl FnMut(PathBuf, Vec<Problem>),
-) -> Result<(), ConfigError> {
-    if !list(sys, &folder.join(RETIRED_RELEASES))?.is_empty() {
-        record(
-            PathBuf::from(RETIRED_RELEASES),
-            vec![Problem::new(
-                None,
-                ProblemKind::Retired {
-                    instead: "delete it, and ask for a release with `urepo release request`, \
-                              which the release workflow records"
-                        .to_owned(),
-                },
-            )],
-        );
-    }
-    Ok(())
 }
 
 /// The problem of a file that does not belong where it is.

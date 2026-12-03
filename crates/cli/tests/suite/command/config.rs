@@ -259,17 +259,17 @@ fn config_check_json_carries_the_checks_by_name_with_their_status() {
 }
 
 #[test]
-fn config_show_prints_release_tables_and_contracts() {
+fn config_show_prints_release_tables() {
     let workspace = Workspace::with_root(
-        "[workspace]\nname = \"shop\"\nurepo = \"0.1.0\"\nextensions = []\n\n[environment.prod]\nsource = \"main\"\napprovals = 1\napprovers = [\"ann\"]\n\n[contract.api]\npaths = [\"api/schema.json\"]\nbinds = [\"hub\", \"portal\"]\ncheck = \"hub:compat\"\n",
+        "[workspace]\nname = \"shop\"\nurepo = \"0.1.0\"\nextensions = []\n\n[environment.dev]\nsource = \"main\"\n\n[environment.prod]\nafter = \"dev\"\n",
     );
     workspace.write(
         "hub/urepo.toml",
-        "[project]\nname = \"hub\"\n\n[task.compat]\nrun = \"compat\"\npass = [\"UREPO_PEER_COMMIT\"]\n\n[release.prod]\napply = \"deploy hub {instance}\"\ninstances = [\"eu\", \"us\"]\napprovals = 2\n",
+        "[project]\nname = \"hub\"\n\n[release.prod]\napply = \"deploy hub {commit}\"\n",
     );
     workspace.write(
         "portal/urepo.toml",
-        "[project]\nname = \"portal\"\n\n[release.prod]\napply = \"deploy portal\"\n",
+        "[project]\nname = \"portal\"\n\n[release.prod]\napply = \"deploy portal\"\nafter = false\n",
     );
     let run = workspace.urepo(&["config", "show"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
@@ -282,10 +282,6 @@ fn config_show_prints_release_tables_and_contracts() {
             .collect::<Vec<_>>()
             .join(" ")
     };
-    assert_eq!(
-        line("hub@prod"),
-        "hub@prod deploy hub {instance} 2 approvals 2"
-    );
-    assert_eq!(line("portal@prod"), "portal@prod deploy portal 1 none");
-    assert_eq!(line("api "), "api api/schema.json hub, portal hub:compat");
+    assert_eq!(line("hub@prod"), "hub@prod deploy hub {commit} dev");
+    assert_eq!(line("portal@prod"), "portal@prod deploy portal none");
 }

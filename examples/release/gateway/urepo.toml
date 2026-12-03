@@ -7,21 +7,20 @@ depends = ["messages"]
 description = "Check the gateway"
 run         = "test -f routes.txt"
 
+[task.bundle]
+description = "Bundle the routes the release deploys"
+run         = "cp routes.txt bundle.txt"
+inputs      = ["routes.txt"]
+outputs     = ["bundle.txt"]
+
 [release.dev]
-apply = "sh tools/release/gateway {instance} {commit}"
-instances = "instances.json"
+apply = "sh tools/release/gateway {environment} {commit}"
 
 [release.qa]
-apply = "sh tools/release/gateway {instance} {commit}"
-instances = "instances.json"
+apply = "sh tools/release/gateway {environment} {commit}"
 
 [release.prod]
-apply     = "sh tools/release/gateway {instance} {commit}"
-instances = "instances.json"
-rollout   = [["pilot"], ["*"]]
-before    = ["ledger:pause-gateways"]
-finally   = ["ledger:resume-gateways"]
-approvals = 2
-approvers = ["mara", "gateway-owners"]
-window    = { days = ["sat", "sun"], from = "01:00",
-              to = "06:00", zone = "America/New_York" }
+apply   = "sh tools/release/gateway {environment} {commit} {from}"
+plan    = "sh tools/release/gateway --plan {environment} {commit} {from}"
+prepare = ["bundle"]
+runner  = "ubuntu-24.04"

@@ -2,7 +2,7 @@
 
 use clap::{Args, Subcommand};
 use urepo_core::ci::{self, CiJobsView, CiRunView};
-use urepo_core::release::{self, ReleaseRequest, ReleaseTasks};
+use urepo_core::release::{self, ReleaseTasks};
 
 use crate::capabilities::ReleaseCapabilities;
 use crate::context::Context;
@@ -32,14 +32,12 @@ enum Action {
         /// The runner label, as `urepo ci jobs` prints it.
         runner: String,
     },
-    /// In the release workflow, record the request or approval of the workflow_dispatch event at GITHUB_EVENT_PATH.
-    Request,
-    /// Run the reconciler for one pending release, or with --list print the pending ones.
+    /// Apply one release, or with --list print the releases to apply and summarize the held ones.
     Apply {
         /// The release, `project@environment`, such as `hub/api@prod`.
         #[arg(required_unless_present = "list")]
         release: Option<String>,
-        /// Print the pending releases as a matrix; with GITHUB_OUTPUT set, also write it there.
+        /// Print the releases whose gates pass as a matrix; with GITHUB_OUTPUT set, also write it there.
         #[arg(long, conflicts_with = "release")]
         list: bool,
     },
@@ -60,14 +58,6 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let view = ran?;
             progress::warn(&view.run.remote_problems);
             context.report(&view)
-        }
-        Action::Request => {
-            let request = ReleaseRequest::from_event(context.sys())?;
-            let capabilities = ReleaseCapabilities::open(session).await?;
-            let view =
-                release::ci_request(session, capabilities.borrow(), &request, context.dry_run())
-                    .await;
-            context.report(&view?)
         }
         Action::Apply { release, list } => match (release, list) {
             (_, true) => {

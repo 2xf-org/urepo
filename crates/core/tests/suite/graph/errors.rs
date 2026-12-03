@@ -46,13 +46,13 @@ fn the_root_project_and_a_nested_project_with_one_name_name_both_folders() {
 #[test]
 fn a_release_table_of_the_root_that_names_no_task_names_its_key() {
     let root = format!(
-        "{}[release.prod]\napply = \"deploy\"\nbefore = [\"pause\"]\n",
+        "{}[release.prod]\napply = \"deploy\"\nprepare = [\"pause\"]\n",
         discovery::root_file(&["cargo"])
     );
     let text = message(&[(".urepo/urepo.toml", root.as_str())]);
     assert_eq!(
         text,
-        "`cloud` names `pause` in `release.prod.before`, but there is no such task"
+        "`cloud` names `pause` in `release.prod.prepare`, but there is no such task"
     );
 }
 
@@ -124,11 +124,11 @@ fn an_after_entry_that_names_no_task_names_the_task_that_refers_to_it() {
 fn a_release_table_that_names_no_task_names_its_key() {
     let text = message(&[(
         "a/urepo.toml",
-        "[project]\n[release.prod]\napply = \"deploy\"\nbefore = [\"pause\"]\n",
+        "[project]\n[release.prod]\napply = \"deploy\"\nprepare = [\"pause\"]\n",
     )]);
     assert_eq!(
         text,
-        "`a` names `pause` in `release.prod.before`, but there is no such task"
+        "`a` names `pause` in `release.prod.prepare`, but there is no such task"
     );
 }
 

@@ -47,14 +47,6 @@
       "notes": []
     },
     {
-      "name": "agent_identity",
-      "title": "coding agents have their own GitHub identity",
-      "status": "passed",
-      "problems": [],
-      "not_checked": [],
-      "notes": []
-    },
-    {
       "name": "protected_main",
       "title": "the main branch and the configuration are protected",
       "status": "passed",

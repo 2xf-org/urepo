@@ -31,5 +31,5 @@ run   = "cargo fuzz run parse -- -max_total_time=60"
 cache = false
 
 [release.crates]
-apply  = "cargo publish --locked"
-before = ["test"]
+apply   = "cargo publish --locked"
+prepare = ["test"]

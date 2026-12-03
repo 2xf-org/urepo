@@ -4,44 +4,11 @@
   "exchanges": [
     {
       "request": {
-        "method": "GET",
-        "path": "/repos/acme/shop"
-      },
-      "response": {
-        "status": 200,
-        "body": {
-          "id": 1,
-          "name": "shop",
-          "full_name": "acme/shop",
-          "default_branch": "main",
-          "private": true
-        }
-      }
-    },
-    {
-      "request": {
-        "method": "GET",
-        "path": "/repos/acme/shop"
-      },
-      "response": {
-        "status": 200,
-        "body": {
-          "id": 1,
-          "name": "shop",
-          "full_name": "acme/shop",
-          "default_branch": "main",
-          "private": true
-        }
-      }
-    },
-    {
-      "request": {
         "method": "POST",
         "path": "/repos/acme/shop/actions/workflows/release.yml/dispatches",
         "body": {
           "ref": "main",
           "inputs": {
-            "action": "request",
             "project": "hub",
             "environment": "prod",
             "commit": "3333333333333333333333333333333333333333"
@@ -59,11 +26,10 @@
         "body": {
           "ref": "main",
           "inputs": {
-            "action": "request",
             "project": "hub",
             "environment": "prod",
             "commit": "2222222222222222222222222222222222222222",
-            "override": "after,window",
+            "override": "after",
             "reason": "incident 42"
           }
         }

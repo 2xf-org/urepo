@@ -1,25 +1,21 @@
-//! What the records and the main branch say of one release now: steps 1
-//! and 2 of the reconciler, which every release command starts from.
+//! What GitHub and the main branch say of one release now, which every
+//! release command starts from.
 
 use urepo_sys::Sys;
 
-use crate::error::Error;
 use crate::graph::Graph;
 use crate::model::Commit;
 use crate::release::capabilities::capabilities::Reach;
 use crate::release::reconciler::desired::Desired;
-use crate::release::reconciler::live::Live;
-use crate::release::reconciler::rollout::Rollout;
-use crate::release::subject::Subject;
+use crate::release::release_error::ReleaseError;
+use crate::release::subject::{self, Subject};
 
-/// The instances of a release, what is live on each, and what is desired.
+/// The live and the desired commit of a release.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Survey {
-    /// The instances and their waves.
-    pub(crate) rollout: Rollout,
-    /// What is live on each instance, in the order of `rollout.instances`.
-    pub(crate) lives: Vec<Live>,
-    /// What the main branch asks for.
+    /// The commit live, from the deployments.
+    pub(crate) live: Option<Commit>,
+    /// What should be live.
     pub(crate) desired: Desired,
 }
 
@@ -29,30 +25,34 @@ impl Survey {
     pub(crate) async fn take(
         sys: &dyn Sys,
         graph: &Graph,
-        capabilities: Reach<'_>,
+        reach: Reach<'_>,
         subject: &Subject<'_>,
         main: &Commit,
-    ) -> Result<Self, Error> {
-        let rollout = Rollout::of(sys, graph, capabilities.registry, subject).await?;
-        let mut lives = Vec::with_capacity(rollout.instances.len());
-        for instance in &rollout.instances {
-            let name = subject.record_name(instance.as_ref());
-            lives.push(Live::read(sys, capabilities.github, &name).await?);
-        }
-        let desired = Desired::read(sys, graph, capabilities, subject, main, &lives).await?;
-        Ok(Self {
-            rollout,
-            lives,
-            desired,
-        })
+    ) -> Result<Self, ReleaseError> {
+        let live = reach
+            .github
+            .live_commit(sys, &subject.environment.name, &subject.project.name)
+            .await?;
+        let desired = Desired::read(sys, graph, reach, subject, main, live.as_ref()).await?;
+        Ok(Self { live, desired })
     }
 
-    /// Whether some instance is not live on the desired commit.
-    pub(crate) fn pending(&self) -> bool {
-        self.desired.commit().is_some_and(|desired| {
-            self.lives
-                .iter()
-                .any(|live| live.commit.as_ref() != Some(desired))
-        })
+    /// The desired commit, when it is not live.
+    pub(crate) fn pending(&self) -> Option<&Commit> {
+        self.desired
+            .commit()
+            .filter(|desired| self.live.as_ref() != Some(*desired))
     }
+}
+
+/// The head of the main branch.
+pub(crate) async fn main_head(
+    sys: &dyn Sys,
+    graph: &Graph,
+    reach: Reach<'_>,
+) -> Result<Commit, ReleaseError> {
+    reach
+        .github
+        .branch_head(sys, subject::main_branch(graph)?)
+        .await
 }

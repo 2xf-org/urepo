@@ -31,10 +31,10 @@ Notes on specific extensions:
 
 `Github::new(root)` implements two core traits over GitHub's REST API through `Sys::http` (git history lives in `urepo_core::git::Repository`, not here):
 
-- `urepo_core::release::GitHub`: deployments, statuses (`auto_inactive: false`), release records (deployments whose task is `urepo:request` or `urepo:approve`), runs of the release workflow, branch heads, organization team membership, and workflow dispatch.
+- `urepo_core::release::GitHub`: the deployments that record releases (task `urepo:<project>`, status `success` with `auto_inactive: false`), the live commit read newest first, the release workflow's `workflow_dispatch` runs on the main branch read newest first as requests, branch heads, and workflow dispatch.
 - `urepo_core::check::Conditions`: reads repository metadata, accounts/teams, deployment environments, `CODEOWNERS`, branch protection, and rulesets (fetching ruleset details concurrently).
 
-Environment variables: `GITHUB_TOKEN` (else `GH_TOKEN`), `GITHUB_REPOSITORY` (falls back to `git remote get-url origin`, cached via `OnceLock`), `GITHUB_API_URL` (default `https://api.github.com`), and `UREPO_RELEASE_WORKFLOW` (default `release.yml`). Pagination enforces same-origin `Link` boundaries, visited-URL cycle detection, a 100-page cap, and a 60-second request timeout. Internal `ApiError` converts directly to `ReleaseError` and `Unanswered`, preserving 403 rate-limit handling.
+Environment variables: `GITHUB_TOKEN` (else `GH_TOKEN`), `GITHUB_REPOSITORY` (falls back to `git remote get-url origin`, cached via `OnceLock`), and `GITHUB_API_URL` (default `https://api.github.com`). The release workflow is `.github/workflows/release.yml`. Pagination enforces same-origin `Link` boundaries, visited-URL cycle detection, a 100-page cap, and a 60-second request timeout. Internal `ApiError` converts directly to `ReleaseError` and `Unanswered`, preserving 403 rate-limit handling.
 
 ## `Local`
 
