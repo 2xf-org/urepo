@@ -25,9 +25,9 @@ Tag the commit `vYYYYMM.DD.N` and push the tag. `.github/workflows/release.yml` 
 | --- | --- |
 | Check the version | Fails unless the tag, `workspace.package.version`, and the three internal `=YYYYMM.DD.N` dependencies in `Cargo.toml` agree |
 | One per platform | Builds `urepo` with `cargo build --locked --release -p urepo-cli` for `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `aarch64-apple-darwin`, `x86_64-apple-darwin`, and `x86_64-pc-windows-msvc`, packing each as `urepo-vYYYYMM.DD.N-<target>` with `LICENSE` and `README.md` (`.zip` on Windows, `.tar.gz` elsewhere) |
-| Publish | Writes `SHA256SUMS` over the archives, publishes `urepo-sys`, `urepo-core`, `urepo-ext`, and `urepo-cli` to crates.io with `cargo publish --workspace --locked`, and creates the GitHub release named after the tag with the archives, install notes, and GitHub's generated changelog |
+| Publish | Writes `SHA256SUMS` over the archives, publishes `urepo-sys`, `urepo-core`, `urepo-ext`, and `urepo-cli` to crates.io one crate at a time with `cargo publish --locked`, skipping any whose version crates.io already holds, and creates the GitHub release named after the tag with the archives, install notes, and GitHub's generated changelog |
 
-crates.io keeps published versions permanently, so publishing runs only after every target builds. The crates.io token lives in the `CARGO_REGISTRY_TOKEN` secret of the `release` GitHub environment (restricted to `v*` tags), which only the `publish` job names. If the job fails after crates publish, create the GitHub release manually from the run's uploaded artifacts because crates.io will not accept the same version twice.
+crates.io keeps published versions permanently, so publishing runs only after every target builds. The crates.io token lives in the `CARGO_REGISTRY_TOKEN` secret of the `release` GitHub environment (restricted to `v*` tags), which only the `publish` job names. crates.io never accepts the same version twice, so the job skips each crate whose version it already holds: a job that failed partway, such as on a server error of crates.io, publishes the rest and creates the GitHub release when run again.
 
 ## What users install
 

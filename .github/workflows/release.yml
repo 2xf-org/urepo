@@ -121,9 +121,22 @@ jobs:
       - name: Write the checksums
         working-directory: archives
         run: sha256sum urepo-* > SHA256SUMS
-      # Cargo publishes the four crates in the order they depend on each other.
+      # The four crates publish in the order they depend on each other. A crate
+      # whose version crates.io already holds is skipped, so a run that stopped
+      # partway, such as on a server error of crates.io, can be run again.
       - name: Publish the crates to crates.io
-        run: cargo publish --workspace --locked
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for crate in urepo-sys urepo-core urepo-ext urepo-cli; do
+            status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+              --user-agent 'urepo release workflow (https://github.com/2xf-org/urepo)' \
+              "https://crates.io/api/v1/crates/$crate/$version")"
+            if [ "$status" = 200 ]; then
+              echo "$crate $version is already on crates.io"
+            else
+              cargo publish --locked -p "$crate"
+            fi
+          done
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
       # The release is named after its tag. Its notes say how to install it,
