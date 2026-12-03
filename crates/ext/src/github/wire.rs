@@ -65,17 +65,8 @@ pub(crate) struct Membership {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct Content {
-    #[serde(default)]
-    pub(crate) encoding: String,
-    #[serde(default)]
-    pub(crate) content: String,
-}
-
-#[derive(Deserialize)]
 pub(crate) struct Repository {
     pub(crate) default_branch: String,
-    pub(crate) owner: Option<Account>,
 }
 
 #[derive(Deserialize)]

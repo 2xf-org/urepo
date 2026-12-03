@@ -4,12 +4,12 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use clap::{Args, Subcommand};
-use urepo_core::check::{CheckStatus, ConfigCheckRequest, ConfigCheckView, Strictness};
+use urepo_core::check::{CheckStatus, ConfigCheckRequest, ConfigCheckView};
 use urepo_core::graph::ConfigShowView;
 use urepo_core::init::{ConfigInitRequest, ConfigInitView, FileAction, StoreCredentials};
 use urepo_core::model::{DryRun, Instances, Version, relative_path, words};
 use urepo_core::{check, init};
-use urepo_ext::{Docker, Github};
+use urepo_ext::Docker;
 
 use crate::context::Context;
 use crate::exit::Exit;
@@ -39,13 +39,8 @@ enum Action {
         #[arg(long)]
         store_keys: bool,
     },
-    /// Validate every file, the lock, the tools, and GitHub release conditions.
-    Check {
-        /// Count each item that could not be checked, for want of a token or
-        /// a permission, as a problem.
-        #[arg(long)]
-        strict: bool,
-    },
+    /// Validate every file, the graph, the tools, the lock, and Dockerfiles, offline.
+    Check,
 }
 
 /// Runs the action of `arguments` and reports its view.
@@ -71,18 +66,11 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let view = init::workspace(context.session(), &request).await?;
             context.report(&view)
         }
-        Action::Check { strict } => {
+        Action::Check => {
             let running = Version::urepo();
-            let github = Github::new(context.folder());
             let docker = Docker::new(context.folder());
             let request = ConfigCheckRequest {
                 running: &running,
-                strictness: if strict {
-                    Strictness::Strict
-                } else {
-                    Strictness::Lenient
-                },
-                conditions: &github,
                 images: &docker,
             };
             let view = check::workspace(context.session(), &request).await?;
@@ -282,7 +270,6 @@ impl View for ConfigCheckView {
                         Exit::INVALID.word(),
                         words::count(check.problems.len(), "problem", "problems")
                     ),
-                    CheckStatus::NotChecked => "not checked".to_owned(),
                 };
                 checks.push([check.name.as_str().to_owned(), status]);
             }
@@ -307,12 +294,6 @@ impl View for ConfigCheckView {
                     message,
                 })
             })));
-        }
-        if self.strictness == Strictness::Strict {
-            text.push_str(&unchecked_list(self));
-        } else if self.unchecked > 0 {
-            text.push_str(&format!("\n\n{} not checked:", self.unchecked));
-            text.push_str(&unchecked_list(self));
         }
         for check in &self.checks {
             for note in &check.notes {
@@ -342,15 +323,4 @@ fn problem_list<'problem>(problems: impl IntoIterator<Item = Located<'problem>>)
         let _ = write!(list, ": {}", problem.message);
     }
     list
-}
-
-/// The items no check could look at, as a list.
-fn unchecked_list(view: &ConfigCheckView) -> String {
-    problem_list(view.checks.iter().flat_map(|check| {
-        check.not_checked.iter().map(|message| Located {
-            path: Path::new(check.name.as_str()),
-            line: None,
-            message,
-        })
-    }))
 }

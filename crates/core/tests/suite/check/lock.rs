@@ -1,32 +1,20 @@
 //! The tools against the catalog, and the lock against both: one test per
 //! problem.
 
-use urepo_core::check::{CheckName, CheckStatus, Strictness};
+use urepo_core::check::{CheckName, CheckStatus};
 
-use crate::support::check::{
-    FakeConditions, ROOT_FILE, VERSION, check, find, lock_file, status, world,
-};
+use crate::support::check::{ROOT_FILE, VERSION, check, find, lock_file, status, world};
 use crate::support::world;
 
 fn lock_problems(world: &mut urepo_sys::sim::World, running: &str) -> Vec<String> {
-    let view = check(
-        world,
-        &FakeConditions::compliant(),
-        running,
-        Strictness::Lenient,
-    );
+    let view = check(world, running);
     find(&view, CheckName::Lock).problems.clone()
 }
 
 #[test]
 fn a_matching_lock_passes_the_tools_and_the_lock() {
     let mut world = world();
-    let view = check(
-        &mut world,
-        &FakeConditions::compliant(),
-        VERSION,
-        Strictness::Lenient,
-    );
+    let view = check(&mut world, VERSION);
     assert_eq!(status(&view, CheckName::Tools), CheckStatus::Passed);
     assert_eq!(status(&view, CheckName::Lock), CheckStatus::Passed);
 }
@@ -41,12 +29,7 @@ fn a_tool_the_catalog_does_not_have_is_a_problem_of_the_tools() {
             &ROOT_FILE.replace("uv = \"0.6.0\"", "uv = \"0.6.0\"\nruby = \"3.4.0\""),
         )],
     );
-    let view = check(
-        &mut world,
-        &FakeConditions::compliant(),
-        VERSION,
-        Strictness::Lenient,
-    );
+    let view = check(&mut world, VERSION);
     let tools = find(&view, CheckName::Tools);
     assert_eq!(tools.status, CheckStatus::Failed);
     assert!(
@@ -65,12 +48,7 @@ fn a_tool_a_project_overrides_is_checked_too() {
             "[project]\nname = \"hub\"\n\n[tools]\npython = \"3.99.0\"\n",
         )],
     );
-    let view = check(
-        &mut world,
-        &FakeConditions::compliant(),
-        VERSION,
-        Strictness::Lenient,
-    );
+    let view = check(&mut world, VERSION);
     assert!(find(&view, CheckName::Tools).problems[0].starts_with("python 3.99.0"));
 }
 
@@ -141,12 +119,7 @@ fn a_lock_without_the_urepo_pin_is_a_note_without_the_script() {
     let mut lock = lock_file();
     lock.urepo = None;
     world::write(&mut world, &[(".urepo/urepo.lock", &lock.to_toml())]);
-    let view = check(
-        &mut world,
-        &FakeConditions::compliant(),
-        VERSION,
-        Strictness::Lenient,
-    );
+    let view = check(&mut world, VERSION);
     let check = find(&view, CheckName::Lock);
     assert_eq!(check.status, CheckStatus::Passed);
     assert_eq!(

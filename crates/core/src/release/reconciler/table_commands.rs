@@ -472,7 +472,6 @@ mod tests {
             name: "prod".parse().unwrap(),
             source: None,
             auto: false,
-            pushes: false,
             gates: Gates::default(),
         };
         let table = ReleaseTable {

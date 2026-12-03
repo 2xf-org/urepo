@@ -1,8 +1,6 @@
 {
   "v": 1,
-  "problems": 8,
-  "unchecked": 5,
-  "strictness": "strict",
+  "problems": 3,
   "files": [
     {
       "path": ".urepo/urepo.lock",
@@ -33,7 +31,6 @@
       "problems": [
         "the graph cannot be resolved while project files have problems, listed under the files"
       ],
-      "not_checked": [],
       "notes": []
     },
     {
@@ -41,7 +38,6 @@
       "title": "every tool is in the catalog for this platform",
       "status": "passed",
       "problems": [],
-      "not_checked": [],
       "notes": []
     },
     {
@@ -50,39 +46,6 @@
       "status": "failed",
       "problems": [
         "this urepo is 0.2.0 and .urepo/urepo.toml pins 0.1.0; run urepo through the `urepo` script at the root of the workspace, which downloads the pinned version"
-      ],
-      "not_checked": [],
-      "notes": []
-    },
-    {
-      "name": "deployment_credentials",
-      "title": "deployment credentials exist only in continuous integration",
-      "status": "not_checked",
-      "problems": [],
-      "not_checked": [
-        "which variables the tasks of releases name in `pass` and `secrets`: needs the graph to resolve",
-        "that the deployment environments of releases limit who may deploy: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN"
-      ],
-      "notes": []
-    },
-    {
-      "name": "agent_identity",
-      "title": "coding agents have their own GitHub identity",
-      "status": "not_checked",
-      "problems": [],
-      "not_checked": [
-        "the approvers of release tables in project files: needs the graph to resolve",
-        "that every approver is an account or a team of the organization, and none is a bot: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN"
-      ],
-      "notes": []
-    },
-    {
-      "name": "protected_main",
-      "title": "the main branch and the configuration are protected",
-      "status": "not_checked",
-      "problems": [],
-      "not_checked": [
-        "that a ruleset requires a pull request and review by the owners of the configuration, with no account exempt: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN"
       ],
       "notes": []
     }

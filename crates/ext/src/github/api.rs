@@ -9,7 +9,6 @@ use futures::future::{self, Either};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use urepo_core::check::Unanswered;
 use urepo_core::release::ReleaseError;
 use urepo_sys::{Method, Request, Response, Sys};
 
@@ -68,8 +67,7 @@ impl Call {
     }
 }
 
-/// Internal GitHub API failure before translation into either [`ReleaseError`]
-/// (for release and CI operations) or [`Unanswered`] (for read-only condition checks).
+/// Internal GitHub API failure before translation into a [`ReleaseError`].
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ApiError {
     /// 401 unauthorized.
@@ -154,22 +152,6 @@ impl From<ApiError> for ReleaseError {
     }
 }
 
-impl From<ApiError> for Unanswered {
-    fn from(error: ApiError) -> Self {
-        match error {
-            ApiError::Forbidden { permission, .. } => Self::Denied {
-                needs: permission.to_owned(),
-            },
-            ApiError::Unauthorized { .. } => Self::Failed {
-                reason: "GitHub rejected the token; check GITHUB_TOKEN or GH_TOKEN".to_owned(),
-            },
-            other => Self::Failed {
-                reason: other.reason(),
-            },
-        }
-    }
-}
-
 /// GitHub's API as one repository's token sees it.
 pub(crate) struct Api<'call> {
     sys: &'call dyn Sys,
@@ -197,14 +179,6 @@ impl<'call> Api<'call> {
         &self.settings.release_workflow
     }
 
-    /// The login of the account or organization that owns the repository.
-    pub(crate) fn owner(&self) -> &str {
-        self.settings
-            .repository
-            .split_once('/')
-            .map_or(&self.settings.repository, |(owner, _)| owner)
-    }
-
     /// Sends the call and returns its response, which is a success or the
     /// status the call tolerates.
     pub(crate) async fn send(&self, call: &Call) -> Result<Response, ApiError> {
@@ -220,48 +194,12 @@ impl<'call> Api<'call> {
     /// Sends a request for a list and every request for the next page, and
     /// returns all the items in the order GitHub gave them.
     pub(crate) async fn pages<T: DeserializeOwned>(&self, call: &Call) -> Result<Vec<T>, ApiError> {
-        self.collect(call, None).await
-    }
-
-    /// [`Api::pages`] for an endpoint that wraps each page's list in an
-    /// object, as `{"total_count": 2, "environments": [...]}` does, with the
-    /// list under `field`.
-    pub(crate) async fn pages_under<T: DeserializeOwned>(
-        &self,
-        call: &Call,
-        field: &str,
-    ) -> Result<Vec<T>, ApiError> {
-        self.collect(call, Some(field)).await
-    }
-
-    async fn collect<T: DeserializeOwned>(
-        &self,
-        call: &Call,
-        field: Option<&str>,
-    ) -> Result<Vec<T>, ApiError> {
         let mut address = self.address(call);
         let mut visited = BTreeSet::from([address.clone()]);
         let mut items = Vec::new();
         loop {
             let response = self.exchange(call, &address).await?;
-            match field {
-                None => items.extend(self.decode::<Vec<T>>(call, &response)?),
-                Some(field) => {
-                    let mut page: Value = self.decode(call, &response)?;
-                    let list = page.get_mut(field).map(Value::take).ok_or_else(|| {
-                        self.refusal(call, &format!("answered without the list `{field}`"))
-                    })?;
-                    let list: Vec<T> = serde_json::from_value(list).map_err(|error| {
-                        self.refusal(
-                            call,
-                            &format!(
-                                "answered with `{field}` that is not the documented JSON ({error})"
-                            ),
-                        )
-                    })?;
-                    items.extend(list);
-                }
-            }
+            items.extend(self.decode::<Vec<T>>(call, &response)?);
             let Some(next) = response.header("link").and_then(next_page) else {
                 return Ok(items);
             };
@@ -431,36 +369,5 @@ mod tests {
         ));
         assert!(!within_api(api, "https://api.github.com:8443/repos/a/b"));
         assert!(!within_api(api, "https://elsewhere.test/steal"));
-    }
-
-    #[test]
-    fn rate_limit_403_is_a_failure_and_permission_403_is_a_denial() {
-        let denied = Unanswered::from(ApiError::Forbidden {
-            endpoint: "GET /x".to_owned(),
-            permission: "contents: read",
-            message: "forbidden".to_owned(),
-        });
-        assert_eq!(
-            denied,
-            Unanswered::Denied {
-                needs: "contents: read".to_owned()
-            }
-        );
-
-        let limited = Unanswered::from(ApiError::RateLimited {
-            endpoint: "GET /x".to_owned(),
-        });
-        assert!(
-            matches!(&limited, Unanswered::Failed { reason } if reason.contains("rate limit")),
-            "{limited:?}"
-        );
-
-        let unauth = Unanswered::from(ApiError::Unauthorized {
-            endpoint: "GET /x".to_owned(),
-        });
-        assert!(
-            matches!(&unauth, Unanswered::Failed { reason } if reason.contains("GITHUB_TOKEN")),
-            "{unauth:?}"
-        );
     }
 }

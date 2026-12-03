@@ -99,8 +99,6 @@ pub struct EnvironmentTable {
     pub source: Option<String>,
     /// `auto`: release every passing commit without a file.
     pub auto: Option<bool>,
-    /// `pushes`: people push to the source branch without a pull request.
-    pub pushes: Option<bool>,
     /// `after`, `soak`, `window`, `approvals` and `approvers`.
     #[serde(flatten)]
     pub gates: GateTable,
@@ -117,7 +115,6 @@ impl EnvironmentTable {
             name: self.name.clone(),
             source: self.source.clone(),
             auto: self.auto.unwrap_or(false),
-            pushes: self.pushes.unwrap_or(false),
             gates: self.gates.over(&Gates::default()),
         }
     }
@@ -268,7 +265,7 @@ fn read_store(reader: &mut Reader<'_>, top: &Section<'_>) -> StoreTable {
 
 /// Reads each `[environment.N]`.
 fn read_environments(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<EnvironmentTable> {
-    let mut known: Vec<&str> = vec!["source", "auto", "pushes"];
+    let mut known: Vec<&str> = vec!["source", "auto"];
     known.extend(GateTable::KEYS);
     let mut environments = Vec::new();
     for (key, section) in reader.sections(top, "environment") {
@@ -276,14 +273,6 @@ fn read_environments(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<Environm
         let name: Option<EnvironmentName> = reader.parse_text(&section, key, key);
         let source = reader.string(&section, "source");
         let auto = reader.boolean(&section, "auto");
-        let pushes = reader.boolean(&section, "pushes");
-        if pushes.is_some() && source.is_none() {
-            reader.invalid(
-                &section,
-                "pushes",
-                "only the environment with `source` says how its branch takes changes",
-            );
-        }
         let gates = GateTable::read(reader, &section);
         if gates.after == Some(After::Nothing) {
             reader.invalid(
@@ -304,7 +293,6 @@ fn read_environments(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<Environm
                 name,
                 source,
                 auto,
-                pushes,
                 gates,
                 line: section.line,
             });

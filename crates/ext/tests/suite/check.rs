@@ -1,22 +1,14 @@
-//! `urepo config check` (W16, §9) with the real `github` and `docker`
-//! extensions. The core's `check` tests own the rules, on a fake of GitHub's
-//! answers, and the `github` tests own how the client reads those answers;
-//! here the real client answers the core's questions against the simulated
-//! GitHub, and the docker extension checks a project's images.
+//! `urepo config check` with the real `docker` extension, which checks a
+//! project's images. The core's `check` tests own the other rules.
 
-use urepo_core::check::{CheckName, CheckStatus, Strictness};
+use urepo_core::check::{CheckName, CheckStatus};
 
-use crate::support::check::{CONDITIONS, check, compliant_repository, find, status, world};
-use crate::support::github::serve;
+use crate::support::check::{check, find, world};
 
 #[test]
-fn when_every_condition_holds_each_is_passed_and_the_status_is_zero() {
+fn a_workspace_whose_files_hold_has_no_problems() {
     let mut world = world();
-    serve(&mut world, compliant_repository());
-    let view = check(&mut world, Strictness::Strict);
-    for name in CONDITIONS {
-        assert_eq!(status(&view, name), CheckStatus::Passed, "{name:?}");
-    }
+    let view = check(&mut world);
     assert_eq!(view.problems, 0, "{:#?}", view.checks);
 }
 
@@ -30,8 +22,7 @@ fn a_floating_base_image_is_a_problem_of_the_images_check_with_its_file_and_line
     world
         .files_mut()
         .write("/work/web/Dockerfile", "FROM node:latest\n");
-    serve(&mut world, compliant_repository());
-    let view = check(&mut world, Strictness::Lenient);
+    let view = check(&mut world);
     let images = find(&view, CheckName::Images);
     assert_eq!(images.status, CheckStatus::Failed);
     assert!(

@@ -7,7 +7,7 @@
 | Building `urepo` | Rust 1.94 or newer (pinned in `rust-toolchain.toml`) |
 | Running tasks | `sh`, plus `git` on `PATH` for tracked and ignored files |
 | Stacks | Docker with Compose (`docker compose up --wait`) |
-| Releases and `urepo config check` | A GitHub repository and token (`GITHUB_TOKEN` or `GH_TOKEN`) |
+| Releases | A GitHub repository and token (`GITHUB_TOKEN` or `GH_TOKEN`) |
 | Remote store | An S3-compatible bucket |
 
 ## Platforms

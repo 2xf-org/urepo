@@ -23,18 +23,6 @@ Requests match on method, path, exact query string, and parsed JSON body. `Autho
 | `release_run.json` | `GitHub::release_run` for the release workflow, another workflow, and no run |
 | `team_member.json` | `GitHub::team_member` |
 
-## Condition check exchanges (`tests/suite/github/conditions_recorded.rs`)
-
-| File | Operation |
-| --- | --- |
-| `conditions_accounts.json` | `Conditions::account` and `Conditions::team_exists` |
-| `conditions_denied.json` | `Conditions::rulesets` refused with 403 and `Conditions::environments` with 401 |
-| `conditions_environments.json` | `Conditions::environments` |
-| `conditions_file.json` | `Conditions::file` (`CODEOWNERS`) |
-| `conditions_no_rules.json` | `Conditions::rulesets` with neither ruleset nor branch protection |
-| `conditions_repository.json` | `Conditions::repository` |
-| `conditions_rulesets.json` | `Conditions::rulesets` with rulesets and branch protection |
-
 ## Refreshing from live GitHub
 
-Replacing these files with live recordings requires a test repository with a token holding deployments, contents, pull requests (for comments), and actions write plus organization members read (and repository administration read for conditions), a team and two accounts, and the generated `release.yml` workflow and a run of it. Strip authorization tokens and record the date and API version in `provenance`.
+Replacing these files with live recordings requires a test repository with a token holding deployments, contents, pull requests (for comments), and actions write plus organization members read, a team and two accounts, and the generated `release.yml` workflow and a run of it. Strip authorization tokens and record the date and API version in `provenance`.

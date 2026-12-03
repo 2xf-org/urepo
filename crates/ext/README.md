@@ -7,7 +7,7 @@
 `urepo-ext` exports 10 names (guarded by `crates/policies/api/urepo-ext.txt` and `urepo-ext-usage.txt`):
 
 - `built_in_names()` and `available(&Configuration)`: wire built-in and local extensions into `Configuration::load` and `Registry::new`. Adding a built-in extension is one entry in `BUILT_IN` (`src/catalog.rs`).
-- `Cargo`, `Uv`, `Js`, `Docker`, `Compose`, `Github`, `Local`: each exposes `::new(...)` and implements its core traits (`Extension`, `StackDriver`, `GitHub`, `PullRequestComment`, `Conditions`, `ProjectChecks`).
+- `Cargo`, `Uv`, `Js`, `Docker`, `Compose`, `Github`, `Local`: each exposes `::new(...)` and implements its core traits (`Extension`, `StackDriver`, `GitHub`, `PullRequestComment`, `ProjectChecks`).
 
 ## Built-in extensions
 
@@ -29,13 +29,12 @@ Notes on specific extensions:
 
 ## `github`
 
-`Github::new(root)` implements three core traits over GitHub's REST API through `Sys::http` (git history lives in `urepo_core::git::Repository`, not here):
+`Github::new(root)` implements two core traits over GitHub's REST API through `Sys::http` (git history lives in `urepo_core::git::Repository`, not here):
 
 - `urepo_core::release::GitHub`: deployments, statuses (`auto_inactive: false`), release records (deployments whose task is `urepo:request` or `urepo:approve`), runs of the release workflow, branch heads, organization team membership, and workflow dispatch.
 - `urepo_core::ci::PullRequestComment`: creates or updates one marker-tagged comment (`<!-- urepo:<marker> -->`) per pull request.
-- `urepo_core::check::Conditions`: reads repository metadata, accounts/teams, deployment environments, `CODEOWNERS`, branch protection, and rulesets (fetching ruleset details concurrently).
 
-Environment variables: `GITHUB_TOKEN` (else `GH_TOKEN`), `GITHUB_REPOSITORY` (falls back to `git remote get-url origin`, cached via `OnceLock`), `GITHUB_API_URL` (default `https://api.github.com`), and `UREPO_RELEASE_WORKFLOW` (default `release.yml`). Pagination enforces same-origin `Link` boundaries, visited-URL cycle detection, a 100-page cap, and a 60-second request timeout. Internal `ApiError` converts directly to `ReleaseError` and `Unanswered`, preserving 403 rate-limit handling.
+Environment variables: `GITHUB_TOKEN` (else `GH_TOKEN`), `GITHUB_REPOSITORY` (falls back to `git remote get-url origin`, cached via `OnceLock`), `GITHUB_API_URL` (default `https://api.github.com`), and `UREPO_RELEASE_WORKFLOW` (default `release.yml`). Pagination enforces same-origin `Link` boundaries, visited-URL cycle detection, a 100-page cap, and a 60-second request timeout. Internal `ApiError` converts directly to `ReleaseError`, preserving 403 rate-limit handling.
 
 ## `Local`
 
@@ -48,5 +47,5 @@ cargo test -p urepo-ext
 ```
 
 - `tests/fixtures/cargo-metadata.json`: recorded Cargo metadata fixture.
-- `tests/fixtures/github/`: hand-written REST API replay fixtures tested by `tests/suite/github/replay.rs` and `conditions_recorded.rs`.
+- `tests/fixtures/github/`: hand-written REST API replay fixtures tested by `tests/suite/github/replay.rs`.
 - `tests/suite/support/github_sim/`: simulated GitHub HTTP service implementing `urepo_sys::sim::Service` for end-to-end release, CI, and permission tests.

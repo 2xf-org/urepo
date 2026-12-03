@@ -7,7 +7,4 @@ pub(crate) use environment::{
     RUN_ID, RunIdentity, StoreRole, append_output, event_bytes, run_identity, running, store_role,
 };
 pub use workflows::StoreCredentials;
-pub(crate) use workflows::{
-    CHECK_WORKFLOW_PATH, PULL_REQUEST_ENVIRONMENT, TRUSTED_ENVIRONMENT, github_setup,
-    workflow_files,
-};
+pub(crate) use workflows::{CHECK_WORKFLOW_PATH, github_setup, workflow_files};

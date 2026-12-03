@@ -146,13 +146,3 @@ A `[contract.<name>]` binds two or more projects on a set of workspace-root file
 If a release does not change contract files, the contract gate passes immediately. If it does change them, the release proceeds alone only when the contract names a `check` task (which must declare `UREPO_PEER_COMMIT` in `pass`) with a `trusted` record matching each live peer commit. Otherwise the release becomes joint: request the partners with it, `urepo release request ledger@prod --with gateway`, and one dispatch records a request for each at the same commit. `urepo ci request` refuses a request that changes a contract and leaves out a partner whose newest request does not match. The reconciler applies the partners together, under the gates of all of them, in one shared concurrency group (`urepo-<environment>-<a>+<b>`).
 
 If a joint release succeeds on one partner and fails on another, `urepo release status` reports the contract disagreement and holds further releases until the failed partner catches up or the succeeded partner rolls back.
-
-## Repository conditions and `urepo config check`
-
-The release protocol relies on three external repository conditions checked by `urepo config check` (add `--strict` to treat unchecked items as failures):
-
-1. Deployment credentials exist only in continuous integration, never on developer laptops. With store keys, the GitHub environments `urepo-trusted`, limited to the main branch, and `urepo-pr` exist.
-2. Coding agents use their own GitHub identities and do not appear as human `approvers`.
-3. The main branch and `.urepo/` configuration files are protected by rulesets (or branch protection) and `CODEOWNERS`, so no one changes `approvals`, `approvers` or `release.yml` without review.
-
-A team that pushes straight to the main branch sets `pushes = true` on the environment with `source`. `urepo config check` then asks for no rule on the branch and notes the cost: whoever can push to it can change the settings of the gates, `approvals` and `approvers` included, without review.

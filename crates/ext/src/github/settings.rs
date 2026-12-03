@@ -47,14 +47,6 @@ pub(crate) struct Settings {
 const TOKEN_VARIABLES: [&str; 2] = ["GITHUB_TOKEN", "GH_TOKEN"];
 
 impl Settings {
-    /// Whether the caller has a token, in `GITHUB_TOKEN` or `GH_TOKEN`.
-    pub(crate) fn has_token(sys: &dyn Sys) -> bool {
-        TOKEN_VARIABLES.iter().any(|name| {
-            sys.variable(name)
-                .is_some_and(|value| !value.trim().is_empty())
-        })
-    }
-
     /// Reads `GITHUB_TOKEN` or `GH_TOKEN`, `GITHUB_REPOSITORY` or else the
     /// remote `origin` that `git` reports (cached in `origin`), and
     /// `GITHUB_API_URL`.

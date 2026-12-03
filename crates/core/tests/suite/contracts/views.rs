@@ -10,7 +10,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde::Serialize;
-use urepo_core::check::Strictness;
 use urepo_core::init::{ConfigInitRequest, FileToWrite};
 use urepo_core::model::{DryRun, Project, Version};
 use urepo_core::run::{Confirmation, TaskRunRequest, Unobserved};
@@ -251,21 +250,11 @@ fn the_views_of_stacks() {
 #[test]
 fn the_views_of_config_check() {
     let mut world = check::world();
-    let lenient = check::check(
-        &mut world,
-        &check::FakeConditions::compliant(),
-        check::VERSION,
-        Strictness::Lenient,
-    );
+    let lenient = check::check(&mut world, check::VERSION);
     golden("config-check", &lenient);
     let mut world = check::world();
     world::write(&mut world, &[("hub/urepo.toml", "[project]\nname = 7\n")]);
-    let broken = check::check(
-        &mut world,
-        &check::FakeConditions::without_token(),
-        "0.2.0",
-        Strictness::Strict,
-    );
+    let broken = check::check(&mut world, "0.2.0");
     golden("config-check-problems", &broken);
 }
 

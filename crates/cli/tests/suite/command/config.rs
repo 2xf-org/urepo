@@ -224,18 +224,6 @@ fn config_show_writes_the_folder_of_the_root_project_as_a_dot() {
 }
 
 #[test]
-fn without_a_token_config_check_prints_what_it_could_not_check_and_strict_fails_on_it() {
-    let workspace = Workspace::listing_2();
-    workspace.pin(LISTING_2_TOOLS);
-    let run = workspace.urepo(&["config", "check"]);
-    assert_eq!(run.status, 0, "{}{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains("protected-main"), "{}", run.stdout);
-    assert!(run.stdout.contains("not checked"), "{}", run.stdout);
-    let strict = workspace.urepo(&["config", "check", "--strict"]);
-    assert_eq!(strict.status, 2, "{}{}", strict.stdout, strict.stderr);
-}
-
-#[test]
 fn config_check_json_carries_the_checks_by_name_with_their_status() {
     let workspace = Workspace::listing_2();
     workspace.pin(LISTING_2_TOOLS);
@@ -254,7 +242,6 @@ fn config_check_json_carries_the_checks_by_name_with_their_status() {
             )
         })
         .collect();
-    assert!(statuses.contains(&("protected_main".to_owned(), "not_checked".to_owned())));
     assert!(statuses.contains(&("lock".to_owned(), "passed".to_owned())));
 }
 
