@@ -12,11 +12,19 @@ Around that, urepo pins Python, Node, uv, pnpm and bun so everyone runs the same
 
 ## Getting started
 
-Installing:
+Installing, on Linux and macOS:
 
 ```bash
-cargo install --locked urepo-cli
+curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
 ```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex
+```
+
+You install urepo once. In a repository whose `.urepo/urepo.toml` pins another version, `urepo` downloads that version, checks it, and runs it in its own place.
 
 Using:
 
@@ -151,7 +159,7 @@ ubuntu-latest  ui:build, web:build
 
 ### Tools
 
-`[tools]` pins exact versions of Python, Node, uv, pnpm and bun. `urepo tool lock` records every platform's archive hash in `.urepo/urepo.lock`, `urepo tool install` checks downloads against it, and tasks run with those versions first on `PATH`. Rust stays with rustup and `rust-toolchain.toml`. [Tools](docs/concepts/tools-and-stacks.md#tools)
+`[tools]` pins exact versions of Python, Node, uv, pnpm and bun. `urepo tool lock` records every platform's archive checksum from the vendor's published checksums in `.urepo/urepo.lock`, every download is checked against it, and tasks install the tools they need and run with them first on `PATH`. Rust stays with rustup and `rust-toolchain.toml`. [Tools](docs/concepts/tools-and-stacks.md#tools)
 
 ### Stacks
 

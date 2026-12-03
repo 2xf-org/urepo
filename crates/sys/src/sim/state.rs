@@ -1,6 +1,6 @@
 //! Everything a simulated world holds, and how its waits complete.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Poll, Waker};
@@ -38,6 +38,8 @@ impl Shared {
 
 /// The machine's answers about itself.
 pub(crate) struct Host {
+    pub(crate) arguments: Vec<String>,
+    pub(crate) ports_in_use: BTreeSet<u16>,
     pub(crate) variables: BTreeMap<String, String>,
     pub(crate) platform: Platform,
     pub(crate) processors: usize,
@@ -109,6 +111,8 @@ impl State {
             faults: Faults::NONE,
             files,
             host: Host {
+                arguments: Vec::new(),
+                ports_in_use: BTreeSet::new(),
                 variables: BTreeMap::new(),
                 platform: Platform {
                     operating_system: OperatingSystem::Linux,

@@ -1,6 +1,7 @@
-//! Tools in the simulated world: resolution, the lock, installation,
-//! locking every platform, and what a task is given. A service serves small archives built here, and no
-//! test reaches the network.
+//! Tools in the simulated world: resolution, locking every platform from
+//! the vendors' checksum files, installation from the lock, and what a task
+//! is given. A service serves small archives built here, the checksum files
+//! that list them and Python's release tags, and no test reaches the network.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
@@ -9,14 +10,13 @@ use std::sync::{Arc, Mutex};
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
-use urepo_core::config::{Checksum, LockFile, ToolFile};
+use urepo_core::config::{LockFile, ToolFile};
 use urepo_core::model::{
-    DryRun, Origin, PlatformScope, Project, StoreSettings, ToolName, Workspace,
+    Checksum, DryRun, Origin, PlatformScope, Project, StoreSettings, ToolName, Workspace,
 };
 use urepo_core::tool;
 use urepo_core::tool::{
     Catalog, InstallOutcome, LockOutcome, Shell, ToolError, ToolInstallView, ToolLockView, Toolbox,
-    UrepoPinOutcome,
 };
 use urepo_core::{Error, Fault};
 use urepo_sys::sim::{Faults, Kill, Outcome, World};
@@ -24,12 +24,13 @@ use urepo_sys::{Command, Platform, Response, Sys};
 
 const HOME_TOOLS: &str = "/home/user/.urepo/tools";
 
-/// The hexadecimal digits of a checksum, which name a tool's folder.
-fn digits(checksum: &Checksum) -> String {
-    let text = checksum.to_string();
-    let (_, digits) = text.split_once(':').expect("a checksum has an algorithm");
-    digits.to_owned()
-}
+/// The release of python-build-standalone the tests' Python versions are in.
+const TAG: &str = "20250212";
+/// A newer release, which holds none of them.
+const NEWER: &str = "20261201";
+/// Where the tags of python-build-standalone are listed.
+const TAGS: &str =
+    "https://api.github.com/repos/astral-sh/python-build-standalone/tags?per_page=100";
 
 fn name(text: &str) -> ToolName {
     text.parse().expect("a valid tool")
@@ -131,35 +132,117 @@ fn uv_archive() -> Vec<u8> {
         .expect("a finished stream")
 }
 
-fn address(tool: &str, version: &str) -> String {
-    Catalog::bundled()
+/// The release tag a tool's addresses name in these tests.
+fn tag_of(tool: &str) -> Option<&'static str> {
+    (tool == "python").then_some(TAG)
+}
+
+/// The archive of `version` of `tool` for `platform` in `catalog`.
+fn address_for(catalog: &Catalog, tool: &str, version: &str, platform: &str) -> String {
+    catalog
         .source(
-            &tool.parse().expect("a valid tool"),
+            &name(tool),
             &version.parse().expect("a valid version"),
-            platform(),
+            tag_of(tool),
+            platform.parse().expect("a valid platform"),
         )
         .expect("the catalog has it")
         .url
 }
 
+/// The bundled catalog's archive of `version` of `tool` on Linux on x86-64.
+fn address(tool: &str, version: &str) -> String {
+    address_for(Catalog::bundled(), tool, version, "linux-x86_64")
+}
+
+/// The name a checksum file lists an archive by.
+fn file_of(url: &str) -> &str {
+    url.rsplit('/')
+        .next()
+        .expect("an address has a last segment")
+}
+
+/// A body that is no archive, one for each address, so that each has its
+/// own checksum.
+fn archive_at(url: &str) -> Vec<u8> {
+    format!("archive at {url}").into_bytes()
+}
+
+/// What the service serves at the address of an archive: a small Python or
+/// uv for Linux on x86-64, and for every other address a body of its own.
+fn body(url: &str) -> Vec<u8> {
+    let file = file_of(url);
+    if file.starts_with("cpython-") && file.contains("x86_64-unknown-linux-gnu") {
+        python_archive(file)
+    } else if file == "uv-x86_64-unknown-linux-gnu.tar.gz" {
+        uv_archive()
+    } else {
+        archive_at(url)
+    }
+}
+
+/// What the vendors publish for `tools` in `catalog`: every platform's
+/// archive, every checksum file that lists them, and for Python the tags of
+/// its repository, the newest of which holds none of the versions.
+fn published(catalog: &Catalog, tools: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut sums: BTreeMap<String, String> = BTreeMap::new();
+    for (tool, version) in tools {
+        for platform in Platform::ALL {
+            let Ok(source) = catalog.source(
+                &name(tool),
+                &version.parse().expect("a valid version"),
+                tag_of(tool),
+                platform,
+            ) else {
+                continue;
+            };
+            let bytes = body(&source.url);
+            if let Some(url) = source.checksums {
+                let line = format!("{}  {}\n", Checksum::of(&bytes).hex(), file_of(&source.url));
+                sums.entry(url).or_default().push_str(&line);
+            }
+            files.push((source.url, bytes));
+        }
+    }
+    if tools.iter().any(|(tool, _)| *tool == "python") {
+        files.push((
+            TAGS.to_owned(),
+            format!(r#"[{{"name":"{NEWER}"}},{{"name":"{TAG}"}}]"#).into_bytes(),
+        ));
+        files.push((
+            format!(
+                "https://github.com/astral-sh/python-build-standalone/releases/download/{NEWER}/SHA256SUMS"
+            ),
+            format!(
+                "{}  cpython-3.15.0+{NEWER}-x86_64-unknown-linux-gnu-install_only.tar.gz\n",
+                "0".repeat(64)
+            )
+            .into_bytes(),
+        ));
+    }
+    files.extend(sums.into_iter().map(|(url, text)| (url, text.into_bytes())));
+    files
+}
+
 type Requests = Arc<Mutex<Vec<String>>>;
 
-/// A world whose network serves `archives` by address, and the addresses it
+/// A world whose network serves `files` by address, and the addresses it
 /// was asked for.
-fn world(seed: u64, archives: Vec<(String, Vec<u8>)>) -> (World, Requests) {
+fn world(seed: u64, files: Vec<(String, Vec<u8>)>) -> (World, Requests) {
     let mut world = World::new(seed);
-    let requests = serve(&mut world, archives);
+    let requests = serve(&mut world, files);
     (world, requests)
 }
 
-/// Serves `archives` by address in `world`, and returns the addresses it is
+/// Serves `files` by address in `world`, and returns the addresses it is
 /// asked for.
-fn serve(world: &mut World, archives: Vec<(String, Vec<u8>)>) -> Requests {
+fn serve(world: &mut World, files: Vec<(String, Vec<u8>)>) -> Requests {
     let requests = Requests::default();
     let log = Arc::clone(&requests);
     world.serve("https://", move |request: &urepo_sys::Request, _| {
         log.lock().expect("a test's lock").push(request.url.clone());
-        match archives.iter().find(|(url, _)| *url == request.url) {
+        match files.iter().find(|(url, _)| *url == request.url) {
             Some((_, body)) => Response {
                 status: 200,
                 headers: Vec::new(),
@@ -175,15 +258,33 @@ fn serve(world: &mut World, archives: Vec<(String, Vec<u8>)>) -> Requests {
     requests
 }
 
-fn python_world(seed: u64) -> (World, Requests) {
-    world(
-        seed,
-        vec![(address("python", "3.13.2"), python_archive("python"))],
+/// A world that publishes `tools` in the bundled catalog.
+fn published_world(seed: u64, tools: &[(&str, &str)]) -> (World, Requests) {
+    world(seed, published(Catalog::bundled(), tools))
+}
+
+/// A world that publishes `tools` and whose lock file holds them, as
+/// `urepo tool lock` wrote it, with the requests of the lock forgotten.
+fn locked_world(seed: u64, tools: &[(&str, &str)]) -> (World, Requests) {
+    let (mut world, requests) = published_world(seed, tools);
+    lock_tools(
+        &mut world,
+        &workspace(tools),
+        &[],
+        Catalog::bundled(),
+        DryRun::Off,
     )
+    .expect("locks");
+    requests.lock().expect("a test's lock").clear();
+    (world, requests)
 }
 
 fn count(requests: &Requests) -> usize {
     requests.lock().expect("a test's lock").len()
+}
+
+fn requested(requests: &Requests) -> Vec<String> {
+    requests.lock().expect("a test's lock").clone()
 }
 
 /// Installs `projects` and returns how it ended.
@@ -193,25 +294,50 @@ fn install(
     projects: &[&Project],
     dry_run: DryRun,
 ) -> Result<ToolInstallView, Error> {
-    match world
-        .run(async |sys| tool::install(sys, workspace, projects, Catalog::bundled(), dry_run).await)
-    {
+    match world.run(async |sys| tool::install(sys, workspace, projects, dry_run).await) {
         Outcome::Finished(result) => result,
         Outcome::Killed => panic!("the run was killed"),
     }
 }
 
-fn lock(world: &mut World) -> LockFile {
-    let text = world
+/// Locks `projects` with `catalog` and returns how it ended.
+fn lock_tools(
+    world: &mut World,
+    workspace: &Workspace,
+    projects: &[&Project],
+    catalog: &Catalog,
+    dry_run: DryRun,
+) -> Result<ToolLockView, Error> {
+    world
+        .run(async |sys| tool::lock(sys, workspace, projects, catalog, dry_run).await)
+        .finished()
+        .expect("not killed")
+}
+
+fn lock_text(world: &mut World) -> Option<Vec<u8>> {
+    world
         .files()
         .read("/work/.urepo/urepo.lock")
-        .map(|bytes| String::from_utf8(bytes.to_vec()).expect("a text file"))
-        .expect("the lock file exists");
+        .map(<[u8]>::to_vec)
+}
+
+fn lock(world: &mut World) -> LockFile {
+    let text =
+        String::from_utf8(lock_text(world).expect("the lock file exists")).expect("a text file");
     LockFile::parse(&text).expect("a valid lock file")
 }
 
-/// The toolbox of `workspace` for this platform, from the lock file as the
-/// installation left it, as the command loads it.
+/// Each archive of the lock file as `tool version platform`.
+fn locked(world: &mut World) -> Vec<String> {
+    lock(world)
+        .archives
+        .iter()
+        .map(|archive| format!("{} {} {}", archive.tool, archive.version, archive.platform))
+        .collect()
+}
+
+/// The toolbox of `workspace` for this platform, from the lock file, as the
+/// command loads it.
 fn toolbox(sys: &dyn Sys, workspace: &Workspace) -> Result<Toolbox, Error> {
     let lock = match sys.read(&workspace.folder.join(LockFile::PATH)) {
         Ok(bytes) => LockFile::parse(&String::from_utf8(bytes).expect("a text file"))
@@ -249,6 +375,15 @@ fn staging(world: &mut World) -> Vec<PathBuf> {
         .map(Path::to_path_buf)
         .collect()
 }
+
+const PLATFORMS: [&str; 6] = [
+    "linux-aarch64",
+    "linux-x86_64",
+    "macos-aarch64",
+    "macos-x86_64",
+    "windows-aarch64",
+    "windows-x86_64",
+];
 
 #[test]
 fn a_project_replaces_a_root_version_and_every_other_keeps_the_root() {
@@ -300,7 +435,7 @@ fn a_workspace_without_tools_gives_each_view_its_empty_line() {
     let hub = project("hub", &[]);
     let list = tool::list(&workspace, &[&hub]);
     assert_eq!(list.empty.as_deref(), Some("the workspace names no tools"));
-    let (mut world, requests) = python_world(19);
+    let (mut world, requests) = published_world(19, &[]);
     let install = install(&mut world, &workspace, &[&hub], DryRun::Off).expect("installs");
     assert_eq!(install.empty.as_deref(), Some("no project resolves a tool"));
     assert_eq!(count(&requests), 0);
@@ -314,24 +449,318 @@ fn a_workspace_without_tools_gives_each_view_its_empty_line() {
 }
 
 #[test]
-fn the_first_installation_records_the_archive_and_unpacks_it_once() {
+fn lock_reads_each_vendors_checksums_and_downloads_no_archive() {
+    let workspace = workspace(&[("uv", "0.6.0")]);
+    let hub = project("hub", &[("node", "24.18.0")]);
+    let catalog = Catalog::bundled();
+    let (mut world, requests) = published_world(20, &[("uv", "0.6.0"), ("node", "24.18.0")]);
+    let view = lock_tools(&mut world, &workspace, &[&hub], catalog, DryRun::Off).expect("locks");
+    assert_eq!(view.tools.len(), 12);
+    assert!(
+        view.tools
+            .iter()
+            .all(|entry| entry.outcome == LockOutcome::Locked),
+        "{view:?}"
+    );
+    let asked = requested(&requests);
+    assert_eq!(asked.len(), 7, "{asked:?}");
+    assert!(asked.contains(&"https://nodejs.org/dist/v24.18.0/SHASUMS256.txt".to_owned()));
+    assert!(
+        asked
+            .iter()
+            .all(|url| url.ends_with(".sha256") || url.ends_with("SHASUMS256.txt")),
+        "{asked:?}"
+    );
+    let expected: Vec<String> = ["node 24.18.0", "uv 0.6.0"]
+        .iter()
+        .flat_map(|tool| PLATFORMS.map(|platform| format!("{tool} {platform}")))
+        .collect();
+    assert_eq!(locked(&mut world), expected);
+    for archive in lock(&mut world).archives {
+        assert_eq!(archive.hash, Checksum::of(&body(&archive.url)));
+        assert_eq!(archive.tag, None);
+    }
+    assert!(installed(&mut world).is_empty());
+    let json = serde_json::to_value(&view).expect("a serializable view");
+    assert_eq!(json["v"], 1);
+    assert_eq!(json["tools"][0]["platform"], "linux-aarch64");
+    assert_eq!(json["tools"][0]["outcome"], "locked");
+    assert!(
+        json["tools"][0]["hash"]
+            .as_str()
+            .is_some_and(|hash| hash.starts_with("sha256:"))
+    );
+}
+
+#[test]
+fn a_tool_without_published_checksums_is_hashed_from_its_archives() {
+    let workspace = workspace(&[("pnpm", "10.0.0")]);
+    let catalog = Catalog::bundled();
+    let (mut world, requests) = published_world(28, &[("pnpm", "10.0.0")]);
+    lock_tools(&mut world, &workspace, &[], catalog, DryRun::Off).expect("locks");
+    assert_eq!(count(&requests), 6);
+    for archive in lock(&mut world).archives {
+        assert_eq!(archive.hash, Checksum::of(&archive_at(&archive.url)));
+    }
+}
+
+#[test]
+fn python_takes_the_newest_tag_that_holds_its_version_and_the_lock_keeps_it() {
+    let workspace = workspace(&[("python", "3.13.2")]);
+    let catalog = Catalog::bundled();
+    let (mut world, requests) = published_world(29, &[("python", "3.13.2")]);
+    lock_tools(&mut world, &workspace, &[], catalog, DryRun::Off).expect("locks");
+    let asked = requested(&requests);
+    assert_eq!(asked[0], TAGS);
+    assert_eq!(asked.len(), 3, "the tags and two checksum files: {asked:?}");
+    let recorded = lock(&mut world);
+    assert_eq!(recorded.archives.len(), 6);
+    for archive in &recorded.archives {
+        assert_eq!(archive.tag.as_deref(), Some(TAG));
+        assert!(
+            archive
+                .url
+                .contains(&format!("/{TAG}/cpython-3.13.2+{TAG}-"))
+        );
+        assert_eq!(archive.hash, Checksum::of(&body(&archive.url)));
+    }
+    let text = String::from_utf8(lock_text(&mut world).expect("a lock")).expect("text");
+    assert!(text.contains(&format!("tag = \"{TAG}\"")), "{text}");
+
+    let view = lock_tools(&mut world, &workspace, &[], catalog, DryRun::Off).expect("locks");
+    assert!(
+        view.tools
+            .iter()
+            .all(|entry| entry.outcome == LockOutcome::AlreadyLocked)
+    );
+    assert_eq!(count(&requests), 3, "a recorded tag is not searched again");
+}
+
+#[test]
+fn a_python_version_no_tag_holds_is_refused() {
+    let workspace = workspace(&[("python", "3.99.0")]);
+    let (mut world, _) = published_world(6, &[("python", "3.13.2")]);
+    let error = lock_tools(&mut world, &workspace, &[], Catalog::bundled(), DryRun::Off)
+        .expect_err("no tag has 3.99.0");
+    assert_eq!(
+        error.to_string(),
+        "no release among the 100 newest tags of astral-sh/python-build-standalone has python \
+         3.99.0; set an exact version it publishes"
+    );
+    assert_eq!(error.exit_status().code(), 2);
+    assert!(lock_text(&mut world).is_none());
+}
+
+#[test]
+fn an_archive_its_checksum_file_does_not_list_is_refused() {
+    let workspace = workspace(&[("node", "24.18.0")]);
+    let sums = "https://nodejs.org/dist/v24.18.0/SHASUMS256.txt";
+    let mut files = published(Catalog::bundled(), &[("node", "24.18.0")]);
+    for (url, text) in &mut files {
+        if url == sums {
+            *text = b"0000  node-v24.18.0-linux-x64.tar.gz\n".to_vec();
+        }
+    }
+    let (mut world, _) = world(30, files);
+    let error = lock_tools(&mut world, &workspace, &[], Catalog::bundled(), DryRun::Off)
+        .expect_err("the file lists nothing");
+    assert!(
+        matches!(error, Error::Tool(ToolError::NotListed { .. })),
+        "{error:?}"
+    );
+    assert_eq!(error.exit_status().code(), 2);
+}
+
+#[test]
+fn the_lock_file_is_written_sorted() {
+    let (mut world, _) = locked_world(2, &[("uv", "0.6.0"), ("python", "3.13.2")]);
+    let text = String::from_utf8(lock_text(&mut world).expect("the lock file")).expect("text");
+    let parsed = LockFile::parse(&text).expect("a valid lock file");
+    assert_eq!(text, parsed.to_toml());
+    let tools: BTreeSet<&str> = parsed
+        .archives
+        .iter()
+        .map(|archive| archive.tool.as_str())
+        .collect();
+    assert_eq!(tools, BTreeSet::from(["python", "uv"]));
+    assert_eq!(parsed.archives[0].tool.as_str(), "python");
+}
+
+#[test]
+fn a_second_lock_downloads_nothing_and_changes_nothing() {
+    let workspace = workspace(&[("uv", "0.6.0")]);
+    let catalog = Catalog::bundled();
+    let (mut world, requests) = locked_world(21, &[("uv", "0.6.0")]);
+    let before = lock_text(&mut world);
+    let view = lock_tools(&mut world, &workspace, &[], catalog, DryRun::Off).expect("locks");
+    assert!(
+        view.tools
+            .iter()
+            .all(|entry| entry.outcome == LockOutcome::AlreadyLocked && entry.hash.is_some()),
+        "{view:?}"
+    );
+    assert_eq!(count(&requests), 0);
+    assert_eq!(lock_text(&mut world), before);
+}
+
+/// A tool the catalog lacks, as `.urepo/tools/example-tool.toml` defines it.
+const EXAMPLE_TOOL: &str = r#"url = "https://example.com/releases/download/v{version}/example-tool-v{version}-{target}.{format}"
+
+[platform.linux-x86_64]
+target = "x86_64-unknown-linux-gnu"
+format = "tar.gz"
+bin    = ["example-tool-v{version}-{target}"]
+
+[platform.windows-x86_64]
+target = "x86_64-pc-windows-msvc"
+format = "zip"
+bin    = ["example-tool-v{version}-{target}"]
+"#;
+
+fn local_catalog(files: &[(&str, &str)]) -> Catalog {
+    let tools: Vec<ToolFile> = files
+        .iter()
+        .map(|(tool, source)| ToolFile::parse(source, name(tool)).expect("a valid tool file"))
+        .collect();
+    Catalog::with_local(&tools)
+}
+
+#[test]
+fn a_tool_file_with_fewer_platforms_locks_only_those() {
+    let workspace = workspace(&[("example-tool", "1.2.0")]);
+    let catalog = local_catalog(&[("example-tool", EXAMPLE_TOOL)]);
+    let (mut world, requests) = world(22, published(&catalog, &[("example-tool", "1.2.0")]));
+    let view = lock_tools(&mut world, &workspace, &[], &catalog, DryRun::Off).expect("locks");
+    let platforms: Vec<&str> = view
+        .tools
+        .iter()
+        .map(|entry| entry.platform.as_str())
+        .collect();
+    assert_eq!(platforms, ["linux-x86_64", "windows-x86_64"]);
+    assert_eq!(count(&requests), 2);
+    assert_eq!(
+        locked(&mut world),
+        [
+            "example-tool 1.2.0 linux-x86_64",
+            "example-tool 1.2.0 windows-x86_64"
+        ]
+    );
+}
+
+#[test]
+fn a_changed_pin_replaces_its_entries_and_a_dry_run_says_so_first() {
+    let catalog = Catalog::bundled();
+    let (mut world, requests) = locked_world(23, &[("uv", "0.6.0")]);
+    serve(&mut world, published(catalog, &[("uv", "0.7.0")]));
+    let before = lock(&mut world);
+    let changed = workspace(&[("uv", "0.7.0")]);
+
+    let plan = lock_tools(&mut world, &changed, &[], catalog, DryRun::On).expect("plans");
+    assert_eq!(plan.tools.len(), 12);
+    for entry in &plan.tools {
+        let expected = match entry.version.as_str() {
+            "0.6.0" => LockOutcome::WouldDrop,
+            _ => LockOutcome::WouldLock,
+        };
+        assert_eq!(entry.outcome, expected, "{entry:?}");
+    }
+    assert_eq!(lock(&mut world), before);
+    assert_eq!(count(&requests), 0, "a dry run reads no checksum file");
+
+    let view = lock_tools(&mut world, &changed, &[], catalog, DryRun::Off).expect("locks");
+    assert_eq!(
+        view.tools
+            .iter()
+            .filter(|entry| entry.outcome == LockOutcome::Dropped)
+            .count(),
+        6
+    );
+    let expected: Vec<String> = PLATFORMS
+        .iter()
+        .map(|platform| format!("uv 0.7.0 {platform}"))
+        .collect();
+    assert_eq!(locked(&mut world), expected);
+}
+
+#[test]
+fn an_entry_at_another_address_is_read_again_and_replaced() {
+    let workspace = workspace(&[("uv", "0.6.0")]);
+    let catalog = Catalog::bundled();
+    let (mut world, requests) = published_world(24, &[("uv", "0.6.0")]);
+    world.files_mut().write(
+        "/work/.urepo/urepo.lock",
+        format!(
+            "v = 1\n\n[tools.uv.\"0.6.0\".linux-x86_64]\nurl = \"https://mirror.test/uv.tar.gz\"\nhash = \"sha256:{}\"\n",
+            "0".repeat(64)
+        ),
+    );
+    lock_tools(&mut world, &workspace, &[], catalog, DryRun::Off).expect("locks");
+    assert_eq!(count(&requests), 6);
+    let linux = lock(&mut world)
+        .archives
+        .into_iter()
+        .find(|archive| archive.platform == platform())
+        .expect("linux is locked");
+    assert_eq!(linux.url, address("uv", "0.6.0"));
+}
+
+#[test]
+fn a_failed_download_exits_4_and_keeps_the_archives_that_were_read() {
+    let workspace = workspace(&[("uv", "0.6.0")]);
+    let catalog = Catalog::bundled();
+    let missing = format!(
+        "{}.sha256",
+        address_for(catalog, "uv", "0.6.0", "windows-aarch64")
+    );
+    let files: Vec<(String, Vec<u8>)> = published(catalog, &[("uv", "0.6.0")])
+        .into_iter()
+        .filter(|(url, _)| *url != missing)
+        .collect();
+    let (mut world, requests) = world(25, files);
+    let error = lock_tools(&mut world, &workspace, &[], catalog, DryRun::Off)
+        .expect_err("the service has no windows-aarch64 checksum file");
+    assert!(
+        matches!(error, Error::Tool(ToolError::Download { .. })),
+        "{error:?}"
+    );
+    assert_eq!(error.exit_status().code(), 4);
+    assert_eq!(locked(&mut world).len(), 5);
+    let again = lock_tools(&mut world, &workspace, &[], catalog, DryRun::Off);
+    assert!(again.is_err());
+    assert_eq!(count(&requests), 7, "the read files are not fetched again");
+}
+
+/// Downloads finish in an order each seed picks, and the lock file is the same.
+#[test]
+fn every_order_of_the_downloads_writes_the_same_lock() {
+    let tools = [("uv", "0.6.0"), ("node", "24.18.0"), ("pnpm", "10.0.0")];
+    let workspace = workspace(&tools);
+    let catalog = Catalog::bundled();
+    let (mut first, _) = published_world(1, &tools);
+    lock_tools(&mut first, &workspace, &[], catalog, DryRun::Off).expect("locks");
+    let expected = lock(&mut first).to_toml();
+    urepo_sys::sim::check(|world| {
+        serve(world, published(catalog, &tools));
+        lock_tools(world, &workspace, &[], catalog, DryRun::Off).expect("locks");
+        assert_eq!(lock(world).to_toml(), expected);
+    });
+}
+
+#[test]
+fn install_unpacks_the_locked_archive_once_and_never_writes_the_lock() {
     let workspace = workspace(&[("python", "3.13.2")]);
     let hub = project("hub", &[]);
-    let (mut world, requests) = python_world(1);
+    let (mut world, requests) = locked_world(1, &[("python", "3.13.2")]);
+    let before = lock_text(&mut world);
     let view = install(&mut world, &workspace, &[&hub], DryRun::Off).expect("installs");
     assert_eq!(view.tools.len(), 1);
     assert_eq!(view.tools[0].outcome, InstallOutcome::Installed);
-    let recorded = lock(&mut world);
-    assert_eq!(recorded.archives.len(), 1);
-    let archive = &recorded.archives[0];
-    assert_eq!(archive.url, address("python", "3.13.2"));
-    assert_eq!(archive.platform, platform());
-    assert_eq!(
-        archive.hash.to_string(),
-        format!("b3:{}", blake3::hash(&python_archive("python")).to_hex())
-    );
-    let folder = format!("{HOME_TOOLS}/python-3.13.2-{}", digits(&archive.hash));
-    assert_eq!(view.tools[0].folder.as_deref(), Some(Path::new(&folder)));
+    assert_eq!(requested(&requests), [address("python", "3.13.2")]);
+    assert_eq!(lock_text(&mut world), before);
+    let hash = Checksum::of(&body(&address("python", "3.13.2")));
+    assert_eq!(view.tools[0].hash, hash);
+    let folder = format!("{HOME_TOOLS}/python-3.13.2-{}", hash.hex());
+    assert_eq!(view.tools[0].folder, Path::new(&folder));
     let binary = world
         .files()
         .metadata(format!("{folder}/python/bin/python3.13"))
@@ -349,74 +778,54 @@ fn the_first_installation_records_the_archive_and_unpacks_it_once() {
             .map(|metadata| metadata.kind),
         Some(urepo_sys::Kind::Link)
     );
-    assert_eq!(count(&requests), 1);
 }
 
 #[test]
-fn the_lock_file_is_written_sorted() {
-    let workspace = workspace(&[("uv", "0.6.0"), ("python", "3.13.2")]);
-    let hub = project("hub", &[]);
-    let (mut world, _) = world(
-        2,
-        vec![
-            (address("python", "3.13.2"), python_archive("python")),
-            (address("uv", "0.6.0"), uv_archive()),
-        ],
-    );
-    install(&mut world, &workspace, &[&hub], DryRun::Off).expect("installs");
-    let text = String::from_utf8(
-        world
-            .files()
-            .read("/work/.urepo/urepo.lock")
-            .expect("the lock file")
-            .to_vec(),
-    )
-    .expect("text");
-    let parsed = LockFile::parse(&text).expect("a valid lock file");
-    assert_eq!(text, parsed.to_toml());
-    let tools: Vec<&str> = parsed
-        .archives
-        .iter()
-        .map(|archive| archive.tool.as_str())
-        .collect();
-    assert_eq!(tools, ["python", "uv"]);
-}
-
-#[test]
-fn the_second_installation_verifies_nothing_and_downloads_nothing() {
+fn install_without_a_lock_entry_says_to_lock_and_downloads_nothing() {
     let workspace = workspace(&[("python", "3.13.2")]);
     let hub = project("hub", &[]);
-    let (mut world, requests) = python_world(3);
+    let (mut world, requests) = published_world(18, &[("python", "3.13.2")]);
+    let error = install(&mut world, &workspace, &[&hub], DryRun::Off).expect_err("not locked");
+    assert_eq!(
+        error.to_string(),
+        "python 3.13.2 is not in .urepo/urepo.lock for this platform; run `urepo tool lock`"
+    );
+    assert_eq!(error.exit_status().code(), 2);
+    assert_eq!(count(&requests), 0);
+    assert!(lock_text(&mut world).is_none());
+}
+
+#[test]
+fn the_second_installation_downloads_nothing() {
+    let workspace = workspace(&[("python", "3.13.2")]);
+    let hub = project("hub", &[]);
+    let (mut world, requests) = locked_world(3, &[("python", "3.13.2")]);
     install(&mut world, &workspace, &[&hub], DryRun::Off).expect("installs");
-    let lock_before = lock(&mut world);
     let view = install(&mut world, &workspace, &[&hub], DryRun::Off).expect("installs");
     assert_eq!(view.tools[0].outcome, InstallOutcome::AlreadyInstalled);
     assert_eq!(count(&requests), 1);
-    assert_eq!(lock(&mut world), lock_before);
 }
 
 #[test]
 fn a_locked_tool_that_is_gone_is_downloaded_again_and_checked_against_the_lock() {
     let workspace = workspace(&[("python", "3.13.2")]);
     let hub = project("hub", &[]);
-    let (mut world, requests) = python_world(4);
+    let (mut world, requests) = locked_world(4, &[("python", "3.13.2")]);
     install(&mut world, &workspace, &[&hub], DryRun::Off).expect("installs");
-    let lock_before = lock(&mut world);
     world.files_mut().remove(HOME_TOOLS);
     let view = install(&mut world, &workspace, &[&hub], DryRun::Off).expect("installs");
     assert_eq!(view.tools[0].outcome, InstallOutcome::Installed);
     assert_eq!(count(&requests), 2);
-    assert_eq!(lock(&mut world), lock_before);
 }
 
 #[test]
-fn a_wrong_hash_names_the_tool_and_both_hashes_and_installs_nothing() {
+fn a_wrong_checksum_names_the_tool_and_both_checksums_and_installs_nothing() {
     let workspace = workspace(&[("python", "3.13.2")]);
     let hub = project("hub", &[]);
-    let (mut world, _) = python_world(5);
-    let zeros = format!("b3:{}", "0".repeat(64));
+    let (mut world, _) = published_world(5, &[("python", "3.13.2")]);
+    let zeros = format!("sha256:{}", "0".repeat(64));
     let locked = format!(
-        "v = 1\n\n[tools.python.\"3.13.2\".linux-x86_64]\nurl = \"{}\"\nhash = \"{zeros}\"\n",
+        "v = 1\n\n[tools.python.\"3.13.2\".linux-x86_64]\nurl = \"{}\"\ntag = \"{TAG}\"\nhash = \"{zeros}\"\n",
         address("python", "3.13.2")
     );
     world
@@ -431,7 +840,7 @@ fn a_wrong_hash_names_the_tool_and_both_hashes_and_installs_nothing() {
         ..
     }) = &error
     else {
-        panic!("expected a hash mismatch, got {error:?}");
+        panic!("expected a mismatch, got {error:?}");
     };
     assert_eq!(tool.as_str(), "python");
     assert_eq!(expected.to_string(), zeros);
@@ -439,78 +848,28 @@ fn a_wrong_hash_names_the_tool_and_both_hashes_and_installs_nothing() {
     assert!(
         error
             .to_string()
-            .starts_with("python 3.13.2 does not match .urepo/urepo.lock: expected b3:000"),
+            .starts_with("python 3.13.2 does not match .urepo/urepo.lock: expected sha256:000"),
         "{error}"
     );
     assert_eq!(error.exit_status().code(), 4);
     assert!(installed(&mut world).is_empty());
     assert!(staging(&mut world).is_empty());
-    assert_eq!(
-        world.files().read("/work/.urepo/urepo.lock"),
-        Some(locked.as_bytes())
-    );
-}
-
-#[test]
-fn a_sha256_hash_of_a_tool_archive_is_refused_with_how_to_resolve_it_again() {
-    let workspace = workspace(&[("python", "3.13.2")]);
-    let hub = project("hub", &[]);
-    let (mut world, requests) = python_world(18);
-    world.files_mut().write(
-        "/work/.urepo/urepo.lock",
-        format!(
-            "v = 1\n\n[tools.python.\"3.13.2\".linux-x86_64]\nurl = \"{}\"\nhash = \"sha256:{}\"\n",
-            address("python", "3.13.2"),
-            "0".repeat(64)
-        ),
-    );
-    let error = install(&mut world, &workspace, &[&hub], DryRun::Off)
-        .expect_err("tool archives are hashed with BLAKE3");
-    assert!(
-        matches!(error, Error::Tool(ToolError::UnsupportedHash { .. })),
-        "{error:?}"
-    );
-    assert!(
-        error
-            .to_string()
-            .contains("remove that entry from .urepo/urepo.lock"),
-        "{error}"
-    );
-    assert_eq!(error.exit_status().code(), 2);
-    assert_eq!(count(&requests), 0);
-    let outcome = world.run(async |sys| {
-        let toolbox = toolbox(sys, &workspace)?;
-        Ok::<_, Error>(toolbox.pins(&hub, PlatformScope::Host).err())
-    });
-    let pins = outcome.finished().expect("not killed").expect("loads");
-    assert!(
-        matches!(pins, Some(ToolError::UnsupportedHash { .. })),
-        "{pins:?}"
-    );
-}
-
-#[test]
-fn a_version_the_catalog_does_not_know_is_refused_before_any_download() {
-    let workspace = workspace(&[("python", "3.99.0")]);
-    let hub = project("hub", &[]);
-    let (mut world, requests) = python_world(6);
-    let error = install(&mut world, &workspace, &[&hub], DryRun::Off)
-        .expect_err("the catalog has no 3.99.0");
-    assert!(
-        error
-            .to_string()
-            .starts_with("the catalog has no python 3.99.0; it has "),
-        "{error}"
-    );
-    assert_eq!(error.exit_status().code(), 2);
-    assert_eq!(count(&requests), 0);
+    assert_eq!(lock_text(&mut world), Some(locked.into_bytes()));
 }
 
 #[test]
 fn a_missing_archive_is_a_download_error_that_names_the_address() {
     let workspace = workspace(&[("node", "24.18.0")]);
     let hub = project("hub", &[]);
-    let (mut world, _) = python_world(7);
+    let (mut world, _) = world(7, Vec::new());
+    world.files_mut().write(
+        "/work/.urepo/urepo.lock",
+        format!(
+            "v = 1\n\n[tools.node.\"24.18.0\".linux-x86_64]\nurl = \"{}\"\nhash = \"sha256:{}\"\n",
+            address("node", "24.18.0"),
+            "0".repeat(64)
+        ),
+    );
     let error =
         install(&mut world, &workspace, &[&hub], DryRun::Off).expect_err("the service has no node");
     assert_eq!(
@@ -525,20 +884,11 @@ fn a_missing_archive_is_a_download_error_that_names_the_address() {
 fn a_dry_run_changes_nothing_and_says_what_it_would_do() {
     let workspace = workspace(&[("python", "3.13.2")]);
     let hub = project("hub", &[]);
-    let (mut world, requests) = python_world(8);
-    let view = install(&mut world, &workspace, &[&hub], DryRun::On).expect("plans");
-    assert_eq!(view.tools[0].outcome, InstallOutcome::WouldResolve);
-    assert_eq!(view.tools[0].hash, None);
-    assert_eq!(count(&requests), 0);
-    assert!(world.files().read("/work/.urepo/urepo.lock").is_none());
-    assert!(installed(&mut world).is_empty());
-
-    install(&mut world, &workspace, &[&hub], DryRun::Off).expect("installs");
-    world.files_mut().remove(HOME_TOOLS);
+    let (mut world, requests) = locked_world(8, &[("python", "3.13.2")]);
     let view = install(&mut world, &workspace, &[&hub], DryRun::On).expect("plans");
     assert_eq!(view.tools[0].outcome, InstallOutcome::WouldInstall);
+    assert_eq!(count(&requests), 0);
     assert!(installed(&mut world).is_empty());
-    assert_eq!(count(&requests), 1);
 }
 
 #[test]
@@ -546,13 +896,16 @@ fn every_tool_of_every_project_is_installed_once() {
     let workspace = workspace(&[("python", "3.13.2")]);
     let hub = project("hub", &[]);
     let old = project("old", &[("python", "3.11.14")]);
-    let (mut world, requests) = world(
-        9,
-        vec![
-            (address("python", "3.13.2"), python_archive("new")),
-            (address("python", "3.11.14"), python_archive("old")),
-        ],
-    );
+    let (mut world, requests) = published_world(9, &[("python", "3.13.2"), ("python", "3.11.14")]);
+    lock_tools(
+        &mut world,
+        &workspace,
+        &[&hub, &old],
+        Catalog::bundled(),
+        DryRun::Off,
+    )
+    .expect("locks");
+    requests.lock().expect("a test's lock").clear();
     let view = install(&mut world, &workspace, &[&hub, &old, &hub], DryRun::Off).expect("installs");
     let versions: Vec<&str> = view
         .tools
@@ -561,7 +914,6 @@ fn every_tool_of_every_project_is_installed_once() {
         .collect();
     assert_eq!(versions, ["3.11.14", "3.13.2"]);
     assert_eq!(count(&requests), 2);
-    assert_eq!(lock(&mut world).archives.len(), 2);
 }
 
 /// Installing at each step of a complete run, killing the process there, and
@@ -571,46 +923,44 @@ fn a_kill_at_every_step_leaves_nothing_or_a_whole_tool_and_the_next_run_finishes
     let workspace = workspace(&[("python", "3.13.2")]);
     let hub = project("hub", &[]);
 
-    let (mut complete, _) = python_world(10);
+    let (mut locking, _) = locked_world(10, &[("python", "3.13.2")]);
+    let lock_before = lock_text(&mut locking);
+    let fresh = || {
+        let (mut world, _) = published_world(10, &[("python", "3.13.2")]);
+        world.files_mut().write(
+            "/work/.urepo/urepo.lock",
+            lock_before.clone().expect("a lock"),
+        );
+        world
+    };
+    let mut complete = fresh();
     install(&mut complete, &workspace, &[&hub], DryRun::Off).expect("installs");
     let whole = installed(&mut complete);
-    let whole_lock = lock(&mut complete);
     let steps = complete.trace().len();
     assert!(!whole.is_empty() && steps > 10);
 
     for step in 0..steps {
-        let (mut world, _) = python_world(10);
+        let mut world = fresh();
         world.set_faults(Faults {
             kill: Kill::AtStep(step as u64),
             ..Faults::NONE
         });
-        let outcome = world.run(async |sys| {
-            tool::install(sys, &workspace, &[&hub], Catalog::bundled(), DryRun::Off).await
-        });
+        let outcome =
+            world.run(async |sys| tool::install(sys, &workspace, &[&hub], DryRun::Off).await);
         assert!(
             matches!(outcome, Outcome::Killed),
             "step {step} did not kill"
         );
-
         let left = installed(&mut world);
         assert!(
             left.is_empty() || left == whole,
             "step {step} left half a tool: {left:?}"
         );
-        match world.files().read("/work/.urepo/urepo.lock") {
-            None => {}
-            Some(bytes) => assert_eq!(
-                String::from_utf8_lossy(bytes),
-                whole_lock.to_toml(),
-                "step {step} left a half-written lock file"
-            ),
-        }
-
         world.set_faults(Faults::NONE);
         install(&mut world, &workspace, &[&hub], DryRun::Off)
             .unwrap_or_else(|error| panic!("the run after step {step} failed: {error}"));
         assert_eq!(installed(&mut world), whole, "step {step}");
-        assert_eq!(lock(&mut world), whole_lock, "step {step}");
+        assert_eq!(lock_text(&mut world), lock_before, "step {step}");
     }
 }
 
@@ -618,23 +968,20 @@ fn a_kill_at_every_step_leaves_nothing_or_a_whole_tool_and_the_next_run_finishes
 fn two_installations_polled_together_leave_one_tool() {
     let workspace = workspace(&[("python", "3.13.2")]);
     let hub = project("hub", &[]);
+    let (mut locking, _) = locked_world(31, &[("python", "3.13.2")]);
+    let text = lock_text(&mut locking).expect("a lock");
     urepo_sys::sim::check(|world| {
-        let requests = Requests::default();
-        let log = Arc::clone(&requests);
-        let archive = python_archive("python");
-        let url = address("python", "3.13.2");
-        world.serve("https://", move |request: &urepo_sys::Request, _| {
-            log.lock().expect("a test's lock").push(request.url.clone());
-            Response {
-                status: if request.url == url { 200 } else { 404 },
-                headers: Vec::new(),
-                body: archive.clone(),
-            }
-        });
+        serve(
+            world,
+            published(Catalog::bundled(), &[("python", "3.13.2")]),
+        );
+        world
+            .files_mut()
+            .write("/work/.urepo/urepo.lock", text.clone());
         let outcome = world.run(async |sys| {
             let projects = [&hub];
-            let first = tool::install(sys, &workspace, &projects, Catalog::bundled(), DryRun::Off);
-            let second = tool::install(sys, &workspace, &projects, Catalog::bundled(), DryRun::Off);
+            let first = tool::install(sys, &workspace, &projects, DryRun::Off);
+            let second = tool::install(sys, &workspace, &projects, DryRun::Off);
             futures::future::join(first, second).await
         });
         let (first, second) = outcome.finished().expect("not killed");
@@ -648,7 +995,6 @@ fn two_installations_polled_together_leave_one_tool() {
             .collect();
         assert_eq!(folders.len(), 1, "{folders:?}");
         assert!(staging(world).is_empty());
-        assert_eq!(lock(world).archives.len(), 1);
     });
 }
 
@@ -656,7 +1002,7 @@ fn two_installations_polled_together_leave_one_tool() {
 fn a_staging_folder_nobody_wrote_to_for_an_hour_is_removed_and_a_fresh_one_stays() {
     let workspace = workspace(&[("python", "3.13.2")]);
     let hub = project("hub", &[]);
-    let (mut world, _) = python_world(11);
+    let (mut world, _) = locked_world(11, &[("python", "3.13.2")]);
     let dead = urepo_sys::partial(&Path::new(HOME_TOOLS).join("python-dead"), 1);
     let live = urepo_sys::partial(&Path::new(HOME_TOOLS).join("python-live"), 2);
     world
@@ -671,10 +1017,10 @@ fn a_staging_folder_nobody_wrote_to_for_an_hour_is_removed_and_a_fresh_one_stays
 }
 
 #[test]
-fn a_project_not_yet_installed_has_no_path_and_no_key() {
+fn a_tool_not_locked_has_no_key_and_a_locked_one_is_installed_on_demand() {
     let workspace = workspace(&[("python", "3.13.2")]);
     let hub = project("hub", &[]);
-    let (mut world, _) = python_world(12);
+    let (mut world, _) = published_world(12, &[("python", "3.13.2")]);
     let outcome = world.run(async |sys| {
         let toolbox = toolbox(sys, &workspace)?;
         let pins = toolbox.pins(&hub, PlatformScope::Host).err();
@@ -685,41 +1031,29 @@ fn a_project_not_yet_installed_has_no_path_and_no_key() {
     assert!(matches!(pins, Some(ToolError::NotLocked { .. })));
     assert!(matches!(path, Some(ToolError::NotLocked { .. })));
 
-    install(&mut world, &workspace, &[&hub], DryRun::Off).expect("installs");
-    world.files_mut().remove(HOME_TOOLS);
+    lock_tools(&mut world, &workspace, &[], Catalog::bundled(), DryRun::Off).expect("locks");
     let outcome = world.run(async |sys| {
         let toolbox = toolbox(sys, &workspace)?;
-        Ok::<_, Error>(toolbox.search_path(sys, &hub).err())
+        let before = toolbox.search_path(sys, &hub).err();
+        toolbox.install(sys, &hub).await?;
+        Ok::<_, Error>((before, toolbox.search_path(sys, &hub)?))
     });
-    let error = outcome.finished().expect("not killed").expect("loads");
+    let (before, after) = outcome.finished().expect("not killed").expect("installs");
     assert!(
-        matches!(error, Some(ToolError::NotInstalled { .. })),
-        "{error:?}"
+        matches!(before, Some(ToolError::NotInstalled { .. })),
+        "{before:?}"
     );
+    assert_eq!(after.len(), 1);
+    assert!(!installed(&mut world).is_empty());
 }
 
 #[test]
 fn the_path_and_the_key_hold_each_tool_in_order_with_its_archive() {
     let workspace = workspace(&[("uv", "0.6.0"), ("python", "3.13.2")]);
     let hub = project("hub", &[]);
-    let (mut world, _) = world(
-        13,
-        vec![
-            (address("python", "3.13.2"), python_archive("python")),
-            (address("uv", "0.6.0"), uv_archive()),
-        ],
-    );
+    let (mut world, _) = locked_world(13, &[("uv", "0.6.0"), ("python", "3.13.2")]);
     install(&mut world, &workspace, &[&hub], DryRun::Off).expect("installs");
-    let recorded = lock(&mut world);
-    let hash = |tool: &str| {
-        recorded
-            .archives
-            .iter()
-            .find(|archive| archive.tool.as_str() == tool)
-            .expect("locked")
-            .hash
-            .clone()
-    };
+    let hash = |tool: &str, version: &str| Checksum::of(&body(&address(tool, version)));
     let outcome = world.run(async |sys| {
         let toolbox = toolbox(sys, &workspace)?;
         Ok::<_, Error>((
@@ -733,11 +1067,11 @@ fn the_path_and_the_key_hold_each_tool_in_order_with_its_archive() {
         [
             PathBuf::from(format!(
                 "{HOME_TOOLS}/python-3.13.2-{}/python/bin",
-                digits(&hash("python"))
+                hash("python", "3.13.2").hex()
             )),
             PathBuf::from(format!(
                 "{HOME_TOOLS}/uv-0.6.0-{}/uv-x86_64-unknown-linux-gnu",
-                digits(&hash("uv"))
+                hash("uv", "0.6.0").hex()
             )),
         ]
     );
@@ -748,21 +1082,21 @@ fn the_path_and_the_key_hold_each_tool_in_order_with_its_archive() {
     assert_eq!(
         keyed,
         [
-            format!("python=3.13.2+{}", hash("python")),
-            format!("uv=0.6.0+{}", hash("uv")),
+            format!("python=3.13.2+{}", hash("python", "3.13.2")),
+            format!("uv=0.6.0+{}", hash("uv", "0.6.0")),
         ]
     );
     let json = serde_json::to_value(&pins).expect("serializable");
-    assert_eq!(json["uv"], format!("0.6.0+{}", hash("uv")));
+    assert_eq!(json["uv"], format!("0.6.0+{}", hash("uv", "0.6.0")));
 }
 
 #[test]
 fn shell_prints_the_line_that_puts_the_tools_first() {
     let workspace = workspace(&[("python", "3.13.2")]);
     let hub = project("hub", &[]);
-    let (mut world, _) = python_world(14);
+    let (mut world, _) = locked_world(14, &[("python", "3.13.2")]);
     install(&mut world, &workspace, &[&hub], DryRun::Off).expect("installs");
-    let hash = digits(&lock(&mut world).archives[0].hash);
+    let hash = Checksum::of(&body(&address("python", "3.13.2")));
     let outcome = world.run(async |sys| {
         let toolbox = toolbox(sys, &workspace)?;
         tool::shell(sys, &toolbox, &hub, Shell::Posix)
@@ -771,7 +1105,8 @@ fn shell_prints_the_line_that_puts_the_tools_first() {
     assert_eq!(
         view.lines,
         [format!(
-            "export PATH='{HOME_TOOLS}/python-3.13.2-{hash}/python/bin':\"$PATH\""
+            "export PATH='{HOME_TOOLS}/python-3.13.2-{}/python/bin':\"$PATH\"",
+            hash.hex()
         )]
     );
     assert_eq!(view.tools[&name("python")].as_str(), "3.13.2");
@@ -782,9 +1117,9 @@ fn shell_prints_the_line_that_puts_the_tools_first() {
 fn run_starts_the_program_in_its_folder_with_the_callers_variables_and_the_tools_first() {
     let workspace = workspace(&[("python", "3.13.2")]);
     let hub = project("hub", &[]);
-    let (mut world, _) = python_world(15);
+    let (mut world, _) = locked_world(15, &[("python", "3.13.2")]);
     install(&mut world, &workspace, &[&hub], DryRun::Off).expect("installs");
-    let hash = digits(&lock(&mut world).archives[0].hash);
+    let hash = Checksum::of(&body(&address("python", "3.13.2")));
     world.set_variable("PATH", "/usr/bin");
     world.set_variable("HOME", "/home/user");
     world.set_variable("EDITOR", "vi");
@@ -822,16 +1157,33 @@ fn run_starts_the_program_in_its_folder_with_the_callers_variables_and_the_tools
     assert_eq!(command.output, urepo_sys::Output::Inherited);
     assert_eq!(
         command.variables["PATH"],
-        format!("{HOME_TOOLS}/python-3.13.2-{hash}/python/bin:/usr/bin")
+        format!(
+            "{HOME_TOOLS}/python-3.13.2-{}/python/bin:/usr/bin",
+            hash.hex()
+        )
     );
     let names: Vec<&str> = command.variables.keys().map(String::as_str).collect();
     assert_eq!(names, ["EDITOR", "HOME", "PATH"]);
     assert_eq!(command.variables["EDITOR"], "vi");
 }
 
+/// A world that serves `bytes` at `url`, with a lock that records them for
+/// `tool` 1.0.0 on Linux on x86-64.
+fn world_with_archive(seed: u64, tool: &str, url: &str, bytes: Vec<u8>) -> World {
+    let hash = Checksum::of(&bytes);
+    let (mut world, _) = world(seed, vec![(url.to_owned(), bytes)]);
+    world.files_mut().write(
+        "/work/.urepo/urepo.lock",
+        format!(
+            "v = 1\n\n[tools.{tool}.\"1.0.0\".linux-x86_64]\nurl = \"{url}\"\nhash = \"{hash}\"\n"
+        ),
+    );
+    world
+}
+
 #[test]
 fn an_archive_that_climbs_out_of_its_folder_installs_nothing() {
-    let workspace = workspace(&[("python", "3.13.2")]);
+    let workspace = workspace(&[("uv", "1.0.0")]);
     let hub = project("hub", &[]);
     let mut bytes = Vec::new();
     {
@@ -852,7 +1204,7 @@ fn an_archive_that_climbs_out_of_its_folder_installs_nothing() {
         encoder.write_all(&[0_u8; 1024]).expect("in memory");
         encoder.finish().expect("in memory");
     }
-    let (mut world, _) = world(16, vec![(address("python", "3.13.2"), bytes)]);
+    let mut world = world_with_archive(16, "uv", "https://mirror.test/uv.tar.gz", bytes);
     let error =
         install(&mut world, &workspace, &[&hub], DryRun::Off).expect_err("the archive is unsafe");
     assert!(
@@ -865,7 +1217,7 @@ fn an_archive_that_climbs_out_of_its_folder_installs_nothing() {
 
 #[test]
 fn a_zip_archive_unpacks_like_a_tar() {
-    let workspace = workspace(&[("node", "24.18.0")]);
+    let workspace = workspace(&[("node", "1.0.0")]);
     let hub = project("hub", &[]);
     let mut bytes = Vec::new();
     {
@@ -874,144 +1226,29 @@ fn a_zip_archive_unpacks_like_a_tar() {
             .compression_method(zip::CompressionMethod::Stored)
             .system(zip::System::Unix)
             .unix_permissions(0o755);
-        zip.start_file("node-v24.18.0-linux-x64/bin/node", options)
+        zip.start_file("node-v1.0.0-linux-x64/bin/node", options)
             .expect("a file entry");
         zip.write_all(b"node").expect("in memory");
         zip.finish().expect("a finished zip");
     }
     // The catalog serves Linux's node as a tar, so this serves the zip at a
     // locked address to prove the format comes from the address.
-    let url = "https://mirror.test/node.zip";
-    let hash = blake3::hash(&bytes).to_hex().to_string();
-    let (mut world, _) = world(17, vec![(url.to_owned(), bytes)]);
-    world.files_mut().write(
-        "/work/.urepo/urepo.lock",
-        format!(
-            "v = 1\n\n[tools.node.\"24.18.0\".linux-x86_64]\nurl = \"{url}\"\nhash = \"b3:{hash}\"\n"
-        ),
-    );
+    let hash = Checksum::of(&bytes);
+    let mut world = world_with_archive(17, "node", "https://mirror.test/node.zip", bytes);
     let view = install(&mut world, &workspace, &[&hub], DryRun::Off).expect("installs");
     assert_eq!(view.tools[0].outcome, InstallOutcome::Installed);
     let binary = world
         .files()
         .metadata(format!(
-            "{HOME_TOOLS}/node-24.18.0-{hash}/node-v24.18.0-linux-x64/bin/node"
+            "{HOME_TOOLS}/node-1.0.0-{}/node-v1.0.0-linux-x64/bin/node",
+            hash.hex()
         ))
         .expect("unpacked");
     assert!(binary.executable);
 }
 
-/// What the release workflow writes for urepo 0.1.0: `sha256sum` over the
-/// archive of each target.
-fn sha256sums() -> Vec<u8> {
-    format!(
-        "{}  urepo-v0.1.0-x86_64-unknown-linux-gnu.tar.gz\n\
-         {}  urepo-v0.1.0-aarch64-apple-darwin.tar.gz\n\
-         {}  urepo-v0.1.0-x86_64-pc-windows-msvc.zip\n",
-        "1".repeat(64),
-        "2".repeat(64),
-        "3".repeat(64)
-    )
-    .into_bytes()
-}
-
-const SUMS: &str = "https://github.com/2xf-org/urepo/releases/download/v0.1.0/SHA256SUMS";
-
-/// A world that serves `sums` at `url`, with the `urepo` script at the root.
-fn script_world(url: &str, sums: Vec<u8>) -> (World, Requests) {
-    let (mut world, requests) = world(1, vec![(url.to_owned(), sums)]);
-    world.files_mut().write("/work/urepo", b"#!/bin/sh\n");
-    (world, requests)
-}
-
 #[test]
-fn install_pins_urepo_for_every_platform_its_release_lists() {
-    let (mut world, requests) = script_world(SUMS, sha256sums());
-    let view = install(&mut world, &workspace(&[]), &[], DryRun::Off).unwrap();
-    let pin = view.urepo.expect("the script reads a pin");
-    assert_eq!(pin.outcome, UrepoPinOutcome::Recorded);
-    assert_eq!(
-        pin.platforms,
-        ["linux-x86_64", "macos-aarch64", "windows-x86_64"]
-    );
-    assert_eq!(*requests.lock().unwrap(), [SUMS]);
-    let locked = lock(&mut world).urepo.expect("urepo is pinned");
-    assert_eq!(locked.version.as_str(), "0.1.0");
-    let linux = locked
-        .checksums
-        .iter()
-        .find(|entry| entry.platform == platform())
-        .expect("a checksum for linux");
-    assert_eq!(
-        linux.checksum.to_string(),
-        format!("sha256:{}", "1".repeat(64))
-    );
-    let again = install(&mut world, &workspace(&[]), &[], DryRun::Off).unwrap();
-    assert_eq!(
-        again.urepo.unwrap().outcome,
-        UrepoPinOutcome::AlreadyRecorded
-    );
-    assert_eq!(count(&requests), 1, "a pinned urepo is not fetched again");
-}
-
-#[test]
-fn a_mirror_named_by_urepo_releases_replaces_the_address() {
-    let mirror = "https://mirror.test/urepo/v0.1.0/SHA256SUMS";
-    let (mut world, requests) = script_world(mirror, sha256sums());
-    world.set_variable("UREPO_RELEASES", "https://mirror.test/urepo");
-    install(&mut world, &workspace(&[]), &[], DryRun::Off).unwrap();
-    assert_eq!(*requests.lock().unwrap(), [mirror]);
-}
-
-#[test]
-fn a_version_without_a_release_is_an_error_that_leaves_the_lock_alone() {
-    let (mut world, _) = script_world("https://elsewhere.test/SHA256SUMS", Vec::new());
-    world
-        .files_mut()
-        .write("/work/.urepo/urepo.lock", b"v = 1\n");
-    let error = install(&mut world, &workspace(&[]), &[], DryRun::Off).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        format!(
-            "urepo 0.1.0 has no release: {SUMS} is not there; set `urepo` in .urepo/urepo.toml to a released version"
-        )
-    );
-    assert_eq!(error.exit_status().code(), 2);
-    assert_eq!(lock(&mut world), LockFile::default());
-}
-
-#[test]
-fn without_the_script_install_leaves_urepo_unpinned_and_asks_nothing() {
-    let (mut world, requests) = world(1, vec![(SUMS.to_owned(), sha256sums())]);
-    let view = install(&mut world, &workspace(&[]), &[], DryRun::Off).unwrap();
-    assert_eq!(view.urepo, None);
-    assert_eq!(count(&requests), 0);
-}
-
-/// A tool the catalog lacks, as `.urepo/tools/example-tool.toml` defines it.
-const EXAMPLE_TOOL: &str = r#"url = "https://example.com/releases/download/v{version}/example-tool-v{version}-{target}.{format}"
-
-[platform.linux-x86_64]
-target = "x86_64-unknown-linux-gnu"
-format = "tar.gz"
-bin    = ["example-tool-v{version}-{target}"]
-
-[platform.windows-x86_64]
-target = "x86_64-pc-windows-msvc"
-format = "zip"
-bin    = ["example-tool-v{version}-{target}"]
-"#;
-
-fn local_catalog(files: &[(&str, &str)]) -> Catalog {
-    let tools: Vec<ToolFile> = files
-        .iter()
-        .map(|(tool, source)| ToolFile::parse(source, name(tool)).expect("a valid tool file"))
-        .collect();
-    Catalog::with_local(&tools)
-}
-
-#[test]
-fn a_local_tool_installs_and_locks_like_a_catalog_tool() {
+fn a_local_tool_locks_and_installs_like_a_catalog_tool() {
     let workspace = workspace(&[("example-tool", "1.2.0")]);
     let hub = project("hub", &[]);
     let catalog = local_catalog(&[("example-tool", EXAMPLE_TOOL)]);
@@ -1033,29 +1270,29 @@ fn a_local_tool_installs_and_locks_like_a_catalog_tool() {
         .expect("a finished archive")
         .finish()
         .expect("a finished stream");
-    let (mut world, requests) = world(15, vec![(url.to_owned(), archive)]);
-    let view = world
-        .run(async |sys| tool::install(sys, &workspace, &[&hub], &catalog, DryRun::Off).await)
-        .finished()
-        .expect("not killed")
-        .expect("installs");
+    let mut files = published(&catalog, &[("example-tool", "1.2.0")]);
+    for (address, body) in &mut files {
+        if address == url {
+            body.clone_from(&archive);
+        }
+    }
+    let (mut world, _) = world(15, files);
+    lock_tools(&mut world, &workspace, &[], &catalog, DryRun::Off).expect("locks");
+    let view = install(&mut world, &workspace, &[&hub], DryRun::Off).expect("installs");
     assert!(
         view.tools
             .iter()
             .all(|tool| tool.outcome == InstallOutcome::Installed),
         "{view:?}"
     );
-    assert!(
-        requests
-            .lock()
-            .expect("a test's lock")
-            .contains(&url.to_owned())
-    );
     let recorded = lock(&mut world);
-    assert_eq!(recorded.archives.len(), 1);
-    assert_eq!(recorded.archives[0].tool.as_str(), "example-tool");
-    assert_eq!(recorded.archives[0].url, url);
-    let hash = digits(&recorded.archives[0].hash);
+    let linux = recorded
+        .archives
+        .iter()
+        .find(|locked| locked.platform == platform())
+        .expect("linux is locked");
+    assert_eq!(linux.url, url);
+    assert_eq!(linux.hash, Checksum::of(&archive));
     let path = world
         .run(async |sys| {
             let toolbox = Toolbox::load(sys, &workspace, &recorded, &catalog, sys.platform())?;
@@ -1067,14 +1304,16 @@ fn a_local_tool_installs_and_locks_like_a_catalog_tool() {
     assert_eq!(
         path,
         [PathBuf::from(format!(
-            "{HOME_TOOLS}/example-tool-1.2.0-{hash}/example-tool-v1.2.0-x86_64-unknown-linux-gnu"
+            "{HOME_TOOLS}/example-tool-1.2.0-{}/example-tool-v1.2.0-x86_64-unknown-linux-gnu",
+            linux.hash.hex()
         ))]
     );
 }
 
 #[test]
 fn a_local_tool_replaces_the_catalogs_tool_of_its_name() {
-    let mirror = "url = \"https://mirror.example.com/uv/{version}/uv-{target}.{format}\"\n\n\
+    let mirror = "url = \"https://mirror.example.com/uv/{version}/uv-{target}.{format}\"\n\
+                  checksums = \"https://mirror.example.com/uv/{version}/SHA256SUMS\"\n\n\
                   [platform.linux-x86_64]\ntarget = \"x86_64-unknown-linux-gnu\"\n\
                   format = \"tar.gz\"\nbin = [\"uv-{target}\"]\n";
     let catalog = local_catalog(&[("uv", mirror)]);
@@ -1082,6 +1321,7 @@ fn a_local_tool_replaces_the_catalogs_tool_of_its_name() {
         .source(
             &name("uv"),
             &"0.6.0".parse().expect("a version"),
+            None,
             platform(),
         )
         .expect("the local file defines it");
@@ -1089,11 +1329,16 @@ fn a_local_tool_replaces_the_catalogs_tool_of_its_name() {
         source.url,
         "https://mirror.example.com/uv/0.6.0/uv-x86_64-unknown-linux-gnu.tar.gz"
     );
+    assert_eq!(
+        source.checksums.as_deref(),
+        Some("https://mirror.example.com/uv/0.6.0/SHA256SUMS")
+    );
     assert_eq!(source.bin, [PathBuf::from("uv-x86_64-unknown-linux-gnu")]);
     let error = catalog
         .source(
             &name("uv"),
             &"0.6.0".parse().expect("a version"),
+            None,
             "macos-aarch64".parse().expect("a platform"),
         )
         .expect_err("the local file has no macOS archive");
@@ -1104,277 +1349,22 @@ fn a_local_tool_replaces_the_catalogs_tool_of_its_name() {
     assert!(catalog.tools().contains(&"python".to_owned()));
 }
 
-/// The address of `tool`'s archive for `platform` in `catalog`.
-fn address_for(catalog: &Catalog, tool: &str, version: &str, platform: &str) -> String {
-    catalog
-        .source(
-            &name(tool),
-            &version.parse().expect("a valid version"),
-            platform.parse().expect("a valid platform"),
-        )
-        .expect("the catalog has it")
-        .url
-}
-
-/// The body each test serves for an address: the address itself, so that each
-/// archive has its own hash.
-fn archive_at(url: &str) -> Vec<u8> {
-    format!("archive at {url}").into_bytes()
-}
-
-/// An archive at the address of every platform of each of `tools` in
-/// `catalog`.
-fn lock_archives(catalog: &Catalog, tools: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
-    let mut archives = Vec::new();
-    for (tool, version) in tools {
-        for platform in Platform::ALL {
-            if let Ok(source) = catalog.source(
-                &name(tool),
-                &version.parse().expect("a valid version"),
-                platform,
-            ) {
-                let body = archive_at(&source.url);
-                archives.push((source.url, body));
-            }
-        }
-    }
-    archives
-}
-
-/// A world that serves [`lock_archives`].
-fn lock_world(seed: u64, catalog: &Catalog, tools: &[(&str, &str)]) -> (World, Requests) {
-    world(seed, lock_archives(catalog, tools))
-}
-
-/// Locks `projects` with `catalog` and returns how it ended.
-fn lock_tools(
-    world: &mut World,
-    workspace: &Workspace,
-    projects: &[&Project],
-    catalog: &Catalog,
-    dry_run: DryRun,
-) -> Result<ToolLockView, Error> {
-    world
-        .run(async |sys| tool::lock(sys, workspace, projects, catalog, dry_run).await)
-        .finished()
-        .expect("not killed")
-}
-
-/// Each archive of the lock file as `tool version platform`.
-fn locked(world: &mut World) -> Vec<String> {
-    lock(world)
-        .archives
-        .iter()
-        .map(|archive| format!("{} {} {}", archive.tool, archive.version, archive.platform))
-        .collect()
-}
-
-const PLATFORMS: [&str; 6] = [
-    "linux-aarch64",
-    "linux-x86_64",
-    "macos-aarch64",
-    "macos-x86_64",
-    "windows-aarch64",
-    "windows-x86_64",
-];
-
 #[test]
-fn lock_records_the_archive_of_every_platform_and_installs_nothing() {
-    let workspace = workspace(&[("uv", "0.6.0")]);
-    let hub = project("hub", &[("node", "24.18.0")]);
-    let catalog = Catalog::bundled();
-    let (mut world, requests) = lock_world(20, catalog, &[("uv", "0.6.0"), ("node", "24.18.0")]);
-    let view = lock_tools(&mut world, &workspace, &[&hub], catalog, DryRun::Off).expect("locks");
-    assert_eq!(view.tools.len(), 12);
+fn a_tool_file_with_tags_and_no_checksums_is_refused() {
+    let source = "url = \"https://example.com/{tag}/tool-{version}.tar.gz\"\ntags = \"owner/tool\"\n\n\
+                  [platform.linux-x86_64]\ntarget = \"x\"\nformat = \"tar.gz\"\nbin = [\".\"]\n";
+    let problems = ToolFile::parse(source, name("tool")).expect_err("tags need checksums");
     assert!(
-        view.tools
-            .iter()
-            .all(|entry| entry.outcome == LockOutcome::Locked),
-        "{view:?}"
+        problems[0]
+            .to_string()
+            .contains("names its `checksums` file"),
+        "{problems:?}"
     );
-    assert_eq!(count(&requests), 12);
-    let expected: Vec<String> = ["node 24.18.0", "uv 0.6.0"]
-        .iter()
-        .flat_map(|tool| PLATFORMS.map(|platform| format!("{tool} {platform}")))
-        .collect();
-    assert_eq!(locked(&mut world), expected);
-    for archive in lock(&mut world).archives {
-        assert_eq!(
-            archive.hash.to_string(),
-            format!("b3:{}", blake3::hash(&archive_at(&archive.url)).to_hex())
-        );
-    }
-    assert!(installed(&mut world).is_empty());
-    let json = serde_json::to_value(&view).expect("a serializable view");
-    assert_eq!(json["v"], 1);
-    assert_eq!(json["tools"][0]["platform"], "linux-aarch64");
-    assert_eq!(json["tools"][0]["outcome"], "locked");
-}
-
-#[test]
-fn a_second_lock_downloads_nothing_and_changes_nothing() {
-    let workspace = workspace(&[("uv", "0.6.0")]);
-    let catalog = Catalog::bundled();
-    let (mut world, requests) = lock_world(21, catalog, &[("uv", "0.6.0")]);
-    lock_tools(&mut world, &workspace, &[], catalog, DryRun::Off).expect("locks");
-    let before = world
-        .files()
-        .read("/work/.urepo/urepo.lock")
-        .expect("the lock file")
-        .to_vec();
-    let downloads = count(&requests);
-    let view = lock_tools(&mut world, &workspace, &[], catalog, DryRun::Off).expect("locks");
-    assert!(
-        view.tools
-            .iter()
-            .all(|entry| entry.outcome == LockOutcome::AlreadyLocked && entry.hash.is_some()),
-        "{view:?}"
-    );
-    assert_eq!(count(&requests), downloads);
-    assert_eq!(
-        world.files().read("/work/.urepo/urepo.lock"),
-        Some(before.as_slice())
-    );
-}
-
-#[test]
-fn a_tool_file_with_fewer_platforms_locks_only_those() {
-    let workspace = workspace(&[("example-tool", "1.2.0")]);
-    let catalog = local_catalog(&[("example-tool", EXAMPLE_TOOL)]);
-    let (mut world, requests) = lock_world(22, &catalog, &[("example-tool", "1.2.0")]);
-    let view = lock_tools(&mut world, &workspace, &[], &catalog, DryRun::Off).expect("locks");
-    let platforms: Vec<&str> = view
-        .tools
-        .iter()
-        .map(|entry| entry.platform.as_str())
-        .collect();
-    assert_eq!(platforms, ["linux-x86_64", "windows-x86_64"]);
-    assert_eq!(count(&requests), 2);
-    assert_eq!(
-        locked(&mut world),
-        [
-            "example-tool 1.2.0 linux-x86_64",
-            "example-tool 1.2.0 windows-x86_64"
-        ]
-    );
-}
-
-#[test]
-fn a_changed_pin_replaces_its_entries_and_a_dry_run_says_so_first() {
-    let catalog = Catalog::bundled();
-    let (mut world, _) = lock_world(23, catalog, &[("uv", "0.6.0"), ("uv", "0.7.0")]);
-    lock_tools(
-        &mut world,
-        &workspace(&[("uv", "0.6.0")]),
-        &[],
-        catalog,
-        DryRun::Off,
-    )
-    .expect("locks");
-    let before = lock(&mut world);
-    let changed = workspace(&[("uv", "0.7.0")]);
-
-    let plan = lock_tools(&mut world, &changed, &[], catalog, DryRun::On).expect("plans");
-    assert_eq!(plan.tools.len(), 12);
-    for entry in &plan.tools {
-        let expected = match entry.version.as_str() {
-            "0.6.0" => LockOutcome::WouldDrop,
-            _ => LockOutcome::WouldLock,
-        };
-        assert_eq!(entry.outcome, expected, "{entry:?}");
-    }
-    assert_eq!(lock(&mut world), before);
-
-    let view = lock_tools(&mut world, &changed, &[], catalog, DryRun::Off).expect("locks");
-    assert_eq!(
-        view.tools
-            .iter()
-            .filter(|entry| entry.outcome == LockOutcome::Dropped)
-            .count(),
-        6
-    );
-    let expected: Vec<String> = PLATFORMS
-        .iter()
-        .map(|platform| format!("uv 0.7.0 {platform}"))
-        .collect();
-    assert_eq!(locked(&mut world), expected);
-}
-
-#[test]
-fn an_entry_at_another_address_is_downloaded_again_and_replaced() {
-    let workspace = workspace(&[("uv", "0.6.0")]);
-    let catalog = Catalog::bundled();
-    let (mut world, requests) = lock_world(24, catalog, &[("uv", "0.6.0")]);
-    world.files_mut().write(
-        "/work/.urepo/urepo.lock",
-        format!(
-            "v = 1\n\n[tools.uv.\"0.6.0\".linux-x86_64]\nurl = \"https://mirror.test/uv.tar.gz\"\nhash = \"b3:{}\"\n",
-            "0".repeat(64)
-        ),
-    );
-    lock_tools(&mut world, &workspace, &[], catalog, DryRun::Off).expect("locks");
-    assert_eq!(count(&requests), 6);
-    let linux = lock(&mut world)
-        .archives
-        .into_iter()
-        .find(|archive| archive.platform == platform())
-        .expect("linux is locked");
-    assert_eq!(linux.url, address("uv", "0.6.0"));
-}
-
-#[test]
-fn a_failed_download_exits_4_and_keeps_the_archives_that_were_hashed() {
-    let workspace = workspace(&[("uv", "0.6.0")]);
-    let catalog = Catalog::bundled();
-    let missing = address_for(catalog, "uv", "0.6.0", "windows-aarch64");
-    let archives: Vec<(String, Vec<u8>)> = PLATFORMS
-        .iter()
-        .map(|platform| address_for(catalog, "uv", "0.6.0", platform))
-        .filter(|url| *url != missing)
-        .map(|url| {
-            let body = archive_at(&url);
-            (url, body)
-        })
-        .collect();
-    let (mut world, requests) = world(25, archives);
-    let error = lock_tools(&mut world, &workspace, &[], catalog, DryRun::Off)
-        .expect_err("the service has no windows-aarch64 archive");
-    assert!(
-        matches!(error, Error::Tool(ToolError::Download { .. })),
-        "{error:?}"
-    );
-    assert_eq!(error.exit_status().code(), 4);
-    assert_eq!(locked(&mut world).len(), 5);
-    let again = lock_tools(&mut world, &workspace, &[], catalog, DryRun::Off);
-    assert!(again.is_err());
-    assert_eq!(
-        count(&requests),
-        7,
-        "the hashed archives are not fetched again"
-    );
-}
-
-#[test]
-fn lock_pins_urepo_like_install() {
-    let (mut world, requests) = script_world(SUMS, sha256sums());
-    let view = lock_tools(
-        &mut world,
-        &workspace(&[]),
-        &[],
-        Catalog::bundled(),
-        DryRun::Off,
-    )
-    .expect("locks");
-    let pin = view.urepo.expect("the script reads a pin");
-    assert_eq!(pin.outcome, UrepoPinOutcome::Recorded);
-    assert_eq!(view.empty.as_deref(), Some("the workspace names no tools"));
-    assert_eq!(*requests.lock().unwrap(), [SUMS]);
-    assert!(lock(&mut world).urepo.is_some());
 }
 
 /// Installs on macOS from a lock that `urepo tool lock` wrote on Linux.
 #[test]
-fn install_on_another_platform_checks_the_hash_lock_recorded() {
+fn install_on_another_platform_checks_the_checksum_lock_recorded() {
     let workspace = workspace(&[("uv", "0.6.0")]);
     let hub = project("hub", &[]);
     let catalog = Catalog::bundled();
@@ -1391,19 +1381,21 @@ fn install_on_another_platform_checks_the_hash_lock_recorded() {
         .expect("a finished archive")
         .finish()
         .expect("a finished stream");
-    let mut archives = lock_archives(catalog, &[("uv", "0.6.0")]);
-    for (url, body) in &mut archives {
+    let mut files = published(catalog, &[("uv", "0.6.0")]);
+    for (url, body) in &mut files {
         if *url == macos {
             body.clone_from(&archive);
+        } else if *url == format!("{macos}.sha256") {
+            *body = format!(
+                "{} *uv-aarch64-apple-darwin.tar.gz\n",
+                Checksum::of(&archive).hex()
+            )
+            .into_bytes();
         }
     }
-    let (mut linux, _) = world(26, archives);
+    let (mut linux, _) = world(26, files);
     lock_tools(&mut linux, &workspace, &[], catalog, DryRun::Off).expect("locks");
-    let text = linux
-        .files()
-        .read("/work/.urepo/urepo.lock")
-        .expect("the lock file")
-        .to_vec();
+    let text = lock_text(&mut linux).expect("the lock file");
 
     let (mut world, _) = world(26, vec![(macos.clone(), archive.clone())]);
     world.set_platform("macos-aarch64".parse().expect("a platform"));
@@ -1412,14 +1404,8 @@ fn install_on_another_platform_checks_the_hash_lock_recorded() {
         .write("/work/.urepo/urepo.lock", text.clone());
     let view = install(&mut world, &workspace, &[&hub], DryRun::Off).expect("installs");
     assert_eq!(view.tools[0].outcome, InstallOutcome::Installed);
-    assert_eq!(
-        view.tools[0].hash.map(|hash| hash.to_string()),
-        Some(format!("b3:{}", blake3::hash(&archive).to_hex()))
-    );
-    assert_eq!(
-        world.files().read("/work/.urepo/urepo.lock"),
-        Some(text.as_slice())
-    );
+    assert_eq!(view.tools[0].hash, Checksum::of(&archive));
+    assert_eq!(lock_text(&mut world), Some(text.clone()));
 
     let (mut tampered, _) = self::world(27, vec![(macos, b"another archive".to_vec())]);
     tampered.set_platform("macos-aarch64".parse().expect("a platform"));
@@ -1433,24 +1419,5 @@ fn install_on_another_platform_checks_the_hash_lock_recorded() {
         "{error:?}"
     );
     assert!(installed(&mut tampered).is_empty());
-    assert_eq!(
-        tampered.files().read("/work/.urepo/urepo.lock"),
-        Some(text.as_slice())
-    );
-}
-
-/// Downloads finish in an order each seed picks, and the lock file is the same.
-#[test]
-fn every_order_of_the_downloads_writes_the_same_lock() {
-    let workspace = workspace(&[("uv", "0.6.0"), ("node", "24.18.0")]);
-    let catalog = Catalog::bundled();
-    let tools = [("uv", "0.6.0"), ("node", "24.18.0")];
-    let (mut first, _) = lock_world(1, catalog, &tools);
-    lock_tools(&mut first, &workspace, &[], catalog, DryRun::Off).expect("locks");
-    let expected = lock(&mut first).to_toml();
-    urepo_sys::sim::check(|world| {
-        serve(world, lock_archives(catalog, &tools));
-        lock_tools(world, &workspace, &[], catalog, DryRun::Off).expect("locks");
-        assert_eq!(lock(world).to_toml(), expected);
-    });
+    assert_eq!(lock_text(&mut tampered), Some(text));
 }

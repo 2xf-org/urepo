@@ -300,6 +300,20 @@ impl Sys for Sim {
         })
     }
 
+    fn port_in_use(&self, port: u16) -> bool {
+        self.step(format_args!("port_in_use {port}"), |state| {
+            state.host.ports_in_use.contains(&port)
+        })
+        .unwrap_or_default()
+    }
+
+    fn arguments(&self) -> Vec<String> {
+        self.step(format_args!("arguments"), |state| {
+            state.host.arguments.clone()
+        })
+        .unwrap_or_default()
+    }
+
     fn variable(&self, name: &str) -> Option<String> {
         self.step(format_args!("variable {name}"), |state| Variable {
             secret: trace::is_secret(name),

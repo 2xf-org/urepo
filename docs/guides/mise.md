@@ -48,10 +48,10 @@ It takes `--json` and `-C <folder>` as `urepo` does. Existing comments and keys 
 
 ## Finish the migration
 
-Once every listed entry is ported, lock and install tools, check the workspace, and delete `mise.toml`:
+Once every listed entry is ported, lock the tools, check the workspace, and delete `mise.toml`:
 
 ```bash
-urepo tool install
+urepo tool lock
 urepo config check
 urepo task list
 ```

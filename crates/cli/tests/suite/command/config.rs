@@ -105,41 +105,11 @@ fn config_init_in_an_empty_folder_makes_a_workspace_that_checks() {
     assert_eq!(run.status, 0, "{}", run.stderr);
     let root =
         std::fs::read_to_string(workspace.path().join(".urepo/urepo.toml")).expect("a root file");
-    assert!(root.contains("urepo = \""), "{root}");
-    assert!(workspace.path().join("urepo").exists());
+    assert!(root.contains("urepo      = \""), "{root}");
     assert!(!workspace.path().join(".urepo/releases").exists());
     workspace.pin(&[]);
     let check = workspace.urepo(&["config", "check"]);
     assert_eq!(check.status, 0, "{}{}", check.stdout, check.stderr);
-}
-
-#[test]
-fn config_check_after_init_says_how_to_pin_urepo_for_the_script() {
-    let workspace = Workspace::new();
-    assert_eq!(workspace.urepo(&["config", "init"]).status, 0);
-    let check = workspace.urepo(&["config", "check"]);
-    assert_eq!(check.status, 2, "{}{}", check.stdout, check.stderr);
-    assert!(
-        check
-            .stdout
-            .contains("the `urepo` script reads the pin; run `urepo tool install`"),
-        "{}",
-        check.stdout
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn config_init_writes_the_urepo_script_as_an_executable() {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let workspace = Workspace::new();
-    assert_eq!(workspace.urepo(&["config", "init"]).status, 0);
-    let mode = std::fs::metadata(workspace.path().join("urepo"))
-        .expect("the script")
-        .permissions()
-        .mode();
-    assert_eq!(mode & 0o111, 0o111);
 }
 
 #[test]

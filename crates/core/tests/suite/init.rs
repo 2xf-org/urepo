@@ -64,11 +64,10 @@ fn paths(world: &mut World) -> Vec<PathBuf> {
     world.files().paths().map(Path::to_path_buf).collect()
 }
 
-fn script() -> FileToWrite {
+fn workflow() -> FileToWrite {
     FileToWrite {
-        path: PathBuf::from("urepo"),
-        bytes: b"#!/bin/sh\nexec true\n".to_vec(),
-        executable: true,
+        path: PathBuf::from(".github/workflows/check.yml"),
+        bytes: b"name: check\n".to_vec(),
     }
 }
 
@@ -122,26 +121,6 @@ fn the_urepo_folder_has_a_gitignore_for_machine_state_and_no_subfolders() {
     );
 }
 
-#[test]
-fn the_extra_files_are_written_with_their_executable_bit() {
-    let mut world = World::new(1);
-    let view = init(&mut world, "/work/cloud", &[script()], DryRun::Off).expect("init succeeds");
-    let metadata = world
-        .files()
-        .metadata("/work/cloud/urepo")
-        .expect("the script exists");
-    assert!(metadata.executable);
-    assert_eq!(
-        text(&mut world, "/work/cloud/urepo"),
-        "#!/bin/sh\nexec true\n"
-    );
-    assert!(
-        view.entries
-            .iter()
-            .any(|entry| entry.path == Path::new("urepo") && entry.action == FileAction::Create)
-    );
-}
-
 /// Both forms of the check workflow write `trusted` in the GitHub
 /// environment `urepo-trusted`, so init names it once.
 #[test]
@@ -166,12 +145,13 @@ fn a_dry_run_writes_nothing_and_says_what_a_run_writes() {
     dry.files_mut().create_folder("/work/cloud");
     let before = paths(&mut dry);
     let planned =
-        init(&mut dry, "/work/cloud", &[script()], DryRun::On).expect("the dry run succeeds");
+        init(&mut dry, "/work/cloud", &[workflow()], DryRun::On).expect("the dry run succeeds");
     assert_eq!(paths(&mut dry), before);
 
     let mut real = World::new(1);
     real.files_mut().create_folder("/work/cloud");
-    let written = init(&mut real, "/work/cloud", &[script()], DryRun::Off).expect("init succeeds");
+    let written =
+        init(&mut real, "/work/cloud", &[workflow()], DryRun::Off).expect("init succeeds");
     assert_eq!(planned.entries, written.entries);
     assert!(
         planned

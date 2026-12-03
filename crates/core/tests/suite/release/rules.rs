@@ -696,7 +696,7 @@ fn tooled_lab(installed: bool) -> (World, Lab, Arc<Mutex<Vec<String>>>) {
         format!(
             "v = 1\n\n[tools.pulumi.\"3.140.0\".linux-x86_64]\n\
              url  = \"https://get.pulumi.com/releases/sdk/pulumi-v3.140.0-linux-x64.tar.gz\"\n\
-             hash = \"b3:{HASH}\"\n"
+             hash = \"sha256:{HASH}\"\n"
         ),
     ));
     let mut world = World::new(4);

@@ -1,32 +1,30 @@
 //! The names of ports, and the port each one has in a worktree's block.
 //!
-//! `.urepo/local/ports.toml` records the assignment:
-//!
-//! ```toml
-//! block = 20000
-//!
-//! [ports]
-//! "hub/api:db" = 20001
-//! ```
-//!
-//! A name keeps its port from run to run. A new name takes the lowest port of
-//! the block that no name has, and a name that no project declares any more
-//! gives its port back.
+//! A worktree's block is 64 host ports between 20000 and 32735, picked by its
+//! worktree hash, so it needs no record and two worktrees rarely share one.
+//! That range lies above the registered services that developers run and
+//! below 32768, where Linux starts handing out ports to outgoing
+//! connections. The names take the block's ports in the order the projects
+//! and their `[stack]` tables declare them.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
 
 use serde::Serialize;
-use toml_edit::{DocumentMut, Item, Table, value};
-use urepo_sys::{Error, Sys};
 
 use crate::graph::Graph;
-use crate::machine_state;
 use crate::model::{PortName, ProjectName};
 use crate::stack::ports::naming;
-use crate::stack::ports::port_lease::{self, BLOCK_SIZE};
 use crate::stack::stack_error::StackError;
 use crate::stack::worktree::Worktree;
+
+/// The first port of the first block.
+const FIRST_PORT: u16 = 20_000;
+
+/// How many ports a block holds.
+const BLOCK_SIZE: u16 = 64;
+
+/// How many blocks the range holds.
+const BLOCKS: u16 = 199;
 
 /// The port of one name, and the variable that carries it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -60,78 +58,41 @@ pub(crate) struct Ports {
 impl Ports {
     /// The variables that export the assignments.
     pub(crate) fn variables(&self) -> BTreeMap<String, String> {
-        variables(&self.assignments)
+        self.assignments
+            .iter()
+            .map(|assignment| (assignment.variable.clone(), assignment.port.to_string()))
+            .collect()
     }
 }
 
-/// The variables that export `assignments`.
-pub(crate) fn variables(assignments: &[PortAssignment]) -> BTreeMap<String, String> {
-    assignments
-        .iter()
-        .map(|assignment| (assignment.variable.clone(), assignment.port.to_string()))
-        .collect()
-}
-
-/// Leases the worktree's block when it has none, assigns a port to every name
-/// that a project's `[stack]` table declares, and records the assignment.
-/// `None` when no stack declares a port, which leases nothing.
-pub(crate) fn assign(
-    sys: &dyn Sys,
-    graph: &Graph,
-    worktree: &Worktree,
-) -> Result<Option<Ports>, StackError> {
+/// The block of `worktree`, and a port of it for every name that a
+/// project's `[stack]` table declares. `None` when no stack declares a port.
+///
+/// # Errors
+///
+/// When the names are more than a block holds, or two give one variable.
+pub(crate) fn assign(graph: &Graph, worktree: &Worktree) -> Result<Option<Ports>, StackError> {
     let wanted = declared(graph);
     if wanted.is_empty() {
         return Ok(None);
     }
-    let first = port_lease::acquire(sys, worktree)?;
-    let path = file(worktree);
-    let previous = match read(sys, &path)? {
-        Some(recorded) if recorded.block == first => recorded.ports,
-        _ => BTreeMap::new(),
-    };
-    let assignments = choose(&wanted, &previous, first)?;
-    write(sys, &path, first, &assignments)?;
+    let block = block(worktree);
     Ok(Some(Ports {
-        block: PortBlock {
-            first,
-            last: first + BLOCK_SIZE - 1,
-        },
-        assignments,
+        block,
+        assignments: choose(&wanted, block.first)?,
     }))
 }
 
-/// What `.urepo/local/ports.toml` records, which is nothing before the
-/// first `assign`.
-pub(crate) fn recorded(
-    sys: &dyn Sys,
-    worktree: &Worktree,
-) -> Result<Vec<PortAssignment>, StackError> {
-    let path = file(worktree);
-    let Some(recorded) = read(sys, &path)? else {
-        return Ok(Vec::new());
-    };
-    recorded
-        .ports
-        .iter()
-        .map(|(key, port)| {
-            let (project, name) = split(key).ok_or_else(|| StackError::PortsFile {
-                path: path.clone(),
-                reason: format!("`{key}` is not `project:port`"),
-            })?;
-            Ok(PortAssignment {
-                variable: naming::variable(&project, &name),
-                project,
-                name,
-                port: *port,
-            })
-        })
-        .collect()
-}
-
-/// The path of the worktree's record, which no one else reads.
-fn file(worktree: &Worktree) -> PathBuf {
-    machine_state::port_assignments(&worktree.folder)
+/// The block that the worktree hash of `worktree` picks.
+fn block(worktree: &Worktree) -> PortBlock {
+    let hash = u32::from_str_radix(&worktree.identifier, 16)
+        .expect("a worktree's identifier is eight hexadecimal digits");
+    let index = u16::try_from(hash % u32::from(BLOCKS)).expect("an index below 199 is a u16");
+    let first = FIRST_PORT + index * BLOCK_SIZE;
+    PortBlock {
+        first,
+        last: first + BLOCK_SIZE - 1,
+    }
 }
 
 /// Every port name of every stack, by project and in the order the project
@@ -152,12 +113,10 @@ fn declared(graph: &Graph) -> Vec<(ProjectName, PortName)> {
     wanted
 }
 
-/// Gives each of `wanted` the port it had in `previous` when that port is in
-/// the block and no other name has it, and otherwise the lowest port no name
-/// has.
+/// Gives each of `wanted`, in order, the next port of the block that starts
+/// at `first`.
 fn choose(
     wanted: &[(ProjectName, PortName)],
-    previous: &BTreeMap<String, u16>,
     first: u16,
 ) -> Result<Vec<PortAssignment>, StackError> {
     let limit = usize::from(BLOCK_SIZE);
@@ -168,9 +127,8 @@ fn choose(
         });
     }
     let mut variables: BTreeMap<String, String> = BTreeMap::new();
-    let mut kept: BTreeMap<usize, u16> = BTreeMap::new();
-    let mut taken: BTreeSet<u16> = BTreeSet::new();
-    for (index, (project, name)) in wanted.iter().enumerate() {
+    let mut assignments = Vec::with_capacity(wanted.len());
+    for ((project, name), port) in wanted.iter().zip(first..) {
         let shown = format!("{project}:{name}");
         let variable = naming::variable(project, name);
         if let Some(other) = variables.insert(variable.clone(), shown.clone()) {
@@ -180,101 +138,14 @@ fn choose(
                 second: shown,
             });
         }
-        let port = previous.get(&shown).copied();
-        if let Some(port) = port
-            && (first..first + BLOCK_SIZE).contains(&port)
-            && taken.insert(port)
-        {
-            kept.insert(index, port);
-        }
-    }
-    let mut free = (first..first + BLOCK_SIZE).filter(|port| !taken.contains(port));
-    let mut assignments = Vec::with_capacity(wanted.len());
-    for (index, (project, name)) in wanted.iter().enumerate() {
-        let port = match kept.get(&index) {
-            Some(port) => *port,
-            None => free
-                .next()
-                .expect("a block has a free port for each of at most 64 names"),
-        };
         assignments.push(PortAssignment {
-            variable: naming::variable(project, name),
+            variable,
             project: project.clone(),
             name: name.clone(),
             port,
         });
     }
     Ok(assignments)
-}
-
-/// What the record holds.
-struct Recorded {
-    block: u16,
-    ports: BTreeMap<String, u16>,
-}
-
-/// The record at `path`, or `None` when it does not exist.
-fn read(sys: &dyn Sys, path: &Path) -> Result<Option<Recorded>, StackError> {
-    let bytes = match sys.read(path) {
-        Ok(bytes) => bytes,
-        Err(Error::NotFound { .. }) => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    let unreadable = |reason: String| StackError::PortsFile {
-        path: path.to_path_buf(),
-        reason,
-    };
-    let document: DocumentMut = String::from_utf8_lossy(&bytes)
-        .parse()
-        .map_err(|error: toml_edit::TomlError| unreadable(error.to_string()))?;
-    let number = |item: Option<&Item>, what: &str| {
-        item.and_then(Item::as_integer)
-            .and_then(|number| u16::try_from(number).ok())
-            .ok_or_else(|| unreadable(format!("{what} is not a port")))
-    };
-    let block = number(document.get("block"), "`block`")?;
-    let mut ports = BTreeMap::new();
-    if let Some(table) = document.get("ports").and_then(Item::as_table) {
-        for (key, item) in table {
-            ports.insert(key.to_owned(), number(Some(item), key)?);
-        }
-    }
-    Ok(Some(Recorded { block, ports }))
-}
-
-/// Writes the record beside `path` and renames it into place, unless it
-/// already says the same.
-fn write(
-    sys: &dyn Sys,
-    path: &Path,
-    first: u16,
-    assignments: &[PortAssignment],
-) -> Result<(), StackError> {
-    let mut document = DocumentMut::new();
-    document["block"] = value(i64::from(first));
-    let mut ports = Table::new();
-    let mut sorted: Vec<&PortAssignment> = assignments.iter().collect();
-    sorted.sort_by_key(|assignment| assignment.port);
-    for assignment in sorted {
-        let key = format!("{}:{}", assignment.project, assignment.name);
-        ports[key.as_str()] = value(i64::from(assignment.port));
-    }
-    document["ports"] = Item::Table(ports);
-    let text = document.to_string();
-    if sys
-        .read(path)
-        .is_ok_and(|current| current == text.as_bytes())
-    {
-        return Ok(());
-    }
-    urepo_sys::replace(sys, path, text.as_bytes())?;
-    Ok(())
-}
-
-/// The project and port that a record's key names.
-fn split(key: &str) -> Option<(ProjectName, PortName)> {
-    let (project, name) = key.rsplit_once(':')?;
-    Some((project.parse().ok()?, name.parse().ok()?))
 }
 
 #[cfg(test)]
@@ -297,47 +168,45 @@ mod tests {
 
     #[test]
     fn names_take_the_block_in_order() {
-        let wanted = wanted(&[("hub", "api"), ("hub", "db"), ("portal", "web")]);
-        let assignments = choose(&wanted, &BTreeMap::new(), 20_000).unwrap();
-        assert_eq!(ports(&assignments), [20_000, 20_001, 20_002]);
+        let wanted = wanted(&[("portal", "web"), ("hub", "api"), ("hub", "db")]);
+        let assignments = choose(&wanted, 20_064).unwrap();
+        assert_eq!(ports(&assignments), [20_064, 20_065, 20_066]);
+        assert_eq!(assignments[0].variable, "UREPO_PORT_PORTAL_WEB");
     }
 
     #[test]
-    fn a_name_keeps_its_port_when_a_name_is_added_before_it() {
-        let before = wanted(&[("hub", "db"), ("portal", "web")]);
-        let first = choose(&before, &BTreeMap::new(), 20_000).unwrap();
-        let previous: BTreeMap<String, u16> = first
-            .iter()
-            .map(|a| (format!("{}:{}", a.project, a.name), a.port))
-            .collect();
-        let after = wanted(&[("hub", "api"), ("hub", "db"), ("portal", "web")]);
-        let second = choose(&after, &previous, 20_000).unwrap();
-        assert_eq!(ports(&second), [20_002, 20_000, 20_001]);
-    }
-
-    #[test]
-    fn a_removed_name_gives_its_port_to_the_next_new_name() {
-        let previous = BTreeMap::from([
-            ("hub:old".to_owned(), 20_000),
-            ("hub:db".to_owned(), 20_001),
-        ]);
-        let assignments =
-            choose(&wanted(&[("hub", "db"), ("hub", "new")]), &previous, 20_000).unwrap();
-        assert_eq!(ports(&assignments), [20_001, 20_000]);
-    }
-
-    #[test]
-    fn a_recorded_port_outside_the_block_is_assigned_again() {
-        let previous = BTreeMap::from([("hub:db".to_owned(), 30_000)]);
-        let assignments = choose(&wanted(&[("hub", "db")]), &previous, 20_064).unwrap();
-        assert_eq!(ports(&assignments), [20_064]);
+    fn the_worktree_hash_picks_an_aligned_block_in_the_range() {
+        for identifier in ["00000000", "000000c6", "000000c7", "ffffffff", "1a2b3c4d"] {
+            let worktree = Worktree {
+                workspace: "cloud".parse().unwrap(),
+                folder: "/work".into(),
+                identifier: identifier.to_owned(),
+                compose_project: String::new(),
+            };
+            let block = block(&worktree);
+            assert!((20_000..=32_672).contains(&block.first), "{identifier}");
+            assert_eq!((block.first - 20_000) % 64, 0);
+            assert_eq!(block.last, block.first + 63);
+        }
+        let at = |identifier: &str| {
+            block(&Worktree {
+                workspace: "cloud".parse().unwrap(),
+                folder: "/work".into(),
+                identifier: identifier.to_owned(),
+                compose_project: String::new(),
+            })
+            .first
+        };
+        assert_eq!(at("00000000"), 20_000);
+        assert_eq!(at("000000c6"), 20_000 + 198 * 64);
+        assert_eq!(at("000000c7"), 20_000);
     }
 
     #[test]
     fn sixty_five_names_are_an_error() {
         let names: Vec<String> = (0..65).map(|index| format!("p{index}")).collect();
         let pairs: Vec<(&str, &str)> = names.iter().map(|name| ("hub", name.as_str())).collect();
-        let error = choose(&wanted(&pairs), &BTreeMap::new(), 20_000).unwrap_err();
+        let error = choose(&wanted(&pairs), 20_000).unwrap_err();
         assert!(matches!(
             error,
             StackError::TooManyPorts {
@@ -351,14 +220,14 @@ mod tests {
     fn sixty_four_names_fill_the_block() {
         let names: Vec<String> = (0..64).map(|index| format!("p{index}")).collect();
         let pairs: Vec<(&str, &str)> = names.iter().map(|name| ("hub", name.as_str())).collect();
-        let assignments = choose(&wanted(&pairs), &BTreeMap::new(), 20_000).unwrap();
+        let assignments = choose(&wanted(&pairs), 20_000).unwrap();
         assert_eq!(assignments.last().unwrap().port, 20_063);
     }
 
     #[test]
     fn two_names_that_export_one_variable_are_an_error() {
         let wanted = wanted(&[("hub/api", "db"), ("hub-api", "db")]);
-        let error = choose(&wanted, &BTreeMap::new(), 20_000).unwrap_err();
+        let error = choose(&wanted, 20_000).unwrap_err();
         assert!(matches!(error, StackError::VariableCollision { .. }));
     }
 }

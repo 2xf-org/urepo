@@ -5,86 +5,53 @@
     "workspace": "cloud",
     "folder": "/work/a",
     "identifier": "f1f221cf",
-    "network": "urepo-cloud-f1f221cf"
+    "compose_project": "urepo-cloud-f1f221cf"
   },
-  "block": null,
-  "ports": [],
-  "network": {
-    "find": [
-      "fake",
-      "find network",
-      "urepo-cloud-f1f221cf-portal"
-    ],
-    "create": [
-      "fake",
-      "network",
-      "urepo-cloud-f1f221cf-portal"
-    ]
+  "block": {
+    "first": 26336,
+    "last": 26399
   },
-  "stacks": [
+  "ports": [
     {
-      "project": "portal",
-      "compose_project": "urepo-cloud-f1f221cf-portal",
-      "commands": [
-        [
-          "fake",
-          "up",
-          "urepo-cloud-f1f221cf-portal"
-        ]
-      ]
-    },
-    {
-      "project": "hub/db",
-      "compose_project": "urepo-cloud-f1f221cf-hub_2fdb",
-      "commands": [
-        [
-          "fake",
-          "up",
-          "urepo-cloud-f1f221cf-hub_2fdb"
-        ]
-      ]
-    },
-    {
+      "variable": "UREPO_PORT_HUB_API_API",
       "project": "hub/api",
-      "compose_project": "urepo-cloud-f1f221cf-hub_2fapi",
-      "commands": [
-        [
-          "fake",
-          "up",
-          "urepo-cloud-f1f221cf-hub_2fapi"
-        ]
-      ]
+      "name": "api",
+      "port": 26336
     },
     {
-      "project": "portal/web",
-      "compose_project": "urepo-cloud-f1f221cf-portal_2fweb",
-      "commands": [
-        [
-          "fake",
-          "up",
-          "urepo-cloud-f1f221cf-portal_2fweb"
-        ]
-      ]
+      "variable": "UREPO_PORT_HUB_DB_DB",
+      "project": "hub/db",
+      "name": "db",
+      "port": 26337
+    },
+    {
+      "variable": "UREPO_PORT_OTHER_OTHER",
+      "project": "other",
+      "name": "other",
+      "port": 26338
+    },
+    {
+      "variable": "UREPO_PORT_PORTAL_WEB",
+      "project": "portal",
+      "name": "web",
+      "port": 26339
     }
   ],
-  "started": [],
+  "projects": [
+    "portal",
+    "hub/db",
+    "hub/api",
+    "portal/web"
+  ],
+  "command": [
+    "fake",
+    "up",
+    "urepo-cloud-f1f221cf"
+  ],
   "failure": null,
   "follow": [
-    {
-      "project": "portal",
-      "command": [
-        "fake",
-        "logs",
-        "urepo-cloud-f1f221cf-portal"
-      ]
-    },
-    {
-      "project": "portal/web",
-      "command": [
-        "fake",
-        "logs",
-        "urepo-cloud-f1f221cf-portal_2fweb"
-      ]
-    }
+    "fake",
+    "logs",
+    "urepo-cloud-f1f221cf"
   ]
 }

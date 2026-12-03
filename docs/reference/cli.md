@@ -71,27 +71,27 @@ Stack commands require Docker Compose.
 
 ### `urepo stack up [project]` and `urepo up [project]`
 
-Starts `<project>` and all projects it `requires` in dependency order using `docker compose up --wait`, then follows their logs.
+Starts the stacks of `<project>` and of every project it `requires` with one `docker compose up --wait` in the worktree's Compose project, then follows their logs. It first checks that no other program holds one of their ports.
 
-`--json`: `v`, `dry_run`, `worktree`, `block`, `ports`, `network`, `stacks`, `started`, `failure`, `follow`.
+`--json`: `v`, `dry_run`, `worktree`, `block`, `ports`, `projects`, `command`, `failure`, `follow`.
 
 ### `urepo stack down [project]`
 
-Stops one stack or every stack of the current worktree. Pass `--volumes` to remove volumes after confirmation.
+Stops the stacks of a project and the projects it requires, or every stack of the current worktree, with one `docker compose down`. Pass `--volumes` to remove volumes after confirmation.
 
-`--json`: `v`, `dry_run`, `worktree`, `volumes`, `stacks`.
+`--json`: `v`, `dry_run`, `worktree`, `volumes`, `projects`, `command`.
 
 ### `urepo stack status`
 
-Shows running Compose services (`project`, `service`, `state`, `health`, `address`).
+Shows the running services of the worktree's Compose project (`service`, `state`, `health`, `address`).
 
-`--json`: `v`, `worktree`, `stacks`.
+`--json`: `v`, `worktree`, `services`.
 
 ### `urepo stack logs <project>`
 
-Follows the log stream of one project's stack.
+Follows the log stream of a project's stack and the stacks it requires.
 
-`--json`: `v`, `project`, `compose_project`, `command`, `ending`.
+`--json`: `v`, `project`, `command`, `ending`.
 
 ## project
 
@@ -117,15 +117,15 @@ Displays workspace tool pins and each project's resolved versions, marking proje
 
 ### `urepo tool install`
 
-Downloads, BLAKE3-verifies, and unpacks every tool for the host platform. A tool the lock has no entry for on this platform is recorded in `.urepo/urepo.lock` for this platform only; `urepo tool lock` records the others. Also pins `urepo` checksums under `[urepo]` when the `./urepo` script is present.
+Downloads, checks against `.urepo/urepo.lock`, and unpacks every tool for the host platform. It never writes the lock: a tool the lock lacks is an error that says to run `urepo tool lock`. Each row is `installed`, `already installed`, or `would install`. `urepo task run`, `urepo tool run`, and `urepo tool shell` install a locked tool they need the same way, so you rarely run this yourself.
 
-`--json`: `v`, `platform`, `dry_run`, `urepo`, `tools`, `empty`.
+`--json`: `v`, `platform`, `dry_run`, `tools` (each `tool`, `version`, `outcome`, `url`, `hash`, `folder`), `empty`.
 
 ### `urepo tool lock`
 
-Downloads and BLAKE3-hashes the archive of every pinned tool (the root's and each project's `[tools]`) for every platform its catalog entry or tool file defines, and records each URL and `b3:` hash in `.urepo/urepo.lock` without unpacking anything. An entry already locked at the same URL is kept without a download, and an entry no pin resolves is dropped. Also pins `urepo` checksums under `[urepo]` when the `./urepo` script is present. Each row is `locked`, `already locked`, `would lock`, `dropped`, or `would drop`. When a download fails, the archives already hashed are still recorded and the command exits 4.
+Records the archive of every pinned tool (the root's and each project's `[tools]`) for every platform its catalog entry or tool file defines in `.urepo/urepo.lock`, with its URL and SHA-256 checksum. The checksum comes from the vendor's published checksum file; a tool without one is downloaded and hashed. For Python, it first finds the newest python-build-standalone release that holds the version and records its tag. Nothing is unpacked. An entry already locked at the same URL is kept without a download, and an entry no pin resolves is dropped. Each row is `locked`, `already locked`, `would lock`, `dropped`, or `would drop`. When a download fails, the archives already read are still recorded and the command exits 4. This is the only command that writes the lock.
 
-`--json`: `v`, `dry_run`, `urepo`, `tools` (each `tool`, `version`, `platform`, `outcome`, `url`, `hash`), `empty`.
+`--json`: `v`, `dry_run`, `tools` (each `tool`, `version`, `platform`, `outcome`, `url`, `hash`), `empty`.
 
 ### `urepo tool run -- <command>`
 
@@ -183,7 +183,7 @@ Evicts least-recently-used local entries down to `[store] keep`, or removes all 
 
 ### `urepo config init [--name <name>] [--store-keys]`
 
-Creates `.urepo/urepo.toml`, `.urepo/.gitignore`, `./urepo`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [With static keys](../guides/ci.md#with-static-keys)). The command names the GitHub environment `urepo-trusted` to create before the check workflow writes the store.
+Creates `.urepo/urepo.toml`, `.urepo/.gitignore`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [With static keys](../guides/ci.md#with-static-keys)). The command names the GitHub environment `urepo-trusted` to create before the check workflow writes the store.
 
 `--json`: `v`, `dry_run`, `folder`, `name`, `entries`, `github_setup`.
 

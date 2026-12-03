@@ -104,24 +104,13 @@ impl Workspace {
         workspace
     }
 
-    /// A folder with the complete root file pinned to this binary's version.
+    /// A folder with the cloud fixture as its root file.
     pub(crate) fn cloud_root() -> Self {
-        let version = env!("CARGO_PKG_VERSION");
-        let mut root = String::with_capacity(CLOUD_ROOT.len());
-        for line in CLOUD_ROOT.lines() {
-            if line.starts_with("urepo") {
-                root.push_str(&format!("urepo    = \"{version}\"\n"));
-            } else {
-                root.push_str(line);
-                root.push('\n');
-            }
-        }
-        Self::with_root(&root)
+        Self::with_root(CLOUD_ROOT)
     }
 
     /// Writes the lock file that `urepo config check` accepts for these tools: it
-    /// pins the running `urepo` version with a checksum for every platform and
-    /// locks each tool at the address the catalog gives.
+    /// locks each tool at the address the catalog gives for every platform.
     pub(crate) fn pin(&self, tools: &[(&str, &str)]) {
         let platforms = [
             "linux-x86_64",
@@ -131,18 +120,15 @@ impl Workspace {
             "windows-x86_64",
             "windows-aarch64",
         ];
-        let version = env!("CARGO_PKG_VERSION");
         let hash = format!("sha256:{}", "a".repeat(64));
-        let mut text = format!("v = 1\n\n[urepo]\nversion = \"{version}\"\n\n[urepo.checksums]\n");
-        for platform in platforms {
-            text.push_str(&format!("{platform} = \"{hash}\"\n"));
-        }
+        let mut text = "v = 1\n".to_owned();
         let catalog = urepo_core::tool::Catalog::bundled();
         for (tool, version) in tools {
             for platform in platforms {
                 let source = catalog.source(
                     &tool.parse().expect("a tool"),
                     &version.parse().expect("a version"),
+                    None,
                     platform.parse::<urepo_sys::Platform>().expect("a platform"),
                 );
                 if let Ok(source) = source {
@@ -171,7 +157,15 @@ impl Workspace {
     }
 
     /// Writes `text` to `path` below the folder, creating the folders on the way.
+    ///
+    /// A root file is pinned to this binary's version, so that `urepo` runs
+    /// itself and never downloads the version the text names.
     pub(crate) fn write(&self, path: &str, text: &str) -> PathBuf {
+        let text = if path.ends_with(".urepo/urepo.toml") {
+            &pinned_to_this_binary(text)
+        } else {
+            text
+        };
         let path = self.folder.path().join(path);
         fs::create_dir_all(path.parent().expect("a file has a folder")).expect("folders");
         fs::write(&path, text).expect("the file");
@@ -208,4 +202,18 @@ impl Workspace {
         command.envs(variables.iter().copied());
         Run::of(command)
     }
+}
+
+/// `root` with its `urepo` key set to this binary's version.
+fn pinned_to_this_binary(root: &str) -> String {
+    root.lines()
+        .map(|line| {
+            let key = line.split('=').next().unwrap_or_default().trim();
+            if key == "urepo" {
+                format!("urepo = \"{}\"\n", env!("CARGO_PKG_VERSION"))
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect()
 }

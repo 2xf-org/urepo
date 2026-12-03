@@ -3,12 +3,12 @@
 
 use urepo_core::check::CheckName;
 
-use crate::support::check::{VERSION, check, world};
+use crate::support::check::{check, world};
 
 #[test]
 fn a_workspace_without_images_has_no_images_check() {
     let mut world = world();
-    let view = check(&mut world, VERSION);
+    let view = check(&mut world);
     assert!(
         view.checks
             .iter()

@@ -65,7 +65,6 @@ const GITIGNORE_CONTENT: &str = "local/\n";
 struct PlannedFile<'a> {
     path: &'a Path,
     bytes: &'a [u8],
-    executable: bool,
 }
 
 /// Writes the root file, a `.urepo/.gitignore` that ignores `local/`, and the files of
@@ -94,18 +93,15 @@ pub async fn workspace(
         PlannedFile {
             path: Path::new(Configuration::ROOT_FILE),
             bytes: root.as_bytes(),
-            executable: false,
         },
         PlannedFile {
             path: Path::new(GITIGNORE_PATH),
             bytes: GITIGNORE_CONTENT.as_bytes(),
-            executable: false,
         },
     ];
     files.extend(request.files.iter().map(|file| PlannedFile {
         path: file.path.as_path(),
         bytes: file.bytes.as_slice(),
-        executable: file.executable,
     }));
 
     let mut github_setup = Vec::new();
@@ -118,7 +114,6 @@ pub async fn workspace(
         }
         if absent && request.dry_run == DryRun::Off {
             sys.write_new(&full, file.bytes)
-                .and_then(|_| sys.set_executable(&full, file.executable))
                 .map_err(|source| write_error(file.path, source))?;
         }
         entries.push(InitEntry {

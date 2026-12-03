@@ -15,7 +15,8 @@
 use std::io::{self, Write};
 
 use clap::{CommandFactory as _, Parser};
-use urepo_sys::Sys;
+use urepo_core::model::Version;
+use urepo_sys::{Input, Output, Sys, Variables};
 
 mod capabilities;
 mod ci;
@@ -53,6 +54,23 @@ use view::Report;
     reason = "the command writes its own standard streams, the one exception to the seam"
 )]
 pub async fn main(sys: &dyn Sys) -> u8 {
+    let arguments = sys.arguments();
+    match switch(sys, &arguments).await {
+        Ok(None) => {}
+        result => {
+            return finish(
+                result.map(|exit| Report {
+                    body: String::new(),
+                    exit: exit.unwrap_or(Exit::FAILED),
+                    silent: true,
+                }),
+                arguments.iter().any(|argument| argument == "--json"),
+                &mut io::stdout().lock(),
+                &mut io::stderr().lock(),
+            )
+            .code();
+        }
+    }
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(error) => return refuse(&error),
@@ -70,6 +88,46 @@ pub async fn main(sys: &dyn Sys) -> u8 {
         &mut io::stderr().lock(),
     )
     .code()
+}
+
+/// Runs the `urepo` that the workspace pins in place of this one, with the
+/// same `arguments`, when the versions differ, and returns its exit status.
+/// `None` when this `urepo` is the one to run.
+async fn switch(sys: &dyn Sys, arguments: &[String]) -> anyhow::Result<Option<Exit>> {
+    let current = sys.current_folder()?;
+    let folder = match folder_argument(arguments) {
+        Some(folder) => current.join(folder),
+        None => current.clone(),
+    };
+    let Some(program) = urepo_core::tool::pinned_urepo(sys, &folder, &Version::urepo()).await?
+    else {
+        return Ok(None);
+    };
+    let command = urepo_sys::Command {
+        program: program.display().to_string(),
+        arguments: arguments.to_vec(),
+        folder: current,
+        variables: Variables::all(sys).into(),
+        input: Input::Inherited,
+        output: Output::Inherited,
+    };
+    let ended = sys.spawn(command)?.finish().await?;
+    Ok(Some(Exit::of_program(ended.exit)))
+}
+
+/// The folder `-C` names among `arguments`, read before clap parses them,
+/// since the pinned `urepo` may take arguments this one does not know.
+fn folder_argument(arguments: &[String]) -> Option<&str> {
+    let mut arguments = arguments.iter().take_while(|argument| *argument != "--");
+    while let Some(argument) = arguments.next() {
+        if argument == "-C" {
+            return arguments.next().map(String::as_str);
+        }
+        if let Some(folder) = argument.strip_prefix("-C") {
+            return Some(folder.strip_prefix('=').unwrap_or(folder));
+        }
+    }
+    None
 }
 
 /// Prints what clap says of arguments it rejects, or of `--help` and
@@ -158,6 +216,22 @@ fn finish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_folder_argument_is_read_in_each_form_and_not_after_two_dashes() {
+        let read = |arguments: &[&str]| {
+            let arguments: Vec<String> = arguments.iter().map(|&text| text.to_owned()).collect();
+            folder_argument(&arguments).map(str::to_owned)
+        };
+        assert_eq!(
+            read(&["-C", "apps", "task", "list"]),
+            Some("apps".to_owned())
+        );
+        assert_eq!(read(&["task", "list", "-Capps"]), Some("apps".to_owned()));
+        assert_eq!(read(&["-C=apps"]), Some("apps".to_owned()));
+        assert_eq!(read(&["tool", "run", "--", "tar", "-C", "x"]), None);
+        assert_eq!(read(&["task", "list"]), None);
+    }
 
     fn report(exit: Exit, silent: bool) -> Report {
         Report {

@@ -17,9 +17,9 @@
 | `extension/` | 2 | `Extension` trait, the five questions and their answers (`message.rs`), `Registry`, `ExtensionCatalog` |
 | `key/` | 2 | Key documents, streaming canonical JSON and BLAKE3, `InputFiles`, short-lived `InputCache`, and tool pins |
 | `graph/` | 3 | Workspace discovery (`discovery/`: one walk, then the extensions' questions), graph assembly (`build.rs`, `graph.rs`), topological ordering, and `project list` / `project show` views |
-| `tool/` | 3 | Bundled `OnceLock`-cached `Catalog`, single-pass `Archive` unpacking, lock writer, `./urepo` script/pin, `Toolbox`, and `tool install` / `list` / `shell` views |
+| `tool/` | 3 | Bundled `OnceLock`-cached `Catalog`, single-pass `Archive` unpacking, lock writer, the switch to the pinned `urepo`, `Toolbox`, and `tool install` / `list` / `shell` views |
 | `store/` | 3 | `records/`, `local/`, `remote/` (`Remote::objects(...) -> impl Objects + '_`), `layers.rs`, `WorkspaceStore`, and `store status` / `clean` views |
-| `stack/` | 4 | `Stacks`, `StackDriver`, worktree port leases (`ports/`), and `stack up` / `down` / `status` / `logs` views |
+| `stack/` | 4 | `Stacks`, `StackDriver`, worktree port blocks (`ports/`), and `stack up` / `down` / `status` / `logs` views |
 | `run/` | 5 | `Scheduler` (`Scheduler::new`, `graph()`), concurrent `walk.rs`, `survey.rs`, `keys/`, `execution/`, `task run` / `why` / `list` views, and the keys of continuous integration |
 | `session/` | 6 | `Session`: opens a workspace once and builds `configuration`, `registry`, `graph`, `toolbox`, `store`, `scheduler`, and `stacks` lazily |
 | `release/` | 7 | `capabilities/` (the `GitHub`, `History`, `Trusted` and `TaskRunner` seams), `reconciler/` (desired and live commits, the two gates, the release table's commands, the apply loop), the request's run name, and `release status` / `plan` / `request` / `list` / `ci apply` views |

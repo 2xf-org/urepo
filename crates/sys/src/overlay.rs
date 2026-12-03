@@ -111,6 +111,10 @@ impl Sys for Overlay<'_> {
         }
     }
 
+    fn arguments(&self) -> Vec<String> {
+        self.sys.arguments()
+    }
+
     fn variables(&self) -> Vec<(String, String)> {
         let mut variables = self.sys.variables();
         if !self.variables.is_empty() {
@@ -119,6 +123,10 @@ impl Sys for Overlay<'_> {
             variables.sort();
         }
         variables
+    }
+
+    fn port_in_use(&self, port: u16) -> bool {
+        self.sys.port_in_use(port)
     }
 
     fn platform(&self) -> Platform {

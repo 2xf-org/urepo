@@ -1,7 +1,5 @@
 //! Why a stack cannot be started, stopped, or inspected.
 
-use std::path::PathBuf;
-
 use thiserror::Error;
 
 use crate::error::{ExitStatus, Fault};
@@ -42,30 +40,27 @@ pub enum StackError {
         /// The other.
         second: String,
     },
-    /// Every block of the machine is leased.
-    #[error("every block of host ports is leased{}", stale_advice(stale))]
-    NoFreeBlock {
-        /// Lease files that name a worktree that no longer exists.
-        stale: Vec<PathBuf>,
+    /// Another program holds a port of a stack that is about to start.
+    #[error(
+        "port {port} of `{name}` ({variable}) is in use by another program on this machine; stop \
+         that program and start the stack again"
+    )]
+    PortInUse {
+        /// The port.
+        port: u16,
+        /// The port's name, as `project:port`.
+        name: String,
+        /// The variable that carries it.
+        variable: String,
     },
-    /// `.urepo/local/ports.toml` cannot be read.
-    #[error("cannot read {}: {reason}", path.display())]
-    PortsFile {
-        /// The file.
-        path: PathBuf,
-        /// What is wrong with it.
-        reason: String,
-    },
-    /// The driver could not do one step of one stack: the world refused, as
-    /// when Docker is not installed, compose refused to stop a stack or list
-    /// its services, or its answer could not be read. A stack that fails to
-    /// come up is a state of [`StackUpView`](crate::stack::StackUpView) instead.
-    #[error("the stack of `{project}` failed to {step}: {source}")]
+    /// The driver could not do one step: the world refused, as when Docker
+    /// is not installed, compose refused to stop the stacks or list their
+    /// services, or its answer could not be read. Stacks that fail to come up
+    /// are a state of [`StackUpView`](crate::stack::StackUpView) instead.
+    #[error("the stacks failed to {step}: {source}")]
     Driver {
-        /// The project whose stack failed.
-        project: ProjectName,
-        /// What was being done: `create its network`, `start`, `stop`,
-        /// `list its services`, or `follow its output`.
+        /// What was being done: `start`, `stop`, `list their services`, or
+        /// `follow their output`.
         step: &'static str,
         /// Why, with what compose printed.
         source: Box<DriverError>,
@@ -82,25 +77,7 @@ impl Fault for StackError {
             | Self::RequiresCycle { .. }
             | Self::TooManyPorts { .. }
             | Self::VariableCollision { .. } => ExitStatus::Invalid,
-            Self::NoFreeBlock { .. }
-            | Self::PortsFile { .. }
-            | Self::Driver { .. }
-            | Self::Sys(_) => ExitStatus::Failed,
+            Self::PortInUse { .. } | Self::Driver { .. } | Self::Sys(_) => ExitStatus::Failed,
         }
     }
-}
-
-/// The remedy for a full machine, when some leases are stale.
-fn stale_advice(stale: &[PathBuf]) -> String {
-    if stale.is_empty() {
-        return String::new();
-    }
-    let files: Vec<String> = stale
-        .iter()
-        .map(|path| path.display().to_string())
-        .collect();
-    format!(
-        "; these leases name worktrees that no longer exist, and removing their files frees the blocks: {}",
-        files.join(", ")
-    )
 }

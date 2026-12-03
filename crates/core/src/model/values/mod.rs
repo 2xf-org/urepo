@@ -2,6 +2,7 @@
 //! hashes, the gates, and whether a command changes anything.
 
 pub(super) mod archive_format;
+pub(super) mod checksum;
 pub(super) mod commit;
 pub(super) mod dry_run;
 pub(super) mod gate;

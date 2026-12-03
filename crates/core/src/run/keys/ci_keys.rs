@@ -196,7 +196,7 @@ struct Unlocked {
 
 impl Unlocked {
     fn add(&mut self, task: TaskAddress, reason: &Reason) {
-        if let Reason::ToolMissing { tool, version, .. } = reason {
+        if let Reason::ToolNotLocked { tool, version } = reason {
             self.tools.insert(format!("{tool} {version}"));
         }
         self.tasks.push(task);

@@ -143,16 +143,14 @@ fn the_views_of_tools() {
         "tool-list",
         &tool::list(loaded.graph.workspace(), &projects),
     );
-    let install = world::finished(world.run(async |sys| {
-        tool::install(
-            sys,
-            loaded.graph.workspace(),
-            &projects,
-            Catalog::bundled(),
-            DryRun::On,
-        )
-        .await
-    }));
+    let py = loaded
+        .graph
+        .project(&"py".parse().expect("a name"))
+        .expect("the project py");
+    let install =
+        world::finished(world.run(async |sys| {
+            tool::install(sys, loaded.graph.workspace(), &[py], DryRun::On).await
+        }));
     golden("tool-install-dry-run", &install);
     let lock = world::finished(world.run(async |sys| {
         tool::lock(
@@ -165,13 +163,8 @@ fn the_views_of_tools() {
         .await
     }));
     golden("tool-lock-dry-run", &lock);
-    let shell = world::finished(world.run(async |sys| {
-        let project = loaded
-            .graph
-            .project(&"py".parse().expect("a name"))
-            .expect("the project py");
-        tool::shell(sys, &loaded.tools, project, Shell::Posix)
-    }));
+    let shell =
+        world::finished(world.run(async |sys| tool::shell(sys, &loaded.tools, py, Shell::Posix)));
     golden("tool-shell", &shell);
 }
 
@@ -228,11 +221,11 @@ fn the_views_of_stacks() {
 #[test]
 fn the_views_of_config_check() {
     let mut world = check::world();
-    let lenient = check::check(&mut world, check::VERSION);
+    let lenient = check::check(&mut world);
     golden("config-check", &lenient);
     let mut world = check::world();
     world::write(&mut world, &[("hub/urepo.toml", "[project]\nname = 7\n")]);
-    let broken = check::check(&mut world, "0.2.0");
+    let broken = check::check(&mut world);
     golden("config-check-problems", &broken);
 }
 
@@ -244,9 +237,8 @@ fn the_views_of_init_and_import() {
         .write("/new/packages/core/src.txt", "fn core\n");
     let version: Version = "0.1.0".parse().expect("a version");
     let files = [FileToWrite {
-        path: "urepo".into(),
-        bytes: b"#!/bin/sh\n".to_vec(),
-        executable: true,
+        path: ".github/workflows/check.yml".into(),
+        bytes: b"name: check\n".to_vec(),
     }];
     let init = world
         .run(async |sys| {

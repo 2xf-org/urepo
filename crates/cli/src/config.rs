@@ -70,10 +70,8 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             context.report(&view)
         }
         Action::Check => {
-            let running = Version::urepo();
             let docker = Docker::new(context.folder(), None);
             let request = ConfigCheckRequest {
-                running: &running,
                 images: &docker,
             };
             let view = check::workspace(context.session(), &request).await?;

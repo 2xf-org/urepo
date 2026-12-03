@@ -20,11 +20,6 @@ pub(crate) fn last_keys(root: &Path) -> PathBuf {
     local(root).join("keys")
 }
 
-/// The ports assigned to the worktree's stacks.
-pub(crate) fn port_assignments(root: &Path) -> PathBuf {
-    local(root).join("ports.toml")
-}
-
 /// The trees of other commits, checked out beside the workspace.
 pub(crate) fn commit_trees(root: &Path) -> PathBuf {
     local(root).join("trees")
@@ -67,13 +62,13 @@ pub(crate) fn tools(sys: &dyn Sys) -> urepo_sys::Result<PathBuf> {
     Ok(home(sys)?.join("tools"))
 }
 
-/// The leases of port blocks, one file per block.
+/// The releases of `urepo` that workspaces pin, one folder per version.
 ///
 /// # Errors
 ///
 /// When the machine has no home folder.
-pub(crate) fn port_leases(sys: &dyn Sys) -> urepo_sys::Result<PathBuf> {
-    Ok(home(sys)?.join("ports"))
+pub(crate) fn versions(sys: &dyn Sys) -> urepo_sys::Result<PathBuf> {
+    Ok(home(sys)?.join("versions"))
 }
 
 #[cfg(test)]

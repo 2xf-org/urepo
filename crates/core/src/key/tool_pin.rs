@@ -5,24 +5,24 @@ use std::fmt::{self, Display};
 
 use serde::{Serialize, Serializer};
 
-use crate::model::{Hash, Version};
+use crate::model::{Checksum, Version};
 
-/// One tool a project resolves: its version and the hash of its archive.
+/// One tool a project resolves: its version and the checksum of its archive.
 ///
 /// A host task's key holds the archive of its own platform, written
-/// `<version>+<hash>`, such as `3.13.2+b3:41c0...`. A task with
+/// `<version>+<checksum>`, such as `3.13.2+sha256:41c0...`. A task with
 /// `platform = "any"` has one key on every platform, so its key
 /// holds every archive the lock file records for the version, sorted by
-/// platform and joined by commas, each as `<platform>=<hash>`:
-/// `3.13.2+linux-x86_64=b3:41c0...,macos-aarch64=b3:9e2a...`.
+/// platform and joined by commas, each as `<platform>=<checksum>`:
+/// `3.13.2+linux-x86_64=sha256:41c0...,macos-aarch64=sha256:9e2a...`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToolPin {
     /// The pin of a host task.
     Host {
         /// The exact version.
         version: Version,
-        /// The hash of the archive the lock file records for this platform.
-        hash: Hash,
+        /// The checksum of the archive the lock file records for this platform.
+        hash: Checksum,
     },
     /// The pin of a task with `platform = "any"`.
     Any {
@@ -30,7 +30,7 @@ pub enum ToolPin {
         version: Version,
         /// The hash of every archive the lock file records for the version,
         /// by platform, such as `linux-x86_64`.
-        hashes: BTreeMap<String, Hash>,
+        hashes: BTreeMap<String, Checksum>,
     },
 }
 
@@ -60,8 +60,8 @@ impl Serialize for ToolPin {
 mod tests {
     use super::*;
 
-    fn hash(digit: &str) -> Hash {
-        format!("b3:{}", digit.repeat(64))
+    fn hash(digit: &str) -> Checksum {
+        format!("sha256:{}", digit.repeat(64))
             .parse()
             .expect("a valid hash")
     }

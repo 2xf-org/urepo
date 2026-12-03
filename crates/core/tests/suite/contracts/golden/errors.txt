@@ -174,26 +174,20 @@ the stacks name 70 ports, and a worktree has a block of 64
 ## Stack::VariableCollision exit 2
 port `web-api` and port `web_api` both export UREPO_PORT_WEB_API; rename one of them
 
-## Stack::NoFreeBlock exit 4
-every block of host ports is leased
-
-## Stack::NoFreeBlock (stale) exit 4
-every block of host ports is leased; these leases name worktrees that no longer exist, and removing their files frees the blocks: /old/worktree
-
-## Stack::PortsFile exit 4
-cannot read /work/.urepo/local/ports.toml: not TOML
+## Stack::PortInUse exit 4
+port 20001 of `hub/db:db` (UREPO_PORT_HUB_DB_DB) is in use by another program on this machine; stop that program and start the stack again
 
 ## Stack::Driver (World) exit 4
-the stack of `hub/db` failed to start: cannot read /work/.urepo/urepo.toml: permission denied
+the stacks failed to start: cannot read /work/.urepo/urepo.toml: permission denied
 
 ## Stack::Driver (Exited) exit 4
-the stack of `hub/db` failed to start: `docker compose up` exited with status 1: service db is unhealthy
+the stacks failed to start: `docker compose up` exited with status 1: service db is unhealthy
 
 ## Stack::Driver (Exited, no status) exit 4
-the stack of `hub/db` failed to stop: `docker compose down` was ended by a signal
+the stacks failed to stop: `docker compose down` was ended by a signal
 
 ## Stack::Driver (Unreadable) exit 4
-the stack of `hub/db` failed to list its services: not JSON
+the stacks failed to list their services: not JSON
 
 ## Stack::Sys exit 4
 cannot read /work/.urepo/urepo.toml: permission denied
@@ -237,29 +231,29 @@ cannot read /work/.urepo/urepo.toml: permission denied
 ## Tool::UnknownTool exit 2
 the catalog has no tool `rubyx`; it has node and python
 
-## Tool::UnknownVersion exit 2
-the catalog has no node 99.0.0; it has 22.4.0 and 24.18.0
+## Tool::NoTag exit 2
+no release among the 100 newest tags of astral-sh/python-build-standalone has python 3.99.0; set an exact version it publishes
+
+## Tool::NotListed exit 2
+node 99.0.0: https://nodejs.org/dist/v99.0.0/SHASUMS256.txt does not list node-v99.0.0-linux-x64.tar.gz, so the archive does not exist
 
 ## Tool::UnsupportedPlatform exit 2
 the catalog has no uv 0.6.0 archive for windows-aarch64
-
-## Tool::UnsupportedHash exit 2
-.urepo/urepo.lock records sha256:0000000000000000000000000000000000000000000000000000000000000000 for python 3.13.2, and archives are hashed with b3; remove that entry from .urepo/urepo.lock so that `urepo tool install` resolves it again
 
 ## Tool::Download exit 4
 cannot download node 24.18.0 from https://nodejs.org/dist/v24.18.0/node.tar.gz: status 404
 
 ## Tool::HashMismatch exit 4
-node 24.18.0 does not match .urepo/urepo.lock: expected b3:1111111111111111111111111111111111111111111111111111111111111111, got b3:2222222222222222222222222222222222222222222222222222222222222222
+node 24.18.0 does not match .urepo/urepo.lock: expected sha256:1111111111111111111111111111111111111111111111111111111111111111, got sha256:2222222222222222222222222222222222222222222222222222222222222222
 
 ## Tool::Unpack exit 4
 cannot unpack node 24.18.0: unexpected end of archive
 
 ## Tool::NotLocked exit 2
-node 24.18.0 is not in .urepo/urepo.lock; run `urepo tool install`
+node 24.18.0 is not in .urepo/urepo.lock for this platform; run `urepo tool lock`
 
 ## Tool::NotLockedForTasks exit 2
-the keys of web:bundle and web:test cannot be computed: .urepo/urepo.lock has no archive of node 24.18.0 for their platform; run `urepo tool install` and commit .urepo/urepo.lock
+the keys of web:bundle and web:test cannot be computed: .urepo/urepo.lock has no archive of node 24.18.0 for their platform; run `urepo tool lock` and commit .urepo/urepo.lock
 
 ## Tool::NotInstalled exit 2
 node 24.18.0 is not installed (/home/user/.urepo/tools/node-24.18.0-1111); run `urepo tool install`
@@ -267,8 +261,11 @@ node 24.18.0 is not installed (/home/user/.urepo/tools/node-24.18.0-1111); run `
 ## Tool::NoUrepoRelease exit 2
 urepo 0.9.0 has no release: https://github.com/2xf-org/urepo/releases/download/v0.9.0/ is not there; set `urepo` in .urepo/urepo.toml to a released version
 
-## Tool::UrepoChecksums exit 4
-cannot read the checksums of urepo 0.1.0 from https://github.com/2xf-org/urepo/releases/download/v0.1.0/sha256sums.txt: status 500
+## Tool::NoUrepoArchive exit 2
+urepo 0.1.0 has no archive urepo-v0.1.0-x86_64-apple-darwin.tar.gz for macos-x86_64
+
+## Tool::UrepoDownload exit 4
+cannot download urepo 0.1.0 from https://github.com/2xf-org/urepo/releases/download/v0.1.0/SHA256SUMS: the server answered 500
 
 ## Tool::Sys exit 4
 cannot read /work/.urepo/urepo.toml: permission denied

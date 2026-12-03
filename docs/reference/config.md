@@ -53,7 +53,7 @@ after = "qa"
 | --- | --- | --- | --- | --- |
 | top level | `ambient` | list | `[]` | Caller variables every task copies without hashing them (written before the first table) |
 | `[workspace]` | `name` | string | required | Workspace name (used in stack and network names) |
-| | `urepo` | string | required | Exact version of `urepo` |
+| | `urepo` | string | required | Exact version of `urepo`; an installed `urepo` of another version downloads and runs this one |
 | | `skip` | list | `[]` | Extensions that look for no projects, such as `["uv"]` |
 | | `roots` | list | `[]` | Folder prefixes stripped from project names |
 | `[tools]` | tool name | string | none | Exact tool version (`python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`; `rust` is refused) |
@@ -132,7 +132,7 @@ A project file has no top-level `ambient`: urepo refuses one and asks to move it
 | | `runner` | string | none | CI runner label |
 | | `cpus` | int | `1` | Processors granted to the task |
 | `[image.N]` | `dockerfile`, `target`, `context` | | `"Dockerfile"`, none, `[".", "^"]` | Dockerfile path, optional stage, build context patterns (the same forms as `inputs`) |
-| `[stack]` | `compose` | string or list | `"compose.yaml"` | Compose files, passed to Compose in order |
+| `[stack]` | `compose` | string or list | `"compose.yaml"` | Compose files, passed to Compose in order with the files of the other stacks a command covers |
 | | `profiles`, `ports` | list | `[]` | Compose profiles, published port names |
 | | `build` | bool | `false` | `true` builds the images on `up` |
 | `[release.N]` | `use`, `apply`, `plan` | string | none | Extension name or inline commands (`apply` required without `use`) |
@@ -146,18 +146,17 @@ A project file has no top-level `ambient`: urepo refuses one and asks to move it
 # .urepo/urepo.lock
 v = 1
 
-[urepo]
-version = "202612.3.8"
-
-[urepo.checksums]
-linux-x86_64 = "sha256:0f5ad2c9e8b14a7d3c6f90e1b2a845d7c3e6f1a09b8d24c7e5f3a1b6d9c08e47"
-
 [tools.node."24.18.0".linux-x86_64]
 url  = "https://nodejs.org/dist/v24.18.0/node-v24.18.0-linux-x64.tar.gz"
-hash = "b3:7d19c04e55ab31f8e26c0d94a7b3f15e8c20d6a49b7e13f5c8a2d0e64b91f37a"
+hash = "sha256:7d19c04e55ab31f8e26c0d94a7b3f15e8c20d6a49b7e13f5c8a2d0e64b91f37a"
+
+[tools.python."3.11.14".linux-x86_64]
+url  = "https://github.com/astral-sh/python-build-standalone/releases/download/20251010/cpython-3.11.14+20251010-x86_64-unknown-linux-gnu-install_only.tar.gz"
+tag  = "20251010"
+hash = "sha256:0e5ad7a53b3d7a85df9a43e10a87fd1b6b3a2f4d60a1c7a9e2c5b86c71b0f2d4"
 ```
 
-`urepo tool install` records the archive of the platform it runs on; `urepo tool lock` records every platform's. Platforms are `linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-aarch64`, `windows-x86_64`, and `windows-aarch64`. Tool archive hashes require `b3:`; `[urepo.checksums]` uses `sha256:`.
+`urepo tool lock` is the only command that writes this file. It records every platform's archive with its SHA-256 checksum (`sha256:`), and for a tool addressed by a release tag, the tag. Platforms are `linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-aarch64`, `windows-x86_64`, and `windows-aarch64`.
 
 ## Extension file
 
@@ -182,7 +181,8 @@ A tool file defines one tool for `[tools]` in the built-in catalog's form. Its n
 
 ```toml
 # .urepo/tools/example-tool.toml
-url = "https://example.com/releases/download/v{version}/example-tool-v{version}-{target}.{format}"
+url       = "https://example.com/releases/download/v{version}/example-tool-v{version}-{target}.{format}"
+checksums = "https://example.com/releases/download/v{version}/SHA256SUMS"
 
 [platform.linux-x86_64]
 target = "x86_64-unknown-linux-gnu"
@@ -198,21 +198,21 @@ bin    = ["example-tool-v{version}-{target}"]
 | Table | Key | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | top level | `url` | string | required | Address of an archive |
-| `[tags]` | version | string | none | Release tag of each version; with this table, only the listed versions are known |
+| | `checksums` | string | none | Address of the vendor's checksum file, in the form `sha256sum` writes; without it, `urepo tool lock` downloads and hashes each archive |
+| | `tags` | string | none | GitHub repository (`owner/name`) whose release tags address the tool; needs `checksums` |
 | `[platform.N]` | `target` | string | required | The platform's name in the vendor's addresses |
 | | `format` | string | required | `tar.gz` or `zip` |
 | | `bin` | list | required | Folders of the unpacked archive that go first on `PATH`, in order (`.` for its root) |
 
-`url` and each `bin` folder may use `{version}` (the version from `[tools]`), `{tag}` (its release tag), `{target}`, and `{format}`. `N` is a platform as the lock file writes it (`linux-x86_64`, `macos-aarch64`, ...); a tool runs only on the platforms its file lists. A tool file named after a built-in tool replaces that tool, such as to download it from a mirror.
+`url`, `checksums`, and each `bin` folder may use `{version}` (the version from `[tools]`), `{tag}` (its release tag), `{target}`, and `{format}`. With `tags`, `urepo tool lock` searches the repository's 100 newest tags, newest first, for the first whose checksum file lists the version's archive, and records that tag in the lock. `N` is a platform as the lock file writes it (`linux-x86_64`, `macos-aarch64`, ...); a tool runs only on the platforms its file lists. A tool file named after a built-in tool replaces that tool, such as to download it from a mirror.
 
 ## Environment variables
 
 | Variable | Role |
 | --- | --- |
-| `UREPO_CPUS`, `UREPO_ROOT`, `UREPO_PORT_<PROJECT>_<PORT>`, `UREPO_STACK_<PROJECT>` | Set by `urepo` for tasks (granted CPUs, absolute workspace root, leased stack ports, stack Compose project names) |
+| `UREPO_CPUS`, `UREPO_ROOT`, `UREPO_PORT_<PROJECT>_<PORT>`, `UREPO_STACK_<PROJECT>` | Set by `urepo` for tasks (granted CPUs, absolute workspace root, the worktree's stack ports, stack Compose project names) |
 | `UREPO_STORE_REMOTE` | `off` makes this process ignore `[store] remote`: no reads and no writes, as if none were configured, while the local store works as usual. Unset or empty leaves the remote on; any other value is an error |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_ENDPOINT_URL` | S3-compatible remote store credentials, region (`us-east-1` default), and custom endpoint |
 | `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` | GitHub REST API authentication, `owner/name` (falls back to `origin`), and endpoint |
 | `GITHUB_ACTIONS`, `GITHUB_EVENT_NAME`, `GITHUB_REF`, `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY` | GitHub Actions runner detection; the event and ref, which decide whether a job writes `trusted` (only a push to the main branch does, see [The store](../guides/ci.md#the-store)); matrix outputs; and the step summary, where `urepo ci run` writes its task table and `urepo ci apply --list` writes held releases |
-| `UREPO_RELEASES` | Override for the `./urepo` release download URL |
 | `UREPO_SEEDS`, `UREPO_SEED`, `UREPO_BLESS` | Test controls for simulation seed count, single-seed trace replay, and snapshot/golden blessing |

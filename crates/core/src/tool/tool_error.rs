@@ -4,9 +4,8 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
-use crate::config::Checksum;
 use crate::error::{ExitStatus, Fault};
-use crate::model::{Hash, TaskAddress, ToolName, Version, words};
+use crate::model::{Checksum, TaskAddress, ToolName, Version, words};
 
 /// Why a tool cannot be resolved, installed or used.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
@@ -19,15 +18,30 @@ pub enum ToolError {
         /// The tools the catalog has.
         known: Vec<String>,
     },
-    /// The catalog does not know the version, so it has no release tag for it.
-    #[error("the catalog has no {tool} {version}; it has {}", words::names(known))]
-    UnknownVersion {
+    /// No release tag of the tool's repository holds the version.
+    #[error(
+        "no release among the 100 newest tags of {repository} has {tool} {version}; set an \
+         exact version it publishes"
+    )]
+    NoTag {
         /// The tool.
         tool: ToolName,
         /// The version that was asked for.
         version: Version,
-        /// The versions the catalog has.
-        known: Vec<String>,
+        /// The GitHub repository whose tags were searched.
+        repository: String,
+    },
+    /// The vendor's checksum file does not list the archive.
+    #[error("{tool} {version}: {url} does not list {file}, so the archive does not exist")]
+    NotListed {
+        /// The tool.
+        tool: ToolName,
+        /// Its version.
+        version: Version,
+        /// The archive's file name.
+        file: String,
+        /// The address of the checksum file.
+        url: String,
     },
     /// The catalog has the tool but no archive for this platform.
     #[error("the catalog has no {tool} {version} archive for {platform}")]
@@ -38,20 +52,6 @@ pub enum ToolError {
         version: Version,
         /// The platform, such as `windows-aarch64`.
         platform: String,
-    },
-    /// The lock file records a hash of a tool's archive that is not BLAKE3,
-    /// the only hash urepo computes for archives.
-    #[error(
-        ".urepo/urepo.lock records {hash} for {tool} {version}, and archives are hashed with b3; \
-         remove that entry from .urepo/urepo.lock so that `urepo tool install` resolves it again"
-    )]
-    UnsupportedHash {
-        /// The tool.
-        tool: ToolName,
-        /// Its version.
-        version: Version,
-        /// The recorded hash.
-        hash: Checksum,
     },
     /// The archive cannot be downloaded.
     #[error("cannot download {tool} {version} from {url}: {reason}")]
@@ -72,10 +72,10 @@ pub enum ToolError {
         tool: ToolName,
         /// Its version.
         version: Version,
-        /// The hash in the lock file.
-        expected: Hash,
-        /// The hash of what was downloaded.
-        actual: Hash,
+        /// The checksum in the lock file.
+        expected: Checksum,
+        /// The checksum of what was downloaded.
+        actual: Checksum,
     },
     /// The archive is damaged or unsafe to unpack.
     #[error("cannot unpack {tool} {version}: {reason}")]
@@ -87,8 +87,10 @@ pub enum ToolError {
         /// What is wrong with the archive.
         reason: String,
     },
-    /// The tool is not locked, so there is no hash to name its folder by.
-    #[error("{tool} {version} is not in .urepo/urepo.lock; run `urepo tool install`")]
+    /// The tool is not locked, so there is no checksum to check it against.
+    #[error(
+        "{tool} {version} is not in .urepo/urepo.lock for this platform; run `urepo tool lock`"
+    )]
     NotLocked {
         /// The tool.
         tool: ToolName,
@@ -99,7 +101,7 @@ pub enum ToolError {
     /// archive of a tool they need for the platform they run on.
     #[error(
         "the keys of {} cannot be computed: .urepo/urepo.lock has no archive of {} for their platform; \
-         run `urepo tool install` and commit .urepo/urepo.lock",
+         run `urepo tool lock` and commit .urepo/urepo.lock",
         words::names(tasks),
         words::names(tools)
     )]
@@ -130,15 +132,27 @@ pub enum ToolError {
         /// The address of its `SHA256SUMS`.
         url: String,
     },
-    /// The checksums of a release of `urepo` cannot be read.
-    #[error("cannot read the checksums of urepo {version} from {url}: {reason}")]
-    UrepoChecksums {
+    /// The release of `urepo` the root file names has no archive for this
+    /// platform.
+    #[error("urepo {version} has no archive {name} for {platform}")]
+    NoUrepoArchive {
         /// The version.
         version: Version,
-        /// The address of its `SHA256SUMS`.
+        /// The archive's name.
+        name: String,
+        /// The platform, such as `windows-aarch64`.
+        platform: String,
+    },
+    /// A file of the release of `urepo` the root file names cannot be
+    /// downloaded or read.
+    #[error("cannot download urepo {version} from {url}: {reason}")]
+    UrepoDownload {
+        /// The version.
+        version: Version,
+        /// The address.
         url: String,
         /// The status the server answered with, what the network reported,
-        /// or what is wrong with the text.
+        /// or what is wrong with the file.
         reason: String,
     },
     /// The world refused a call.
@@ -150,15 +164,16 @@ impl Fault for ToolError {
     fn exit_status(&self) -> ExitStatus {
         match self {
             Self::UnknownTool { .. }
-            | Self::UnknownVersion { .. }
+            | Self::NoTag { .. }
+            | Self::NotListed { .. }
             | Self::UnsupportedPlatform { .. }
-            | Self::UnsupportedHash { .. }
             | Self::NotLocked { .. }
             | Self::NotLockedForTasks { .. }
             | Self::NotInstalled { .. }
-            | Self::NoUrepoRelease { .. } => ExitStatus::Invalid,
+            | Self::NoUrepoRelease { .. }
+            | Self::NoUrepoArchive { .. } => ExitStatus::Invalid,
             Self::Download { .. }
-            | Self::UrepoChecksums { .. }
+            | Self::UrepoDownload { .. }
             | Self::HashMismatch { .. }
             | Self::Unpack { .. }
             | Self::Sys(_) => ExitStatus::Failed,

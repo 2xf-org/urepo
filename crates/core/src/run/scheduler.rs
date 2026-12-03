@@ -120,9 +120,11 @@ impl<'call> Scheduler<'call> {
     /// When a key cannot be computed (an extension fails, an input cannot be
     /// read), the store cannot be read or written, ports cannot be leased,
     /// or an output is tracked by git. A task that fails is a state of the
-    /// view, not an error, and so is a task whose tool is not locked or not
-    /// installed: it fails with [`Reason::ToolMissing`], what waits for it
-    /// is blocked, and the rest of the run goes on.
+    /// view, not an error, and so is a task whose tool is not locked: it
+    /// fails with [`Reason::ToolNotLocked`], what waits for it is blocked,
+    /// and the rest of the run goes on. A locked tool that is not installed is
+    /// installed before a task that needs it runs, and a task whose tool
+    /// cannot be installed fails with [`Reason::ToolNotInstalled`].
     pub async fn run(
         &self,
         sys: &dyn Sys,

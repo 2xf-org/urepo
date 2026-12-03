@@ -13,7 +13,7 @@ use crate::support::stack::{self, Collected, FakeDriver};
 const ROOT: &str = "/work/a";
 
 #[test]
-fn a_dry_run_lists_the_commands_in_order_and_starts_nothing() {
+fn a_dry_run_shows_the_one_command_and_starts_nothing() {
     let mut world = stack::world(1, &[ROOT]);
     let graph = stack::load(&mut world, ROOT);
     let fake = FakeDriver::default();
@@ -27,37 +27,14 @@ fn a_dry_run_lists_the_commands_in_order_and_starts_nothing() {
         .unwrap();
     assert_eq!(view.dry_run, DryRun::On);
     assert!(fake.calls().is_empty(), "the driver was called");
-    let listed: Vec<Vec<String>> = view
-        .stacks
-        .iter()
-        .flat_map(|stack| stack.commands.iter().cloned())
-        .collect();
     let id = view.worktree.identifier.clone();
-    assert_eq!(listed.len(), 4, "one command per stack: {listed:?}");
-    assert_eq!(
-        listed[0],
-        ["fake", "up", &format!("urepo-cloud-{id}-portal")]
-    );
-    assert_eq!(
-        listed[1],
-        ["fake", "up", &format!("urepo-cloud-{id}-hub_2fdb")]
-    );
-    assert_eq!(
-        view.network.find[1], "find network",
-        "the network is looked for once"
-    );
-    assert_eq!(view.network.create[1], "network");
-    assert_eq!(view.follow.len(), 2);
-    assert!(view.ports.is_empty() && view.block.is_none());
-    let touched = world
-        .files()
-        .paths()
-        .any(|path| path.starts_with("/home/user/.urepo") || path.ends_with("ports.toml"));
-    assert!(!touched, "a dry run leased or recorded ports");
+    assert_eq!(view.command, ["fake", "up", &format!("urepo-cloud-{id}")]);
+    assert_eq!(view.follow[1], "logs");
+    assert_eq!(view.ports.len(), 4, "a dry run shows the ports");
 }
 
 #[test]
-fn a_dry_run_of_down_lists_the_volumes_flag_and_stops_nothing() {
+fn a_dry_run_of_down_shows_the_volumes_flag_and_stops_nothing() {
     let mut world = stack::world(1, &[ROOT]);
     let graph = stack::load(&mut world, ROOT);
     let fake = FakeDriver::default();
@@ -72,13 +49,13 @@ fn a_dry_run_of_down_lists_the_volumes_flag_and_stops_nothing() {
         .unwrap()
         .unwrap();
     assert!(fake.calls().is_empty());
-    assert_eq!(view.stacks[0].commands[0][1], "down --volumes");
+    assert_eq!(view.command[1], "down --volumes");
 }
 
 /// A stack that compose refuses to bring up is the user's stack
 /// failing, a state of the view that exits 1, not urepo failing.
 #[test]
-fn a_failing_start_stops_the_sequence_and_reports_the_project_and_the_output() {
+fn a_failing_start_is_the_views_failure_with_the_output() {
     let mut world = stack::world(1, &[ROOT]);
     let graph = stack::load(&mut world, ROOT);
     let fake = FakeDriver::failing("hub/api");
@@ -93,33 +70,16 @@ fn a_failing_start_stops_the_sequence_and_reports_the_project_and_the_output() {
         .unwrap()
         .unwrap();
     let failure = view.failure.as_ref().expect("the start failed");
-    assert_eq!(failure.project.as_str(), "hub/api");
-    assert_eq!(failure.step, "start");
-    let api = view
-        .stacks
-        .iter()
-        .find(|stack| stack.project == failure.project)
-        .expect("the failed stack is listed");
     assert_eq!(
         failure.reason,
-        format!("`fake up {}` exited with status 1", api.compose_project)
+        format!("`{}` exited with status 1", view.command.join(" "))
     );
     assert_eq!(failure.output, "service db is unhealthy");
-    let started: Vec<&str> = view
-        .started
-        .iter()
-        .map(|project| project.as_str())
-        .collect();
-    assert_eq!(started, ["portal", "hub/db"]);
-    assert!(view.followed().is_empty(), "a failed start follows nothing");
-    assert!(
-        !fake.calls().iter().any(|call| call == "up portal/web"),
-        "the sequence went on after the failure"
-    );
+    assert_eq!(fake.calls().len(), 1, "one compose call");
 }
 
 #[test]
-fn down_with_volumes_passes_the_confirmed_choice_to_every_stack() {
+fn down_with_volumes_passes_the_confirmed_choice() {
     let mut world = stack::world(1, &[ROOT]);
     let graph = stack::load(&mut world, ROOT);
     let fake = FakeDriver::default();
@@ -133,15 +93,12 @@ fn down_with_volumes_passes_the_confirmed_choice_to_every_stack() {
         .finished()
         .unwrap()
         .unwrap();
-    assert_eq!(
-        fake.calls(),
-        ["down --volumes hub/api", "down --volumes hub/db"]
-    );
+    assert_eq!(fake.calls(), ["down --volumes hub/db hub/api"]);
     assert_eq!(view.volumes, Volumes::DeleteConfirmed);
 }
 
 #[test]
-fn status_lists_every_stack_of_the_worktree_with_its_services() {
+fn status_lists_the_services_of_the_worktrees_compose_project() {
     let mut world = stack::world(1, &[ROOT]);
     let graph = stack::load(&mut world, ROOT);
     let service = StackService {
@@ -160,26 +117,17 @@ fn status_lists_every_stack_of_the_worktree_with_its_services() {
         .unwrap()
         .unwrap();
     assert_eq!(view.v, 1);
-    let projects: Vec<&str> = view
-        .stacks
-        .iter()
-        .map(|stack| stack.project.as_str())
-        .collect();
+    assert_eq!(view.services, [service]);
+    let specs = fake.specs.lock().unwrap();
+    let covered: Vec<&str> = specs[0].projects.iter().map(|name| name.as_str()).collect();
     assert_eq!(
-        projects,
+        covered,
         ["hub/api", "hub/db", "other", "portal", "portal/web"]
     );
-    let db = view
-        .stacks
-        .iter()
-        .find(|stack| stack.project.as_str() == "hub/db")
-        .unwrap();
-    assert_eq!(db.services, [service]);
-    assert!(view.stacks[0].services.is_empty());
 }
 
 #[test]
-fn logs_pass_the_output_of_one_stack_with_its_project() {
+fn logs_pass_the_output_of_a_stack_and_what_it_requires() {
     let mut world = stack::world(1, &[ROOT]);
     let graph = stack::load(&mut world, ROOT);
     let fake = FakeDriver::default();
@@ -187,22 +135,20 @@ fn logs_pass_the_output_of_one_stack_with_its_project() {
     let view = world
         .run(async |sys| {
             let stacks = Stacks::new(sys, &graph, &fake);
-            stacks.logs("hub/db", &observer).await
+            stacks.logs("hub/api", &observer).await
         })
         .finished()
         .unwrap()
         .unwrap();
-    assert_eq!(view.project.as_str(), "hub/db");
+    assert_eq!(view.project.as_str(), "hub/api");
     assert_eq!(view.command[1], "logs");
     assert_eq!(view.ending, FollowEnding::Stopped);
+    let specs = fake.specs.lock().unwrap();
+    let covered: Vec<&str> = specs[0].projects.iter().map(|name| name.as_str()).collect();
+    assert_eq!(covered, ["hub/db", "hub/api"]);
     let lines = observer.lines.lock().unwrap();
-    assert_eq!(
-        *lines,
-        [
-            ("hub/db".to_owned(), "hub/db: starting\n".to_owned()),
-            ("hub/db".to_owned(), "hub/db: ready\n".to_owned()),
-        ]
-    );
+    assert_eq!(lines.len(), 2);
+    assert!(lines[1].ends_with(": ready\n"), "{lines:?}");
 }
 
 #[test]
@@ -222,7 +168,7 @@ fn logs_that_compose_stops_following_say_why() {
     assert_eq!(
         view.ending,
         FollowEnding::Failed {
-            reason: format!("`fake logs {}` exited with status 1", view.compose_project),
+            reason: format!("`{}` exited with status 1", view.command.join(" ")),
         }
     );
 }
@@ -248,11 +194,8 @@ fn logs_of_a_project_without_a_stack_are_an_error() {
 fn tasks_get_the_ports_of_the_worktree_as_variables() {
     let mut world = stack::world(1, &[ROOT]);
     let graph = stack::load(&mut world, ROOT);
-    let variables = world
-        .run(async |sys| urepo_core::stack::port_variables(sys, &graph))
-        .finished()
-        .unwrap()
-        .unwrap();
+    let variables = urepo_core::stack::port_variables(&graph).unwrap();
+    let first = stack::first_port(ROOT);
     let shown: Vec<(String, String)> = variables
         .iter()
         .filter(|(name, _)| name.as_str().starts_with("UREPO_PORT_"))
@@ -261,34 +204,28 @@ fn tasks_get_the_ports_of_the_worktree_as_variables() {
     assert_eq!(
         shown,
         [
-            ("UREPO_PORT_HUB_API_API".to_owned(), "20000".to_owned()),
-            ("UREPO_PORT_HUB_DB_DB".to_owned(), "20001".to_owned()),
-            ("UREPO_PORT_OTHER_OTHER".to_owned(), "20002".to_owned()),
-            ("UREPO_PORT_PORTAL_WEB".to_owned(), "20003".to_owned()),
+            ("UREPO_PORT_HUB_API_API".to_owned(), first.to_string()),
+            ("UREPO_PORT_HUB_DB_DB".to_owned(), (first + 1).to_string()),
+            ("UREPO_PORT_OTHER_OTHER".to_owned(), (first + 2).to_string()),
+            ("UREPO_PORT_PORTAL_WEB".to_owned(), (first + 3).to_string()),
         ]
     );
-    // Each stack's compose project comes too, the name `urepo stack up` gives it.
+    // Each stack's compose project comes too: the worktree's one.
     let api = &variables[&"UREPO_STACK_HUB_API".parse().unwrap()];
-    assert!(
-        api.starts_with("urepo-") && api.ends_with("-hub_2fapi"),
-        "{api}"
-    );
+    let db = &variables[&"UREPO_STACK_HUB_DB".parse().unwrap()];
+    assert_eq!(api, db);
+    assert!(api.starts_with("urepo-cloud-"), "{api}");
 }
 
 #[test]
-fn a_workspace_that_names_no_port_exports_no_port_and_leases_nothing() {
+fn a_workspace_that_names_no_port_exports_no_port() {
     let mut world = World::new(1);
     world.set_home_folder(stack::HOME);
     stack::write_workspace(&mut world, ROOT, &[("api", "[stack]\n")]);
     let graph = stack::load(&mut world, ROOT);
-    let variables = world
-        .run(async |sys| urepo_core::stack::port_variables(sys, &graph))
-        .finished()
-        .unwrap()
-        .unwrap();
+    let variables = urepo_core::stack::port_variables(&graph).unwrap();
     let names: Vec<String> = variables.keys().map(ToString::to_string).collect();
     assert_eq!(names, ["UREPO_STACK_API"]);
-    assert!(stack::leases(world.files()).is_empty());
 }
 
 #[test]
@@ -299,11 +236,7 @@ fn more_than_sixty_four_port_names_are_an_error() {
     let file = format!("[stack]\nports = [{}]\n", names.join(", "));
     stack::write_workspace(&mut world, ROOT, &[("api", &file)]);
     let graph = stack::load(&mut world, ROOT);
-    let error = world
-        .run(async |sys| urepo_core::stack::port_variables(sys, &graph))
-        .finished()
-        .unwrap()
-        .unwrap_err();
+    let error = urepo_core::stack::port_variables(&graph).unwrap_err();
     assert_eq!(
         error.to_string(),
         "the stacks name 65 ports, and a worktree has a block of 64"

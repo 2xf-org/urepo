@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::git::Tracked;
 use crate::key::{InputCache, Key};
 use crate::model::{TaskAddress, VariableName};
-use crate::run::commands::task_state::{MissingTool, Reason, TaskState};
+use crate::run::commands::task_state::{Reason, TaskState};
 use crate::run::execution::execution::{self, Commands, Ending, Execution};
 use crate::run::execution::mask::Mask;
 use crate::run::execution::task_variables::{self, Defined};
@@ -27,7 +27,7 @@ use crate::run::survey::{self, Freshness};
 use crate::run::task_run_request::{FailurePolicy, TaskRunRequest};
 use crate::stack;
 use crate::store::{Archive, Finished, Record, Sharing, StoreError};
-use crate::tool::{Catalog, ToolError};
+use crate::tool::Catalog;
 
 /// How many lines of a failed task's output its report keeps.
 const TAIL_LINES: usize = 20;
@@ -75,6 +75,11 @@ enum Evaluation {
     },
     /// It will run.
     Miss(Box<Ready>),
+    /// It cannot run: a tool it needs cannot be installed.
+    Refused {
+        document: Box<TaskDocument>,
+        reason: Reason,
+    },
 }
 
 /// One walk over a plan.
@@ -154,35 +159,13 @@ impl Walk<'_> {
                     continue;
                 }
                 if ports.is_none() {
-                    ports = Some(stack::port_variables(self.sys, self.keying.graph)?);
+                    ports = Some(stack::port_variables(self.keying.graph)?);
                 }
                 let defined = Defined {
                     cpus,
                     ports: ports.as_ref().expect("the ports were just assigned"),
                 };
-                let started = match self.execute(index, *ready, &defined) {
-                    Ok(started) => started,
-                    Err(Error::Tool(ToolError::NotInstalled { tool, version, .. })) => {
-                        let reason = Reason::ToolMissing {
-                            tool,
-                            version,
-                            missing: MissingTool::NotInstalled,
-                        };
-                        if self.settle_refused(
-                            index,
-                            key,
-                            scheduler::stays_local(task),
-                            reason,
-                            &mut slots,
-                        ) {
-                            stopped = Some(self.plan[index].clone());
-                            break;
-                        }
-                        refused = true;
-                        continue;
-                    }
-                    Err(error) => return Err(error),
-                };
+                let started = self.execute(index, *ready, &defined)?;
                 pending.push(Box::pin(started));
                 slots[index] = Slot::Running { cpus };
                 free -= cpus;
@@ -219,6 +202,19 @@ impl Walk<'_> {
                         slots[index] = Slot::Settled(Box::new(settled));
                     }
                     Evaluation::Miss(ready) => slots[index] = Slot::Ready(ready),
+                    Evaluation::Refused { document, reason } => {
+                        let (_, task) = self.keying.task(&self.plan[index]);
+                        if self.settle_refused(
+                            index,
+                            document.key(),
+                            scheduler::stays_local(task),
+                            reason,
+                            &mut slots,
+                        ) {
+                            stopped = Some(self.plan[index].clone());
+                            break;
+                        }
+                    }
                 },
                 Event::Executed {
                     index,
@@ -428,6 +424,14 @@ impl Walk<'_> {
             }
             Freshness::Stale(reason) => reason,
         };
+        if let Err(error) = self.keying.toolbox.install(self.sys, project).await {
+            return Ok(Evaluation::Refused {
+                document: Box::new(document),
+                reason: Reason::ToolNotInstalled {
+                    error: error.to_string(),
+                },
+            });
+        }
         Ok(Evaluation::Miss(Box::new(Ready { document, reason })))
     }
 

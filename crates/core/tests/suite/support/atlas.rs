@@ -238,11 +238,12 @@ fn lock_file() -> String {
             .source(
                 &"python".parse().expect("a tool"),
                 &"3.13.2".parse().expect("a version"),
+                Some("20250212"),
                 platform,
             )
-            .expect("the catalog knows python 3.13.2");
+            .expect("the catalog knows python");
         text.push_str(&format!(
-            "\n[tools.python.\"3.13.2\".{platform}]\nurl = \"{}\"\nhash = \"b3:{}\"\n",
+            "\n[tools.python.\"3.13.2\".{platform}]\nurl = \"{}\"\ntag = \"20250212\"\nhash = \"sha256:{}\"\n",
             source.url,
             python_hash(platform)
         ));

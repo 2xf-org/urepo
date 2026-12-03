@@ -15,7 +15,7 @@ use crate::config::files::root_file::RootFile;
 use crate::config::files::tool_file::ToolFile;
 use crate::config::problem::{FileCheck, FileProblems, Problem, ProblemKind, ProblemView};
 use crate::error::Error;
-use crate::model::{ExtensionName, StoreSettings, ToolName, Workspace, relative_path};
+use crate::model::{ExtensionName, StoreSettings, ToolName, Version, Workspace, relative_path};
 
 /// The name of every project file.
 const FILE_NAME: &str = "urepo.toml";
@@ -83,6 +83,24 @@ impl Configuration {
         Err(ConfigError::NoWorkspace {
             start: start.to_path_buf(),
         })
+    }
+
+    /// The version `urepo` of the root file of the workspace that holds
+    /// `start` names, or `None` when there is no workspace, the file cannot
+    /// be read, or it names no exact version. It reads that one key, so that a
+    /// root file written for another version of urepo still names it.
+    #[must_use]
+    pub fn pinned_urepo(sys: &dyn Sys, start: &Path) -> Option<Version> {
+        let folder = Self::find_workspace(sys, start).ok()?;
+        let source = read_text(sys, &folder.join(ROOT_FILE)).ok()??;
+        let document = Document::parse(source.as_str()).ok()?;
+        document
+            .as_table()
+            .get("workspace")?
+            .get("urepo")?
+            .as_str()?
+            .parse()
+            .ok()
     }
 
     /// The file that holds the tables of the project in `folder`, both

@@ -29,7 +29,6 @@ enum Type {
     List,
     Boolean,
     Integer,
-    Table,
     StringOrList,
 }
 
@@ -37,7 +36,7 @@ impl Type {
     /// A value that is not of this type.
     const fn wrong(self) -> &'static str {
         match self {
-            Self::String | Self::Table | Self::StringOrList => "1",
+            Self::String | Self::StringOrList => "1",
             Self::List | Self::Boolean | Self::Integer => "\"1\"",
         }
     }
@@ -49,7 +48,6 @@ impl Type {
             Self::List => "a list of strings",
             Self::Boolean => "a boolean",
             Self::Integer => "an integer",
-            Self::Table => "a table",
             Self::StringOrList => "a string or a list of strings",
         }
     }
@@ -144,8 +142,6 @@ const KEYS: &[Key] = &[
     key(File::Extension, "detect", "file", Type::String),
     key(File::Extension, "task.build", "run", Type::StringOrList),
     key(File::Lock, "", "v", Type::Integer),
-    key(File::Lock, "urepo", "version", Type::String),
-    key(File::Lock, "urepo", "checksums", Type::Table),
     key(
         File::Lock,
         "tools.node.\"24.18.0\".linux-x86_64",
@@ -232,14 +228,9 @@ run = "cmake --build build"
         File::Lock => r#"
 v = 1
 
-[urepo]
-version = "0.1.0"
-
-[urepo.checksums]
-
 [tools.node."24.18.0".linux-x86_64]
 url = "https://nodejs.org/node.tar.xz"
-hash = "b3:0000000000000000000000000000000000000000000000000000000000000000"
+hash = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 "#
         .to_owned(),
     }

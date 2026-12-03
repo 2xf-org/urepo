@@ -1,47 +1,27 @@
 # The catalog of tools that ships with urepo.
 #
-# Each tool has an address template and, for every platform urepo runs on,
-# the platform's name in the vendor's addresses, the archive format, and the
-# folders of the unpacked archive that go on the PATH, in order. A template
-# may use:
+# Each tool has an address template, the address of the checksum file its
+# vendor publishes (`checksums`, in the form `sha256sum` writes), and for
+# every platform urepo runs on the platform's name in the vendor's addresses,
+# the archive format, and the folders of the unpacked archive that go on the
+# PATH, in order. A template may use:
 #
 #   {version}  the exact version from [tools]
 #   {tag}      the release tag of the version, for tools addressed by one
 #   {target}   the platform's name in the vendor's addresses
 #   {format}   the archive format, which is also its file extension
 #
-# A tool with a `tags` table knows only the versions it lists, because its
-# address needs the tag of the release that holds that version. A tool without
-# one accepts any version, and the address decides whether it exists.
+# `tags` names the GitHub repository whose newest tags `urepo tool lock`
+# searches for the first release whose checksum file lists the version. A tool
+# without `checksums` is locked by downloading and hashing each archive.
 #
 # Python is the standalone build uv also uses. Node is the official archive.
 # Rust is not here: the cargo extension drives rustup.
 
 [python]
 url = "https://github.com/astral-sh/python-build-standalone/releases/download/{tag}/cpython-{version}+{tag}-{target}-install_only.{format}"
-
-[python.tags]
-"3.15.2" = "20261201"
-"3.14.10" = "20261201"
-"3.13.18" = "20261201"
-"3.12.16" = "20261201"
-"3.11.18" = "20261201"
-"3.14.8" = "20261020"
-"3.13.16" = "20261020"
-"3.12.15" = "20261020"
-"3.11.17" = "20261020"
-"3.10.22" = "20261001"
-"3.14.0" = "20251010"
-"3.13.8" = "20251010"
-"3.12.12" = "20251010"
-"3.11.14" = "20251010"
-"3.10.19" = "20251010"
-"3.9.24" = "20251010"
-"3.13.2" = "20250212"
-"3.12.9" = "20250212"
-"3.11.11" = "20250212"
-"3.10.16" = "20250212"
-"3.9.21" = "20250212"
+checksums = "https://github.com/astral-sh/python-build-standalone/releases/download/{tag}/SHA256SUMS"
+tags = "astral-sh/python-build-standalone"
 
 [python.platform.linux-x86_64]
 target = "x86_64-unknown-linux-gnu"
@@ -75,6 +55,7 @@ bin = ["python", "python/Scripts"]
 
 [node]
 url = "https://nodejs.org/dist/v{version}/node-v{version}-{target}.{format}"
+checksums = "https://nodejs.org/dist/v{version}/SHASUMS256.txt"
 
 [node.platform.linux-x86_64]
 target = "linux-x64"
@@ -108,6 +89,7 @@ bin = ["node-v{version}-win-arm64"]
 
 [uv]
 url = "https://github.com/astral-sh/uv/releases/download/{version}/uv-{target}.{format}"
+checksums = "https://github.com/astral-sh/uv/releases/download/{version}/uv-{target}.{format}.sha256"
 
 [uv.platform.linux-x86_64]
 target = "x86_64-unknown-linux-gnu"
@@ -141,6 +123,7 @@ bin = ["."]
 
 [bun]
 url = "https://github.com/oven-sh/bun/releases/download/bun-v{version}/bun-{target}.{format}"
+checksums = "https://github.com/oven-sh/bun/releases/download/bun-v{version}/SHASUMS256.txt"
 
 [bun.platform.linux-x86_64]
 target = "linux-x64"
@@ -208,6 +191,7 @@ bin = ["."]
 # The Pulumi CLI, for infrastructure as code. Its archive holds the CLI and its language hosts.
 [pulumi]
 url = "https://get.pulumi.com/releases/sdk/pulumi-v{version}-{target}.{format}"
+checksums = "https://get.pulumi.com/releases/sdk/pulumi-{version}-checksums.txt"
 
 [pulumi.platform.linux-x86_64]
 target = "linux-x64"

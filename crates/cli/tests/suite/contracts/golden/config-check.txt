@@ -8,5 +8,4 @@ check  status
 graph  ok
 tools  ok
 lock   ok
-note, lock: .urepo/urepo.lock does not pin urepo <version>; nothing reads the pin, since the workspace root has no `urepo` script
 --- stderr

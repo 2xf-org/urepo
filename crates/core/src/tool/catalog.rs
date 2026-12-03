@@ -2,12 +2,12 @@
 //! what is inside them.
 //!
 //! The catalog is data, `catalog.toml`, compiled into the crate. A tool has an
-//! address template over its version and platform, and a platform has the
-//! archive format and the folders of the unpacked archive that go on the
-//! `PATH`. Python's standalone builds are addressed by a release tag as well
-//! as a version, so Python lists the versions it knows with their tags, and
-//! asking for another version is [`ToolError::UnknownVersion`]. The other
-//! tools accept any version, and the address decides whether it exists.
+//! address template over its version and platform, the address of the
+//! checksum file its vendor publishes when there is one, and for each
+//! platform the archive format and the folders of the unpacked archive that
+//! go on the `PATH`. A tool addressed by a release tag as well as a version,
+//! such as Python's standalone builds, names the GitHub repository whose tags
+//! `urepo tool lock` searches for the version.
 //!
 //! A workspace's catalog is the bundled one with each tool file of
 //! `.urepo/tools` added, which replaces a bundled tool of the same name.
@@ -33,8 +33,8 @@ pub struct Catalog(BTreeMap<String, CatalogTool>);
 #[derive(Clone, Debug, Deserialize)]
 struct CatalogTool {
     url: String,
-    #[serde(default)]
-    tags: BTreeMap<String, String>,
+    checksums: Option<String>,
+    tags: Option<String>,
     platform: BTreeMap<String, CatalogPlatform>,
 }
 
@@ -52,6 +52,9 @@ struct CatalogPlatform {
 pub struct Source {
     /// The address of the archive.
     pub url: String,
+    /// The address of the vendor's checksum file that lists the archive, in
+    /// the form `sha256sum` writes, when the vendor publishes one.
+    pub checksums: Option<String>,
     /// How the archive is packed.
     pub format: ArchiveFormat,
     /// The folders of the unpacked archive that go on the `PATH`, in order,
@@ -97,6 +100,7 @@ impl Catalog {
                 file.name.to_string(),
                 CatalogTool {
                     url: file.url.clone(),
+                    checksums: file.checksums.clone(),
                     tags: file.tags.clone(),
                     platform: platforms,
                 },
@@ -111,16 +115,24 @@ impl Catalog {
         self.0.keys().cloned().collect()
     }
 
-    /// The archive of `version` of `tool` on `platform`.
+    /// The GitHub repository, such as `astral-sh/python-build-standalone`,
+    /// whose release tags address `tool`, when its addresses name a tag.
+    #[must_use]
+    pub fn tags(&self, tool: &ToolName) -> Option<&str> {
+        self.0.get(tool.as_str())?.tags.as_deref()
+    }
+
+    /// The archive of `version` of `tool` on `platform`, from the release
+    /// `tag` for a tool addressed by one.
     ///
     /// # Errors
     ///
-    /// When the catalog has no such tool, does not know a version of a tool
-    /// that needs a release tag, or has no archive for the platform.
+    /// When the catalog has no such tool or no archive for the platform.
     pub fn source(
         &self,
         tool: &ToolName,
         version: &Version,
+        tag: Option<&str>,
         platform: Platform,
     ) -> Result<Source, ToolError> {
         let entry = self
@@ -137,18 +149,7 @@ impl Catalog {
                 platform: platform.to_string(),
             }
         })?;
-        let tag = if entry.tags.is_empty() {
-            ""
-        } else {
-            entry
-                .tags
-                .get(version.as_str())
-                .ok_or_else(|| ToolError::UnknownVersion {
-                    tool: tool.clone(),
-                    version: version.clone(),
-                    known: entry.tags.keys().cloned().collect(),
-                })?
-        };
+        let tag = tag.unwrap_or_default();
         let fill = |template: &str| {
             template
                 .replace("{version}", version.as_str())
@@ -158,6 +159,7 @@ impl Catalog {
         };
         Ok(Source {
             url: fill(&entry.url),
+            checksums: entry.checksums.as_deref().map(&fill),
             format: build.format,
             bin: build
                 .bin
@@ -172,16 +174,16 @@ impl Catalog {
     ///
     /// # Errors
     ///
-    /// When the catalog has no such tool, or does not know a version of a
-    /// tool that needs a release tag.
+    /// When the catalog has no such tool.
     pub(crate) fn sources(
         &self,
         tool: &ToolName,
         version: &Version,
+        tag: Option<&str>,
     ) -> Result<Vec<(Platform, Source)>, ToolError> {
         let mut sources = Vec::new();
         for platform in Platform::ALL {
-            match self.source(tool, version, platform) {
+            match self.source(tool, version, tag, platform) {
                 Ok(source) => sources.push((platform, source)),
                 Err(ToolError::UnsupportedPlatform { .. }) => {}
                 Err(error) => return Err(error),
@@ -224,54 +226,63 @@ mod tests {
         );
         for platform in Platform::ALL {
             for name in catalog.tools() {
-                let version = if name == "python" { "3.13.2" } else { "1.2.3" };
-                let source = catalog.source(&tool(&name), &self::version(version), platform);
+                let source = catalog.source(&tool(&name), &version("1.2.3"), Some("1"), platform);
                 assert!(source.is_ok(), "{name} on {platform}: {source:?}");
             }
         }
     }
 
+    /// A tool addressed by a tag has a checksum file to find the tag in.
+    #[test]
+    fn a_tool_with_tags_names_its_checksums() {
+        let catalog = Catalog::bundled();
+        for name in catalog.tools() {
+            let entry = &catalog.0[&name];
+            assert!(
+                entry.tags.is_none() || entry.checksums.is_some(),
+                "{name} has tags and no checksums"
+            );
+        }
+    }
+
     #[test]
     fn python_is_addressed_by_its_release_tag() {
-        let source = Catalog::bundled()
+        let catalog = Catalog::bundled();
+        assert_eq!(
+            catalog.tags(&tool("python")),
+            Some("astral-sh/python-build-standalone")
+        );
+        let source = catalog
             .source(
                 &tool("python"),
                 &version("3.11.14"),
+                Some("20251010"),
                 platform("linux-x86_64"),
             )
-            .expect("the catalog knows 3.11.14");
+            .expect("the catalog has python");
         assert_eq!(
             source.url,
             "https://github.com/astral-sh/python-build-standalone/releases/download/20251010/\
              cpython-3.11.14+20251010-x86_64-unknown-linux-gnu-install_only.tar.gz"
         );
-        assert_eq!(source.bin, [PathBuf::from("python/bin")]);
-    }
-
-    #[test]
-    fn a_python_version_the_catalog_does_not_know_names_the_tool_and_the_versions_it_has() {
-        let error = Catalog::bundled()
-            .source(
-                &tool("python"),
-                &version("3.99.0"),
-                platform("linux-x86_64"),
+        assert_eq!(
+            source.checksums.as_deref(),
+            Some(
+                "https://github.com/astral-sh/python-build-standalone/releases/download/20251010/SHA256SUMS"
             )
-            .expect_err("3.99.0 is not in the catalog");
-        let message = error.to_string();
-        assert!(
-            message.starts_with("the catalog has no python 3.99.0; it has "),
-            "{message}"
         );
-        assert!(
-            message.contains("3.13.2") && message.contains("3.9.24"),
-            "{message}"
-        );
+        assert_eq!(source.bin, [PathBuf::from("python/bin")]);
     }
 
     #[test]
     fn a_tool_the_catalog_does_not_have_names_the_tools_it_has() {
         let error = Catalog::bundled()
-            .source(&tool("ruby"), &version("3.4.0"), platform("linux-x86_64"))
+            .source(
+                &tool("ruby"),
+                &version("3.4.0"),
+                None,
+                platform("linux-x86_64"),
+            )
             .expect_err("ruby is not in the catalog");
         assert_eq!(
             error.to_string(),
@@ -280,53 +291,63 @@ mod tests {
     }
 
     #[test]
-    fn node_uv_bun_and_pnpm_accept_any_version_and_fill_the_address() {
+    fn each_tool_fills_its_address_and_its_vendors_checksum_file() {
         let catalog = Catalog::bundled();
-        let node = catalog
-            .source(
-                &tool("node"),
-                &version("24.18.0"),
-                platform("windows-x86_64"),
-            )
-            .expect("node accepts any version");
+        let source = |name: &str, number: &str, on: &str| {
+            catalog
+                .source(&tool(name), &version(number), None, platform(on))
+                .expect("the catalog has the tool")
+        };
+        let node = source("node", "24.18.0", "windows-x86_64");
         assert_eq!(
             node.url,
             "https://nodejs.org/dist/v24.18.0/node-v24.18.0-win-x64.zip"
         );
+        assert_eq!(
+            node.checksums.as_deref(),
+            Some("https://nodejs.org/dist/v24.18.0/SHASUMS256.txt")
+        );
         assert_eq!(node.bin, [PathBuf::from("node-v24.18.0-win-x64")]);
-        let uv = catalog
-            .source(&tool("uv"), &version("0.6.0"), platform("macos-aarch64"))
-            .expect("uv accepts any version");
+        let uv = source("uv", "0.6.0", "macos-aarch64");
         assert_eq!(
             uv.url,
             "https://github.com/astral-sh/uv/releases/download/0.6.0/uv-aarch64-apple-darwin.tar.gz"
         );
-        let bun = catalog
-            .source(&tool("bun"), &version("1.4.5"), platform("linux-x86_64"))
-            .expect("bun accepts any version");
+        assert_eq!(uv.checksums, Some(format!("{}.sha256", uv.url)));
+        let bun = source("bun", "1.4.5", "linux-x86_64");
         assert_eq!(
             bun.url,
             "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip"
         );
+        assert_eq!(
+            bun.checksums.as_deref(),
+            Some("https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/SHASUMS256.txt")
+        );
         assert_eq!(bun.bin, [PathBuf::from("bun-linux-x64")]);
-        let pnpm = catalog
-            .source(
-                &tool("pnpm"),
-                &version("12.25.1"),
-                platform("macos-aarch64"),
-            )
-            .expect("pnpm accepts any version");
+        let pulumi = source("pulumi", "3.200.0", "linux-aarch64");
+        assert_eq!(
+            pulumi.checksums.as_deref(),
+            Some("https://get.pulumi.com/releases/sdk/pulumi-3.200.0-checksums.txt")
+        );
+        let pnpm = source("pnpm", "12.25.1", "macos-aarch64");
         assert_eq!(
             pnpm.url,
             "https://github.com/pnpm/pnpm/releases/download/v12.25.1/pnpm-darwin-arm64.tar.gz"
         );
+        assert_eq!(pnpm.checksums, None);
         assert_eq!(pnpm.bin, [PathBuf::new()]);
+        assert_eq!(source("railway", "4.0.0", "linux-x86_64").checksums, None);
     }
 
     #[test]
     fn a_folder_written_as_a_dot_is_the_root_of_the_archive() {
         let uv = Catalog::bundled()
-            .source(&tool("uv"), &version("0.6.0"), platform("windows-x86_64"))
+            .source(
+                &tool("uv"),
+                &version("0.6.0"),
+                None,
+                platform("windows-x86_64"),
+            )
             .expect("uv has a windows archive");
         assert_eq!(uv.bin, [PathBuf::new()]);
     }

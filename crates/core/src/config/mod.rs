@@ -28,6 +28,6 @@ pub use problem::{FileCheck, Problem, ProblemKind};
 pub use tables::task_table::TaskTable;
 
 // Exported for the suite, which tests these below the commands.
-pub use files::lock_file::{Checksum, LockFile, LockedArchive, LockedUrepo, PlatformChecksum};
+pub use files::lock_file::{LockFile, LockedArchive};
 pub use files::project_file::TaskEntry;
 pub use problem::FileProblems;

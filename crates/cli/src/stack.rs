@@ -4,18 +4,17 @@
 use std::io::{self, Write as _};
 
 use clap::{Args, Subcommand};
-use urepo_core::model::{DryRun, ProjectName};
+use urepo_core::model::DryRun;
 use urepo_core::run::Reason;
 use urepo_core::stack::{
-    FollowEnding, StackCommands, StackDownView, StackLogsView, StackObserver, StackStatusView,
-    StackUpView, Volumes,
+    FollowEnding, StackDownView, StackLogsView, StackObserver, StackStatusView, StackUpView,
+    Volumes,
 };
 use urepo_sys::Chunk;
 
 use crate::context::Context;
 use crate::exit::Exit;
 use crate::flags::{DryRunFlag, YesFlag};
-use crate::progress::{Destination, LineWriter};
 use crate::table::{self, Table};
 use crate::view::{Refused, Report, View};
 
@@ -54,11 +53,11 @@ pub(crate) struct DownArguments {
 enum Action {
     /// Start the project and the projects it requires, then follow their output.
     Up(UpArguments),
-    /// Stop one stack, or every stack of this worktree.
+    /// Stop a project's stack and the stacks it requires, or every stack of this worktree.
     Down(DownArguments),
     /// Print the running services, their health and their addresses.
     Status,
-    /// Follow the output of one stack.
+    /// Follow the output of a project's stack and the stacks it requires.
     Logs {
         /// The project that owns the stack.
         project: String,
@@ -77,9 +76,8 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
         }
         Action::Logs { project } => {
             let stacks = context.stacks().await?;
-            let observer = Prefixed::new(context);
+            let observer = Passed::new(context);
             let logged = stacks.logs(&project, &observer).await;
-            observer.finish();
             context.report(&logged?)
         }
     }
@@ -107,20 +105,11 @@ pub(crate) async fn up(arguments: UpArguments, context: &Context<'_>) -> anyhow:
     if !report.silent {
         writeln!(io::stdout().lock(), "{}", report.body)?;
     }
-    let observer = Prefixed::new(context);
-    let followed = view.followed();
-    let endings = stacks.follow(&followed, &observer).await;
-    observer.finish();
-    let endings = endings?;
-    let mut lines = Vec::with_capacity(endings.len());
-    for (project, ending) in followed.iter().zip(&endings) {
-        lines.push(format!("{project}  {}", ended(ending)));
-    }
-    let failed = endings
-        .iter()
-        .any(|ending| matches!(ending, FollowEnding::Failed { .. }));
+    let observer = Passed::new(context);
+    let ending = stacks.follow(&view.projects, &observer).await?;
+    let failed = matches!(ending, FollowEnding::Failed { .. });
     Ok(Report {
-        body: lines.join("\n"),
+        body: ended(&ending),
         exit: if failed {
             Exit::TASK_FAILED
         } else {
@@ -167,50 +156,49 @@ async fn down(arguments: DownArguments, context: &Context<'_>) -> anyhow::Result
     context.report(&view)
 }
 
-/// Writes what stacks print, each line after the name of its project.
-struct Prefixed {
-    lines: LineWriter<ProjectName>,
+/// Writes what the stacks print as compose prints it, each line after its
+/// service: on standard output, or with `--json` on standard error.
+struct Passed {
+    json: bool,
 }
 
-impl Prefixed {
+impl Passed {
     const fn new(context: &Context<'_>) -> Self {
-        let destination = if context.flags().json {
-            Destination::Stderr
-        } else {
-            Destination::Stdout
-        };
         Self {
-            lines: LineWriter::new(destination),
+            json: context.flags().json,
         }
     }
+}
 
-    fn finish(&self) {
-        self.lines.finish();
+impl StackObserver for Passed {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the command writes its own standard streams, the one exception to the seam"
+    )]
+    fn output(&self, chunk: Chunk) {
+        let _ = if self.json {
+            io::stderr().lock().write_all(&chunk.bytes)
+        } else {
+            io::stdout().lock().write_all(&chunk.bytes)
+        };
     }
 }
 
-impl StackObserver for Prefixed {
-    fn output(&self, project: &ProjectName, chunk: Chunk) {
-        self.lines.push(project, &chunk.bytes);
-    }
+/// The projects a compose call covers and the call, with whether it ran.
+fn commands(
+    projects: &[urepo_core::model::ProjectName],
+    dry_run: DryRun,
+    command: &[String],
+) -> String {
+    let projects: Vec<String> = projects.iter().map(ToString::to_string).collect();
+    let verb = match dry_run {
+        DryRun::On => "would run",
+        DryRun::Off => "ran",
+    };
+    table::fields([("stacks", projects.join(", ")), (verb, command.join(" "))])
 }
 
-/// The commands of each stack, one row for each, with what happens to them.
-fn commands(stacks: &[StackCommands], verb: &str) -> String {
-    let mut table = Table::new(["project", "outcome", "command"]);
-    for stack in stacks {
-        for command in &stack.commands {
-            table.push([
-                stack.project.to_string(),
-                verb.to_owned(),
-                command.join(" "),
-            ]);
-        }
-    }
-    table.render()
-}
-
-/// How following a stack ended, as a sentence.
+/// How following the stacks ended, as a sentence.
 fn ended(ending: &FollowEnding) -> String {
     match ending {
         FollowEnding::Stopped => "stopped: every service ended".to_owned(),
@@ -223,6 +211,7 @@ impl View for StackUpView {
         let mut sections = vec![table::fields([
             ("worktree", self.worktree.identifier.clone()),
             ("folder", self.worktree.folder.display().to_string()),
+            ("compose", self.worktree.compose_project.clone()),
         ])];
         if let Some(block) = &self.block {
             sections.push(format!("ports  {}-{}", block.first, block.last));
@@ -239,27 +228,11 @@ impl View for StackUpView {
             }
             sections.push(ports.render());
         }
-        let verb = match self.dry_run {
-            DryRun::On => "would run",
-            DryRun::Off => "ran",
-        };
-        sections.push(format!(
-            "network  `{}`, then `{}` only when it is missing",
-            self.network.find.join(" "),
-            self.network.create.join(" ")
-        ));
-        sections.push(commands(&self.stacks, verb));
+        sections.push(commands(&self.projects, self.dry_run, &self.command));
         if let Some(failure) = &self.failure {
-            let mut text = format!(
-                "the stack of `{}` failed to {}: {}",
-                failure.project, failure.step, failure.reason
-            );
+            let mut text = format!("the stacks failed to start: {}", failure.reason);
             if !failure.output.trim().is_empty() {
                 text.push_str(&format!("\n{}", failure.output.trim_end()));
-            }
-            if !self.started.is_empty() {
-                let started: Vec<String> = self.started.iter().map(ToString::to_string).collect();
-                text.push_str(&format!("\nthese stacks stay up: {}", started.join(", ")));
             }
             sections.push(text);
         }
@@ -269,10 +242,6 @@ impl View for StackUpView {
 
 impl View for StackDownView {
     fn text(&self) -> String {
-        let verb = match self.dry_run {
-            DryRun::On => "would run",
-            DryRun::Off => "ran",
-        };
         let deleted = match (self.volumes, self.dry_run) {
             (Volumes::Keep, _) => "the volumes are kept",
             (Volumes::DeleteConfirmed, DryRun::On) => "the volumes would be deleted",
@@ -281,36 +250,24 @@ impl View for StackDownView {
         format!(
             "worktree  {}\n{deleted}\n\n{}",
             self.worktree.identifier,
-            commands(&self.stacks, verb)
+            commands(&self.projects, self.dry_run, &self.command)
         )
     }
 }
 
 impl View for StackStatusView {
     fn text(&self) -> String {
-        if self.stacks.is_empty() {
-            return "no stacks".to_owned();
+        if self.services.is_empty() {
+            return format!("no service of {} is running", self.worktree.compose_project);
         }
-        let mut table = Table::new(["project", "service", "state", "health", "address"]);
-        for stack in &self.stacks {
-            if stack.services.is_empty() {
-                table.push([
-                    stack.project.to_string(),
-                    "none running".to_owned(),
-                    String::new(),
-                    String::new(),
-                    String::new(),
-                ]);
-            }
-            for service in &stack.services {
-                table.push([
-                    stack.project.to_string(),
-                    service.name.clone(),
-                    service.state.clone(),
-                    service.health.clone().unwrap_or_default(),
-                    service.addresses.join(", "),
-                ]);
-            }
+        let mut table = Table::new(["service", "state", "health", "address"]);
+        for service in &self.services {
+            table.push([
+                service.name.clone(),
+                service.state.clone(),
+                service.health.clone().unwrap_or_default(),
+                service.addresses.join(", "),
+            ]);
         }
         table.render()
     }
@@ -335,7 +292,6 @@ mod tests {
         let view = StackLogsView {
             v: 1,
             project: "hub/db".parse().unwrap(),
-            compose_project: "urepo-shop-ab12cd34-hub_2fdb".to_owned(),
             command: vec!["docker".to_owned()],
             ending: FollowEnding::Failed {
                 reason: "`docker compose logs --follow` exited with status 1".to_owned(),

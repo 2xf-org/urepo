@@ -12,8 +12,6 @@ use urepo_sys::sim::World;
 use super::ci;
 use super::questions::ROOT;
 
-pub(crate) const VERSION: &str = "0.1.0";
-
 const ROOT_FILE: &str = r#"[workspace]
 name    = "shop"
 urepo = "0.1.0"
@@ -37,13 +35,13 @@ fn lock() -> String {
         .source(
             &"uv".parse().expect("a tool"),
             &"0.6.0".parse().expect("a version"),
+            None,
             platform,
         )
         .expect("the catalog knows uv");
     let hash = format!("sha256:{}", "a".repeat(64));
     let text = format!(
-        "v = 1\n\n[urepo]\nversion = \"{VERSION}\"\n\n[urepo.checksums]\nlinux-x86_64 = \"{hash}\"\n\n\
-         [tools.uv.\"0.6.0\".linux-x86_64]\nurl = \"{}\"\nhash = \"{hash}\"\n",
+        "v = 1\n\n[tools.uv.\"0.6.0\".linux-x86_64]\nurl = \"{}\"\nhash = \"{hash}\"\n",
         source.url
     );
     LockFile::parse(&text)
@@ -65,14 +63,12 @@ pub(crate) fn world() -> World {
 
 /// Runs `urepo config check` in `world`.
 pub(crate) fn check(world: &mut World) -> ConfigCheckView {
-    let running = VERSION.parse().expect("a version");
     let root = Path::new(ROOT);
     let docker = Docker::new(root, None);
     let names = urepo_ext::built_in_names();
     world
         .run(async |sys| {
             let request = ConfigCheckRequest {
-                running: &running,
                 images: &docker,
             };
             check::workspace(&ci::session_with(sys, &names), &request).await

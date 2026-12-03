@@ -517,28 +517,17 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Stack::NoFreeBlock",
-            StackError::NoFreeBlock { stale: Vec::new() }.into(),
-        ),
-        (
-            "Stack::NoFreeBlock (stale)",
-            StackError::NoFreeBlock {
-                stale: vec![path("/old/worktree")],
-            }
-            .into(),
-        ),
-        (
-            "Stack::PortsFile",
-            StackError::PortsFile {
-                path: path("/work/.urepo/local/ports.toml"),
-                reason: "not TOML".to_owned(),
+            "Stack::PortInUse",
+            StackError::PortInUse {
+                port: 20_001,
+                name: "hub/db:db".to_owned(),
+                variable: "UREPO_PORT_HUB_DB_DB".to_owned(),
             }
             .into(),
         ),
         (
             "Stack::Driver (World)",
             StackError::Driver {
-                project: parse("hub/db"),
                 step: "start",
                 source: Box::new(DriverError::World(world())),
             }
@@ -547,7 +536,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Stack::Driver (Exited)",
             StackError::Driver {
-                project: parse("hub/db"),
                 step: "start",
                 source: Box::new(DriverError::Exited {
                     command: "docker compose up".to_owned(),
@@ -560,7 +548,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Stack::Driver (Exited, no status)",
             StackError::Driver {
-                project: parse("hub/db"),
                 step: "stop",
                 source: Box::new(DriverError::Exited {
                     command: "docker compose down".to_owned(),
@@ -573,8 +560,7 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Stack::Driver (Unreadable)",
             StackError::Driver {
-                project: parse("hub/db"),
-                step: "list its services",
+                step: "list their services",
                 source: Box::new(DriverError::Unreadable {
                     reason: "not JSON".to_owned(),
                 }),
@@ -680,11 +666,21 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Tool::UnknownVersion",
-            ToolError::UnknownVersion {
+            "Tool::NoTag",
+            ToolError::NoTag {
+                tool: parse("python"),
+                version: parse("3.99.0"),
+                repository: "astral-sh/python-build-standalone".to_owned(),
+            }
+            .into(),
+        ),
+        (
+            "Tool::NotListed",
+            ToolError::NotListed {
                 tool: parse("node"),
                 version: parse("99.0.0"),
-                known: vec!["22.4.0".to_owned(), "24.18.0".to_owned()],
+                file: "node-v99.0.0-linux-x64.tar.gz".to_owned(),
+                url: "https://nodejs.org/dist/v99.0.0/SHASUMS256.txt".to_owned(),
             }
             .into(),
         ),
@@ -694,15 +690,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
                 tool: parse("uv"),
                 version: parse("0.6.0"),
                 platform: "windows-aarch64".to_owned(),
-            }
-            .into(),
-        ),
-        (
-            "Tool::UnsupportedHash",
-            ToolError::UnsupportedHash {
-                tool: parse("python"),
-                version: parse("3.13.2"),
-                hash: parse(&format!("sha256:{}", "0".repeat(64))),
             }
             .into(),
         ),
@@ -721,8 +708,8 @@ fn every_error() -> Vec<(&'static str, Error)> {
             ToolError::HashMismatch {
                 tool: parse("node"),
                 version: parse("24.18.0"),
-                expected: parse(&hash("1")),
-                actual: parse(&hash("2")),
+                expected: parse(&format!("sha256:{}", "1".repeat(64))),
+                actual: parse(&format!("sha256:{}", "2".repeat(64))),
             }
             .into(),
         ),
@@ -769,12 +756,21 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Tool::UrepoChecksums",
-            ToolError::UrepoChecksums {
+            "Tool::NoUrepoArchive",
+            ToolError::NoUrepoArchive {
                 version: parse("0.1.0"),
-                url: "https://github.com/2xf-org/urepo/releases/download/v0.1.0/sha256sums.txt"
+                name: "urepo-v0.1.0-x86_64-apple-darwin.tar.gz".to_owned(),
+                platform: "macos-x86_64".to_owned(),
+            }
+            .into(),
+        ),
+        (
+            "Tool::UrepoDownload",
+            ToolError::UrepoDownload {
+                version: parse("0.1.0"),
+                url: "https://github.com/2xf-org/urepo/releases/download/v0.1.0/SHA256SUMS"
                     .to_owned(),
-                reason: "status 500".to_owned(),
+                reason: "the server answered 500".to_owned(),
             }
             .into(),
         ),

@@ -5,10 +5,9 @@ use std::path::{Path, PathBuf};
 
 use crate::support::world::in_world;
 use urepo_core::config::{
-    Checksum, ConfigError, Configuration, LockFile, LockedArchive, LockedUrepo, PlatformChecksum,
-    ProjectFile, RootFile, TaskEntry,
+    ConfigError, Configuration, LockFile, LockedArchive, ProjectFile, RootFile, TaskEntry,
 };
-use urepo_core::model::ExtensionName;
+use urepo_core::model::{Checksum, ExtensionName};
 use urepo_core::{ExitStatus, Fault};
 
 const WORKSPACE: &str = "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\n";
@@ -480,18 +479,12 @@ fn a_lock_file_reads_what_it_writes() {
     let checksum: Checksum = format!("sha256:{}", "a".repeat(64)).parse().unwrap();
     let platform = "linux-x86_64".parse::<urepo_sys::Platform>().unwrap();
     let lock = LockFile {
-        urepo: Some(LockedUrepo {
-            version: "0.1.0".parse().unwrap(),
-            checksums: vec![PlatformChecksum {
-                platform,
-                checksum: checksum.clone(),
-            }],
-        }),
         archives: vec![LockedArchive {
             tool: "node".parse().unwrap(),
             version: "24.18.0".parse().unwrap(),
             platform,
             url: "https://nodejs.org/dist/node.tar.xz".to_owned(),
+            tag: Some("20250212".to_owned()),
             hash: checksum,
         }],
     };
@@ -523,6 +516,11 @@ fn a_lock_file_names_known_platforms_and_hashes() {
     let source = "v = 1\n[tools.node.\"24.18.0\".beos-ppc]\nurl = \"u\"\nhash = \"md5:abc\"\n";
     let problems = LockFile::parse(source).unwrap_err();
     assert_eq!(problems.len(), 2, "{problems:?}");
+    let blake3 = format!(
+        "v = 1\n[tools.node.\"24.18.0\".linux-x86_64]\nurl = \"u\"\nhash = \"b3:{}\"\n",
+        "0".repeat(64)
+    );
+    assert_eq!(LockFile::parse(&blake3).unwrap_err().len(), 1);
 }
 
 #[test]

@@ -36,7 +36,7 @@ Tasks start from an empty environment so undeclared shell state cannot poison ca
 1. `PATH`: the project's locked tool folders followed by `$CARGO_HOME/bin` (or `$HOME/.cargo/bin`), the folder that supplies `cargo` on the caller's `PATH` when that one has none (a rustup that a package manager installed), and a fixed OS system path (`PATH` is excluded from keys).
 2. `HOME`, `TMPDIR`, `LANG`, `TERM`, `CARGO_HOME`, and `RUSTUP_HOME` copied from the caller when set (plus `SYSTEMROOT` on Windows). These are excluded from keys.
 3. `UREPO_CPUS`: processors granted to the task, and `UREPO_ROOT`: the absolute path of the workspace root, so a task can call a shared script as `"$UREPO_ROOT/tools/check.sh"` (excluded from keys, since it differs between machines and worktrees).
-4. `UREPO_PORT_<PROJECT>_<PORT>`: ports leased for the worktree's [stacks](tools-and-stacks.md#stacks), and `UREPO_STACK_<PROJECT>`: each stack's Docker Compose project name (both excluded from keys).
+4. `UREPO_PORT_<PROJECT>_<PORT>`: the ports of the worktree's [stacks](tools-and-stacks.md#stacks), and `UREPO_STACK_<PROJECT>`: each stack's Docker Compose project name (both excluded from keys).
 5. Workspace `[env]` then project `[env]` (hashed by value).
 6. Caller variables named in `pass` (hashed by value), `secrets` (hashed by name only; secret values are masked in output, and any task naming `secrets` stays local), and `ambient` (not hashed).
 
@@ -48,9 +48,9 @@ Before running a cached task, `urepo` builds a canonical JSON key document and h
 
 - Task address, supplier and extension schema version, and exact `run` commands.
 - Declared `[env]` and `pass` values, plus `secrets` names.
-- Pinned tool versions and lock hashes.
+- Pinned tool versions and the SHA-256 checksums the lock records for their archives.
 - Platform (`<os>-<arch>` or `"any"`).
-- Content hash of every declared input file (plus executable bits) and any extra inputs from extensions, respecting `.gitignore` and the repository's exclude file. That file is `.git/info/exclude`, or in a linked worktree or a submodule, the `info/exclude` of the git folder its `.git` file points to.
+- Content hash of every declared input file (plus executable bits) and any extra inputs from extensions, respecting `.gitignore`, the repository's exclude file, and your global excludes file. The repository's exclude file is `.git/info/exclude`, or in a linked worktree or a submodule, the `info/exclude` of the git folder its `.git` file points to. The global excludes file is the one `core.excludesFile` names in `~/.gitconfig` or `$XDG_CONFIG_HOME/git/config`, or else `$XDG_CONFIG_HOME/git/ignore` (`~/.config/git/ignore` when `XDG_CONFIG_HOME` is unset). It differs between machines, so ignore files that matter to a task in the repository's `.gitignore`.
 - For every task in `after`, the hash of its `outputs` archive, or its key if it declares no outputs. Local-only setup tasks with no outputs (`local = true` and `outputs = []`, such as `js` `install`) order execution without folding machine-local keys into downstream portable keys.
 - Keys of any images listed in `images`.
 
