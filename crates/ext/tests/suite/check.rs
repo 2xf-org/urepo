@@ -13,7 +13,7 @@ fn a_workspace_whose_files_hold_has_no_problems() {
 }
 
 #[test]
-fn a_floating_base_image_is_a_problem_of_the_images_check_with_its_file_and_line() {
+fn a_floating_base_image_is_a_note_of_the_images_check_with_its_file_and_line() {
     let mut world = world();
     world.files_mut().write(
         "/work/web/urepo.toml",
@@ -24,9 +24,9 @@ fn a_floating_base_image_is_a_problem_of_the_images_check_with_its_file_and_line
         .write("/work/web/Dockerfile", "FROM node:latest\n");
     let view = check(&mut world);
     let images = find(&view, CheckName::Images);
-    assert_eq!(images.status, CheckStatus::Failed);
+    assert_eq!(images.status, CheckStatus::Passed, "{images:?}");
     assert!(
-        images.problems[0].starts_with("web/Dockerfile:1: "),
+        images.notes[0].starts_with("web/Dockerfile:1: base image node:latest"),
         "{images:?}"
     );
 }

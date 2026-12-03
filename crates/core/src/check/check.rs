@@ -13,7 +13,8 @@ pub enum CheckName {
     Tools,
     /// The lock matches the tools and pins `urepo`.
     Lock,
-    /// Base images are pinned by digest and their digest folder is ignored.
+    /// The digest folder of the images is ignored; a base image that is not
+    /// pinned by digest is a note.
     Images,
 }
 
@@ -37,7 +38,7 @@ impl CheckName {
             Self::Graph => "the configuration resolves into projects and tasks",
             Self::Tools => "every tool is in the catalog for this platform",
             Self::Lock => "the lock matches the tools and pins the running urepo",
-            Self::Images => "base images are pinned by digest",
+            Self::Images => "the digest files of images are ignored by git",
         }
     }
 }

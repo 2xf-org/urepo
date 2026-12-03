@@ -284,7 +284,7 @@ fn the_extension_is_named_docker_and_has_a_schema() {
 
 /// The checks that `urepo config check` adds for images.
 mod check {
-    use urepo_core::check::ProjectChecks;
+    use urepo_core::check::{ProjectChecks, ProjectFindings};
     use urepo_core::config::Configuration;
     use urepo_core::extension::Registry;
     use urepo_core::graph::Graph;
@@ -292,10 +292,7 @@ mod check {
 
     use super::*;
 
-    /// A checked file: its path and the line and message of each problem.
-    type Checked = (String, Vec<(Option<usize>, String)>);
-
-    fn checked(world: &mut World, project: &str) -> Vec<Checked> {
+    fn checked(world: &mut World, project: &str) -> ProjectFindings {
         let name = project.parse().expect("valid project name");
         world
             .run(async |sys| {
@@ -315,41 +312,37 @@ mod check {
             .finished()
             .expect("the test files are valid")
             .expect("the test files are valid")
-            .into_iter()
-            .map(|file| {
-                (
-                    file.path.display().to_string(),
-                    file.problems
-                        .into_iter()
-                        .map(|problem| (problem.line, problem.message))
-                        .collect(),
-                )
-            })
-            .collect()
+    }
+
+    /// Whether `found` has the problem that the digest folder of `project` is
+    /// not ignored.
+    fn digest_folder_unignored(found: &ProjectFindings, project: &str) -> bool {
+        let file = format!("{project}/urepo.toml: ");
+        found
+            .problems
+            .iter()
+            .any(|problem| problem.starts_with(&file) && problem.contains(".urepo/local"))
     }
 
     #[test]
-    fn a_floating_base_image_is_reported_with_its_file_and_line() {
+    fn a_floating_base_image_is_a_note_with_its_file_and_line() {
         let mut world = workspace("");
         world
             .files_mut()
             .write("/work/hub/backend/Dockerfile", "# build\nFROM rust:1.80\n");
-        let files = checked(&mut world, "hub/backend");
-        assert_eq!(files[0].0, "hub/backend/Dockerfile");
-        assert_eq!(files[0].1.len(), 1);
-        assert_eq!(files[0].1[0].0, Some(2));
-        assert!(files[0].1[0].1.contains("rust:1.80"));
+        let found = checked(&mut world, "hub/backend");
+        assert_eq!(found.notes.len(), 1, "{found:?}");
+        assert!(
+            found.notes[0].starts_with("hub/backend/Dockerfile:2: base image rust:1.80"),
+            "{found:?}"
+        );
     }
 
     #[test]
     fn a_digest_folder_that_git_does_not_ignore_is_reported_on_the_project_file() {
         let mut world = workspace("");
-        let files = checked(&mut world, "hub/backend");
-        let project_file = files
-            .iter()
-            .find(|(path, _)| path == "hub/backend/urepo.toml")
-            .expect("the project file is checked");
-        assert!(project_file.1[0].1.contains(".urepo/local"));
+        let found = checked(&mut world, "hub/backend");
+        assert!(digest_folder_unignored(&found, "hub/backend"), "{found:?}");
     }
 
     #[test]
@@ -358,12 +351,8 @@ mod check {
         world
             .files_mut()
             .write("/work/hub/backend/.gitignore", ".urepo/local/\n");
-        let files = checked(&mut world, "hub/backend");
-        assert!(
-            files
-                .iter()
-                .all(|(path, _)| path != "hub/backend/urepo.toml")
-        );
+        let found = checked(&mut world, "hub/backend");
+        assert!(!digest_folder_unignored(&found, "hub/backend"), "{found:?}");
     }
 
     #[test]
@@ -372,12 +361,8 @@ mod check {
         world
             .files_mut()
             .write("/work/.gitignore", ".urepo/\n!hub/backend/.urepo/local/\n");
-        let files = checked(&mut world, "hub/backend");
-        assert!(
-            files
-                .iter()
-                .all(|(path, _)| path != "hub/backend/urepo.toml")
-        );
+        let found = checked(&mut world, "hub/backend");
+        assert!(!digest_folder_unignored(&found, "hub/backend"), "{found:?}");
     }
 
     #[test]
@@ -386,21 +371,13 @@ mod check {
         world
             .files_mut()
             .write("/work/.git/info/exclude", "**/.urepo/local/\n");
-        let files = checked(&mut world, "hub/backend");
-        assert!(
-            files
-                .iter()
-                .all(|(path, _)| path != "hub/backend/urepo.toml")
-        );
+        let found = checked(&mut world, "hub/backend");
+        assert!(!digest_folder_unignored(&found, "hub/backend"), "{found:?}");
         world
             .files_mut()
             .write("/work/hub/.gitignore", "!backend/.urepo/local/\n");
-        let files = checked(&mut world, "hub/backend");
-        assert!(
-            files
-                .iter()
-                .any(|(path, _)| path == "hub/backend/urepo.toml")
-        );
+        let found = checked(&mut world, "hub/backend");
+        assert!(digest_folder_unignored(&found, "hub/backend"), "{found:?}");
     }
 
     #[test]
@@ -409,12 +386,8 @@ mod check {
         world
             .files_mut()
             .write("/work/.gitignore", "**/.urepo/local\n");
-        let files = checked(&mut world, "hub/backend");
-        assert!(
-            files
-                .iter()
-                .all(|(path, _)| path != "hub/backend/urepo.toml")
-        );
+        let found = checked(&mut world, "hub/backend");
+        assert!(!digest_folder_unignored(&found, "hub/backend"), "{found:?}");
     }
 }
 

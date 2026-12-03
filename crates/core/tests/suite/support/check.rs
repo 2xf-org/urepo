@@ -3,8 +3,9 @@
 use urepo_core::check;
 use urepo_core::check::{
     Check, CheckName, CheckStatus, ConfigCheckRequest, ConfigCheckView, ProjectChecks,
+    ProjectFindings,
 };
-use urepo_core::config::{FileCheck, LockFile};
+use urepo_core::config::LockFile;
 use urepo_core::extension::ExtensionError;
 use urepo_core::model::Project;
 use urepo_core::tool::Catalog;
@@ -75,8 +76,8 @@ pub(crate) fn world() -> World {
 pub(crate) struct NoImageProblems;
 
 impl ProjectChecks for NoImageProblems {
-    fn check(&self, _sys: &dyn Sys, _project: &Project) -> Result<Vec<FileCheck>, ExtensionError> {
-        Ok(Vec::new())
+    fn check(&self, _sys: &dyn Sys, _project: &Project) -> Result<ProjectFindings, ExtensionError> {
+        Ok(ProjectFindings::default())
     }
 }
 

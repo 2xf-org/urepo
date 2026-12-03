@@ -58,7 +58,7 @@ pub(crate) fn world() -> World {
     files.write(format!("{ROOT}/.urepo/urepo.toml"), ROOT_FILE);
     files.write(format!("{ROOT}/hub/urepo.toml"), PROJECT_FILE);
     files.write(format!("{ROOT}/.urepo/urepo.lock"), lock());
-    files.write(format!("{ROOT}/.gitignore"), ".urepo/local/\n");
+    files.write(format!("{ROOT}/.gitignore"), "**/.urepo/local/\n");
     world.set_current_folder(ROOT);
     world
 }

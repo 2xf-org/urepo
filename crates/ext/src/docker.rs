@@ -41,10 +41,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use urepo_core::check::ProjectChecks;
-use urepo_core::config::{
-    Configuration, FileCheck, Problem, ProblemKind, ProblemView, ProjectFile, RootFile, TaskTable,
-};
+use urepo_core::check::{ProjectChecks, ProjectFindings};
+use urepo_core::config::{Configuration, Problem, ProjectFile, RootFile, TaskTable};
 use urepo_core::extension::{
     Extension, ExtensionError, MessageVersion, Question, Reply, TasksAnswer, TasksRequest,
 };
@@ -86,7 +84,7 @@ impl Docker {
 }
 
 impl ProjectChecks for Docker {
-    fn check(&self, sys: &dyn Sys, project: &Project) -> Result<Vec<FileCheck>, ExtensionError> {
+    fn check(&self, sys: &dyn Sys, project: &Project) -> Result<ProjectFindings, ExtensionError> {
         let asking = self.asking(sys, Question::Tasks);
         let folder = relative_path::slashed(&project.folder);
         let images: Vec<Image> = project.images.values().cloned().collect();
@@ -138,12 +136,13 @@ fn check_images(
     asking: &Asking<'_>,
     project: &str,
     images: &[Image],
-) -> Result<Vec<FileCheck>, ExtensionError> {
-    let mut files: Vec<FileCheck> = Vec::new();
+) -> Result<ProjectFindings, ExtensionError> {
+    let mut found = ProjectFindings::default();
+    let mut read: Vec<String> = Vec::new();
     for image in images {
         let name = &image.name;
         let path = relative_path::join(project, &relative_path::slashed(&image.dockerfile));
-        if files.iter().any(|file| file.path == Path::new(&path)) {
+        if read.contains(&path) {
             continue;
         }
         let source = asking.text(&path)?.ok_or_else(|| {
@@ -151,36 +150,26 @@ fn check_images(
                 "{path} of image {name} is not a file of the workspace"
             ))
         })?;
-        files.push(FileCheck {
-            path: PathBuf::from(&path),
-            problems: floating_tag::floating_tags(&path, &source)
+        found.notes.extend(
+            floating_tag::floating_tags(&path, &source)
                 .iter()
-                .map(ProblemView::from)
-                .collect(),
-        });
+                .map(ToString::to_string),
+        );
+        read.push(path);
     }
     if !images.is_empty() && !is_ignored(asking, project)? {
         let folder = relative_path::join(project, OUTPUT_FOLDER);
-        files.push(FileCheck {
-            path: PathBuf::from(file_of(project)),
-            problems: vec![ProblemView {
-                line: None,
-                message: format!(
-                    "the digest files of the images are written to {folder}, which git does not ignore; add .urepo/local/ to the .gitignore of {}",
-                    if relative_path::is_root(project) {
-                        "the workspace"
-                    } else {
-                        project
-                    },
-                ),
-                kind: ProblemKind::Invalid {
-                    key: "image".to_owned(),
-                    reason: format!("{folder} is not ignored by git"),
-                },
-            }],
-        });
+        found.problems.push(format!(
+            "{}: the digest files of the images are written to {folder}, which git does not ignore; add .urepo/local/ to the .gitignore of {}",
+            file_of(project),
+            if relative_path::is_root(project) {
+                "the workspace"
+            } else {
+                project
+            },
+        ));
     }
-    Ok(files)
+    Ok(found)
 }
 
 /// The images a project declares with default configuration applied, paired

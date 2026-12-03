@@ -98,4 +98,4 @@ context    = [".", "^"]
 
 `context` takes the same patterns as `inputs`. The build context is the project folder, or the workspace root when `context` holds `^` or a pattern starting with `/`.
 
-Other tasks can list `images = ["api"]` to wait for `image-api` and fold its key into theirs. When `[store] images` names a container registry, the build pushes the image and records its digest under `.urepo/local/image-<name>.digest` for [releases](releases.md). `urepo config check` inspects Dockerfiles and rejects base images without `@sha256:...` digests so floating tags cannot undermine task keys.
+Other tasks can list `images = ["api"]` to wait for `image-api` and fold its key into theirs. When `[store] images` names a container registry, the build pushes the image and records its digest under `.urepo/local/image-<name>.digest` for [releases](releases.md). `urepo config check` notes each base image without an `@sha256:...` digest: its tag can move while the task key stays the same. It fails when git does not ignore the digest files.

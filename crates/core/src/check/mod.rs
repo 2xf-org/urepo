@@ -20,6 +20,7 @@ pub use config_check_view::ConfigCheckRequest;
 
 // Capability traits.
 pub use configuration::project_checks::ProjectChecks;
+pub use configuration::project_checks::ProjectFindings;
 
 // Exported for the suite, which tests these below the commands.
 pub use check::{Check, CheckName};
