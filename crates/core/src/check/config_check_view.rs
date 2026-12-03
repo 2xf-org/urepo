@@ -56,7 +56,7 @@ pub struct ConfigCheckRequest<'call> {
     pub running: &'call Version,
     /// What the items that were not checked count for.
     pub strictness: Strictness,
-    /// Read-only GitHub queries for release conditions and the urepo app.
+    /// Read-only GitHub queries for release conditions.
     pub conditions: &'call dyn Conditions,
     /// The extension that checks images, which the core cannot name.
     pub images: &'call dyn ProjectChecks,
@@ -64,7 +64,7 @@ pub struct ConfigCheckRequest<'call> {
 
 /// Runs every check of `urepo config check`: files, graph, tools and lock,
 /// images, store, and, for a workspace with environments or the `github`
-/// extension, GitHub release conditions including the urepo app.
+/// extension, GitHub release conditions.
 /// Every problem is in the view, and so is every check that could not run. A
 /// problem makes the view's `problems` greater than zero, which exits with
 /// status 2; with [`Strictness::Strict`] so does a check that was not run.

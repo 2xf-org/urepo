@@ -42,8 +42,10 @@ fn a_project_reaches_prod_while_its_sibling_stays_where_it_was() {
         .finished()
         .unwrap()
         .unwrap();
-    lab.ledger().approve(1, "alice");
-    lab.ledger().merge(1);
+    lab.approve(&mut world, "a", "alice")
+        .finished()
+        .unwrap()
+        .unwrap();
     let pending = lab.list(&mut world).finished().unwrap().unwrap();
     let ids: Vec<&str> = pending
         .releases

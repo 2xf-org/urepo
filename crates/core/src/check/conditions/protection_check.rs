@@ -1,5 +1,5 @@
-//! Branch protection check: the main branch and release files are protected,
-//! unless the first environment says its branch takes pushes.
+//! Branch protection check: the main branch and the configuration are
+//! protected, unless the first environment says its branch takes pushes.
 
 use urepo_sys::Sys;
 
@@ -16,10 +16,9 @@ use crate::model::{Workspace, relative_path};
 /// The files whose changes the owners must review: the root file, a file of
 /// each other folder of `.urepo` that holds configuration, and the project
 /// files.
-fn release_files(graph: Option<&Graph>) -> Vec<String> {
+fn configuration_files(graph: Option<&Graph>) -> Vec<String> {
     let mut files = vec![
         Configuration::ROOT_FILE.to_owned(),
-        ".urepo/releases/prod/hub.toml".to_owned(),
         ".urepo/extensions/example.toml".to_owned(),
     ];
     for project in graph.into_iter().flat_map(Graph::projects) {
@@ -42,7 +41,7 @@ pub(crate) async fn run(
     let mut findings = Findings::default();
     if let Err(why) = inspect(sys, workspace, graph, conditions, repository, &mut findings).await {
         findings.not_checked(format!(
-            "that a ruleset requires a pull request and review by the owners of the release files, with no account exempt: {why}"
+            "that a ruleset requires a pull request and review by the owners of the configuration, with no account exempt: {why}"
         ));
     }
     findings.into_check(CheckName::ProtectedMain)
@@ -63,7 +62,7 @@ async fn inspect(
     {
         let branch = first.source.as_deref().unwrap_or_default();
         findings.note(format!(
-            "`{branch}` takes pushes without a pull request (`pushes` in [environment.{}]), so no rule on it is asked for: whoever can push to it can change the release files and the settings of the gates without review",
+            "`{branch}` takes pushes without a pull request (`pushes` in [environment.{}]), so no rule on it is asked for: whoever can push to it can change the settings of the gates without review",
             first.name
         ));
         return Ok(());
@@ -76,7 +75,7 @@ async fn inspect(
         .unwrap_or_else(|| repository.default_branch.clone());
     let rulesets = conditions.rulesets(sys, &branch).await?;
     rules(&rulesets, &branch, &repository.default_branch, findings);
-    owners(sys, conditions, &branch, &release_files(graph), findings).await
+    owners(sys, conditions, &branch, &configuration_files(graph), findings).await
 }
 
 /// Whether the ruleset covers `branch`.
@@ -169,7 +168,7 @@ fn rules(rulesets: &[Ruleset], branch: &str, default_branch: &str, findings: &mu
     }
 }
 
-/// `CODEOWNERS` names an owner for every release file.
+/// `CODEOWNERS` names an owner for every configuration file.
 async fn owners(
     sys: &dyn Sys,
     conditions: &dyn Conditions,

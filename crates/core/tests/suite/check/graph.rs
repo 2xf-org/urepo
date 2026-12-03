@@ -25,7 +25,6 @@ fn a_task_that_waits_for_nothing_is_a_problem_of_the_graph_and_the_other_checks_
     assert_eq!(graph.status, CheckStatus::Failed);
     assert!(graph.problems[0].contains("nothing"), "{graph:?}");
     assert_eq!(status(&view, CheckName::Lock), CheckStatus::Passed);
-    assert_eq!(status(&view, CheckName::UrepoApp), CheckStatus::Passed);
     assert!(view.problems >= 1);
 }
 

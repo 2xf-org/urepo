@@ -1,7 +1,7 @@
 {
   "v": 1,
-  "problems": 9,
-  "unchecked": 6,
+  "problems": 8,
+  "unchecked": 5,
   "strictness": "strict",
   "files": [
     {
@@ -78,21 +78,11 @@
     },
     {
       "name": "protected_main",
-      "title": "the main branch and release files are protected",
+      "title": "the main branch and the configuration are protected",
       "status": "not_checked",
       "problems": [],
       "not_checked": [
-        "that a ruleset requires a pull request and review by the owners of the release files, with no account exempt: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN"
-      ],
-      "notes": []
-    },
-    {
-      "name": "urepo_app",
-      "title": "the urepo app is installed with permission to open pull requests, write comments, and write deployment records",
-      "status": "not_checked",
-      "problems": [],
-      "not_checked": [
-        "that the app `urepo` is installed on the repository with its permissions: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN"
+        "that a ruleset requires a pull request and review by the owners of the configuration, with no account exempt: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN"
       ],
       "notes": []
     }

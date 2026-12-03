@@ -1,10 +1,10 @@
-//! The three conditions of §9 and the urepo app, one broken at a time.
+//! The three conditions of §9, one broken at a time.
 
 use std::collections::BTreeMap;
 
 use urepo_core::check::{
-    Account, AccountKind, CheckName, CheckStatus, DeploymentEnvironment, Enforcement, Installation,
-    RepositoryAccess, Strictness, Unanswered,
+    Account, AccountKind, CheckName, CheckStatus, DeploymentEnvironment, Enforcement, Strictness,
+    Unanswered,
 };
 
 use crate::support::check::{
@@ -19,7 +19,7 @@ fn only_problem(view: &urepo_core::check::ConfigCheckView, name: CheckName) -> S
 }
 
 #[test]
-fn a_compliant_repository_passes_every_condition_and_the_app() {
+fn a_compliant_repository_passes_every_condition() {
     let mut world = world();
     let view = check(
         &mut world,
@@ -27,7 +27,7 @@ fn a_compliant_repository_passes_every_condition_and_the_app() {
         VERSION,
         Strictness::Strict,
     );
-    for name in CONDITIONS.into_iter().chain([CheckName::UrepoApp]) {
+    for name in CONDITIONS {
         assert_eq!(status(&view, name), CheckStatus::Passed, "{name:?}");
     }
     assert_eq!(view.problems, 0, "{:#?}", view.checks);
@@ -286,7 +286,7 @@ fn a_ruleset_for_another_branch_does_not_protect_the_main_branch() {
 }
 
 #[test]
-fn a_codeowners_file_that_leaves_release_files_unowned_is_reported_with_the_files() {
+fn a_codeowners_file_that_leaves_configuration_unowned_is_reported_with_the_files() {
     let mut world = world();
     let mut fake = FakeConditions::compliant();
     fake.files.insert(
@@ -296,7 +296,7 @@ fn a_codeowners_file_that_leaves_release_files_unowned_is_reported_with_the_file
     let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
     let problem = only_problem(&view, CheckName::ProtectedMain);
     assert!(
-        problem.contains(".urepo/releases/prod/hub.toml")
+        problem.contains(".urepo/extensions/example.toml")
             && problem.contains("hub/urepo.toml")
             && !problem.contains(".urepo/urepo.toml"),
         "{problem}"
@@ -311,29 +311,6 @@ fn a_main_branch_with_no_codeowners_file_is_reported() {
     let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
     let problem = only_problem(&view, CheckName::ProtectedMain);
     assert!(problem.contains("no CODEOWNERS file"), "{problem}");
-}
-
-#[test]
-fn an_app_that_is_not_installed_or_lacks_a_permission_is_reported() {
-    let mut world = world();
-    let mut fake = FakeConditions::compliant();
-    fake.installation = Ok(None);
-    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
-    assert!(only_problem(&view, CheckName::UrepoApp).contains("is not installed"));
-
-    let mut fake = FakeConditions::compliant();
-    fake.installation = Ok(Some(Installation {
-        access: RepositoryAccess::Selected {
-            includes_repository: false,
-        },
-        permissions: BTreeMap::from([("issues".to_owned(), "write".to_owned())]),
-    }));
-    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
-    let problems = find(&view, CheckName::UrepoApp).problems.join("\n");
-    assert!(problems.contains("not on this repository"));
-    assert!(problems.contains("`pull_requests: write`"));
-    assert!(problems.contains("`deployments: write`"));
-    assert!(!problems.contains("cannot write comments"));
 }
 
 #[test]
@@ -374,7 +351,7 @@ fn a_workspace_that_releases_nothing_skips_the_release_conditions() {
         VERSION,
         Strictness::Strict,
     );
-    for name in CONDITIONS.into_iter().chain([CheckName::UrepoApp]) {
+    for name in CONDITIONS {
         assert!(
             view.checks.iter().all(|check| check.name != name),
             "{name:?} ran"

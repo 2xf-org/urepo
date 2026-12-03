@@ -56,15 +56,7 @@
     },
     {
       "name": "protected_main",
-      "title": "the main branch and release files are protected",
-      "status": "passed",
-      "problems": [],
-      "not_checked": [],
-      "notes": []
-    },
-    {
-      "name": "urepo_app",
-      "title": "the urepo app is installed with permission to open pull requests, write comments, and write deployment records",
+      "title": "the main branch and the configuration are protected",
       "status": "passed",
       "problems": [],
       "not_checked": [],

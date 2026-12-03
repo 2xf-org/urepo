@@ -12,7 +12,7 @@ use crate::check::github::unanswered::Unanswered;
 pub type Asked<'call, T> = BoxFuture<'call, Result<T, Unanswered>>;
 
 /// Read-only GitHub interface queried by `urepo config check` for release
-/// conditions and the urepo app. Every method only reads.
+/// conditions. Every method only reads.
 ///
 /// The `github` extension implements it over GitHub's REST API. A question
 /// the token cannot ask returns [`Unanswered`], and the check reports *not

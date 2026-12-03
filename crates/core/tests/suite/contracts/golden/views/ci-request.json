@@ -1,15 +1,24 @@
 {
   "v": 1,
   "dry_run": false,
-  "change": {
-    "branch": "urepo/release/prod/a/10000001",
-    "base": "main",
-    "path": ".urepo/releases/prod/a.toml",
-    "content": "commit = \"10000001\"\nrequested_by = \"felipe\"\n",
-    "title": "Release a@prod at 10000001",
-    "body": "Release `a` to `prod` at `10000001`.\n\n| instance | live | change |\n| --- | --- | --- |\n| east | nothing | apply |\n| west | nothing | apply |\n\n### Gates\n\n| gate | state | reason |\n| --- | --- | --- |\n| checks | passes | every task has a trusted record for 10000001 |\n| after | passes | 10000001 has been live in staging for at least 1h |\n| window | passes | 2026-01-01T08:00:00Z is inside the window |\n| approvals | holds | no release file sets 10000001 |\n| contract | passes | every bound project is live on the same contract hash |\n\n### Commits\n\n- `10000001`\n- `10000000`\n\n### Not affected\n\n`b`, `c`\n"
-  },
-  "pull_request": 1,
+  "records": [
+    {
+      "action": "request",
+      "project": "a",
+      "with": [],
+      "member": "a",
+      "environment": "prod",
+      "commit": "10000001",
+      "override": [],
+      "reason": null,
+      "actor": "felipe",
+      "run": 1,
+      "request": null
+    }
+  ],
+  "written": [
+    1000000
+  ],
   "plan": {
     "v": 1,
     "project": "a",
@@ -54,7 +63,7 @@
       {
         "gate": "approvals",
         "state": "held",
-        "reason": "no release file sets 10000001"
+        "reason": "no request sets 10000001"
       },
       {
         "gate": "contract",

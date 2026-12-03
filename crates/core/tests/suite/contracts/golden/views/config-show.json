@@ -22,7 +22,6 @@
     "contracts": {}
   },
   "extensions": [],
-  "releases": [],
   "projects": [
     {
       "name": "api",

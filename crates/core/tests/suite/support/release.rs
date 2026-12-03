@@ -12,16 +12,17 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use futures::future;
-use urepo_core::config::{Configuration, ReleaseFile};
+use urepo_core::config::Configuration;
 use urepo_core::extension::Registry;
 use urepo_core::graph::Graph;
 use urepo_core::model::{
     Commit, DryRun, Gate, ImageName, ProjectName, ReleaseAddress, TaskAddress,
 };
 use urepo_core::release::{
-    Answer, Approval, Capabilities, CiApplyListView, CiApplyView, CiRequestView, DeploymentId,
-    DeploymentRecord, DeploymentState, FileChange, GitHub, History, PullRequest, ReleaseError,
-    ReleaseInputs, ReleaseRequest, TaskRunner, TasksOutcome, Trusted,
+    ACTIONS_ACCOUNT, Action, Answer, Capabilities, CiApplyListView, CiApplyView, CiRequestView,
+    DeploymentId, DeploymentRecord, DeploymentState, GitHub, History, Record, ReleaseError,
+    ReleaseInputs, ReleaseRecord, ReleaseRequest, ReleaseRun, TaskRunner, TasksOutcome, Trusted,
+    run_name,
 };
 use urepo_core::session::Session;
 use urepo_core::store::StoreError;
@@ -32,8 +33,9 @@ use urepo_sys::{BoxFuture, Sys, Timestamp};
 use super::session;
 use super::world::ROOT;
 
-/// The account of the urepo app, which opens release pull requests.
-pub(crate) const APP: &str = "urepo[bot]";
+/// The identifier of the first release record, apart from the deployment
+/// records the reconciler writes.
+const RECORD_BASE: u64 = 1_000_000;
 
 /// The root file of the standard world: `staging` is automatic, `prod`
 /// follows it after a soak of an hour, with one approval from `alice` or the
@@ -115,24 +117,13 @@ pub(crate) const CONTRACT_FILE: &str = "contract/api.proto";
 
 /// The first commit of the main branch.
 const MAIN_BASE: u64 = 0x1000_0000;
-/// The first head of a pull request's branch.
-const BRANCH_BASE: u64 = 0x2000_0000;
 
 /// A commit of the main branch.
 #[derive(Clone, Debug)]
 pub(crate) struct MainCommit {
     pub(crate) id: Commit,
-    /// Every path it changes: project folders and release files.
+    /// Every path it changes: project folders and contract files.
     pub(crate) changes: Vec<PathBuf>,
-}
-
-/// A pull request as the fake keeps it.
-#[derive(Clone, Debug)]
-pub(crate) struct FakePull {
-    pub(crate) request: PullRequest,
-    pub(crate) path: PathBuf,
-    pub(crate) content: String,
-    pub(crate) merged: Option<Commit>,
 }
 
 /// What the fake scheduler saw of one job.
@@ -154,9 +145,8 @@ pub(crate) struct Ledger {
     pub(crate) main: Vec<MainCommit>,
     /// Files that never change on the main branch: the configuration.
     pub(crate) constant: BTreeMap<PathBuf, String>,
-    /// Files that change on the main branch, release files and contract
-    /// files, by path: each version and the index of the main commit that
-    /// wrote it.
+    /// Files that change on the main branch, contract files, by path: each
+    /// version and the index of the main commit that wrote it.
     pub(crate) files: BTreeMap<PathBuf, Vec<(usize, String)>>,
     /// The projects and those each depends on.
     pub(crate) projects: BTreeMap<String, Vec<String>>,
@@ -165,7 +155,10 @@ pub(crate) struct Ledger {
     pub(crate) passed: BTreeSet<(String, usize)>,
     pub(crate) images: BTreeMap<(String, String, Commit), String>,
     pub(crate) records: Vec<DeploymentRecord>,
-    pub(crate) pulls: Vec<FakePull>,
+    /// The runs of the release workflow.
+    pub(crate) runs: Vec<ReleaseRun>,
+    /// Every release record, with the environment name it is under.
+    pub(crate) release_records: Vec<(String, ReleaseRecord)>,
     pub(crate) teams: BTreeMap<String, Vec<String>>,
     pub(crate) dispatches: Vec<ReleaseInputs>,
     /// `(environment:project, commit)` with the time the commit first was
@@ -214,7 +207,6 @@ pub(crate) struct Ledger {
     /// answer.
     pub(crate) before_unreachable: bool,
     rng: u64,
-    next_branch: u64,
     /// The latest wall clock a fake saw.
     pub(crate) wall: Timestamp,
     /// How many calls the fake GitHub answered.
@@ -253,7 +245,6 @@ impl Ledger {
             files,
             projects,
             rng: seed ^ 0x9e37_79b9_7f4a_7c15,
-            next_branch: BRANCH_BASE,
             ..Self::default()
         }
     }
@@ -463,93 +454,125 @@ impl Ledger {
         }
     }
 
-    /// The text of the release file at `path` on the main branch's head.
-    pub(crate) fn release_file(&self, path: &Path) -> Option<&str> {
-        self.files.get(path)?.last().map(|(_, text)| text.as_str())
-    }
-
-    /// Opens a release pull request by the app, as `urepo ci request` does.
-    fn open(&mut self, change: &FileChange) -> u64 {
-        let number = self.pulls.len() as u64 + 1;
-        let head = commit(self.next_branch);
-        self.next_branch += 1;
-        self.pulls.push(FakePull {
-            request: PullRequest {
-                number,
-                author: APP.to_owned(),
-                head,
-                head_author: APP.to_owned(),
-                approvals: Vec::new(),
-            },
-            path: change.path.clone(),
-            content: change.content.clone(),
-            merged: None,
+    /// Starts a run of the release workflow, dispatched on `branch` by
+    /// `actor`, named as the release workflow names it; returns its number.
+    pub(crate) fn dispatch(&mut self, inputs: &ReleaseInputs, actor: &str, branch: &str) -> u64 {
+        let id = self.runs.len() as u64 + 1;
+        self.runs.push(ReleaseRun {
+            id,
+            branch: branch.to_owned(),
+            event: "workflow_dispatch".to_owned(),
+            actor: actor.to_owned(),
+            name: run_name(
+                inputs.action,
+                &inputs.project,
+                &inputs.environment,
+                &inputs.commit,
+                &inputs.with,
+                &inputs.overrides,
+            ),
+            created: self.wall,
+            updated: self.wall,
+            completed: false,
         });
-        number
-    }
-
-    /// `reviewer` approves the final commit of pull request `number`.
-    pub(crate) fn approve(&mut self, number: u64, reviewer: &str) {
-        let pull = &mut self.pulls[number as usize - 1].request;
-        let head = pull.head.clone();
-        pull.approvals.push(Approval {
-            reviewer: reviewer.to_owned(),
-            commit: head,
-        });
-    }
-
-    /// `author` pushes a commit to pull request `number` that retargets it.
-    pub(crate) fn edit(&mut self, number: u64, author: &str, target: &Commit) {
-        let head = commit(self.next_branch);
-        self.next_branch += 1;
-        let pull = &mut self.pulls[number as usize - 1];
-        let mut file = ReleaseFile::parse(
-            &pull.content,
-            "prod".parse().expect("a name"),
-            "a".parse().expect("a name"),
-        )
-        .expect("the fake writes valid release files");
-        file.commit = target.clone();
-        pull.content = file.to_toml();
-        pull.request.head = head;
-        pull.request.head_author = author.to_owned();
-    }
-
-    /// Merges pull request `number` into the main branch.
-    pub(crate) fn merge(&mut self, number: u64) -> Commit {
-        let pull = self.pulls[number as usize - 1].clone();
-        let merged = self.write_release_file(&pull.path, &pull.content);
-        self.pulls[number as usize - 1].merged = Some(merged.clone());
-        merged
-    }
-
-    /// Pushes a commit to the main branch that writes a release file, with no
-    /// pull request.
-    pub(crate) fn write_release_file(&mut self, path: &Path, content: &str) -> Commit {
-        let id = commit(MAIN_BASE + self.main.len() as u64);
-        self.main.push(MainCommit {
-            id: id.clone(),
-            changes: vec![path.to_path_buf()],
-        });
-        let index = self.main.len() - 1;
-        self.files
-            .entry(path.to_path_buf())
-            .or_default()
-            .push((index, content.to_owned()));
         id
+    }
+
+    /// Writes `record` under `environment` as `creator`, as GitHub would
+    /// for any token, at the ledger's wall clock.
+    pub(crate) fn write_record(&mut self, environment: &str, record: Record, creator: &str) {
+        let id = DeploymentId(RECORD_BASE + self.release_records.len() as u64);
+        self.release_records.push((
+            environment.to_owned(),
+            ReleaseRecord {
+                id,
+                creator: creator.to_owned(),
+                created: self.wall,
+                record: Some(record),
+            },
+        ));
+    }
+
+    /// Records a request for `project@environment` at `target` by `actor`,
+    /// waiving `waived`, as a dispatch of the release workflow would, without
+    /// its checks.
+    pub(crate) fn recorded(
+        &mut self,
+        project: &str,
+        environment: &str,
+        target: &Commit,
+        actor: &str,
+        waived: &[Gate],
+    ) -> u64 {
+        let inputs = inputs(Action::Request, project, environment, target, &[], waived);
+        let run = self.dispatch(&inputs, actor, "main");
+        let record = record_of(&inputs, project, actor, run, None);
+        self.write_record(&format!("{environment}:{project}"), record, ACTIONS_ACCOUNT);
+        run
+    }
+
+    /// Records `approver`'s approval of the newest request for
+    /// `project@environment`, as a dispatch would, without its checks.
+    pub(crate) fn approved(&mut self, project: &str, environment: &str, approver: &str) {
+        let (request, target, _) = self
+            .newest_request(project, environment)
+            .expect("a request to approve");
+        let inputs = inputs(Action::Approve, project, environment, &target, &[], &[]);
+        let run = self.dispatch(&inputs, approver, "main");
+        let record = record_of(&inputs, project, approver, run, Some(request));
+        self.write_record(&format!("{environment}:{project}"), record, ACTIONS_ACCOUNT);
+    }
+
+    /// The newest request for `project@environment` that the fake wrote,
+    /// as `(run, commit, waived gates)`.
+    pub(crate) fn newest_request(
+        &self,
+        project: &str,
+        environment: &str,
+    ) -> Option<(u64, Commit, Vec<Gate>)> {
+        let name = format!("{environment}:{project}");
+        self.release_records
+            .iter()
+            .filter(|(under, found)| *under == name && found.creator == ACTIONS_ACCOUNT)
+            .filter_map(|(_, found)| found.record.as_ref())
+            .filter(|record| record.action == Action::Request)
+            .filter(|record| {
+                self.runs.iter().any(|run| {
+                    run.id == record.run && run.branch == "main" && record.named_by(&run.name)
+                })
+            })
+            .max_by_key(|record| {
+                let run = &self.runs[usize::try_from(record.run - 1).expect("a small run")];
+                (run.created, run.id)
+            })
+            .map(|record| (record.run, record.commit.clone(), record.overrides.clone()))
+    }
+
+    /// The accounts whose approvals of run `request` of `project@prod` the
+    /// fake wrote, by runs on the main branch.
+    fn approvers_of(&self, project: &str, request: u64) -> Vec<String> {
+        let name = format!("prod:{project}");
+        self.release_records
+            .iter()
+            .filter(|(under, found)| *under == name && found.creator == ACTIONS_ACCOUNT)
+            .filter_map(|(_, found)| found.record.as_ref())
+            .filter(|record| record.action == Action::Approve && record.request == Some(request))
+            .filter(|record| {
+                self.runs.iter().any(|run| {
+                    run.id == record.run && run.branch == "main" && record.named_by(&run.name)
+                })
+            })
+            .map(|record| record.actor.clone())
+            .collect()
     }
 
     /// The commit the main branch asks for in `environment`, by the rules of
     /// the standard world, written independently of the core.
     pub(crate) fn desired(&self, project: &str, environment: &str) -> Option<Commit> {
         if environment == "prod" {
-            let path = PathBuf::from(format!(".urepo/releases/prod/{project}.toml"));
-            let text = self.release_file(&path)?;
-            return Some(
-                ReleaseFile::parse(text, "prod".parse().ok()?, project.parse().ok()?)
-                    .ok()?
-                    .commit,
-            );
+            return self
+                .newest_request(project, environment)
+                .map(|(_, commit, _)| commit);
         }
         let mut folders = vec![PathBuf::from(project)];
         folders.extend(self.projects[project].iter().map(PathBuf::from));
@@ -628,19 +651,9 @@ impl Ledger {
     /// *After*, soak and *approvals* for a release to `prod`.
     fn check_prod(&self, project: &str, name: &str, target: &Commit) -> Vec<String> {
         let mut broken = Vec::new();
-        let path = PathBuf::from(format!(".urepo/releases/prod/{project}.toml"));
-        let Some(text) = self.release_file(&path) else {
-            return vec![format!(
-                "named approvers: {name} applied with no release file"
-            )];
+        let Some((run, _, waived)) = self.newest_request(project, "prod") else {
+            return vec![format!("named approvers: {name} applied with no request")];
         };
-        let file = ReleaseFile::parse(
-            text,
-            "prod".parse().expect("a name"),
-            project.parse().expect("a name"),
-        )
-        .expect("the fake writes valid release files");
-        let waived = file.overrides.clone().unwrap_or_default();
         if !waived.iter().any(|gate| gate.as_str() == "after") {
             let staging = format!("staging:{project}");
             match self.was_live.get(&(staging.clone(), target.clone())) {
@@ -657,25 +670,12 @@ impl Ledger {
                 )),
             }
         }
-        let merged = self
-            .files
-            .get(&path)
-            .and_then(|versions| versions.last())
-            .map(|(index, _)| self.main[*index].id.clone());
-        let pull = self
-            .pulls
-            .iter()
-            .find(|pull| pull.merged.is_some() && pull.merged == merged);
-        let approved = pull.is_some_and(|pull| {
-            pull.request.approvals.iter().any(|approval| {
-                let named = approval.reviewer == "alice"
-                    || self.teams["org/owners"].contains(&approval.reviewer);
-                named
-                    && approval.commit == pull.request.head
-                    && approval.reviewer != pull.request.author
-                    && approval.reviewer != pull.request.head_author
-            })
-        });
+        let requester = self.runs[usize::try_from(run - 1).expect("a small run")]
+            .actor
+            .clone();
+        let approved = std::iter::once(requester)
+            .chain(self.approvers_of(project, run))
+            .any(|person| person == "alice" || self.teams["org/owners"].contains(&person));
         if !approved {
             broken.push(format!(
                 "named approvers: {target} applied to {name} without an approval"
@@ -836,22 +836,6 @@ impl GitHub for FakeGitHub {
         })
     }
 
-    fn pull_request<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        merged: &'call Commit,
-    ) -> Answer<'call, Option<PullRequest>> {
-        Box::pin(async move {
-            self.answer(sys).await;
-            let ledger = lock(&self.shared);
-            Ok(ledger
-                .pulls
-                .iter()
-                .find(|pull| pull.merged.as_ref() == Some(merged))
-                .map(|pull| pull.request.clone()))
-        })
-    }
-
     fn team_member<'call>(
         &'call self,
         sys: &'call dyn Sys,
@@ -880,15 +864,95 @@ impl GitHub for FakeGitHub {
         })
     }
 
-    fn open_pull_request<'call>(
+    fn release_records<'call>(
         &'call self,
         sys: &'call dyn Sys,
-        change: &'call FileChange,
-    ) -> Answer<'call, u64> {
+        environment: &'call str,
+    ) -> Answer<'call, Vec<ReleaseRecord>> {
         Box::pin(async move {
             self.answer(sys).await;
-            Ok(lock(&self.shared).open(change))
+            let ledger = lock(&self.shared);
+            Ok(ledger
+                .release_records
+                .iter()
+                .filter(|(under, _)| under == environment)
+                .map(|(_, found)| found.clone())
+                .collect())
         })
+    }
+
+    fn create_release_record<'call>(
+        &'call self,
+        sys: &'call dyn Sys,
+        environment: &'call str,
+        record: &'call Record,
+    ) -> Answer<'call, DeploymentId> {
+        Box::pin(async move {
+            self.answer(sys).await;
+            let mut ledger = lock(&self.shared);
+            ledger.write_record(environment, record.clone(), ACTIONS_ACCOUNT);
+            Ok(DeploymentId(
+                RECORD_BASE + ledger.release_records.len() as u64 - 1,
+            ))
+        })
+    }
+
+    fn release_run<'call>(
+        &'call self,
+        sys: &'call dyn Sys,
+        run: u64,
+    ) -> Answer<'call, Option<ReleaseRun>> {
+        Box::pin(async move {
+            self.answer(sys).await;
+            Ok(lock(&self.shared)
+                .runs
+                .iter()
+                .find(|found| found.id == run)
+                .cloned())
+        })
+    }
+}
+
+/// The inputs of a dispatch.
+pub(crate) fn inputs(
+    action: Action,
+    project: &str,
+    environment: &str,
+    target: &Commit,
+    with: &[&str],
+    waived: &[Gate],
+) -> ReleaseInputs {
+    ReleaseInputs {
+        action,
+        project: project.parse().expect("a name"),
+        with: with.iter().map(|name| name.parse().expect("a name")).collect(),
+        environment: environment.parse().expect("a name"),
+        commit: target.clone(),
+        reason: (!waived.is_empty()).then(|| "urgent".to_owned()),
+        overrides: waived.to_vec(),
+    }
+}
+
+/// The record a dispatch writes for `member`.
+pub(crate) fn record_of(
+    inputs: &ReleaseInputs,
+    member: &str,
+    actor: &str,
+    run: u64,
+    request: Option<u64>,
+) -> Record {
+    Record {
+        action: inputs.action,
+        project: inputs.project.clone(),
+        with: inputs.with.clone(),
+        member: member.parse().expect("a name"),
+        environment: inputs.environment.clone(),
+        commit: inputs.commit.clone(),
+        overrides: inputs.overrides.clone(),
+        reason: inputs.reason.clone(),
+        actor: actor.to_owned(),
+        run,
+        request,
     }
 }
 
@@ -1421,31 +1485,27 @@ impl Lab {
             .run(async |sys| release::ci_apply_list(&self.session(sys), fakes.capabilities()).await)
     }
 
-    /// Runs `urepo ci request` for `project@prod` at `target`, waiving `waived`.
-    pub(crate) fn request(
+    /// Dispatches the release workflow on the main branch as `actor` and
+    /// runs `urepo ci request` in it.
+    pub(crate) fn dispatched(
         &self,
         world: &mut World,
-        project: &str,
-        target: &Commit,
-        waived: &[&str],
-        requested_by: &str,
+        inputs: ReleaseInputs,
+        actor: &str,
     ) -> Outcome<Result<CiRequestView, Error>> {
         let fakes = self.fakes(None);
-        let overrides: Vec<Gate> = waived
-            .iter()
-            .map(|gate| gate.parse().expect("a gate"))
-            .collect();
-        let request = ReleaseRequest {
-            inputs: ReleaseInputs {
-                project: project.parse().expect("a name"),
-                environment: "prod".parse().expect("a name"),
-                commit: target.clone(),
-                reason: (!overrides.is_empty()).then(|| "urgent".to_owned()),
-                overrides,
-            },
-            requested_by: Some(requested_by.to_owned()),
-        };
         world.run(async |sys| {
+            let wall = sys.wall();
+            let run = {
+                let mut ledger = lock(&self.shared);
+                ledger.wall = wall;
+                ledger.dispatch(&inputs, actor, "main")
+            };
+            let request = ReleaseRequest {
+                inputs,
+                actor: actor.to_owned(),
+                run,
+            };
             release::ci_request(
                 &self.session(sys),
                 fakes.capabilities(),
@@ -1454,6 +1514,59 @@ impl Lab {
             )
             .await
         })
+    }
+
+    /// Runs `urepo ci request` for a request of `project@prod` at `target`
+    /// by `actor`, waiving `waived`.
+    pub(crate) fn request(
+        &self,
+        world: &mut World,
+        project: &str,
+        target: &Commit,
+        waived: &[&str],
+        actor: &str,
+    ) -> Outcome<Result<CiRequestView, Error>> {
+        let waived: Vec<Gate> = waived
+            .iter()
+            .map(|gate| gate.parse().expect("a gate"))
+            .collect();
+        let inputs = inputs(Action::Request, project, "prod", target, &[], &waived);
+        self.dispatched(world, inputs, actor)
+    }
+
+    /// Runs `urepo ci request` for a request of `project@prod` with its
+    /// partners `with` at `target` by `actor`, waiving `waived`.
+    pub(crate) fn request_with(
+        &self,
+        world: &mut World,
+        project: &str,
+        with: &[&str],
+        target: &Commit,
+        waived: &[&str],
+        actor: &str,
+    ) -> Outcome<Result<CiRequestView, Error>> {
+        let waived: Vec<Gate> = waived
+            .iter()
+            .map(|gate| gate.parse().expect("a gate"))
+            .collect();
+        let inputs = inputs(Action::Request, project, "prod", target, with, &waived);
+        self.dispatched(world, inputs, actor)
+    }
+
+    /// Runs `urepo ci request` for an approval by `approver` of the newest
+    /// request of `project@prod`.
+    pub(crate) fn approve(
+        &self,
+        world: &mut World,
+        project: &str,
+        approver: &str,
+    ) -> Outcome<Result<CiRequestView, Error>> {
+        let (_, target, _) = self
+            .ledger()
+            .newest_request(project, "prod")
+            .expect("a request to approve");
+        let inputs = inputs(Action::Approve, project, "prod", &target, &[], &[]);
+        self.dispatched(world, inputs, approver)
     }
 
     /// A session over the lab's graph on the simulated machine of `sys`.

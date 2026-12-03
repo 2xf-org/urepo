@@ -9,46 +9,15 @@
 8 prod:a:west 10000001 success 2026-01-01T08:00:00Z
 
 # workflow dispatches
-{"project":"a","environment":"prod","commit":"10000001","override":[],"reason":null}
+{"action":"request","project":"a","with":[],"environment":"prod","commit":"10000001","override":[],"reason":null}
 
-# the release pull request as `urepo ci request` asked for it
-branch  urepo/release/prod/a/10000001
-base    main
-title   Release a@prod at 10000001
-path    .urepo/releases/prod/a.toml
---- content
-commit = "10000001"
-requested_by = "felipe"
---- body
-Release `a` to `prod` at `10000001`.
+# runs of the release workflow: id branch event actor name
+1 main workflow_dispatch felipe request a@prod 10000001
+2 main workflow_dispatch alice approve a@prod 10000001
 
-| instance | live | change |
-| --- | --- | --- |
-| east | nothing | apply |
-| west | nothing | apply |
-
-### Gates
-
-| gate | state | reason |
-| --- | --- | --- |
-| checks | passes | every task has a trusted record for 10000001 |
-| after | passes | 10000001 has been live in staging for at least 1h |
-| window | passes | 2026-01-01T08:00:00Z is inside the window |
-| approvals | holds | no release file sets 10000001 |
-| contract | passes | every bound project is live on the same contract hash |
-
-### Commits
-
-- `10000001`
-- `10000000`
-
-### Not affected
-
-`b`, `c`
-
-
-# pull requests as GitHub keeps them
-#1 by urepo[bot] head 20000000 by urepo[bot] approvals [alice@20000000] merged 10000002 file .urepo/releases/prod/a.toml
+# release records: id environment creator payload
+1000000 prod:a github-actions[bot] {"action":"request","project":"a","with":[],"member":"a","environment":"prod","commit":"10000001","override":[],"reason":null,"actor":"felipe","run":1,"request":null}
+1000001 prod:a github-actions[bot] {"action":"approve","project":"a","with":[],"member":"a","environment":"prod","commit":"10000001","override":[],"reason":null,"actor":"alice","run":2,"request":1}
 
 # apply commands, in the order they started
 deploy b staging east 10000001

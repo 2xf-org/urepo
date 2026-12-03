@@ -117,7 +117,7 @@ impl ApiError {
                 message,
             } => format!(
                 "{endpoint} returned 403: the token lacks the permission `{permission}`; grant it to the \
-                 urepo app or the token ({message})"
+                 token ({message})"
             ),
             Self::Http {
                 endpoint,

@@ -1,6 +1,5 @@
 //! GitHub release condition checks: deployment credentials, approver
-//! identities, protection of the main branch and release files, and the
-//! urepo GitHub App.
+//! identities, and protection of the main branch and the configuration.
 
 pub(super) mod agent_check;
 pub(super) mod code_owners;

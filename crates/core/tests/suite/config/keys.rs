@@ -9,7 +9,7 @@
 
 use toml_edit::{DocumentMut, Item, Table, Value};
 use urepo_core::config::{
-    ExtensionFile, LockFile, Problem, ProblemKind, ProjectFile, ReleaseFile, RootFile,
+    ExtensionFile, LockFile, Problem, ProblemKind, ProjectFile, RootFile,
 };
 
 /// A kind of file, with a valid file to change.
@@ -20,7 +20,6 @@ enum File {
     RootProject,
     Project,
     Extension,
-    Release,
     Lock,
 }
 
@@ -178,10 +177,6 @@ const KEYS: &[Key] = &[
     key(File::Extension, "commands", "current", Type::String),
     key(File::Extension, "commands", "plan", Type::String),
     key(File::Extension, "commands", "apply", Type::String),
-    key(File::Release, "", "commit", Type::String),
-    key(File::Release, "", "requested_by", Type::String),
-    key(File::Release, "", "override", Type::List),
-    key(File::Release, "", "reason", Type::String),
     key(File::Lock, "", "v", Type::Integer),
     key(File::Lock, "urepo", "version", Type::String),
     key(File::Lock, "urepo", "checksums", Type::Table),
@@ -280,7 +275,6 @@ run = "cmake --build build"
 [commands]
 "#
         .to_owned(),
-        File::Release => "commit = \"7c1e0d4a9b1f\"\n".to_owned(),
         File::Lock => r#"
 v = 1
 
@@ -303,11 +297,6 @@ fn problems(file: File, source: &str) -> Vec<Problem> {
         File::Root | File::RootProject => RootFile::parse(source).map(drop),
         File::Project => ProjectFile::parse(source).map(drop),
         File::Extension => ExtensionFile::parse(source).map(drop),
-        File::Release => {
-            let environment = "prod".parse().expect("a valid name");
-            let project = "hub".parse().expect("a valid name");
-            ReleaseFile::parse(source, environment, project).map(drop)
-        }
         File::Lock => LockFile::parse(source).map(drop),
     };
     result.err().unwrap_or_default()
@@ -346,7 +335,6 @@ fn every_base_file_is_valid() {
         File::RootProject,
         File::Project,
         File::Extension,
-        File::Release,
         File::Lock,
     ] {
         assert_eq!(

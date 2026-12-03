@@ -4,11 +4,10 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use urepo_core::config::ReleaseFile;
 use urepo_core::model::{Commit, DryRun, Gate, ReleaseAddress};
 use urepo_core::release::{
-    CiApplyView, DeploymentState, GateReport, GateState, InstanceOutcome, PlanOutput, ReleaseError,
-    ReleaseOutcome, TasksOutcome, Waiver,
+    ACTIONS_ACCOUNT, Action, CiApplyView, DeploymentState, GateReport, GateState, InstanceOutcome,
+    PlanOutput, ReleaseError, ReleaseOutcome, TasksOutcome, Waiver,
 };
 use urepo_core::{Error, ExitStatus, Exits, Fault};
 use urepo_sys::sim::{Behaviour, World};
@@ -54,24 +53,17 @@ fn in_staging(lab: &Lab, world: &mut World, project: &str) -> Commit {
     change
 }
 
-/// Requests `project@prod` at `target`, has `approver` approve it, and
-/// merges it; returns the pull request's number.
-fn merged(
-    lab: &Lab,
-    world: &mut World,
-    project: &str,
-    target: &Commit,
-    waived: &[&str],
-    approver: &str,
-) -> u64 {
-    lab.request(world, project, target, waived, "felipe")
-        .finished()
-        .expect("no faults")
-        .expect("the request opens a pull request");
-    let number = lab.ledger().pulls.len() as u64;
-    lab.ledger().approve(number, approver);
-    lab.ledger().merge(number);
-    number
+/// Records a request of `project@prod` at `target` by `felipe`, waiving
+/// `waived`, and `approver`'s approval of it, as two dispatches of the
+/// release workflow would.
+fn requested(lab: &Lab, project: &str, target: &Commit, waived: &[&str], approver: &str) {
+    let waived: Vec<Gate> = waived
+        .iter()
+        .map(|gate| gate.parse().expect("a gate"))
+        .collect();
+    let mut ledger = lab.ledger();
+    ledger.recorded(project, "prod", target, "felipe", &waived);
+    ledger.approved(project, "prod", approver);
 }
 
 #[test]
@@ -179,9 +171,8 @@ fn a_project_skips_an_environment_with_after_in_its_own_table() {
     lab.ledger().pass_all();
     let genesis = lab.ledger().head();
     apply(&lab, &mut world, "b@dev");
-    let path = ReleaseFile::path(&"prod".parse().unwrap(), &"b".parse().unwrap());
     lab.ledger()
-        .write_release_file(&path, &format!("commit = \"{genesis}\"\n"));
+        .recorded("b", "prod", &genesis, "felipe", &[]);
     let view = apply(&lab, &mut world, "b@prod");
     assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
     assert!(gate(&view, Gate::After).reason.contains("live in dev"));
@@ -197,9 +188,8 @@ fn after_false_makes_a_release_follow_no_environment() {
     let (mut world, lab) = skipping_lab();
     lab.ledger().pass_all();
     let genesis = lab.ledger().head();
-    let path = ReleaseFile::path(&"qa".parse().unwrap(), &"c".parse().unwrap());
     lab.ledger()
-        .write_release_file(&path, &format!("commit = \"{genesis}\"\n"));
+        .recorded("c", "qa", &genesis, "felipe", &[]);
     let view = apply(&lab, &mut world, "c@qa");
     assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
     let after = gate(&view, Gate::After);
@@ -216,9 +206,8 @@ fn a_project_missing_from_the_preceding_environment_is_held_with_the_way_out() {
     let (mut world, lab) = skipping_lab();
     lab.ledger().pass_all();
     let genesis = lab.ledger().head();
-    let path = ReleaseFile::path(&"prod".parse().unwrap(), &"d".parse().unwrap());
     lab.ledger()
-        .write_release_file(&path, &format!("commit = \"{genesis}\"\n"));
+        .recorded("d", "prod", &genesis, "felipe", &[]);
     let view = apply(&lab, &mut world, "d@prod");
     let after = gate(&view, Gate::After);
     assert_eq!(after.state, GateState::Held, "{}", after.reason);
@@ -289,11 +278,8 @@ fn checks_hold_a_release_until_every_dependency_is_tested() {
     let (mut world, lab) = standard();
     let change = lab.ledger().push(&["a", "b"]);
     lab.ledger().pass("b", &change);
-    let path = ReleaseFile::path(&"prod".parse().unwrap(), &"b".parse().unwrap());
-    lab.ledger().write_release_file(
-        &path,
-        &format!("commit = \"{change}\"\noverride = [\"after\"]\nreason = \"x\"\n"),
-    );
+    lab.ledger()
+        .recorded("b", "prod", &change, "felipe", &[Gate::After]);
     let view = apply(&lab, &mut world, "b@prod");
     assert_eq!(view.release.outcome, ReleaseOutcome::Held);
     let checks = gate(&view, Gate::Checks);
@@ -317,6 +303,7 @@ fn checks_and_approvals_cannot_be_waived_by_a_request() {
                     session,
                     capabilities,
                     &address,
+                    &[],
                     Some(&head),
                     &waiver,
                     DryRun::Off,
@@ -333,7 +320,7 @@ fn after_holds_until_the_target_is_live_in_staging_for_the_soak() {
     let (mut world, lab) = standard();
     let change = lab.ledger().push(&["a"]);
     lab.ledger().pass_all();
-    merged(&lab, &mut world, "a", &change, &[], "alice");
+    requested(&lab, "a", &change, &[], "alice");
     let view = apply(&lab, &mut world, "a@prod");
     assert!(
         gate(&view, Gate::After)
@@ -355,10 +342,7 @@ fn an_override_waives_after_and_window_with_its_reason() {
     world.set_wall(release::outside_window());
     let change = lab.ledger().push(&["a"]);
     lab.ledger().pass_all();
-    merged(
-        &lab,
-        &mut world,
-        "a",
+    requested(&lab, "a",
         &change,
         &["after", "window"],
         "alice",
@@ -376,7 +360,7 @@ fn the_window_holds_a_release_outside_its_hours_in_its_zone() {
     let (mut world, lab) = standard();
     world.set_wall(release::outside_window());
     let change = in_staging(&lab, &mut world, "a");
-    merged(&lab, &mut world, "a", &change, &[], "alice");
+    requested(&lab, "a", &change, &[], "alice");
     world.advance(Duration::from_secs(3600));
     let view = apply(&lab, &mut world, "a@prod");
     assert_eq!(gate(&view, Gate::Window).state, GateState::Held);
@@ -389,7 +373,7 @@ fn the_window_holds_a_release_outside_its_hours_in_its_zone() {
 }
 
 #[test]
-fn approvals_count_only_named_reviewers_of_the_final_commit_other_than_its_authors() {
+fn approvals_count_only_named_people_whose_runs_vouch_for_them() {
     let (mut world, lab) = standard();
     let change = in_staging(&lab, &mut world, "a");
     world.advance(Duration::from_secs(3600));
@@ -397,27 +381,126 @@ fn approvals_count_only_named_reviewers_of_the_final_commit_other_than_its_autho
         .finished()
         .unwrap()
         .unwrap();
+    let refused = lab
+        .approve(&mut world, "a", "agent")
+        .finished()
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("agent is not among the approvers of a@prod"),
+        "{refused}"
+    );
     {
+        // bob's approval written by his own token, and one written by a workflow on a branch.
         let mut ledger = lab.ledger();
-        ledger.approve(1, "agent");
-        ledger.approve(1, release::APP);
-        ledger.approve(1, "bob");
-        ledger.edit(1, "alice", &change);
-        ledger.approve(1, "alice");
-        ledger.merge(1);
+        let (request, _, _) = ledger.newest_request("a", "prod").unwrap();
+        let inputs = release::inputs(Action::Approve, "a", "prod", &change, &[], &[]);
+        let own = ledger.dispatch(&inputs, "bob", "main");
+        let record = release::record_of(&inputs, "a", "bob", own, Some(request));
+        ledger.write_record("prod:a", record, "bob");
+        let branch = ledger.dispatch(&inputs, "bob", "feature");
+        let record = release::record_of(&inputs, "a", "bob", branch, Some(request));
+        ledger.write_record("prod:a", record, ACTIONS_ACCOUNT);
     }
     let view = apply(&lab, &mut world, "a@prod");
     let approvals = gate(&view, Gate::Approvals);
     assert_eq!(approvals.state, GateState::Held);
     assert!(approvals.reason.contains("0 of 1"), "{}", approvals.reason);
 
-    lab.ledger().approve(1, "bob");
+    lab.approve(&mut world, "a", "bob")
+        .finished()
+        .unwrap()
+        .unwrap();
     let view = apply(&lab, &mut world, "a@prod");
     assert_eq!(
         gate(&view, Gate::Approvals).state,
         GateState::Passed,
-        "bob is in org/owners and approved the final commit"
+        "bob is in org/owners and approved the newest request"
     );
+}
+
+#[test]
+fn an_approver_who_requests_approves_and_a_new_request_needs_approval_again() {
+    let (mut world, lab) = standard();
+    let change = in_staging(&lab, &mut world, "a");
+    world.advance(Duration::from_secs(3600));
+    lab.request(&mut world, "a", &change, &[], "alice")
+        .finished()
+        .unwrap()
+        .unwrap();
+    let view = lab
+        .apply(&mut world, "a@prod", DryRun::On)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(gate(&view, Gate::Approvals).state, GateState::Passed);
+
+    lab.request(&mut world, "a", &change, &[], "felipe")
+        .finished()
+        .unwrap()
+        .unwrap();
+    let view = lab
+        .apply(&mut world, "a@prod", DryRun::On)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        gate(&view, Gate::Approvals).state,
+        GateState::Held,
+        "felipe's newer request has no approval yet"
+    );
+}
+
+#[test]
+fn a_record_its_run_does_not_vouch_for_is_never_desired() {
+    let (mut world, lab) = standard();
+    let change = in_staging(&lab, &mut world, "a");
+    world.advance(Duration::from_secs(3600));
+    {
+        let mut ledger = lab.ledger();
+        let inputs = release::inputs(Action::Request, "a", "prod", &change, &[], &[]);
+        // Written by a person's token, by a workflow on a branch, and by a run that asked for
+        // another commit.
+        let run = ledger.dispatch(&inputs, "alice", "main");
+        let record = release::record_of(&inputs, "a", "alice", run, None);
+        ledger.write_record("prod:a", record, "alice");
+        let run = ledger.dispatch(&inputs, "alice", "feature");
+        let record = release::record_of(&inputs, "a", "alice", run, None);
+        ledger.write_record("prod:a", record, ACTIONS_ACCOUNT);
+        let genesis = ledger.main[0].id.clone();
+        let other = release::inputs(Action::Request, "a", "prod", &genesis, &[], &[]);
+        let run = ledger.dispatch(&other, "alice", "main");
+        let record = release::record_of(&inputs, "a", "alice", run, None);
+        ledger.write_record("prod:a", record, ACTIONS_ACCOUNT);
+    }
+    let view = apply(&lab, &mut world, "a@prod");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Nothing);
+    assert_eq!(view.release.desired, None);
+}
+
+#[test]
+fn a_record_written_long_after_its_run_ended_is_a_replay() {
+    let (mut world, lab) = standard();
+    let change = in_staging(&lab, &mut world, "a");
+    world.advance(Duration::from_secs(3600));
+    let run = lab
+        .ledger()
+        .recorded("a", "prod", &change, "alice", &[]);
+    {
+        let mut ledger = lab.ledger();
+        let index = usize::try_from(run - 1).unwrap();
+        ledger.runs[index].completed = true;
+        let ended = ledger.runs[index].updated;
+        ledger.release_records.clear();
+        ledger.wall = urepo_sys::Timestamp::from_unix(
+            ended.since_epoch() + Duration::from_secs(3600),
+        );
+        let inputs = release::inputs(Action::Request, "a", "prod", &change, &[], &[]);
+        let record = release::record_of(&inputs, "a", "alice", run, None);
+        ledger.write_record("prod:a", record, ACTIONS_ACCOUNT);
+    }
+    let view = apply(&lab, &mut world, "a@prod");
+    assert_eq!(view.release.desired, None, "the record replays a finished run");
 }
 
 #[test]
@@ -433,7 +516,7 @@ fn approvals_are_read_from_the_main_branch_not_the_working_tree() {
         );
         ledger.constant.insert("a/urepo.toml".into(), main);
     }
-    merged(&lab, &mut world, "a", &change, &[], "alice");
+    requested(&lab, "a", &change, &[], "alice");
     let view = apply(&lab, &mut world, "a@prod");
     assert!(gate(&view, Gate::Approvals).reason.contains("1 of 2"));
 }
@@ -471,9 +554,8 @@ fn a_held_release_writes_no_record_and_runs_no_task() {
     let (mut world, lab) = standard();
     let change = lab.ledger().push(&["a"]);
     lab.ledger().pass_all();
-    let path = ReleaseFile::path(&"prod".parse().unwrap(), &"a".parse().unwrap());
     lab.ledger()
-        .write_release_file(&path, &format!("commit = \"{change}\"\n"));
+        .recorded("a", "prod", &change, "felipe", &[]);
     let view = apply(&lab, &mut world, "a@prod");
     assert_eq!(view.release.outcome, ReleaseOutcome::Held);
     assert!(
@@ -491,7 +573,7 @@ fn a_held_release_writes_no_record_and_runs_no_task() {
 fn ready_for_prod(lab: &Lab, world: &mut World) -> Commit {
     let change = in_staging(lab, world, "a");
     world.advance(Duration::from_secs(3600));
-    merged(lab, world, "a", &change, &[], "alice");
+    requested(lab, "a", &change, &[], "alice");
     change
 }
 
@@ -652,10 +734,11 @@ fn a_request_runs_no_code_of_the_commit() {
         .request(&mut world, "a", &change, &[], "felipe")
         .finished()
         .unwrap()
-        .expect("the request opens its pull request");
+        .expect("the request is recorded");
     assert!(lab.ledger().prepared.is_empty());
     assert!(
         view.plan
+            .expect("a request shows its plan")
             .instances
             .iter()
             .all(|planned| planned.steps.is_none())
@@ -920,6 +1003,7 @@ fn a_request_asks_the_release_workflow_for_a_commit_of_main() {
                 session,
                 capabilities,
                 &address,
+                &[],
                 None,
                 &Waiver::default(),
                 DryRun::Off,
@@ -943,6 +1027,7 @@ fn a_request_asks_the_release_workflow_for_a_commit_of_main() {
                 session,
                 capabilities,
                 &address,
+                &[],
                 None,
                 &unreasoned,
                 DryRun::Off,
@@ -959,6 +1044,7 @@ fn a_request_asks_the_release_workflow_for_a_commit_of_main() {
                 session,
                 capabilities,
                 &address,
+                &[],
                 Some(&stranger),
                 &Waiver::default(),
                 DryRun::On,
@@ -980,7 +1066,7 @@ fn a_request_asks_the_release_workflow_for_a_commit_of_main() {
 }
 
 #[test]
-fn ci_request_opens_a_pull_request_whose_body_is_the_plan() {
+fn ci_request_records_what_its_run_asks_for() {
     let (mut world, lab) = standard();
     let change = in_staging(&lab, &mut world, "a");
     let view = lab
@@ -988,31 +1074,64 @@ fn ci_request_opens_a_pull_request_whose_body_is_the_plan() {
         .finished()
         .unwrap()
         .unwrap();
-    assert_eq!(view.pull_request, Some(1));
+    assert_eq!(view.written.len(), 1);
+    let record = &view.records[0];
+    assert_eq!(record.commit, change);
+    assert_eq!(record.actor, "felipe");
+    assert_eq!(record.overrides, [Gate::Window]);
     assert_eq!(
-        view.change.path,
-        ReleaseFile::path(&"prod".parse().unwrap(), &"a".parse().unwrap())
+        record.run_name(),
+        format!("request a@prod {change} override window")
     );
-    let file = ReleaseFile::parse(
-        &view.change.content,
-        "prod".parse().unwrap(),
-        "a".parse().unwrap(),
-    )
-    .unwrap();
-    assert_eq!(file.commit, change);
-    assert_eq!(file.requested_by.as_deref(), Some("felipe"));
-    assert_eq!(file.overrides, Some(vec![Gate::Window]));
-    assert_eq!(view.change.body, view.plan.markdown());
-    assert_eq!(lab.ledger().pulls[0].request.author, release::APP);
+    assert!(view.plan.is_some());
+    let ledger = lab.ledger();
+    assert_eq!(ledger.release_records.len(), 1);
+    assert_eq!(ledger.release_records[0].0, "prod:a");
+    assert_eq!(ledger.release_records[0].1.creator, ACTIONS_ACCOUNT);
+}
+
+#[test]
+fn ci_request_refuses_what_its_run_does_not_ask_for() {
+    let (mut world, lab) = standard();
+    let change = in_staging(&lab, &mut world, "a");
+    let fakes = lab.fakes(None);
+    let inputs = release::inputs(Action::Request, "a", "prod", &change, &[], &[]);
+    let refusals: Vec<String> = [("main", "another"), ("feature", "felipe")]
+        .into_iter()
+        .map(|(branch, actor)| {
+            let run = lab.ledger().dispatch(&inputs, "felipe", branch);
+            let request = urepo_core::release::ReleaseRequest {
+                inputs: inputs.clone(),
+                actor: actor.to_owned(),
+                run,
+            };
+            world
+                .run(async |sys| {
+                    urepo_core::release::ci_request(
+                        &lab.session(sys),
+                        fakes.capabilities(),
+                        &request,
+                        DryRun::Off,
+                    )
+                    .await
+                })
+                .finished()
+                .unwrap()
+                .unwrap_err()
+                .to_string()
+        })
+        .collect();
+    assert!(refusals[0].contains("does not ask for"), "{}", refusals[0]);
+    assert!(refusals[1].contains("dispatch it on `main`"), "{}", refusals[1]);
+    assert!(lab.ledger().release_records.is_empty());
 }
 
 #[test]
 fn status_shows_live_desired_and_the_gate_that_holds_each_instance() {
     let (mut world, lab) = standard();
     let change = in_staging(&lab, &mut world, "a");
-    let path = ReleaseFile::path(&"prod".parse().unwrap(), &"a".parse().unwrap());
     lab.ledger()
-        .write_release_file(&path, &format!("commit = \"{change}\"\n"));
+        .recorded("a", "prod", &change, "felipe", &[]);
     let projects: Vec<_> = lab
         .graph
         .projects()
@@ -1137,8 +1256,8 @@ fn both_live_everywhere(lab: &Lab, world: &mut World) -> Commit {
         apply(lab, world, address);
     }
     world.advance(Duration::from_secs(3600));
-    merged(lab, world, "a", &genesis, &[], "alice");
-    merged(lab, world, "c", &genesis, &[], "alice");
+    requested(lab, "a", &genesis, &[], "alice");
+    requested(lab, "c", &genesis, &[], "alice");
     for address in ["a@prod", "c@prod"] {
         assert_eq!(
             apply(lab, world, address).release.outcome,
@@ -1172,7 +1291,7 @@ fn a_release_that_leaves_the_contract_files_alone_passes_the_contract_gate() {
     both_live_everywhere(&lab, &mut world);
     let change = in_staging(&lab, &mut world, "a");
     world.advance(Duration::from_secs(3600));
-    merged(&lab, &mut world, "a", &change, &[], "alice");
+    requested(&lab, "a", &change, &[], "alice");
     let view = apply(&lab, &mut world, "a@prod");
     assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
     assert_eq!(gate(&view, Gate::Contract).state, GateState::Passed);
@@ -1194,7 +1313,7 @@ fn a_change_to_a_contract_file_holds_a_release_until_its_peer_targets_a_matching
     let (mut world, lab) = standard();
     let genesis = both_live_everywhere(&lab, &mut world);
     let change = contract_change_in_staging(&lab, &mut world);
-    merged(&lab, &mut world, "a", &change, &[], "alice");
+    requested(&lab, "a", &change, &[], "alice");
     let view = apply(&lab, &mut world, "a@prod");
     assert_eq!(view.release.outcome, ReleaseOutcome::Held);
     assert_eq!(view.exit_status(), ExitStatus::Held);
@@ -1219,7 +1338,7 @@ fn a_change_to_a_contract_file_holds_a_release_until_its_peer_targets_a_matching
     assert_eq!(unaffected, ["b"], "c moves with a");
     assert!(plan.markdown().contains("### Joint release"));
 
-    merged(&lab, &mut world, "c", &change, &[], "alice");
+    requested(&lab, "c", &change, &[], "alice");
     let pending = lab.list(&mut world).finished().unwrap().unwrap();
     let entry = pending
         .releases
@@ -1280,7 +1399,7 @@ fn a_compatible_check_lets_a_contract_change_go_alone() {
     lab.ledger()
         .compatible
         .insert(("a:compat".to_owned(), change.clone(), genesis.clone()));
-    merged(&lab, &mut world, "a", &change, &[], "alice");
+    requested(&lab, "a", &change, &[], "alice");
     let view = apply(&lab, &mut world, "a@prod");
     assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
     assert!(view.release.partners.is_empty());
@@ -1293,7 +1412,7 @@ fn an_override_waives_the_contract_gate() {
     let (mut world, lab) = standard();
     both_live_everywhere(&lab, &mut world);
     let change = contract_change_in_staging(&lab, &mut world);
-    merged(&lab, &mut world, "a", &change, &["contract"], "alice");
+    requested(&lab, "a", &change, &["contract"], "alice");
     let view = apply(&lab, &mut world, "a@prod");
     assert_eq!(gate(&view, Gate::Contract).state, GateState::Waived);
     assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
@@ -1305,8 +1424,8 @@ fn a_joint_release_that_fails_on_one_project_leaves_a_legible_disagreement() {
     let (mut world, lab) = standard();
     let genesis = both_live_everywhere(&lab, &mut world);
     let change = contract_change_in_staging(&lab, &mut world);
-    merged(&lab, &mut world, "a", &change, &[], "alice");
-    merged(&lab, &mut world, "c", &change, &[], "alice");
+    requested(&lab, "a", &change, &[], "alice");
+    requested(&lab, "c", &change, &[], "alice");
     lab.ledger().fail_applies.insert("prod:c:east".to_owned());
     let view = apply(&lab, &mut world, "a@prod");
     assert_eq!(view.release.outcome, ReleaseOutcome::Failed);
@@ -1324,7 +1443,7 @@ fn a_joint_release_that_fails_on_one_project_leaves_a_legible_disagreement() {
     assert_eq!(live(&lab, "prod:c:east"), Some(genesis.clone()));
 
     lab.ledger().fail_applies.clear();
-    merged(&lab, &mut world, "c", &genesis, &[], "alice");
+    requested(&lab, "c", &genesis, &[], "alice");
     let projects: Vec<_> = lab.graph.projects().collect();
     let status = lab
         .call(&mut world, async |session, capabilities| {
@@ -1378,7 +1497,7 @@ fn a_joint_release_that_fails_on_one_project_leaves_a_legible_disagreement() {
     lab.ledger().pass_all();
     apply(&lab, &mut world, "a@staging");
     world.advance(Duration::from_secs(3600));
-    merged(&lab, &mut world, "a", &next, &[], "alice");
+    requested(&lab, "a", &next, &[], "alice");
     let view = apply(&lab, &mut world, "a@prod");
     assert_eq!(
         gate(&view, Gate::Contract).state,

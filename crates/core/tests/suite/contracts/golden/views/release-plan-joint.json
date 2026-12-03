@@ -2,7 +2,7 @@
   "v": 1,
   "project": "a",
   "environment": "staging",
-  "target": "10000003",
+  "target": "10000002",
   "instances": [
     {
       "instance": "east",
@@ -16,7 +16,7 @@
     }
   ],
   "commits": [
-    "10000003"
+    "10000002"
   ],
   "unaffected": [
     "b"
@@ -25,7 +25,7 @@
     {
       "gate": "checks",
       "state": "passed",
-      "reason": "every task has a trusted record for 10000003"
+      "reason": "every task has a trusted record for 10000002"
     },
     {
       "gate": "after",
@@ -53,20 +53,20 @@
       {
         "project": "c",
         "contract": "api",
-        "needs": "b3:d64ea48cc97e58346020ea43986cafca2555e86ab0b42c954dbb336868e31028",
-        "desired": "10000003",
+        "needs": "b3:3676324d52ec4636f85d8b71dc86228258784fab52fa77abf67f6596866e0ce8",
+        "desired": "10000002",
         "ready": true
       }
     ],
     "members": [
       {
         "project": "c",
-        "target": "10000003",
+        "target": "10000002",
         "gates": [
           {
             "gate": "checks",
             "state": "passed",
-            "reason": "every task has a trusted record for 10000003"
+            "reason": "every task has a trusted record for 10000002"
           },
           {
             "gate": "after",
