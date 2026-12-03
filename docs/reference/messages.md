@@ -123,7 +123,7 @@ Success records in the local and S3 store use this JSON shape. A record is reada
  "outputs": "b3:7b8c56be0a5f71be141f0cfaa9195e2ff8d1ef89e380560b579a82fd841429c1",
  "log": "b3:836ff184e7b41b1e13cb5fd89fa1de98dbbab99e9d2918913ff43b86a5c7c213",
  "seconds": 112.4,
- "urepo": "202612.3.3",
+ "urepo": "202612.3.4",
  "runner": "linux-x86_64-8cpu",
  "finished": "2026-12-01T14:02:11Z"}
 ```
