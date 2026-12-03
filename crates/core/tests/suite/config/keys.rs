@@ -142,7 +142,6 @@ const KEYS: &[Key] = &[
     key(File::Project, "task.test", "platform", Type::String),
     key(File::Project, "task.test", "runner", Type::String),
     key(File::Project, "task.test", "cpus", Type::Integer),
-    key(File::Project, "task.test", "exclusive", Type::Boolean),
     key(File::Project, "image.api", "dockerfile", Type::String),
     key(File::Project, "image.api", "target", Type::String),
     key(File::Project, "image.api", "context", Type::List),

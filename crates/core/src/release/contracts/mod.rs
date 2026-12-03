@@ -3,4 +3,3 @@
 
 pub(super) mod contract_hashes;
 pub(super) mod joint_plan;
-pub(super) mod peer_checks;

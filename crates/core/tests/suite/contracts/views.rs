@@ -13,7 +13,7 @@ use serde::Serialize;
 use urepo_core::check::Strictness;
 use urepo_core::init::{ConfigInitRequest, FileToWrite};
 use urepo_core::model::{DryRun, Project, Version};
-use urepo_core::run::{Confirmation, TaskRunRequest, Unobserved};
+use urepo_core::run::TaskRunRequest;
 use urepo_core::stack::{Stacks, Volumes};
 use urepo_core::store::{CleanScope, LocalStore};
 use urepo_core::tool;
@@ -181,21 +181,6 @@ fn the_views_of_tools() {
         tool::shell(sys, &loaded.tools, project, Shell::Posix)
     }));
     golden("tool-shell", &shell);
-}
-
-#[test]
-fn the_view_of_the_canary() {
-    let mut world = atlas();
-    atlas::run(&mut world, "build", &TaskRunRequest::default());
-    let canary = world::finished(world.run(async |sys| {
-        let loaded = atlas::load(sys).await?;
-        let store = loaded.store(sys)?;
-        loaded
-            .scheduler(&store)
-            .ci_canary(sys, Confirmation::Ask, &Unobserved)
-            .await
-    }));
-    golden("ci-canary", &canary);
 }
 
 fn finished<T>(outcome: Outcome<Result<T, Error>>) -> T {

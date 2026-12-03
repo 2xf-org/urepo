@@ -4,7 +4,6 @@
 mod cargo;
 mod catalog;
 mod check;
-mod ci;
 mod compose;
 mod docker;
 mod github;

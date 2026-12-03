@@ -8,7 +8,6 @@ Usage: urepo [OPTIONS] [COMMAND]
 Commands:
   run      Run a task and what it waits for, each where it is stale: `urepo task run`
   up       Start the stack of a project and the projects it requires, then follow their output: `urepo stack up`
-  ci       Run the jobs of the check workflow and the release workflow
   config   Show and check the configuration
   project  List and show the projects of the workspace
   release  Print the status and the plan of releases, request one, and list past ones

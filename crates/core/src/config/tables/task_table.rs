@@ -10,7 +10,7 @@ use crate::model::{
 };
 
 /// The keys `[task.N]` knows.
-pub(crate) const TASK_KEYS: [&str; 16] = [
+pub(crate) const TASK_KEYS: [&str; 15] = [
     "run",
     "description",
     "after",
@@ -26,7 +26,6 @@ pub(crate) const TASK_KEYS: [&str; 16] = [
     "platform",
     "runner",
     "cpus",
-    "exclusive",
 ];
 
 /// A task as written: `run` and the keys its author set. The same type reads
@@ -75,7 +74,7 @@ pub struct TaskTable {
     /// Text to confirm before running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm: Option<String>,
-    /// `host` or `any`.
+    /// `host`, `any`, or the platform of a `runner` GitHub does not host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform: Option<PlatformScope>,
     /// The runner label for continuous integration.
@@ -88,9 +87,6 @@ pub struct TaskTable {
         deserialize_with = "checked_cpus"
     )]
     pub cpus: Option<u32>,
-    /// When true, run with nothing else.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exclusive: Option<bool>,
 }
 
 impl TaskTable {
@@ -115,7 +111,6 @@ impl TaskTable {
             platform: self.platform.unwrap_or_default(),
             runner: self.runner.clone(),
             cpus: self.cpus.unwrap_or(1),
-            exclusive: self.exclusive.unwrap_or(false),
             supplier,
         }
     }
@@ -152,7 +147,6 @@ impl TaskTable {
             platform: self.platform.unwrap_or(task.platform),
             runner: self.runner.clone().or(task.runner),
             cpus: self.cpus.unwrap_or(task.cpus),
-            exclusive: self.exclusive.unwrap_or(task.exclusive),
             ..task
         }
     }
@@ -197,7 +191,6 @@ impl TaskTable {
             platform: reader.parsed(section, "platform"),
             runner: reader.string(section, "runner"),
             cpus: reader.integer(section, "cpus", 1),
-            exclusive: reader.boolean(section, "exclusive"),
         }
     }
 }
@@ -264,7 +257,6 @@ mod tests {
         assert_eq!(task.inputs, Pattern::defaults());
         assert!(task.cache);
         assert!(!task.local);
-        assert!(!task.exclusive);
         assert_eq!(task.cpus, 1);
         assert_eq!(task.platform, PlatformScope::Host);
         assert!(task.after.is_empty() && task.outputs.is_empty());

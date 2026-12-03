@@ -14,13 +14,12 @@ use crate::extension::Registry;
 use crate::graph::Graph;
 use crate::key::Key;
 use crate::model::{DryRun, Hash, Task, TaskAddress};
-use crate::run::commands::ci_canary_view::CanaryCheck;
 use crate::run::commands::task_run_view::{RunOutcome, TaskReport, TaskRunView};
 use crate::run::commands::task_state::{Reason, TaskState};
 use crate::run::keys::keying::{self, Keying};
 use crate::run::run_observer::RunObserver;
 use crate::run::survey;
-use crate::run::task_run_request::{StoreUse, TaskRunRequest};
+use crate::run::task_run_request::TaskRunRequest;
 use crate::run::walk::Walk;
 use crate::store::{Sharing, WorkspaceStore};
 use crate::tool::Toolbox;
@@ -43,15 +42,6 @@ pub struct Scheduler<'call> {
     pub(crate) store: &'call WorkspaceStore<'call>,
 }
 
-/// What a walk does with each task.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Mode {
-    /// Run what is stale, or everything when the store is ignored.
-    Run(StoreUse),
-    /// Run everything and compare each result with its record.
-    Canary,
-}
-
 /// Where a task ended in a walk.
 #[derive(Clone, Debug)]
 pub(crate) struct Settled {
@@ -63,7 +53,6 @@ pub(crate) struct Settled {
     pub(crate) duration: Option<Duration>,
     pub(crate) local: bool,
     pub(crate) log: Option<String>,
-    pub(crate) canary: Option<CanaryCheck>,
 }
 
 impl Settled {
@@ -76,7 +65,6 @@ impl Settled {
             duration: None,
             local: false,
             log: None,
-            canary: None,
         }
     }
 }
@@ -145,9 +133,7 @@ impl<'call> Scheduler<'call> {
         let reports = if options.dry_run == DryRun::On {
             self.dry_run(sys, tasks, options).await?
         } else {
-            let walked = self
-                .walk(sys, tasks, options, Mode::Run(options.store), observer)
-                .await?;
+            let walked = self.walk(sys, tasks, options, observer).await?;
             walked
                 .into_iter()
                 .map(|(task, settled)| report(task, settled))
@@ -233,7 +219,6 @@ impl<'call> Scheduler<'call> {
         sys: &dyn Sys,
         tasks: &[TaskAddress],
         options: &TaskRunRequest,
-        mode: Mode,
         observer: &dyn RunObserver,
     ) -> Result<Vec<(TaskAddress, Settled)>, Error> {
         let platform = sys.platform();
@@ -242,7 +227,6 @@ impl<'call> Scheduler<'call> {
             keying: self.keying(),
             sys,
             options,
-            mode,
             observer,
             plan: self.graph.task_order(tasks),
             partial: partial_tasks(tasks, options),

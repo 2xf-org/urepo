@@ -1,5 +1,5 @@
-//! Two jobs polled together, as two machines sharing one bucket (§5.2,
-//! Table 9): each key ends with one readable record.
+//! Two jobs polled together, as two machines on the main branch sharing one
+//! bucket: each key ends with one readable record.
 
 use std::path::PathBuf;
 
@@ -9,12 +9,12 @@ use urepo_core::store::{Disk, LocalStore, Record, WorkspaceStore};
 use urepo_sys::sim::{self, World};
 
 use crate::support::session;
-use crate::support::store;
-use crate::support::workflow::{self, Branch};
+use crate::support::store::{self, Job};
+use crate::support::workflow;
 use crate::support::world;
 
-/// Runs the jobs of Core and of Hub together, each with its own local store,
-/// so that both may run `core:build`.
+/// Runs the job of `ubuntu-latest` on two machines together, each with its
+/// own local store, so that both may run every task.
 fn race(world: &mut World) {
     let outcome = world.run(async |sys| {
         let settings = session::empty(sys).configuration()?.workspace().store;
@@ -33,8 +33,8 @@ fn race(world: &mut World) {
         let first = session::empty(sys).with_store(first);
         let second = session::empty(sys).with_store(second);
         let (core, hub) = futures::join!(
-            ci::run(&first, "core+ubuntu-latest", &Unobserved),
-            ci::run(&second, "hub+ubuntu-latest", &Unobserved),
+            ci::run(&first, "ubuntu-latest", &Unobserved),
+            ci::run(&second, "ubuntu-latest", &Unobserved),
         );
         Ok::<_, urepo_core::Error>((core?, hub?))
     });
@@ -46,21 +46,21 @@ fn race(world: &mut World) {
 #[test]
 fn two_jobs_polled_together_leave_one_readable_record_per_key() {
     sim::check(|world| {
-        *world = workflow::machine(world.seed(), Branch::PullRequest);
+        *world = workflow::machine(world.seed(), Job::Main);
         race(world);
         let bucket = store::bucket_of(world);
         let names: Vec<String> = bucket
             .keys()
-            .filter(|key| key.starts_with("pr/7/v1/records/"))
+            .filter(|key| key.starts_with("trusted/v1/records/"))
             .map(str::to_owned)
             .collect();
-        assert_eq!(names.len(), 4, "core:build, core:test, hub:build, hub:test");
+        assert_eq!(names.len(), 6, "the build and test of core, hub and portal");
         for name in names {
             let record = Record::parse(bucket.object(&name).expect("listed"))
                 .expect("every record in the bucket is whole");
             assert!(name.ends_with(&format!("{}.json", record.key.hex())));
             for hash in [record.outputs, record.log] {
-                let blob = format!("pr/7/v1/blobs/{}/{}", &hash.hex()[..2], hash.hex());
+                let blob = format!("trusted/v1/blobs/{}/{}", &hash.hex()[..2], hash.hex());
                 assert!(bucket.object(&blob).is_some(), "{name} names {blob}");
             }
         }

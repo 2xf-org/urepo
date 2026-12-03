@@ -18,8 +18,8 @@ use urepo_sys::sim::World;
 use super::views;
 use crate::support::golden;
 use crate::support::release::{self, Lab};
-use crate::support::store;
-use crate::support::workflow::{self, Branch, FakeComments, OUTPUT};
+use crate::support::store::{self, Job};
+use crate::support::workflow::{self, OUTPUT, SUMMARY};
 use crate::support::world;
 
 fn address(text: &str) -> ReleaseAddress {
@@ -176,33 +176,27 @@ pub(crate) fn release_scenario() -> (World, String) {
 }
 
 /// A pull request's check run after the main branch recorded the workspace:
-/// `urepo ci jobs`, `urepo ci run` of each job and `urepo ci result`.
+/// `urepo ci jobs` and `urepo ci run` of each job.
 pub(crate) fn check_scenario() -> (World, String) {
-    let mut main = workflow::machine(1, Branch::Main);
+    let mut main = workflow::machine(1, Job::Main);
     workflow::run_every_job(&mut main);
-    let mut world = workflow::machine(2, Branch::PullRequest);
+    let mut world = workflow::machine(2, Job::PullRequest);
     store::carry(&mut main, &mut world);
     world::write(&mut world, &[("apps/portal/page.txt", "page two\n")]);
     world.files_mut().write(OUTPUT, "earlier=1\n");
     let jobs = world::finished(world.run(async |sys| workflow::jobs(sys).await));
     views::golden("ci-jobs", &jobs);
-    let id = jobs.jobs[0].id.clone();
-    let ran = world::finished(world.run(async |sys| workflow::run(sys, &id).await));
+    let runner = jobs.jobs[0].runner.clone();
+    let ran = world::finished(world.run(async |sys| workflow::run(sys, &runner).await));
     views::golden("ci-run", &ran);
-    let comments = FakeComments::default();
-    let result = world::finished(world.run(async |sys| workflow::result(sys, &comments).await));
-    views::golden("ci-result", &result);
-    let output = String::from_utf8(world.files().read(OUTPUT).expect("written").to_vec())
-        .expect("the output is text");
-    let mut text = format!("# GITHUB_OUTPUT after `urepo ci jobs`\n{output}");
-    for kept in comments.kept() {
-        writeln!(
-            text,
-            "\n# comment on pull request {} with marker {} (written {} times)\n{}",
-            kept.pull_request, kept.marker, kept.writes, kept.body
-        )
-        .expect("a string");
-    }
+    let mut read = |path: &str| {
+        String::from_utf8(world.files().read(path).expect("written").to_vec()).expect("text")
+    };
+    let output = read(OUTPUT);
+    let summary = read(SUMMARY);
+    let text = format!(
+        "# GITHUB_OUTPUT after `urepo ci jobs`\n{output}\n# GITHUB_STEP_SUMMARY after `urepo ci run {runner}`\n{summary}"
+    );
     (world, text)
 }
 

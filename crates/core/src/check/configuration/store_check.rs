@@ -4,7 +4,7 @@ use urepo_sys::Sys;
 
 use crate::check::check::{Check, CheckName, Findings};
 use crate::model::StoreSettings;
-use crate::store::{ACCESS_KEY_ID, Credentials, Remote, RemotePrefix, SECRET_ACCESS_KEY};
+use crate::store::{ACCESS_KEY_ID, Credentials, Remote, SECRET_ACCESS_KEY};
 
 /// The check of the store, or `None` when the workspace has no remote.
 pub(crate) async fn run(sys: &dyn Sys, store: &StoreSettings) -> Option<Check> {
@@ -36,7 +36,7 @@ async fn answers(sys: &dyn Sys, address: &str, findings: &mut Findings) {
         ));
         return;
     }
-    if let Err(error) = remote.answers(RemotePrefix::Trusted).await {
+    if let Err(error) = remote.answers().await {
         findings.problem(format!("{address} does not answer: {error}"));
     }
     findings.note(

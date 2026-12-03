@@ -95,6 +95,3 @@ pub use capabilities::trusted::Trusted;
 pub use commands::ci_apply_list_view::concurrency_group;
 pub use commands::ci_apply_view::ReleaseOutcome;
 pub use reconciler::live::live_commit;
-
-pub(crate) use capabilities::capabilities::Reach;
-pub(crate) use contracts::peer_checks::{PeerCheck, peer_checks};

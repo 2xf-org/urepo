@@ -1,6 +1,6 @@
-//! A host task that runs on another platform in continuous integration
-//! (§4.4, §12): the planner and the trusted lookups try its key for every
-//! platform its tools are pinned for, and a laptop asks for its own alone.
+//! A host task that runs on another platform in continuous integration:
+//! the planner and the trusted lookups key it for the platform of its
+//! runner, and a laptop asks for its own alone.
 
 use std::path::Path;
 
@@ -14,8 +14,8 @@ use urepo_sys::{Architecture, OperatingSystem, Platform};
 
 use crate::support::loaded::Loaded;
 use crate::support::session;
-use crate::support::store;
-use crate::support::workflow::{self, Branch, Commits, HEAD};
+use crate::support::store::{self, Job};
+use crate::support::workflow::{self, Commits, HEAD};
 use crate::support::world::{self, ROOT};
 
 /// The archive hash of Node for macOS on ARM, and for Linux on x86.
@@ -61,7 +61,7 @@ hash = "b3:{MACOS_HASH}"
 
 /// A machine on `platform` with the desktop application and its Node
 /// installed.
-fn machine(seed: u64, branch: Branch, platform: Platform, hash: &str) -> World {
+fn machine(seed: u64, branch: Job, platform: Platform, hash: &str) -> World {
     let files = desktop();
     let changes: Vec<(&str, &str)> = files
         .iter()
@@ -91,11 +91,10 @@ const LINUX: Platform = Platform {
 /// A Linux machine on the main branch whose bucket holds what a macOS job
 /// recorded for the desktop application.
 fn linux_after_macos(seed: u64) -> World {
-    let mut macos = machine(seed, Branch::Main, MACOS, MACOS_HASH);
-    let view =
-        world::finished(macos.run(async |sys| workflow::run(sys, "desktop+macos-latest").await));
+    let mut macos = machine(seed, Job::Main, MACOS, MACOS_HASH);
+    let view = world::finished(macos.run(async |sys| workflow::run(sys, "macos-latest").await));
     assert_eq!(view.run.tasks[0].state, TaskState::Ran);
-    let mut linux = machine(seed + 1, Branch::Main, LINUX, LINUX_HASH);
+    let mut linux = machine(seed + 1, Job::Main, LINUX, LINUX_HASH);
     store::carry(&mut macos, &mut linux);
     linux
 }
@@ -125,7 +124,7 @@ fn the_planner_on_linux_plans_no_job_for_a_task_recorded_on_macos() {
     let mut world = linux_after_macos(2);
     let view = world::finished(world.run(async |sys| workflow::jobs(sys).await));
     assert!(
-        view.jobs.iter().all(|job| !job.id.starts_with("desktop+")),
+        view.jobs.iter().all(|job| job.runner != "macos-latest"),
         "{:?}",
         view.jobs
     );
@@ -164,7 +163,7 @@ fn a_laptop_on_linux_still_runs_a_task_recorded_on_macos() {
 /// the configuration's fault.
 #[test]
 fn the_planner_names_every_task_whose_tool_is_locked_for_no_platform() {
-    let mut world = machine(4, Branch::Main, LINUX, LINUX_HASH);
+    let mut world = machine(4, Job::Main, LINUX, LINUX_HASH);
     world
         .files_mut()
         .write(format!("{ROOT}/.urepo/urepo.lock"), "v = 1\n");
@@ -178,4 +177,46 @@ fn the_planner_names_every_task_whose_tool_is_locked_for_no_platform() {
     assert!(message.contains("node 24.18.0"), "{message}");
     assert!(message.contains("run `urepo tool install`"), "{message}");
     assert_eq!(error.exit_status(), ExitStatus::Invalid);
+}
+
+/// A job on a machine of another platform than its tasks are keyed for
+/// would record keys the planner never asks for, so it is refused.
+#[test]
+fn a_job_on_another_platform_than_its_runner_names_is_refused() {
+    let mut world = machine(5, Job::Main, LINUX, LINUX_HASH);
+    let outcome = world.run(async |sys| workflow::run(sys, "macos-latest").await);
+    let error = outcome
+        .finished()
+        .expect("not killed")
+        .expect_err("the machine is Linux");
+    assert_eq!(
+        error.to_string(),
+        "desktop:build is keyed for macos-aarch64, and this runner is linux-x86_64: set `platform` beside its `runner` to linux-x86_64"
+    );
+}
+
+/// A runner label GitHub does not host names no platform, so its task
+/// names one.
+#[test]
+fn a_self_hosted_runner_needs_a_platform() {
+    let mut world = machine(6, Job::Main, LINUX, LINUX_HASH);
+    world::write(
+        &mut world,
+        &[(
+            "apps/desktop/urepo.toml",
+            "[project]\nname = \"desktop\"\n\n[task.build]\nrun    = \"fake desktop-build in=app.txt\"\nrunner = \"mac-mini\"\n",
+        )],
+    );
+    let outcome = world.run(async |sys| workflow::jobs(sys).await);
+    let error = outcome
+        .finished()
+        .expect("not killed")
+        .expect_err("mac-mini names no platform");
+    assert_eq!(error.exit_status(), ExitStatus::Invalid);
+    assert!(
+        error
+            .to_string()
+            .starts_with("desktop:build runs on `mac-mini`, which names no platform urepo knows"),
+        "{error}"
+    );
 }

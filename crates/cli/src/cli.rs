@@ -40,6 +40,7 @@ pub(crate) enum Command {
 #[derive(Debug, Subcommand)]
 pub(crate) enum Group {
     /// Run the jobs of the check workflow and the release workflow.
+    #[command(hide = true)]
     Ci(ci::Arguments),
     /// Show and check the configuration.
     Config(config::Arguments),

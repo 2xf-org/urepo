@@ -249,26 +249,6 @@ impl Ledger {
         }
     }
 
-    /// A ledger whose main branch is `trees`, oldest first, each commit with
-    /// its whole tree as files relative to the root.
-    pub(crate) fn of_trees(trees: &[(Commit, Vec<(String, String)>)]) -> Self {
-        let mut ledger = Self::default();
-        for (index, (id, files)) in trees.iter().enumerate() {
-            ledger.main.push(MainCommit {
-                id: id.clone(),
-                changes: Vec::new(),
-            });
-            for (path, text) in files {
-                ledger
-                    .files
-                    .entry(PathBuf::from(path))
-                    .or_default()
-                    .push((index, text.clone()));
-            }
-        }
-        ledger
-    }
-
     /// A number from the ledger's own sequence.
     pub(crate) fn next(&mut self) -> u64 {
         self.rng = self.rng.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -717,15 +697,6 @@ pub(crate) struct FakeGitHub {
 }
 
 impl FakeGitHub {
-    /// GitHub over `shared`, for no job.
-    pub(crate) fn over(shared: &Shared) -> Self {
-        Self {
-            shared: Arc::clone(shared),
-            job: None,
-            index: 0,
-        }
-    }
-
     /// Waits as every fake call does, and counts the call.
     async fn answer(&self, sys: &dyn Sys) {
         pause(sys, &self.shared).await;
@@ -962,15 +933,6 @@ pub(crate) fn record_of(
 /// The history of the main branch, faked over the ledger.
 pub(crate) struct FakeHistory {
     shared: Shared,
-}
-
-impl FakeHistory {
-    /// The history over `shared`.
-    pub(crate) fn over(shared: &Shared) -> Self {
-        Self {
-            shared: Arc::clone(shared),
-        }
-    }
 }
 
 impl History for FakeHistory {

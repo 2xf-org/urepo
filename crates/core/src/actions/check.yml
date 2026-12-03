@@ -1,12 +1,12 @@
-# The check workflow of urepo. `urepo ci jobs` lists one job per top-level
-# project and runner label with stale work, each job runs on its runner, and
-# `urepo ci result` is the one check a ruleset requires.
+# The check workflow of urepo. `plan` lists the runner labels with stale
+# work, `run` runs that work on each label, and `result` is the one check a
+# ruleset requires.
 #
-# Repository variables: UREPO_STORE_REGION, the region of the store's
-# bucket; UREPO_STORE_PR_ROLE and UREPO_STORE_TRUSTED_ROLE, the roles that
-# may write under `pr/` and under `trusted`, whose trust policies match the
-# pull request and the main branch of this repository. To run without the
-# bucket, see "Without a shared store" in urepo's continuous integration guide.
+# Pull requests read the store and write nothing to it. Pushes to main write
+# `trusted`, with the key of the GitHub environment urepo-trusted, whose
+# deployment branches are main alone. Without a store, or without its
+# variables and secrets, urepo uses only the local store of each machine.
+# See urepo's continuous integration guide.
 name: Check
 
 on:
@@ -23,79 +23,68 @@ concurrency:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  jobs:
+  plan:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # On main, `urepo ci jobs` also reads what is live from the deployment
-    # records, and the contract files of those commits from git history, to
-    # plan each contract's check against each live peer.
+    environment:
+      name: ${{ github.event_name == 'push' && 'urepo-trusted' || '' }}
+      deployment: false
     permissions:
       contents: read
-      deployments: read
-      id-token: write
+      # urepo:store-permissions
     outputs:
-      list: ${{ steps.urepo.outputs.jobs }}
+      runners: ${{ steps.urepo.outputs.runners }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
           persist-credentials: false
-      # Pin by commit before use.
-      - uses: aws-actions/configure-aws-credentials@v5
-        with:
-          role-to-assume: ${{ github.event_name == 'pull_request' && vars.UREPO_STORE_PR_ROLE || vars.UREPO_STORE_TRUSTED_ROLE }}
-          aws-region: ${{ vars.UREPO_STORE_REGION }}
+      - run: curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
+      # urepo:store-credentials
       - id: urepo
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: ./urepo ci jobs
+        run: urepo ci jobs
 
   run:
-    needs: jobs
-    if: needs.jobs.outputs.list != '[]'
+    needs: plan
+    if: needs.plan.outputs.runners != '[]'
     strategy:
       fail-fast: false
       matrix:
-        job: ${{ fromJSON(needs.jobs.outputs.list) }}
-    runs-on: ${{ matrix.job.runner }}
+        runner: ${{ fromJSON(needs.plan.outputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    environment:
+      name: ${{ github.event_name == 'push' && 'urepo-trusted' || '' }}
+      deployment: false
     permissions:
       contents: read
-      id-token: write
+      # urepo:store-permissions
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Pin by commit before use.
-      - uses: aws-actions/configure-aws-credentials@v5
-        with:
-          role-to-assume: ${{ github.event_name == 'pull_request' && vars.UREPO_STORE_PR_ROLE || vars.UREPO_STORE_TRUSTED_ROLE }}
-          aws-region: ${{ vars.UREPO_STORE_REGION }}
-      # Checks each tool against the hash .urepo/urepo.lock holds for this runner's platform;
-      # `urepo tool lock` records every platform's.
-      - run: ./urepo tool install
+      - if: runner.os != 'Windows'
+        run: curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex
+      # urepo:store-credentials
       - env:
-          JOB: ${{ matrix.job.id }}
-        run: ./urepo ci run "$JOB"
+          RUNNER: ${{ matrix.runner }}
+        run: urepo ci run "$RUNNER"
 
   result:
-    needs: run
+    needs: [plan, run]
     if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      id-token: write
-      pull-requests: write
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # Pin by commit before use.
-      - uses: aws-actions/configure-aws-credentials@v5
-        with:
-          role-to-assume: ${{ github.event_name == 'pull_request' && vars.UREPO_STORE_PR_ROLE || vars.UREPO_STORE_TRUSTED_ROLE }}
-          aws-region: ${{ vars.UREPO_STORE_REGION }}
       - env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: ./urepo ci result
+          PLAN: ${{ needs.plan.result }}
+          RUN: ${{ needs.run.result }}
+        run: |
+          echo "plan: $PLAN, run: $RUN"
+          [ "$PLAN" = success ] && { [ "$RUN" = success ] || [ "$RUN" = skipped ]; }

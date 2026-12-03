@@ -1,7 +1,6 @@
 //! Whole releases through the real client, against the simulated GitHub.
 
 use serde_json::json;
-use urepo_core::ci::PullRequestComment;
 use urepo_core::release;
 use urepo_core::release::{
     ACTIONS_ACCOUNT, Action, DeploymentState, GitHub, Record, ReleaseError, ReleaseInputs,
@@ -246,89 +245,6 @@ fn a_release_dispatch_reaches_the_workflow_and_an_undeclared_input_is_refused() 
 }
 
 #[test]
-fn the_comment_of_a_pull_request_is_created_once_and_then_edited() {
-    let mut service = repository();
-    service.open_pull_request(7);
-    let mut world = served(service, 8);
-    let github = github();
-    world
-        .run(async |sys| github.keep(sys, 7, "ci-result", "9 of 12 current").await)
-        .finished()
-        .expect("the run is not killed")
-        .expect("created");
-    let first_id = {
-        let service = world
-            .service_mut::<SimulatedGitHub>(PREFIX)
-            .expect("served");
-        assert_eq!(service.comments().len(), 1);
-        service.comments()[0].id
-    };
-    world
-        .run(async |sys| {
-            github.keep(sys, 7, "ci-result", "12 of 12 current").await?;
-            github.keep(sys, 7, "other", "something else").await
-        })
-        .finished()
-        .expect("the run is not killed")
-        .expect("updated and created");
-    let service = world
-        .service_mut::<SimulatedGitHub>(PREFIX)
-        .expect("served");
-    let comments = service.comments();
-    assert_eq!(comments.len(), 2);
-    assert_eq!(comments[0].id, first_id);
-    assert_ne!(comments[1].id, first_id);
-    let bodies: Vec<&str> = comments
-        .iter()
-        .map(|comment| comment.body.as_str())
-        .collect();
-    assert_eq!(
-        bodies,
-        [
-            "<!-- urepo:ci-result -->\n12 of 12 current",
-            "<!-- urepo:other -->\nsomething else"
-        ]
-    );
-}
-
-#[test]
-fn a_comment_the_token_may_not_edit_gets_a_new_one_after_it() {
-    let mut service = repository();
-    service.open_pull_request(7);
-    let mut world = served(service, 8);
-    let github = github();
-    world
-        .run(async |sys| github.keep(sys, 7, "ci-result", "a person's run").await)
-        .finished()
-        .expect("the run is not killed")
-        .expect("created");
-    world
-        .service_mut::<SimulatedGitHub>(PREFIX)
-        .expect("served")
-        .deny(Method::Patch, "/repos/acme/shop/issues/comments");
-    world
-        .run(async |sys| github.keep(sys, 7, "ci-result", "the workflow's run").await)
-        .finished()
-        .expect("the run is not killed")
-        .expect("added after the one it may not edit");
-    let service = world
-        .service_mut::<SimulatedGitHub>(PREFIX)
-        .expect("served");
-    let bodies: Vec<&str> = service
-        .comments()
-        .iter()
-        .map(|comment| comment.body.as_str())
-        .collect();
-    assert_eq!(
-        bodies,
-        [
-            "<!-- urepo:ci-result -->\na person's run",
-            "<!-- urepo:ci-result -->\nthe workflow's run"
-        ]
-    );
-}
-
-#[test]
 fn an_app_without_a_permission_is_told_which_one() {
     let mut service = repository();
     service.deny(Method::Post, "/repos/acme/shop/deployments");
@@ -363,19 +279,4 @@ fn the_wrong_token_is_a_401_that_never_prints_it() {
     assert!(text.contains("401"), "{text}");
     assert!(!text.contains("ghs_wrong_value"));
     assert!(!world.trace().to_string().contains("ghs_wrong_value"));
-}
-
-#[test]
-fn the_comment_marker_must_be_plain() {
-    let mut world = served(repository(), 12);
-    let github = github();
-    let error = world
-        .run(async |sys| github.keep(sys, 1, "a --> b", "x").await)
-        .finished()
-        .expect("the run is not killed")
-        .expect_err("a marker that could close the comment");
-    assert!(
-        error.to_string().contains("letters, digits and hyphens"),
-        "{error}"
-    );
 }

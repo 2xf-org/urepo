@@ -106,43 +106,27 @@ fn every_error() -> Vec<(&'static str, Error)> {
             }
             .into(),
         ),
-        ("Ci::NoWritePrefix", CiError::NoWritePrefix.into()),
-        ("Ci::NoSharedStore", CiError::NoSharedStore.into()),
         (
-            "Ci::RunVariable",
-            CiError::RunVariable {
-                name: "GITHUB_RUN_ID".to_owned(),
-                value: Some("abc".to_owned()),
-            }
-            .into(),
-        ),
-        (
-            "Ci::RunVariable (unset)",
-            CiError::RunVariable {
-                name: "GITHUB_RUN_ID".to_owned(),
-                value: None,
-            }
-            .into(),
-        ),
-        (
-            "Ci::JobId",
-            CiError::JobId {
-                id: "hub".to_owned(),
-            }
-            .into(),
-        ),
-        (
-            "Ci::UnknownJob",
-            CiError::UnknownJob {
-                id: "nope+ubuntu-latest".to_owned(),
-            }
-            .into(),
-        ),
-        (
-            "Ci::Runner",
-            CiError::Runner {
+            "Ci::NoPlatform",
+            CiError::NoPlatform {
                 task: parse("hub:test"),
-                runner: "linux 8cpu".to_owned(),
+                runner: "linux-8cpu".to_owned(),
+            }
+            .into(),
+        ),
+        (
+            "Ci::UnknownRunner",
+            CiError::UnknownRunner {
+                runner: "macos-latest".to_owned(),
+            }
+            .into(),
+        ),
+        (
+            "Ci::WrongPlatform",
+            CiError::WrongPlatform {
+                task: parse("hub:test"),
+                expected: "macos-aarch64".to_owned(),
+                found: "linux-x86_64".to_owned(),
             }
             .into(),
         ),
@@ -726,13 +710,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Store::Event",
-            StoreError::Event {
-                reason: "GITHUB_EVENT_PATH is not set".to_owned(),
-            }
-            .into(),
-        ),
-        (
             "Store::Remote",
             StoreError::Remote {
                 address: "s3://bucket".to_owned(),
@@ -745,7 +722,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             "Store::RemoteRefused",
             StoreError::RemoteRefused {
                 address: "s3://bucket".to_owned(),
-                prefix: "trusted".to_owned(),
             }
             .into(),
         ),
@@ -753,7 +729,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             "Store::NoCredentials",
             StoreError::NoCredentials {
                 address: "s3://bucket".to_owned(),
-                prefix: "pr/7".to_owned(),
             }
             .into(),
         ),

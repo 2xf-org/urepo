@@ -31,21 +31,13 @@ deploy a prod west 10000001
 
 # GITHUB_OUTPUT after `urepo ci jobs`
 earlier=1
-jobs=[{"id":"portal+ubuntu-latest","runner":"ubuntu-latest"}]
+runners=["ubuntu-latest"]
 
-# comment on pull request 7 with marker ci-result (written 1 times)
-2 tasks ran and 5 tasks were current.
+# GITHUB_STEP_SUMMARY after `urepo ci run ubuntu-latest`
+### ubuntu-latest
 
-<details><summary>Tasks and releases</summary>
-
-| Task | Time |
-| --- | --- |
-| `portal:build` | 50ms |
-| `portal:test` | 50ms |
-
-| Environment | Affected | Untouched |
+| task | state | time |
 | --- | --- | --- |
-| prod | `portal` | `hub` |
-
-</details>
-
+| `core:build` | current |  |
+| `portal:build` | ran | 0.1 s |
+| `portal:test` | ran | 0.1 s |

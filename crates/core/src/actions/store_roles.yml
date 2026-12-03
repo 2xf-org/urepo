@@ -1,0 +1,9 @@
+      # On a push to main, the role that writes `trusted`; otherwise the role
+      # that only reads the store. Skipped until UREPO_STORE_REGION is set,
+      # and for a pull request from a fork or Dependabot, which gets no
+      # identity token.
+      - if: vars.UREPO_STORE_REGION != '' && !github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ github.event_name == 'push' && vars.UREPO_STORE_TRUSTED_ROLE || vars.UREPO_STORE_ROLE }}
+          aws-region: ${{ vars.UREPO_STORE_REGION }}

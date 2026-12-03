@@ -32,7 +32,7 @@ pub fn default_files(credentials: StoreCredentials) -> Vec<FileToWrite> {
             .into_iter()
             .map(|(path, text)| FileToWrite {
                 path: path.into(),
-                bytes: text.as_bytes().to_vec(),
+                bytes: text.into_bytes(),
                 executable: false,
             }),
     );

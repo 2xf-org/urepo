@@ -1,18 +1,16 @@
 //! The scheduler over the shared store (§4.3, §4.5, §5.2): a result is
-//! shared unless it is local, a laptop reuses what CI recorded, and the
-//! canary removes a disagreeing record from the prefix it writes to.
+//! shared unless it is local, and a laptop reuses what CI recorded.
 
 use std::mem;
-use std::path::Path;
 
-use urepo_core::run::{CanaryVerdict, Confirmation, TaskRunRequest, TaskState};
+use urepo_core::run::{TaskRunRequest, TaskState};
 use urepo_sys::sim::{Bucket, World};
 
 use crate::support::cloud::{self, Recorder};
 use crate::support::loaded::Loaded;
 use crate::support::process;
 use crate::support::store;
-use crate::support::world::{self, ROOT};
+use crate::support::world::{self};
 
 const BASE: &str = "https://s3.test/bucket";
 const MAIN: &str = "AKIAMAINBRANCH";
@@ -59,7 +57,7 @@ fn machine(seed: u64, access_key_id: &str, main: bool) -> World {
     world.set_variable("AWS_SECRET_ACCESS_KEY", "SECRET");
     world.set_variable("TOKEN", "hunter2");
     if main {
-        store::write_to(&mut world, "trusted");
+        store::job_of(&mut world, store::Job::Main);
     }
     world::write(
         &mut world,
@@ -138,36 +136,4 @@ fn a_laptop_reuses_what_the_main_branch_recorded() {
         "{:?}",
         view.remote_problems
     );
-}
-
-#[test]
-fn the_canary_removes_a_disagreeing_record_from_the_bucket() {
-    let mut world = machine(4, MAIN, true);
-    let first = run_all(&mut world);
-    let hex = cloud::report(&first, "app:shared").key.unwrap().hex();
-    world
-        .files_mut()
-        .remove(Path::new(ROOT).join(".urepo/local"));
-    world.files_mut().remove("/home/user/.urepo/store");
-    world::write(&mut world, &[("undeclared.txt", "two\n")]);
-    let recorder = Recorder::default();
-    let view = world
-        .run(async |sys| {
-            let loaded = Loaded::new(sys, Vec::new()).await?;
-            let store = loaded.store(sys)?;
-            loaded
-                .scheduler(&store)
-                .ci_canary(sys, Confirmation::Ask, &recorder)
-                .await
-        })
-        .finished()
-        .unwrap()
-        .unwrap();
-    let shared = view
-        .tasks
-        .iter()
-        .find(|report| report.task.to_string() == "app:shared")
-        .unwrap();
-    assert_eq!(shared.verdict, CanaryVerdict::OutputsDiffer);
-    assert!(!trusted_record(&mut world, &hex));
 }

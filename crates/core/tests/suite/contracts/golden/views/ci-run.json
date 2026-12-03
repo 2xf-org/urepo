@@ -1,7 +1,5 @@
 {
   "v": 1,
-  "id": "portal+ubuntu-latest",
-  "project": "portal",
   "runner": "ubuntu-latest",
   "run": {
     "v": 1,
@@ -44,5 +42,6 @@
     ],
     "outcome": "succeeded",
     "remote_problems": []
-  }
+  },
+  "step_summary": "/runner/summary"
 }

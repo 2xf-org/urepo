@@ -136,23 +136,22 @@ pub(crate) const BASE: &str = "https://s3.test/bucket";
 
 /// The access key of a job on the main branch, which writes `trusted`.
 pub(crate) const MAIN: &str = "AKIAMAINBRANCH";
-/// The access key of a pull request job, which writes `pr/1042`.
+/// The access key of a pull request job, which only reads.
 pub(crate) const PULL_REQUEST: &str = "AKIAPULLREQUEST";
-/// The access key of a laptop, which reads and writes nothing remote.
+/// The access key of a laptop, which only reads.
 pub(crate) const LAPTOP: &str = "AKIALAPTOPREAD";
 /// What no trace, error or view may show.
 pub(crate) const SECRET: &str = "SECRETACCESSKEYVALUE";
 pub(crate) const TOKEN: &str = "SESSIONTOKENVALUE";
 
-/// The bucket of the tests, with the three grants of §5.2: every identity
-/// reads, the main branch writes `trusted/`, a pull request writes `pr/`.
+/// The bucket of the tests: every identity reads, and only the main branch
+/// writes, under `trusted/`.
 pub(crate) fn bucket() -> Bucket {
     Bucket::new(BASE)
         .allow_read(MAIN, "")
         .allow_read(PULL_REQUEST, "")
         .allow_read(LAPTOP, "")
         .allow_write(MAIN, "trusted/")
-        .allow_write(PULL_REQUEST, "pr/")
 }
 
 /// The `[store]` table of a workspace whose remote is `s3://bucket`.
@@ -163,65 +162,49 @@ pub(crate) fn settings() -> StoreSettings {
     }
 }
 
+/// The GitHub Actions event of a job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Job {
+    /// A push to `main`, which writes `trusted`.
+    Main,
+    /// Pull request 7, which only reads.
+    PullRequest,
+}
+
 /// A machine: a new world with the bucket served, whose caller has the key
-/// `access_key_id` and, when `write` is set, the GitHub Actions event that
-/// writes to that prefix.
-pub(crate) fn machine(seed: u64, access_key_id: &str, write: Option<&str>) -> World {
+/// `access_key_id` and, when `job` is set, that GitHub Actions event.
+pub(crate) fn machine(seed: u64, access_key_id: &str, job: Option<Job>) -> World {
     let mut world = World::new(seed);
     world.serve(BASE, bucket());
-    configure(&mut world, access_key_id, write);
+    configure(&mut world, access_key_id, job);
     world
 }
 
-/// Gives the caller of `world` a key and, when `write` is set, the GitHub
-/// Actions event that writes to that prefix.
-pub(crate) fn configure(world: &mut World, access_key_id: &str, write: Option<&str>) {
+/// Gives the caller of `world` a key and, when `job` is set, that GitHub
+/// Actions event.
+pub(crate) fn configure(world: &mut World, access_key_id: &str, job: Option<Job>) {
     world.set_variable("AWS_ENDPOINT_URL", "https://s3.test");
     world.set_variable("AWS_ACCESS_KEY_ID", access_key_id);
     world.set_variable("AWS_SECRET_ACCESS_KEY", SECRET);
     world.set_variable("AWS_SESSION_TOKEN", TOKEN);
-    if let Some(write) = write {
-        write_to(world, write);
+    if let Some(job) = job {
+        job_of(world, job);
     }
 }
 
-/// The event file of a pull request's run.
-const EVENT: &str = "/runner/event.json";
-
-/// Makes the caller of `world` a job of GitHub Actions in `acme/shop` whose
-/// event writes to `prefix`: a push to `main` for `trusted`, and pull request
-/// `<number>` from a branch of `acme/shop` for `pr/<number>`.
-pub(crate) fn write_to(world: &mut World, prefix: &str) {
+/// Makes the caller of `world` a job of GitHub Actions for `job`.
+pub(crate) fn job_of(world: &mut World, job: Job) {
     world.set_variable("GITHUB_ACTIONS", "true");
-    world.set_variable("GITHUB_REPOSITORY", "acme/shop");
-    if prefix == "trusted" {
-        world.set_variable("GITHUB_EVENT_NAME", "push");
-        world.set_variable("GITHUB_REF", "refs/heads/main");
-        return;
+    match job {
+        Job::Main => {
+            world.set_variable("GITHUB_EVENT_NAME", "push");
+            world.set_variable("GITHUB_REF", "refs/heads/main");
+        }
+        Job::PullRequest => {
+            world.set_variable("GITHUB_EVENT_NAME", "pull_request");
+            world.set_variable("GITHUB_REF", "refs/pull/7/merge");
+        }
     }
-    let number = prefix
-        .strip_prefix("pr/")
-        .expect("the test writes `trusted` or `pr/<number>`");
-    pull_request(world, number, "acme/shop");
-}
-
-/// Makes the caller of `world` a job of GitHub Actions for pull request 7 of
-/// `acme/shop` from a fork, which writes to no prefix.
-pub(crate) fn from_fork(world: &mut World) {
-    world.set_variable("GITHUB_ACTIONS", "true");
-    world.set_variable("GITHUB_REPOSITORY", "acme/shop");
-    pull_request(world, "7", "mallory/shop");
-}
-
-/// The `pull_request` event of pull request `number` from a branch of `head`.
-fn pull_request(world: &mut World, number: &str, head: &str) {
-    world.set_variable("GITHUB_EVENT_NAME", "pull_request");
-    world.set_variable("GITHUB_REF", format!("refs/pull/{number}/merge"));
-    world.set_variable("GITHUB_EVENT_PATH", EVENT);
-    let event = format!(
-        r#"{{"pull_request":{{"number":{number},"head":{{"repo":{{"full_name":"{head}"}}}},"user":{{"login":"alice"}}}}}}"#
-    );
-    world.files_mut().write(EVENT, event);
 }
 
 /// Moves the bucket's objects from the world of one machine to another, as

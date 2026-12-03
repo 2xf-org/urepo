@@ -15,7 +15,6 @@ use crate::error::Error;
 use crate::git::Tracked;
 use crate::key::{InputCache, Key};
 use crate::model::{TaskAddress, VariableName};
-use crate::run::commands::ci_canary_view::{CanaryCheck, CanaryVerdict};
 use crate::run::commands::task_state::{MissingTool, Reason, TaskState};
 use crate::run::execution::execution::{self, Commands, Ending, Execution};
 use crate::run::execution::mask::Mask;
@@ -23,9 +22,9 @@ use crate::run::execution::task_variables::{self, Defined};
 use crate::run::keys::keying::{Earlier, Keying, TaskDocument};
 use crate::run::keys::last_key::LastKey;
 use crate::run::run_observer::RunObserver;
-use crate::run::scheduler::{self, Mode, Scheduler, Settled};
+use crate::run::scheduler::{self, Scheduler, Settled};
 use crate::run::survey::{self, Freshness};
-use crate::run::task_run_request::{FailurePolicy, StoreUse, TaskRunRequest};
+use crate::run::task_run_request::{FailurePolicy, TaskRunRequest};
 use crate::stack;
 use crate::store::{Archive, Finished, Record, Sharing, StoreError};
 use crate::tool::{Catalog, ToolError};
@@ -51,8 +50,6 @@ enum Slot {
 /// A task that will run.
 struct Ready {
     document: TaskDocument,
-    /// The record under its key, which the canary compares with.
-    previous: Option<Record>,
     reason: Reason,
 }
 
@@ -86,7 +83,6 @@ pub(crate) struct Walk<'call> {
     pub(crate) keying: Keying<'call>,
     pub(crate) sys: &'call dyn Sys,
     pub(crate) options: &'call TaskRunRequest,
-    pub(crate) mode: Mode,
     pub(crate) observer: &'call dyn RunObserver,
     pub(crate) plan: Vec<TaskAddress>,
     /// The tasks that arguments after `--` make partial.
@@ -120,7 +116,6 @@ impl Walk<'_> {
         let mut slots: Vec<Slot> = self.plan.iter().map(|_| Slot::Waiting).collect();
         let mut pending: FuturesUnordered<BoxFuture<'_, Event>> = FuturesUnordered::new();
         let mut free = processors;
-        let mut exclusive = false;
         let mut running = 0_usize;
         let mut ports: Option<BTreeMap<VariableName, String>> = None;
         let mut stopped: Option<TaskAddress> = None;
@@ -130,19 +125,14 @@ impl Walk<'_> {
             // it is blocked on the next pass.
             let mut refused = false;
             for (index, address) in self.plan.iter().enumerate() {
-                if exclusive || !matches!(slots[index], Slot::Ready(_)) {
+                if !matches!(slots[index], Slot::Ready(_)) {
                     continue;
                 }
                 let (_, task) = self.keying.task(address);
-                let cpus = if task.exclusive {
-                    processors
-                } else {
-                    usize::try_from(task.cpus)
-                        .unwrap_or(usize::MAX)
-                        .clamp(1, processors)
-                };
-                let alone = task.exclusive && free < processors;
-                if alone || cpus > free {
+                let cpus = usize::try_from(task.cpus)
+                    .unwrap_or(usize::MAX)
+                    .clamp(1, processors);
+                if cpus > free {
                     continue;
                 }
                 let Slot::Ready(ready) = mem::replace(&mut slots[index], Slot::Waiting) else {
@@ -197,7 +187,6 @@ impl Walk<'_> {
                 slots[index] = Slot::Running { cpus };
                 free -= cpus;
                 running += 1;
-                exclusive = task.exclusive;
             }
             if stopped.is_some() {
                 break;
@@ -240,7 +229,6 @@ impl Walk<'_> {
                         free += cpus;
                     }
                     running = running.saturating_sub(1);
-                    exclusive = false;
                     self.clear_cache();
                     let settled = result?;
                     LastKey::of(&document).write(
@@ -412,10 +400,7 @@ impl Walk<'_> {
         let key = document.key();
         let store = self.scheduler.store;
         let partial = self.partial.contains(address);
-        let use_store = match self.mode {
-            Mode::Run(use_store) => use_store,
-            Mode::Canary => StoreUse::Ignore,
-        };
+        let use_store = self.options.store;
         let sharing = Sharing::of(task);
         let missing = document.missing_on_disk(self.sys, &self.keying.graph.workspace().folder);
         let reason = match survey::freshness(
@@ -443,15 +428,7 @@ impl Walk<'_> {
             }
             Freshness::Stale(reason) => reason,
         };
-        let previous = match (self.mode, &reason) {
-            (Mode::Canary, Reason::StoreIgnored) => store.lookup_for(&key, sharing).await?,
-            _ => None,
-        };
-        Ok(Evaluation::Miss(Box::new(Ready {
-            document,
-            previous,
-            reason,
-        })))
+        Ok(Evaluation::Miss(Box::new(Ready { document, reason })))
     }
 
     /// Asks for the confirmation of the task at `index`, when it has one.
@@ -490,15 +467,11 @@ impl Walk<'_> {
                 .filter_map(|name| self.sys.variable(name.as_str())),
         );
         Ok(async move {
-            let Ready {
-                document,
-                previous,
-                reason,
-            } = ready;
+            let Ready { document, reason } = ready;
             let key = document.key();
             self.observer.started(address, &key);
             let result = self
-                .finish(index, &document, previous, reason, &variables, &mask)
+                .finish(index, &document, reason, &variables, &mask)
                 .await;
             Event::Executed {
                 index,
@@ -513,7 +486,6 @@ impl Walk<'_> {
         &self,
         index: usize,
         document: &TaskDocument,
-        previous: Option<Record>,
         reason: Reason,
         variables: &BTreeMap<String, String>,
         mask: &Mask,
@@ -569,16 +541,6 @@ impl Walk<'_> {
             if !partial {
                 store.record_failure(&finished, status).await?;
             }
-            if self.mode == Mode::Canary
-                && let Some(record) = previous
-            {
-                store.remove(&key).await?;
-                settled.canary = Some(CanaryCheck {
-                    verdict: CanaryVerdict::NowFails,
-                    recorded: Some(record.outputs),
-                    produced: None,
-                });
-            }
             return Ok(settled);
         }
         if task.outputs.is_empty() && !task.cache {
@@ -596,36 +558,9 @@ impl Walk<'_> {
         if !task.cache || partial {
             return Ok(settled);
         }
-        match (self.mode, previous) {
-            (Mode::Canary, Some(record)) => {
-                let verdict = if record.outputs == archive.hash() {
-                    CanaryVerdict::Agreed
-                } else {
-                    store.remove(&key).await?;
-                    CanaryVerdict::OutputsDiffer
-                };
-                settled.canary = Some(CanaryCheck {
-                    verdict,
-                    recorded: Some(record.outputs),
-                    produced: Some(archive.hash()),
-                });
-            }
-            (Mode::Canary, None) => {
-                store
-                    .record_success(&finished, &archive, Sharing::of(task))
-                    .await?;
-                settled.canary = Some(CanaryCheck {
-                    verdict: CanaryVerdict::Unrecorded,
-                    recorded: None,
-                    produced: Some(archive.hash()),
-                });
-            }
-            (Mode::Run(_), _) => {
-                store
-                    .record_success(&finished, &archive, Sharing::of(task))
-                    .await?;
-            }
-        }
+        store
+            .record_success(&finished, &archive, Sharing::of(task))
+            .await?;
         Ok(settled)
     }
 

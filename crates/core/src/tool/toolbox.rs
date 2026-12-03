@@ -95,7 +95,9 @@ impl Toolbox {
             .map(|(tool, version)| {
                 let hash = self.locked_hash(&tool, &version)?;
                 let pin = match scope {
-                    PlatformScope::Host => ToolPin::Host { version, hash },
+                    PlatformScope::Host | PlatformScope::Runner(_) => {
+                        ToolPin::Host { version, hash }
+                    }
                     PlatformScope::Any => ToolPin::Any {
                         hashes: self
                             .lock

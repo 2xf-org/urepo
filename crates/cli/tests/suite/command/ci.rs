@@ -4,39 +4,39 @@
 use crate::support::binary::Run;
 use crate::support::workspace::{Workspace, running_workspace};
 
-/// The identifiers of the jobs `urepo ci jobs --json` lists.
-fn job_ids(run: &Run) -> Vec<String> {
+/// The runner labels `urepo ci jobs --json` lists.
+fn runners(run: &Run) -> Vec<String> {
     let document = run.document();
     document["jobs"]
         .as_array()
         .expect("a list")
         .iter()
-        .map(|job| job["id"].as_str().expect("an identifier").to_owned())
+        .map(|job| job["runner"].as_str().expect("a runner label").to_owned())
         .collect()
 }
 
 #[test]
-fn jobs_lists_a_job_for_each_project_with_stale_work() {
+fn jobs_lists_each_runner_label_with_stale_work() {
     let workspace = running_workspace();
     let run = workspace.urepo(&["ci", "jobs", "--json"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
-    assert_eq!(
-        job_ids(&run),
-        [
-            "app+ubuntu-latest",
-            "docs+ubuntu-latest",
-            "lib+ubuntu-latest"
-        ]
-    );
+    assert_eq!(runners(&run), ["ubuntu-latest"]);
 }
 
+/// A task keyed alike on every platform, so that what this machine ran is
+/// what the runner would.
 #[test]
 fn jobs_is_empty_when_nothing_is_stale() {
-    let workspace = running_workspace();
+    let workspace =
+        Workspace::with_root("[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n");
+    workspace.write(
+        "a/urepo.toml",
+        "[project]\nname = \"a\"\n\n[task.build]\nrun = \"echo built > out.txt\"\noutputs = [\"out.txt\"]\nplatform = \"any\"\n",
+    );
     assert_eq!(workspace.urepo(&["task", "run", "build"]).status, 0);
     let run = workspace.urepo(&["ci", "jobs", "--json"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
-    assert!(job_ids(&run).is_empty());
+    assert!(runners(&run).is_empty());
     let text = workspace.urepo(&["ci", "jobs"]);
     assert_eq!(text.stdout.trim(), "no job has stale work");
 }
@@ -51,34 +51,31 @@ fn jobs_writes_the_matrix_to_github_output_when_it_is_set() {
     );
     assert_eq!(run.status, 0, "{}", run.stderr);
     let written = std::fs::read_to_string(&output).expect("the output file");
-    let matrix = written.strip_prefix("jobs=").expect("a jobs line");
-    let matrix: serde_json::Value = serde_json::from_str(matrix.trim()).expect("JSON");
-    assert_eq!(matrix[0]["id"], "app+ubuntu-latest");
-    assert_eq!(matrix[0]["runner"], "ubuntu-latest");
+    assert_eq!(written, "runners=[\"ubuntu-latest\"]\n");
 }
 
 #[test]
-fn run_resolves_the_job_again_and_runs_what_is_stale() {
+fn run_resolves_again_and_runs_what_is_stale() {
     let workspace = running_workspace();
-    let run = workspace.urepo(&["ci", "run", "lib+ubuntu-latest"]);
+    let summary = workspace.path().join("step-summary");
+    let run = workspace.urepo_with(
+        &["ci", "run", "ubuntu-latest"],
+        &[("GITHUB_STEP_SUMMARY", summary.to_str().expect("a path"))],
+    );
     assert_eq!(run.status, 0, "{}{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("lib:build"), "{}", run.stdout);
-    assert_eq!(workspace.ran(), ["lib"]);
-    let again = workspace.urepo(&["ci", "run", "lib+ubuntu-latest", "--json"]);
+    let written = std::fs::read_to_string(&summary).expect("the summary file");
+    assert!(written.starts_with("### ubuntu-latest\n"), "{written}");
+    let ran = workspace.ran();
+    let again = workspace.urepo(&["ci", "run", "ubuntu-latest", "--json"]);
     assert_eq!(again.status, 0, "{}", again.stderr);
-    assert_eq!(workspace.ran(), ["lib"], "a current task does not run");
+    assert_eq!(workspace.ran(), ran, "a current task does not run");
 }
 
 #[test]
-fn run_of_a_job_that_is_not_one_exits_2() {
+fn run_of_a_runner_no_task_runs_on_exits_2() {
     let workspace = running_workspace();
-    assert_eq!(workspace.urepo(&["ci", "run", "lib"]).status, 2);
-    assert_eq!(
-        workspace
-            .urepo(&["ci", "run", "ghost+ubuntu-latest"])
-            .status,
-        2
-    );
+    assert_eq!(workspace.urepo(&["ci", "run", "macos-latest"]).status, 2);
 }
 
 #[test]
@@ -89,41 +86,9 @@ fn a_failing_job_exits_1() {
         "a/urepo.toml",
         "[project]\nname = \"a\"\n\n[task.bad]\nrun = \"exit 1\"\n",
     );
-    let run = workspace.urepo(&["ci", "run", "a+ubuntu-latest"]);
+    let run = workspace.urepo(&["ci", "run", "ubuntu-latest"]);
     assert_eq!(run.status, 1, "{}{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("a:bad"), "{}", run.stdout);
-}
-
-#[test]
-fn canary_passes_on_a_clean_workspace() {
-    let workspace = running_workspace();
-    workspace.urepo(&["task", "run", "build"]);
-    let run = workspace.urepo(&["ci", "canary"]);
-    assert_eq!(run.status, 0, "{}{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains("agreed"), "{}", run.stdout);
-}
-
-#[test]
-fn canary_fails_and_removes_the_record_of_a_task_that_is_not_repeatable() {
-    let workspace =
-        Workspace::with_root("[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n");
-    workspace.write(
-        "a/urepo.toml",
-        "[project]\nname = \"a\"\n\n[task.build]\nrun = \"echo $$ > out.txt\"\ninputs = [\"in.txt\"]\noutputs = [\"out.txt\"]\n",
-    );
-    workspace.write("a/in.txt", "one\n");
-    assert_eq!(workspace.urepo(&["task", "run", "build"]).status, 0);
-    let run = workspace.urepo(&["ci", "canary"]);
-    assert_eq!(run.status, 1, "{}{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains("outputs differ"), "{}", run.stdout);
-}
-
-#[test]
-fn result_outside_a_workflow_run_says_what_it_needs() {
-    let workspace = running_workspace();
-    let run = workspace.urepo(&["ci", "result"]);
-    assert_eq!(run.status, 2, "{}", run.stdout);
-    assert!(run.stderr.contains("GITHUB_RUN_ID"), "{}", run.stderr);
 }
 
 /// A workspace with an environment chain and a project with release tables.

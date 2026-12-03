@@ -1,5 +1,5 @@
-//! `urepo config init`: detecting extensions, and writing the root file, `.urepo` and the
-//! files another part of urepo asks for, with the view of what it found and wrote.
+//! `urepo config init`: detecting extensions, and writing the root file, `.urepo/.gitignore`
+//! and the files another part of urepo asks for, with the view of what it found and wrote.
 
 use std::path::{Path, PathBuf};
 
@@ -31,7 +31,7 @@ pub struct ConfigInitView {
     pub name: String,
     /// What each extension found, in the order asked.
     pub detected: Vec<DetectedExtension>,
-    /// Each file and folder, written or left alone.
+    /// Each file, written or left alone.
     pub entries: Vec<InitEntry>,
     /// What to set up in GitHub before the check workflow it writes can run.
     pub github_setup: Vec<String>,
@@ -48,26 +48,14 @@ pub struct DetectedExtension {
     pub enabled: bool,
 }
 
-/// A file or folder of `urepo config init`.
+/// A file of `urepo config init`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct InitEntry {
     /// The path relative to the workspace root.
     #[serde(serialize_with = "relative_path::serialize")]
     pub path: PathBuf,
-    /// A file or a folder.
-    pub kind: InitEntryKind,
     /// What happens to it.
     pub action: FileAction,
-}
-
-/// What an entry is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum InitEntryKind {
-    /// A file.
-    File,
-    /// A folder.
-    Folder,
 }
 
 /// What `urepo config init` does with an entry.
@@ -81,9 +69,6 @@ pub enum FileAction {
 }
 
 impl Exits for ConfigInitView {}
-
-/// The folders `.urepo` holds that urepo creates.
-const FOLDERS: [&str; 1] = [".urepo/extensions"];
 
 /// Relative path of the gitignore file that keeps machine state out of git.
 const GITIGNORE_PATH: &str = ".urepo/.gitignore";
@@ -99,7 +84,7 @@ struct PlannedFile<'a> {
 }
 
 /// Detects the built-in extensions that find a project in the session's folder, and writes
-/// the root file, `.urepo/extensions`, a `.urepo/.gitignore` that ignores `local/`, and the files of
+/// the root file, a `.urepo/.gitignore` that ignores `local/`, and the files of
 /// `request.files`. A file that exists is left alone. A check workflow it
 /// writes that needs GitHub environments names them in `github_setup`. With
 /// [`DryRun::On`] the view says the same and nothing is written.
@@ -175,19 +160,6 @@ pub async fn workspace(
 
     let mut github_setup = Vec::new();
     let mut entries = Vec::new();
-    for relative in FOLDERS {
-        let path = PathBuf::from(relative);
-        let absent = absent(sys, &folder.join(&path))?;
-        if absent && request.dry_run == DryRun::Off {
-            sys.create_folder(&folder.join(&path))
-                .map_err(|source| write_error(&path, source))?;
-        }
-        entries.push(InitEntry {
-            path,
-            kind: InitEntryKind::Folder,
-            action: action(absent),
-        });
-    }
     for file in files {
         let full = folder.join(file.path);
         let absent = absent(sys, &full)?;
@@ -201,7 +173,6 @@ pub async fn workspace(
         }
         entries.push(InitEntry {
             path: file.path.to_path_buf(),
-            kind: InitEntryKind::File,
             action: action(absent),
         });
     }

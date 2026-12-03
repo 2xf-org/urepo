@@ -13,26 +13,14 @@ no response from https://s3.test/bucket: timed out
 ## Sys::Host exit 4
 no home folder
 
-## Ci::NoWritePrefix exit 2
-this run writes to no prefix of the remote store, so this job would share nothing through it: only a push, schedule or dispatch on the main branch and a pull request from a branch of this repository that Dependabot did not open write there; set UREPO_STORE_REMOTE=off for other runs to keep the jobs' trail in .urepo/local/trail
+## Ci::NoPlatform exit 2
+hub:test runs on `linux-8cpu`, which names no platform urepo knows: set `platform` beside `runner` to the runner's platform, such as "linux-aarch64"
 
-## Ci::NoSharedStore exit 2
-urepo ci result reads the trail the jobs left in the remote store, and this run has no prefix there: set UREPO_STORE_REMOTE=off to read the trail in .urepo/local/trail, or run it on the main branch or on a pull request from a branch of this repository
+## Ci::UnknownRunner exit 2
+no task of this workspace runs on `macos-latest`
 
-## Ci::RunVariable exit 2
-GITHUB_RUN_ID is `abc`, and urepo ci result needs the number GitHub Actions sets
-
-## Ci::RunVariable (unset) exit 2
-GITHUB_RUN_ID is not set, and urepo ci result needs the number GitHub Actions sets
-
-## Ci::JobId exit 2
-the job `hub` is not a top-level project and a runner label joined by `+`
-
-## Ci::UnknownJob exit 2
-the job `nope+ubuntu-latest` names no top-level project of this workspace
-
-## Ci::Runner exit 2
-the runner label `linux 8cpu` of hub:test is not letters, digits, `-`, `_` and `.`, which a job identifier needs
+## Ci::WrongPlatform exit 2
+hub:test is keyed for macos-aarch64, and this runner is linux-x86_64: set `platform` beside its `runner` to linux-x86_64
 
 ## Graph::CheckWithoutPeer exit 2
 the check a:compat of contract `api` does not name UREPO_PEER_COMMIT in `pass`, so its record cannot say which peer commit it checked
@@ -258,9 +246,6 @@ git could not be started to list the files it tracks in /work (not found); insta
 ## Store::RemoteSetting exit 2
 UREPO_STORE_REMOTE is `on`, which is not valid: it is `off`, or unset
 
-## Store::Event exit 2
-the GitHub event of this pull request's run cannot be read: GITHUB_EVENT_PATH is not set
-
 ## Store::Remote exit 4
 the remote store s3://bucket cannot read v1/records: no answer
 
@@ -268,7 +253,7 @@ the remote store s3://bucket cannot read v1/records: no answer
 the remote store s3://bucket refused the write under `trusted`: these credentials may not write there
 
 ## Store::NoCredentials exit 2
-the remote store s3://bucket refused a write under `pr/7` sent without credentials: set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
+the remote store s3://bucket refused a write under `trusted` sent without credentials: set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
 
 ## Store::Sys exit 4
 cannot read /work/.urepo/urepo.toml: permission denied

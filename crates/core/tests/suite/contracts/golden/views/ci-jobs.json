@@ -2,8 +2,6 @@
   "v": 1,
   "jobs": [
     {
-      "id": "portal+ubuntu-latest",
-      "project": "portal",
       "runner": "ubuntu-latest",
       "stale": [
         "portal:build",

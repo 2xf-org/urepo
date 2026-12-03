@@ -298,9 +298,14 @@ fn a_task_uses_at_least_one_processor() {
 }
 
 #[test]
-fn a_task_runs_on_host_or_any_platform() {
+fn a_task_runs_on_host_any_or_one_platform() {
     let problems = project_problems("[task.a]\nrun = \"make\"\nplatform = \"linux\"\n");
-    assert!(mentions(&problems, "\"host\" or \"any\""), "{problems:?}");
+    assert!(
+        mentions(&problems, "\"host\", \"any\", or a platform such as"),
+        "{problems:?}"
+    );
+    let one = "[task.a]\nrun = \"make\"\nrunner = \"mac-mini\"\nplatform = \"macos-aarch64\"\n";
+    assert!(project_problems(one).is_empty());
 }
 
 #[test]
