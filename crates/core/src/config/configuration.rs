@@ -236,7 +236,7 @@ impl Configuration {
             name: root.workspace.name.clone(),
             folder: self.folder.clone(),
             urepo: root.workspace.urepo.clone(),
-            extensions: root.workspace.extensions.clone().unwrap_or_default(),
+            skip: root.workspace.skip.clone().unwrap_or_default(),
             roots: root.workspace.roots.clone().unwrap_or_default(),
             tools: root.tools.clone(),
             variables: root.variables.clone(),
@@ -317,7 +317,7 @@ fn load(sys: &dyn Sys, start: &Path, builtins: &[ExtensionName]) -> Result<Loade
     let configuration = root.ok().map(|root| {
         record(
             PathBuf::from(ROOT_FILE),
-            cross_check::enabled_extensions(&root, &extensions, builtins),
+            cross_check::skipped_extensions(&root, &extensions, builtins),
         );
         if let Some(project) = &root.project {
             record(

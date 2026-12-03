@@ -28,7 +28,7 @@ pub struct Capabilities<'call> {
     pub trusted: &'call dyn Trusted,
 }
 
-/// The capabilities with the enabled extensions, which `use` names: what
+/// The capabilities with the extensions, which `use` names: what
 /// the rules of this folder reach.
 #[derive(Clone, Copy)]
 pub(crate) struct Reach<'call> {
@@ -38,7 +38,7 @@ pub(crate) struct Reach<'call> {
     pub(crate) history: &'call dyn History,
     /// The trusted records of the store.
     pub(crate) trusted: &'call dyn Trusted,
-    /// The enabled extensions.
+    /// The extensions.
     pub(crate) registry: &'call Registry,
     /// The tools of this machine, `None` when no project resolves a tool.
     pub(crate) toolbox: Option<&'call Toolbox>,
@@ -60,7 +60,7 @@ impl<'call> Reach<'call> {
         }
     }
 
-    /// `capabilities` with the enabled extensions of `session`, and its
+    /// `capabilities` with the extensions of `session`, and its
     /// toolbox when a project of `graph` resolves a tool, so that a workspace
     /// without tools never needs one.
     ///

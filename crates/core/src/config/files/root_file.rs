@@ -32,9 +32,9 @@ const TOP_KEYS: [&str; 11] = [
     "stack",
     "release",
 ];
-const WORKSPACE_KEYS: [&str; 4] = ["name", "urepo", "extensions", "roots"];
+const WORKSPACE_KEYS: [&str; 4] = ["name", "urepo", "skip", "roots"];
 const STORE_KEYS: [&str; 3] = ["remote", "images", "keep"];
-const ENVIRONMENT_KEYS: [&str; 4] = ["source", "auto", "pushes", "after"];
+const ENVIRONMENT_KEYS: [&str; 3] = ["source", "auto", "after"];
 
 /// The root file of a workspace: `.urepo/urepo.toml` at the workspace
 /// root, which holds a `[workspace]` table.
@@ -67,8 +67,9 @@ pub struct WorkspaceTable {
     pub name: WorkspaceName,
     /// `urepo`: the exact version of `urepo`.
     pub urepo: Version,
-    /// `extensions`: the extensions to enable, in order.
-    pub extensions: Option<Vec<ExtensionName>>,
+    /// `skip`: the extensions that do not look for projects in this
+    /// workspace, such as `uv`.
+    pub skip: Option<Vec<ExtensionName>>,
     /// `roots`: path prefixes removed from project names.
     pub roots: Option<Vec<String>>,
     /// The line of the table, for problems found against other files.
@@ -96,8 +97,6 @@ pub struct EnvironmentTable {
     pub source: Option<String>,
     /// `auto`: release every passing commit without a request.
     pub auto: Option<bool>,
-    /// `pushes`: people push to the source branch without a pull request.
-    pub pushes: Option<bool>,
     /// `after`: the environment before it.
     pub after: Option<EnvironmentName>,
     /// The line of the table.
@@ -113,7 +112,6 @@ impl EnvironmentTable {
             name: self.name.clone(),
             source: self.source.clone(),
             auto: self.auto.unwrap_or(false),
-            pushes: self.pushes.unwrap_or(false),
             after: self.after.clone(),
         }
     }
@@ -194,11 +192,11 @@ fn read_workspace(reader: &mut Reader<'_>, section: &Section<'_>) -> Option<Work
     let name = reader.require(section, "name", name);
     let urepo = reader.parsed(section, "urepo");
     let urepo = reader.require(section, "urepo", urepo);
-    let extensions: Option<Vec<ExtensionName>> = reader.parsed_list(section, "extensions");
-    if let Some(extensions) = &extensions {
-        let unique: BTreeSet<&ExtensionName> = extensions.iter().collect();
-        if unique.len() != extensions.len() {
-            reader.invalid(section, "extensions", "each extension is named once");
+    let skip: Option<Vec<ExtensionName>> = reader.parsed_list(section, "skip");
+    if let Some(skip) = &skip {
+        let unique: BTreeSet<&ExtensionName> = skip.iter().collect();
+        if unique.len() != skip.len() {
+            reader.invalid(section, "skip", "each extension is named once");
         }
     }
     let roots = reader.strings(section, "roots");
@@ -214,7 +212,7 @@ fn read_workspace(reader: &mut Reader<'_>, section: &Section<'_>) -> Option<Work
     Some(WorkspaceTable {
         name: name?,
         urepo: urepo?,
-        extensions,
+        skip,
         roots,
         line: section.line,
     })
@@ -241,14 +239,6 @@ fn read_environments(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<Environm
         let name: Option<EnvironmentName> = reader.parse_text(&section, key, key);
         let source = reader.string(&section, "source");
         let auto = reader.boolean(&section, "auto");
-        let pushes = reader.boolean(&section, "pushes");
-        if pushes.is_some() && source.is_none() {
-            reader.invalid(
-                &section,
-                "pushes",
-                "only the environment with `source` says how its branch takes changes",
-            );
-        }
         let after = match after_key::read(reader, &section) {
             Some(After::Environment(name)) => Some(name),
             Some(After::Nothing) => {
@@ -266,7 +256,6 @@ fn read_environments(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<Environm
                 name,
                 source,
                 auto,
-                pushes,
                 after,
                 line: section.line,
             });

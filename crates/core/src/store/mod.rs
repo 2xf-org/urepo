@@ -38,7 +38,3 @@ pub use records::sharing::Sharing;
 pub use remote::remote::Remote;
 pub use store_error::StoreError;
 pub use workspace_store::WorkspaceStore;
-
-pub(crate) use remote::credentials::{
-    ACCESS_KEY_ID, Credentials, SECRET_ACCESS_KEY, SESSION_TOKEN,
-};

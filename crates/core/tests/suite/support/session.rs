@@ -14,10 +14,6 @@ use super::world::ROOT;
 /// The stack driver of a session that starts no stack.
 static DRIVER: LazyLock<FakeDriver> = LazyLock::new(FakeDriver::default);
 
-fn no_built_in(_: &Path) -> Vec<Box<dyn Extension>> {
-    Vec::new()
-}
-
 fn no_available(_: &Configuration) -> Vec<Box<dyn Extension>> {
     Vec::new()
 }
@@ -26,7 +22,6 @@ fn no_available(_: &Configuration) -> Vec<Box<dyn Extension>> {
 pub(crate) fn no_extensions() -> ExtensionCatalog<'static> {
     ExtensionCatalog {
         built_in_names: &[],
-        built_in: &no_built_in,
         available: &no_available,
     }
 }

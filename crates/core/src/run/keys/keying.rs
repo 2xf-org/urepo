@@ -9,7 +9,7 @@ use serde::Serialize;
 use urepo_sys::{Platform, Sys};
 
 use crate::error::Error;
-use crate::extension::{InputsRequest, MessageVersion, Registry};
+use crate::extension::{InputsRequest, Registry};
 use crate::graph::Graph;
 use crate::key::{After, InputCache, InputFile, InputFiles, Key, KeyDocument, KeyPlatform};
 use crate::model::{Hash, ImageName, Project, Supplier, Task, TaskAddress, ToolName, Version};
@@ -264,7 +264,7 @@ impl<'call> Keying<'call> {
         address: &TaskAddress,
         earlier: Earlier,
     ) -> Result<TaskDocument, Error> {
-        let mut cache = pass(self.registry);
+        let mut cache = InputCache::default();
         self.document_cached(sys, address, earlier, &mut cache)
             .await
     }
@@ -316,7 +316,7 @@ impl<'call> Keying<'call> {
                 task,
                 &extra.files,
                 &extra.values,
-                &mut pass(self.registry),
+                &mut InputCache::default(),
             )?,
         };
         self.assemble(sys, address, earlier, files, extra.values, extra.present)
@@ -410,7 +410,6 @@ impl<'call> Keying<'call> {
         };
         let (project, _) = self.task(address);
         let request = InputsRequest {
-            v: MessageVersion,
             task: address.clone(),
             project: Graph::path_of(project),
         };
@@ -423,15 +422,6 @@ impl<'call> Keying<'call> {
             None => ExtraInputs::default(),
         })
     }
-}
-
-/// The cache of one pass over keys, which begins with every extension
-/// checking its cached answers again.
-pub(crate) fn pass(registry: &Registry) -> InputCache {
-    for extension in registry.iter() {
-        extension.recheck();
-    }
-    InputCache::default()
 }
 
 /// Extension-supplied input files, values, and required on-disk paths.

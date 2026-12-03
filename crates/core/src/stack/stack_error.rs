@@ -11,11 +11,6 @@ use crate::stack::stack_driver::DriverError;
 /// Why a stack command refused or failed.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum StackError {
-    /// The root file does not enable the extension that drives stacks.
-    #[error(
-        "stacks need the compose extension; add `compose` to `extensions` in .urepo/urepo.toml"
-    )]
-    ComposeNotEnabled,
     /// A target selects projects, and none of them or of the projects they
     /// require has a stack.
     #[error("no project in `{target}` or among the projects it requires has a [stack] table")]
@@ -83,8 +78,7 @@ pub enum StackError {
 impl Fault for StackError {
     fn exit_status(&self) -> ExitStatus {
         match self {
-            Self::ComposeNotEnabled
-            | Self::NoStack { .. }
+            Self::NoStack { .. }
             | Self::RequiresCycle { .. }
             | Self::TooManyPorts { .. }
             | Self::VariableCollision { .. } => ExitStatus::Invalid,

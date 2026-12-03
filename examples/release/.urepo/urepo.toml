@@ -2,7 +2,6 @@
 [workspace]
 name       = "harbor"
 urepo      = "202612.3.8"
-extensions = ["github"]
 
 [environment.dev]
 source = "main"

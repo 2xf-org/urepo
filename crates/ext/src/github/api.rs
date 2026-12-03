@@ -9,7 +9,6 @@ use futures::future::{self, Either};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use urepo_core::check::Unanswered;
 use urepo_core::release::ReleaseError;
 use urepo_sys::{Method, Request, Response, Sys};
 
@@ -31,7 +30,6 @@ pub(crate) struct Call {
     query: Vec<(&'static str, String)>,
     body: Option<Value>,
     permission: &'static str,
-    tolerated: Option<u16>,
 }
 
 impl Call {
@@ -45,7 +43,6 @@ impl Call {
             query: Vec::new(),
             body: None,
             permission,
-            tolerated: None,
         }
     }
 
@@ -60,16 +57,9 @@ impl Call {
         self.body = Some(body);
         self
     }
-
-    /// Returns a response with `status` to the caller instead of an error.
-    pub(crate) const fn tolerating(mut self, status: u16) -> Self {
-        self.tolerated = Some(status);
-        self
-    }
 }
 
-/// Internal GitHub API failure before translation into either [`ReleaseError`]
-/// (for release and CI operations) or [`Unanswered`] (for read-only condition checks).
+/// Internal GitHub API failure before translation into a [`ReleaseError`].
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ApiError {
     /// 401 unauthorized.
@@ -154,22 +144,6 @@ impl From<ApiError> for ReleaseError {
     }
 }
 
-impl From<ApiError> for Unanswered {
-    fn from(error: ApiError) -> Self {
-        match error {
-            ApiError::Forbidden { permission, .. } => Self::Denied {
-                needs: permission.to_owned(),
-            },
-            ApiError::Unauthorized { .. } => Self::Failed {
-                reason: "GitHub rejected the token; check GITHUB_TOKEN or GH_TOKEN".to_owned(),
-            },
-            other => Self::Failed {
-                reason: other.reason(),
-            },
-        }
-    }
-}
-
 /// GitHub's API as one repository's token sees it.
 pub(crate) struct Api<'call> {
     sys: &'call dyn Sys,
@@ -192,16 +166,7 @@ impl<'call> Api<'call> {
         format!("/repos/{}{rest}", self.settings.repository)
     }
 
-    /// The login of the account or organization that owns the repository.
-    pub(crate) fn owner(&self) -> &str {
-        self.settings
-            .repository
-            .split_once('/')
-            .map_or(&self.settings.repository, |(owner, _)| owner)
-    }
-
-    /// Sends the call and returns its response, which is a success or the
-    /// status the call tolerates.
+    /// Sends the call and returns its response, which is a success.
     pub(crate) async fn send(&self, call: &Call) -> Result<Response, ApiError> {
         self.exchange(call, &self.address(call)).await
     }
@@ -215,26 +180,7 @@ impl<'call> Api<'call> {
     /// Sends a request for a list and every request for the next page, and
     /// returns all the items in the order GitHub gave them.
     pub(crate) async fn pages<T: DeserializeOwned>(&self, call: &Call) -> Result<Vec<T>, ApiError> {
-        self.collect(call, None).await
-    }
-
-    /// [`Api::pages`] for an endpoint that wraps each page's list in an
-    /// object, as `{"total_count": 2, "environments": [...]}` does, with the
-    /// list under `field`.
-    pub(crate) async fn pages_under<T: DeserializeOwned>(
-        &self,
-        call: &Call,
-        field: &str,
-    ) -> Result<Vec<T>, ApiError> {
-        self.collect(call, Some(field)).await
-    }
-
-    async fn collect<T: DeserializeOwned>(
-        &self,
-        call: &Call,
-        field: Option<&str>,
-    ) -> Result<Vec<T>, ApiError> {
-        let mut pages = self.paged(call, field);
+        let mut pages = self.paged(call, None);
         let mut items = Vec::new();
         while let Some(page) = pages.next().await? {
             items.extend(page);
@@ -243,7 +189,9 @@ impl<'call> Api<'call> {
     }
 
     /// The pages of a list one at a time, for a caller that may stop before
-    /// the last; `field` as [`Api::pages_under`] takes it.
+    /// the last. An endpoint that wraps each page's list in an object, as
+    /// `{"total_count": 2, "workflow_runs": [...]}` does, names the list's
+    /// `field`.
     pub(crate) fn paged<'pages>(
         &'pages self,
         call: &'pages Call,
@@ -297,7 +245,7 @@ impl<'call> Api<'call> {
             }
             Either::Right(_) => return Err(self.refusal(call, "did not answer in time")),
         };
-        if response.status < 300 || call.tolerated == Some(response.status) {
+        if response.status < 300 {
             return Ok(response);
         }
         Err(self.failed(call, &response))
@@ -463,36 +411,5 @@ mod tests {
         ));
         assert!(!within_api(api, "https://api.github.com:8443/repos/a/b"));
         assert!(!within_api(api, "https://elsewhere.test/steal"));
-    }
-
-    #[test]
-    fn rate_limit_403_is_a_failure_and_permission_403_is_a_denial() {
-        let denied = Unanswered::from(ApiError::Forbidden {
-            endpoint: "GET /x".to_owned(),
-            permission: "contents: read",
-            message: "forbidden".to_owned(),
-        });
-        assert_eq!(
-            denied,
-            Unanswered::Denied {
-                needs: "contents: read".to_owned()
-            }
-        );
-
-        let limited = Unanswered::from(ApiError::RateLimited {
-            endpoint: "GET /x".to_owned(),
-        });
-        assert!(
-            matches!(&limited, Unanswered::Failed { reason } if reason.contains("rate limit")),
-            "{limited:?}"
-        );
-
-        let unauth = Unanswered::from(ApiError::Unauthorized {
-            endpoint: "GET /x".to_owned(),
-        });
-        assert!(
-            matches!(&unauth, Unanswered::Failed { reason } if reason.contains("GITHUB_TOKEN")),
-            "{unauth:?}"
-        );
     }
 }

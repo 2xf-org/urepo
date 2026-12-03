@@ -8,14 +8,11 @@ use std::time::Duration;
 use urepo_core::config::Configuration;
 use urepo_core::extension::Registry;
 use urepo_core::graph::Graph;
-use urepo_core::model::ExtensionName;
 use urepo_core::stack::{
     DriverError, StackAction, StackDriver, StackObserver, StackService, StackSpec, Volumes,
 };
 use urepo_sys::sim::{Files, World};
 use urepo_sys::{BoxFuture, Chunk, Sys};
-
-use super::extension::FakeExtension;
 
 pub(crate) const HOME: &str = "/home/user";
 
@@ -46,22 +43,13 @@ pub(crate) const PROJECTS: [(&str, &str); 6] = [
     ("other", "[stack]\nports = [\"other\"]\n"),
 ];
 
-pub(crate) fn name(text: &str) -> ExtensionName {
-    text.parse().expect("a valid extension name")
-}
-
 /// Writes a workspace at `root` with the given projects, and `extensions`
 /// in its root file.
-pub(crate) fn write_workspace(
-    world: &mut World,
-    root: &str,
-    extensions: &str,
-    projects: &[(&str, &str)],
-) {
+pub(crate) fn write_workspace(world: &mut World, root: &str, projects: &[(&str, &str)]) {
     let files = world.files_mut();
     files.write(
         format!("{root}/.urepo/urepo.toml"),
-        format!("[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nextensions = {extensions}\n"),
+        "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\n",
     );
     for (folder, file) in projects {
         let file = if file.contains("[project]") {
@@ -75,17 +63,11 @@ pub(crate) fn write_workspace(
 
 /// Loads the graph of the workspace at `root`.
 pub(crate) fn load(world: &mut World, root: &str) -> Graph {
-    let extensions = [name("compose")];
-    let registry = Registry::new(
-        &extensions,
-        // Stacks need only the name of the extension the root file enables.
-        vec![FakeExtension::new("compose").boxed()],
-    );
-    let registry = registry.expect("the extension is available");
+    let registry = Registry::new(Vec::new());
     world
         .run(async |sys| {
-            let configuration = Configuration::load(sys, Path::new(root), &extensions)
-                .expect("the workspace is valid");
+            let configuration =
+                Configuration::load(sys, Path::new(root), &[]).expect("the workspace is valid");
             Graph::load(sys, &configuration, &registry).await
         })
         .finished()
@@ -98,7 +80,7 @@ pub(crate) fn world(seed: u64, roots: &[&str]) -> World {
     let mut world = World::new(seed);
     world.set_home_folder(HOME);
     for root in roots {
-        write_workspace(&mut world, root, "[\"compose\"]", &PROJECTS);
+        write_workspace(&mut world, root, &PROJECTS);
     }
     world
 }

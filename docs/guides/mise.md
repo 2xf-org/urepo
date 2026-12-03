@@ -26,7 +26,7 @@ Run without `--dry-run` to update `.urepo/urepo.toml` and project files in place
 urepo-import mise
 ```
 
-It takes `--json`, `-C <folder>`, and `--quiet` as `urepo` does. Existing comments and keys are preserved, `mise.toml` files are never modified or deleted, and running the import twice is a no-op.
+It takes `--json` and `-C <folder>` as `urepo` does. Existing comments and keys are preserved, `mise.toml` files are never modified or deleted, and running the import twice is a no-op.
 
 ## What translates automatically
 

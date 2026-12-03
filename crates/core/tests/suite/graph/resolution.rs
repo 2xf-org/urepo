@@ -5,11 +5,10 @@ use std::path::Path;
 
 use crate::support::discovery::{self, Fakes};
 use crate::support::world;
-use urepo_core::config::Configuration;
-use urepo_core::graph::{ConfigShowView, Graph, GraphError};
+use urepo_core::graph::{Graph, GraphError};
 use urepo_core::model::{Origin, ProjectName, TaskAddress};
 use urepo_core::{Error, Fault};
-use urepo_sys::sim::{Outcome, World};
+use urepo_sys::sim::World;
 
 const SINGLE_CRATE: &str = include_str!("../../fixtures/single-crate.toml");
 
@@ -76,7 +75,7 @@ fn address(text: &str) -> TaskAddress {
 /// fixtures' root file, and whose nested project `core` holds one task.
 fn rooted(rest: &str) -> (World, Fakes, Graph) {
     let mut world = World::new(1);
-    let root = format!("{}{rest}", discovery::root_file(&["cargo"]));
+    let root = format!("{}{rest}", discovery::root_file());
     world::write(
         &mut world,
         &[
@@ -96,21 +95,6 @@ fn rooted(rest: &str) -> (World, Fakes, Graph) {
 /// A root file with one task of the root project.
 const ROOT_TASK: &str =
     "\n[task.check]\nrun = \"tools/check.sh\"\ndescription = \"Check the repository\"\n";
-
-/// The view of `urepo config show` of the world's workspace.
-fn config_show(world: &mut World, fakes: &Fakes) -> ConfigShowView {
-    let fakes = fakes.clone();
-    let outcome = world.run(async move |sys| {
-        let configuration = Configuration::load(sys, Path::new(world::ROOT), &Fakes::builtins())?;
-        let graph = Graph::load(sys, &configuration, &fakes.registry()).await?;
-        Ok::<ConfigShowView, Error>(graph.config_show(&configuration))
-    });
-    match outcome {
-        Outcome::Finished(Ok(view)) => view,
-        Outcome::Finished(Err(error)) => panic!("the graph does not load: {error}"),
-        Outcome::Killed => panic!("the run was killed"),
-    }
-}
 
 fn cloud() -> (World, Fakes, Graph) {
     let mut world = World::new(1);
@@ -189,22 +173,6 @@ fn a_project_file_keeps_its_tables() {
 }
 
 #[test]
-fn a_second_run_asks_no_extension_and_spawns_nothing() {
-    let (mut world, fakes, first) = cloud();
-    assert!(fakes.total() > 0);
-    let asked = fakes.total();
-    let before = world.trace().len();
-    let second = discovery::graph(&mut world, &fakes);
-    assert_eq!(fakes.total(), asked, "an extension was asked again");
-    let spawned = world.trace().steps()[before..]
-        .iter()
-        .filter(|step| step.text.starts_with("spawn"))
-        .count();
-    assert_eq!(spawned, 0, "the second run started a process");
-    assert_eq!(second, first);
-}
-
-#[test]
 fn the_first_run_spawns_the_package_manager() {
     let (world, _, _) = cloud();
     assert!(
@@ -217,32 +185,11 @@ fn the_first_run_spawns_the_package_manager() {
 }
 
 #[test]
-fn touching_a_reported_file_asks_its_extension_again() {
-    let (mut world, fakes, _) = cloud();
-    let (cargo, js) = (fakes.count("cargo"), fakes.count("js"));
-    world::write(
-        &mut world,
-        &[(
-            "Cargo.toml",
-            "packages/core: packages/proto\npackages/proto:\npackages/extra:\n",
-        )],
-    );
-    let graph = discovery::graph(&mut world, &fakes);
-    assert!(fakes.count("cargo") > cargo, "cargo was not asked again");
-    assert_eq!(
-        fakes.count("js"),
-        js,
-        "js was asked although its files are unchanged"
-    );
-    assert!(graph.project(&name("extra")).is_some());
-}
-
-#[test]
-fn a_manifest_that_appears_later_asks_again() {
+fn a_manifest_that_appears_later_is_found() {
     let mut world = World::new(1);
     world::write(
         &mut world,
-        &[(".urepo/urepo.toml", &discovery::root_file(&["cargo"]))],
+        &[(".urepo/urepo.toml", &discovery::root_file())],
     );
     let mut fakes = Fakes::new();
     fakes.enabled = vec!["cargo"];
@@ -254,7 +201,7 @@ fn a_manifest_that_appears_later_asks_again() {
 }
 
 #[test]
-fn a_new_detection_file_asks_the_local_extension_again() {
+fn a_new_detection_file_is_a_project_of_the_local_extension() {
     let (mut world, fakes, _) = cloud();
     let cmake = fakes.count("cmake");
     world::write(
@@ -267,42 +214,12 @@ fn a_new_detection_file_asks_the_local_extension_again() {
 }
 
 #[test]
-fn a_changed_schema_or_extension_set_makes_every_answer_stale() {
-    let (mut world, mut fakes, _) = cloud();
-    let uv = fakes.count("uv");
-    fakes.cargo_schema = 2;
-    discovery::graph(&mut world, &fakes);
-    assert!(
-        fakes.count("uv") > uv,
-        "a new schema left the answers fresh"
-    );
-
-    let uv = fakes.count("uv");
-    fakes.enabled = vec!["cargo", "uv", "js", "cmake"];
-    discovery::graph(&mut world, &fakes);
-    assert_eq!(fakes.count("uv"), uv, "the same set asked again");
-    world::write(
-        &mut world,
-        &[(
-            ".urepo/urepo.toml",
-            &discovery::root_file(&["uv", "cargo", "js", "cmake"]),
-        )],
-    );
-    fakes.enabled = vec!["uv", "cargo", "js", "cmake"];
-    discovery::graph(&mut world, &fakes);
-    assert!(
-        fakes.count("uv") > uv,
-        "a reordered set left the answers fresh"
-    );
-}
-
-#[test]
 fn a_project_at_the_root_takes_the_workspaces_name() {
     let mut world = World::new(1);
     world::write(
         &mut world,
         &[
-            (".urepo/urepo.toml", &discovery::root_file(&["cargo"])),
+            (".urepo/urepo.toml", &discovery::root_file()),
             ("Cargo.toml", ".: packages/core\npackages/core:\n"),
         ],
     );
@@ -436,8 +353,6 @@ fn without_a_target_the_root_folder_selects_the_root_project_and_every_other() {
         })
         .collect();
     assert_eq!(tasks, ["cloud:check", "core:build"]);
-    let nodes = graph.task_graph(None, Path::new("/work")).unwrap().nodes;
-    assert_eq!(nodes.len(), 2);
     assert_eq!(
         graph
             .select_tasks("check", None, Path::new("/work/docs"))
@@ -448,14 +363,12 @@ fn without_a_target_the_root_folder_selects_the_root_project_and_every_other() {
 
 #[test]
 fn the_views_show_the_root_project_at_dot() {
-    let (mut world, fakes, graph) = rooted(ROOT_TASK);
+    let (_, _, graph) = rooted(ROOT_TASK);
     let show = graph.project_show("cloud").unwrap();
     assert_eq!(show.path, ".");
     assert_eq!(show.tools[&"node".parse().unwrap()].to_string(), "24.18.0");
-    let view = config_show(&mut world, &fakes);
-    let names: Vec<String> = view
-        .projects
-        .iter()
+    let names: Vec<String> = graph
+        .projects()
         .map(|project| project.name.to_string())
         .collect();
     assert_eq!(names, ["cloud", "core"]);
@@ -698,7 +611,6 @@ fn a_release_address_needs_a_release_table() {
 #[test]
 fn the_views_carry_version_one_and_serialize() {
     let (_, _, graph) = cloud();
-    let here = Path::new("/work/apps/service/hub");
     let list = serde_json::to_value(graph.project_list()).unwrap();
     assert_eq!(list["v"], 1);
     assert_eq!(list["projects"][0]["origin"], "cargo");
@@ -728,21 +640,10 @@ fn the_views_carry_version_one_and_serialize() {
         [("hub/worker:test".to_owned(), Some("uv test".to_owned()))]
     );
 
-    let task_graph = graph.task_graph(Some("hub/api"), here).unwrap();
-    let nodes: Vec<(String, bool)> = task_graph
-        .nodes
-        .iter()
-        .map(|node| (node.task.to_string(), node.selected))
-        .collect();
-    assert_eq!(nodes[0], ("core:build".to_owned(), false));
-    assert!(nodes.contains(&("hub/api:test".to_owned(), true)));
-    let edges: Vec<String> = task_graph
-        .edges
-        .iter()
-        .map(|edge| format!("{} -> {}", edge.from, edge.to))
-        .collect();
-    assert!(edges.contains(&"core:pyext -> hub/api:test".to_owned()));
-    assert_eq!(serde_json::to_value(&task_graph).unwrap()["v"], 1);
+    let waits_for = graph
+        .predecessors(&address("hub/api:test"))
+        .expect("hub/api:test is a task");
+    assert!(waits_for.contains(&address("core:pyext")), "{waits_for:?}");
 }
 
 /// A folder whose `.urepo/urepo.toml` has `[workspace]` is another
@@ -777,14 +678,14 @@ fn a_nested_workspace_adds_nothing_to_the_graph() {
 }
 
 #[test]
-fn adding_a_watched_manifest_in_a_subfolder_invalidates_the_discovery_cache() {
+fn a_manifest_in_a_new_subfolder_is_found_by_the_next_load() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use urepo_core::config::Configuration;
     use urepo_core::extension::{
-        DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, MessageVersion, ProjectTask,
-        Registry, Reply, TasksAnswer, TasksRequest,
+        DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, ProjectTask, Registry,
+        Reply, TasksAnswer, TasksRequest,
     };
     use urepo_core::model::ExtensionName;
 
@@ -802,55 +703,40 @@ fn adding_a_watched_manifest_in_a_subfolder_invalidates_the_discovery_cache() {
             1
         }
 
-        fn detect_files(&self) -> &[&str] {
-            &["mini.toml"]
-        }
-
         fn discover<'call>(
             &'call self,
             sys: &'call dyn urepo_sys::Sys,
             request: &'call DiscoverRequest,
         ) -> Reply<'call, DiscoverAnswer> {
             self.calls.fetch_add(1, Ordering::SeqCst);
-            let root = std::path::PathBuf::from(&request.root);
-            Box::pin(async move {
-                let mut projects = Vec::new();
-                let mut read = Vec::new();
-                if sys
-                    .metadata(&root.join("mini.toml"))
-                    .ok()
-                    .flatten()
-                    .is_some()
-                {
-                    read.push("mini.toml".to_owned());
-                    projects.push(DiscoveredProject {
-                        path: ".".to_owned(),
-                        depends: Vec::new(),
-                        after: Vec::new(),
-                    });
-                }
-                if sys
-                    .metadata(&root.join("apps/a/mini.toml"))
-                    .ok()
-                    .flatten()
-                    .is_some()
-                {
-                    read.push("apps/a/mini.toml".to_owned());
-                    projects.push(DiscoveredProject {
-                        path: "apps/a".to_owned(),
-                        depends: Vec::new(),
-                        after: vec![ProjectTask {
+            let root = Path::new(world::ROOT);
+            let projects = request
+                .folders
+                .iter()
+                .filter(|folder| {
+                    sys.metadata(&root.join(folder).join("mini.toml"))
+                        .ok()
+                        .flatten()
+                        .is_some()
+                })
+                .map(|folder| DiscoveredProject {
+                    path: if folder.is_empty() {
+                        ".".to_owned()
+                    } else {
+                        folder.clone()
+                    },
+                    depends: Vec::new(),
+                    after: if folder.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![ProjectTask {
                             project: ".".to_owned(),
                             task: "setup".parse().unwrap(),
-                        }],
-                    });
-                }
-                Ok(Some(DiscoverAnswer {
-                    v: MessageVersion,
-                    read,
-                    projects,
-                }))
-            })
+                        }]
+                    },
+                })
+                .collect();
+            Box::pin(async move { Ok(Some(DiscoverAnswer { projects })) })
         }
 
         fn tasks<'call>(
@@ -869,7 +755,6 @@ fn adding_a_watched_manifest_in_a_subfolder_invalidates_the_discovery_cache() {
             };
             Box::pin(async move {
                 Ok(Some(TasksAnswer {
-                    v: MessageVersion,
                     tasks: std::collections::BTreeMap::from([(task.parse().unwrap(), table)]),
                 }))
             })
@@ -880,7 +765,7 @@ fn adding_a_watched_manifest_in_a_subfolder_invalidates_the_discovery_cache() {
     world::write(
         &mut world,
         &[
-            (".urepo/urepo.toml", &discovery::root_file(&["multi"])),
+            (".urepo/urepo.toml", &discovery::root_file()),
             ("mini.toml", ""),
         ],
     );
@@ -897,7 +782,7 @@ fn adding_a_watched_manifest_in_a_subfolder_invalidates_the_discovery_cache() {
                     name: multi.clone(),
                     calls,
                 };
-                let registry = Registry::new(&[multi], vec![Box::new(ext)]).unwrap();
+                let registry = Registry::new(vec![Box::new(ext)]);
                 Graph::load(sys, &config, &registry).await.unwrap()
             })
             .finished()
@@ -908,13 +793,8 @@ fn adding_a_watched_manifest_in_a_subfolder_invalidates_the_discovery_cache() {
     assert_eq!(first.projects().count(), 1);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
-    // Warm load reuses the cached answer.
-    let second = load(&mut world);
-    assert_eq!(second.projects().count(), 1);
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
-
-    // Adding a manifest in a new subfolder invalidates the cache immediately
-    // and links `DiscoveredProject.after` onto the member's task.
+    // A manifest in a new subfolder is among the folders of the next walk,
+    // and `DiscoveredProject.after` links onto the member's task.
     world::write(&mut world, &[("apps/a/mini.toml", "")]);
     let third = load(&mut world);
     assert_eq!(calls.load(Ordering::SeqCst), 2);
@@ -973,4 +853,42 @@ fn a_folder_no_project_owns_uses_the_root_tools() {
         .unwrap();
     assert_eq!(core.name.to_string(), "core");
     assert!(graph.tools_owner(Path::new("/elsewhere")).is_err());
+}
+
+#[test]
+fn two_extensions_that_infer_one_task_are_an_error_unless_the_project_file_defines_it() {
+    let mut world = World::new(1);
+    world::write(
+        &mut world,
+        &[
+            (".urepo/urepo.toml", &discovery::root_file()),
+            ("Cargo.toml", "packages/core:\n"),
+            ("pyproject.toml", "packages/core:\n"),
+        ],
+    );
+    let mut fakes = Fakes::new();
+    fakes.enabled = vec!["cargo", "uv"];
+    let error = discovery::error(&mut world, &fakes);
+    assert!(
+        matches!(&error, Error::Graph(GraphError::SameTask { first, second, .. })
+            if first.as_str() == "cargo" && second.as_str() == "uv"),
+        "{error}"
+    );
+
+    world::write(
+        &mut world,
+        &[(
+            "packages/core/urepo.toml",
+            "[task.test]\nrun = \"make test\"\n\n[task.lint]\nrun = \"make lint\"\n",
+        )],
+    );
+    let graph = discovery::graph(&mut world, &fakes);
+    assert_eq!(
+        graph.task(&address("core:test")).unwrap().run,
+        ["make test"]
+    );
+    assert_eq!(
+        graph.task(&address("core:build")).unwrap().supplier.id(),
+        "cargo"
+    );
 }

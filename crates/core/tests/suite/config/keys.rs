@@ -96,7 +96,7 @@ const fn free(file: File, table: &'static str, key: &'static str) -> Key {
 const KEYS: &[Key] = &[
     key(File::Root, "workspace", "name", Type::String),
     key(File::Root, "workspace", "urepo", Type::String),
-    key(File::Root, "workspace", "extensions", Type::List),
+    key(File::Root, "workspace", "skip", Type::List),
     key(File::Root, "workspace", "roots", Type::List),
     free(File::Root, "tools", "node"),
     free(File::Root, "env", "REGION"),
@@ -143,13 +143,6 @@ const KEYS: &[Key] = &[
     key(File::Extension, "extension", "schema", Type::Integer),
     key(File::Extension, "detect", "file", Type::String),
     key(File::Extension, "task.build", "run", Type::StringOrList),
-    key(File::Extension, "commands", "discover", Type::String),
-    key(File::Extension, "commands", "tasks", Type::String),
-    key(File::Extension, "commands", "inputs", Type::String),
-    key(File::Extension, "commands", "instances", Type::String),
-    key(File::Extension, "commands", "current", Type::String),
-    key(File::Extension, "commands", "plan", Type::String),
-    key(File::Extension, "commands", "apply", Type::String),
     key(File::Lock, "", "v", Type::Integer),
     key(File::Lock, "urepo", "version", Type::String),
     key(File::Lock, "urepo", "checksums", Type::Table),
@@ -234,8 +227,6 @@ file = "CMakeLists.txt"
 
 [task.build]
 run = "cmake --build build"
-
-[commands]
 "#
         .to_owned(),
         File::Lock => r#"

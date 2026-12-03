@@ -46,7 +46,7 @@ Useful tool commands:
 
 ## Stacks
 
-With the `compose` extension enabled, a project declares local services in `[stack]` and lists projects whose stacks must run alongside it in `[project] requires`:
+A project declares local services in `[stack]` and lists projects whose stacks must run alongside it in `[project] requires`:
 
 ```toml
 # apps/api/urepo.toml
@@ -84,7 +84,7 @@ Stop stacks with `urepo stack down [project]` (add `--volumes` to remove volumes
 
 ## Images
 
-With the `docker` extension enabled, `[image.<name>]` in a project file creates a cached `image-<name>` build task:
+`[image.<name>]` in a project file creates a cached `image-<name>` build task:
 
 ```toml
 # apps/api/urepo.toml
@@ -98,4 +98,4 @@ context    = [".", "^"]
 
 `context` takes the same patterns as `inputs`. The build context is the project folder, or the workspace root when `context` holds `^` or a pattern starting with `/`.
 
-Other tasks can list `images = ["api"]` to wait for `image-api` and fold its key into theirs. When `[store] images` names a container registry, the build pushes the image and records its digest under `.urepo/local/image-<name>.digest` for [releases](releases.md). `urepo config check` inspects Dockerfiles and rejects base images without `@sha256:...` digests so floating tags cannot undermine task keys.
+Other tasks can list `images = ["api"]` to wait for `image-api` and fold its key into theirs. When `[store] images` names a container registry, the build pushes the image and records its digest under `.urepo/local/image-<name>.digest` for [releases](releases.md). `urepo config check` notes each base image without an `@sha256:...` digest: its tag can move while the task key stays the same. It fails when git does not ignore the digest files.

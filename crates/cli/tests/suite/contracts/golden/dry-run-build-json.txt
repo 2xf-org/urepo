@@ -1,4 +1,4 @@
-$ urepo --json --dry-run run build
+$ urepo --json run build --dry-run
 # exit 0
 --- stdout
 {

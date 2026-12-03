@@ -23,9 +23,6 @@ const PURE: [&str; 3] = ["urepo-core", "urepo-ext", "urepo-import"];
 /// Crates that run a runtime, open connections, draw random numbers or end process groups.
 const RUNTIME: [&str; 4] = ["tokio", "reqwest", "getrandom", "rustix"];
 
-/// Crates that additionally drive the terminal, which only `urepo-cli` may use.
-const TERMINAL: [&str; 2] = ["crossterm", "ratatui"];
-
 /// Libraries that must return `thiserror` errors rather than `anyhow`.
 const LIBRARIES: [&str; 4] = ["urepo-sys", "urepo-core", "urepo-ext", "urepo-import"];
 
@@ -35,13 +32,11 @@ const UNEXEMPT_SOURCES: [&str; 2] = ["crates/core/src", "crates/ext/src"];
 /// The source folders of the commands, whose exemptions are limited to [`STDIO_FILES`].
 const COMMAND_SOURCES: [&str; 2] = ["crates/cli/src", "crates/import/src"];
 
-/// The only command files that may write standard streams or drive the terminal via
+/// The only command files that may write standard streams via
 /// `#[expect(clippy::disallowed_methods)]`.
-const STDIO_FILES: [&str; 6] = [
+const STDIO_FILES: [&str; 4] = [
     "crates/cli/src/lib.rs",
     "crates/cli/src/progress.rs",
-    "crates/cli/src/screen/session.rs",
-    "crates/cli/src/screen/terminal_keys.rs",
     "crates/cli/src/stack.rs",
     "crates/import/src/command.rs",
 ];
@@ -67,14 +62,7 @@ impl Exemption {
 fn forbidden_dependencies(packages: &[Package]) -> Vec<String> {
     let mut found = Vec::new();
     for package in packages {
-        if PURE.contains(&package.name.as_str()) {
-            for name in RUNTIME.into_iter().chain(TERMINAL) {
-                if package.depends_on(name) {
-                    found.push(format!("{} depends on {name}", package.name));
-                }
-            }
-        }
-        if package.name == "urepo-cli" {
+        if PURE.contains(&package.name.as_str()) || package.name == "urepo-cli" {
             for name in RUNTIME {
                 if package.depends_on(name) {
                     found.push(format!("{} depends on {name}", package.name));
@@ -258,7 +246,6 @@ fn forbidden_dependencies_and_non_dev_sim_are_rejected() {
         package("urepo-core", "anyhow", None, &[]),
         package("urepo-cli", "urepo-sys", None, &["sim"]),
         package("urepo-sys", "tokio", None, &[]),
-        package("urepo-cli", "crossterm", None, &[]),
         package("urepo-cli", "anyhow", None, &[]),
         package("urepo-core", "urepo-sys", Some("dev"), &["sim"]),
     ];

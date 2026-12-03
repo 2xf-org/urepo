@@ -1,29 +1,12 @@
-//! GitHub deployments, which record the releases, and deployment
-//! environments.
+//! GitHub deployments, which record the releases.
 
-use serde::Deserialize;
-use serde_json::{Value, json};
-use urepo_core::check::{DeploymentEnvironment, Unanswered};
+use serde_json::json;
 use urepo_core::model::{Commit, EnvironmentName, ProjectName};
 use urepo_core::release::{PastRelease, ReleaseError, deployment_task};
 use urepo_sys::Method;
 
 use crate::github::api::{Api, Call};
 use crate::github::wire::{self, Created, Deployment, Status};
-
-#[derive(Deserialize)]
-struct Environment {
-    name: String,
-    #[serde(default)]
-    protection_rules: Vec<ProtectionRule>,
-    deployment_branch_policy: Option<Value>,
-}
-
-#[derive(Deserialize)]
-struct ProtectionRule {
-    #[serde(rename = "type")]
-    kind: String,
-}
 
 /// The call that lists the deployments of `environment` that record the
 /// releases of `project`, newest first.
@@ -127,28 +110,4 @@ pub(crate) async fn record(
     .body(json!({"state": "success", "auto_inactive": false}));
     api.send(&status).await?;
     Ok(())
-}
-
-/// Every deployment environment of the repository.
-pub(crate) async fn environments(api: &Api<'_>) -> Result<Vec<DeploymentEnvironment>, Unanswered> {
-    let list = Call::new(
-        Method::Get,
-        api.repository("/environments"),
-        "administration: read",
-    )
-    .query("per_page", "100");
-    let found: Vec<Environment> = api.pages_under(&list, "environments").await?;
-    Ok(found
-        .into_iter()
-        .map(|environment| DeploymentEnvironment {
-            name: environment.name,
-            branch_policy: environment
-                .deployment_branch_policy
-                .is_some_and(|policy| !policy.is_null()),
-            reviewers: environment
-                .protection_rules
-                .iter()
-                .any(|rule| rule.kind == "required_reviewers"),
-        })
-        .collect())
 }

@@ -72,8 +72,11 @@ pub enum ReleaseError {
         /// The environment.
         environment: EnvironmentName,
     },
-    /// The extension a release table names with `use` is not enabled.
-    #[error("`release.{environment}` of `{project}` uses `{extension}`, which is not enabled")]
+    /// The extension a release table names with `use` does not exist, or
+    /// `[workspace] skip` names it.
+    #[error(
+        "`release.{environment}` of `{project}` uses `{extension}`, which this workspace does not have"
+    )]
     UnknownExtension {
         /// The project.
         project: ProjectName,

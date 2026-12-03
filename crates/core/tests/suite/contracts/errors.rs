@@ -163,13 +163,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Extension::Unavailable",
-            ExtensionError::Unavailable {
-                name: parse("rails"),
-            }
-            .into(),
-        ),
-        (
             "Extension::Failed",
             ExtensionError::Failed {
                 extension: parse("cargo"),
@@ -179,36 +172,9 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Extension::Unstartable",
-            ExtensionError::Unstartable {
-                extension: parse("rails"),
-                question: Question::Tasks,
-                command: ".urepo/extensions/rails/run".to_owned(),
-                reason: "permission denied".to_owned(),
-            }
-            .into(),
-        ),
-        (
-            "Extension::Malformed",
-            ExtensionError::Malformed {
-                extension: parse("rails"),
-                question: Question::Inputs,
-                reason: "missing field `v`".to_owned(),
-            }
-            .into(),
-        ),
-        (
             "Graph::Read",
             GraphError::Read {
-                path: path("/work/.urepo/local/graph.json"),
-                source: world(),
-            }
-            .into(),
-        ),
-        (
-            "Graph::Write",
-            GraphError::Write {
-                path: path("/work/.urepo/local/graph.json"),
+                path: path("/work/apps/web"),
                 source: world(),
             }
             .into(),
@@ -275,6 +241,16 @@ fn every_error() -> Vec<(&'static str, Error)> {
                 referrer: "hub:test".to_owned(),
                 key: "after".to_owned(),
                 reference: parse("core:bild"),
+            }
+            .into(),
+        ),
+        (
+            "Graph::SameTask",
+            GraphError::SameTask {
+                project: parse("web"),
+                task: parse("build"),
+                first: parse("cargo"),
+                second: parse("js"),
             }
             .into(),
         ),
@@ -508,10 +484,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
                 reason: "staging runs nothing yet".to_owned(),
             }
             .into(),
-        ),
-        (
-            "Stack::ComposeNotEnabled",
-            StackError::ComposeNotEnabled.into(),
         ),
         (
             "Stack::NoStack",

@@ -5,6 +5,7 @@
 //! problems, the reader and the checks between files.
 
 mod config_error;
+mod config_show_view;
 mod configuration;
 mod cross_check;
 mod files;
@@ -13,6 +14,7 @@ mod reader;
 mod tables;
 
 // Views.
+pub use config_show_view::ConfigShowView;
 pub use problem::ProblemView;
 
 // The types the views and the requests carry.

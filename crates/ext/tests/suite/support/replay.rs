@@ -223,8 +223,6 @@ pub(crate) fn misses(world: &mut World) -> Vec<String> {
 fn every_fixture_says_it_was_not_recorded_from_the_real_system() {
     for text in [
         fixture!("branch_head"),
-        fixture!("comment_created"),
-        fixture!("comment_updated"),
         fixture!("dispatch_release"),
         fixture!("failures"),
         fixture!("live_commit"),

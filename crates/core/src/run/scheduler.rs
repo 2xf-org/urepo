@@ -12,11 +12,12 @@ use urepo_sys::Sys;
 use crate::error::Error;
 use crate::extension::Registry;
 use crate::graph::Graph;
+use crate::key::InputCache;
 use crate::key::Key;
 use crate::model::{DryRun, Hash, Task, TaskAddress};
 use crate::run::commands::task_run_view::{RunOutcome, TaskReport, TaskRunView};
 use crate::run::commands::task_state::{Reason, TaskState};
-use crate::run::keys::keying::{self, Keying};
+use crate::run::keys::keying::Keying;
 use crate::run::run_observer::RunObserver;
 use crate::run::survey;
 use crate::run::task_run_request::TaskRunRequest;
@@ -34,7 +35,7 @@ use crate::tool::Toolbox;
 pub struct Scheduler<'call> {
     /// The resolved workspace.
     pub(crate) graph: &'call Graph,
-    /// The enabled extensions.
+    /// The extensions of the workspace.
     pub(crate) registry: &'call Registry,
     /// The tools of this machine.
     pub(crate) tools: &'call Toolbox,
@@ -231,7 +232,7 @@ impl<'call> Scheduler<'call> {
             plan: self.graph.task_order(tasks),
             partial: partial_tasks(tasks, options),
             runner: format!("{platform}-{}cpu", sys.processors()),
-            cache: Mutex::new(keying::pass(self.registry)),
+            cache: Mutex::new(InputCache::default()),
         };
         let slots = walk.run().await?;
         Ok(walk.plan.into_iter().zip(slots).collect())

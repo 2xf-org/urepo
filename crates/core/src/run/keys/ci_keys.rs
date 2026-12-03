@@ -16,7 +16,7 @@ use crate::graph::Graph;
 use crate::key::{InputCache, Key};
 use crate::model::TaskAddress;
 use crate::run::commands::task_state::Reason;
-use crate::run::keys::keying::{self, Keying};
+use crate::run::keys::keying::Keying;
 use crate::run::survey::{self, Freshness};
 use crate::run::task_run_request::StoreUse;
 use crate::store::{Record, Records};
@@ -92,7 +92,7 @@ pub(crate) async fn ci_task_keys(
             .entry(platform)
             .or_insert_with(|| home.for_platform(platform));
     }
-    let cache = Mutex::new(keying::pass(registry));
+    let cache = Mutex::new(InputCache::default());
     let mut found: BTreeMap<TaskAddress, TaskKey> = BTreeMap::new();
     let mut settled: BTreeSet<&TaskAddress> = BTreeSet::new();
     let mut unlocked = Unlocked::default();

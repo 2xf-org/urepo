@@ -1,6 +1,6 @@
 # Tasks, keys, and the store
 
-Every build, test, lint, or codegen step is a task. Tasks come from enabled [extensions](extensions.md) or explicit `[task.<name>]` tables in `urepo.toml`. An explicit task with the same name replaces an inferred one, a `[task.<name>]` without `run` extends the inferred task with the keys it states (such as `outputs`), and `[task] lint = false` removes an inferred task.
+Every build, test, lint, or codegen step is a task. Tasks come from [extensions](extensions.md) or explicit `[task.<name>]` tables in `urepo.toml`. An explicit task with the same name replaces an inferred one, a `[task.<name>]` without `run` extends the inferred task with the keys it states (such as `outputs`), and `[task] lint = false` removes an inferred task.
 
 ## Declaring tasks and `after`
 

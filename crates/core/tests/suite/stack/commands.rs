@@ -19,7 +19,7 @@ fn a_dry_run_lists_the_commands_in_order_and_starts_nothing() {
     let fake = FakeDriver::default();
     let view = world
         .run(async |sys| {
-            let stacks = Stacks::new(sys, &graph, &fake)?;
+            let stacks = Stacks::new(sys, &graph, &fake);
             stacks.up(Some("portal"), Path::new(ROOT), DryRun::On).await
         })
         .finished()
@@ -63,7 +63,7 @@ fn a_dry_run_of_down_lists_the_volumes_flag_and_stops_nothing() {
     let fake = FakeDriver::default();
     let view = world
         .run(async |sys| {
-            let stacks = Stacks::new(sys, &graph, &fake)?;
+            let stacks = Stacks::new(sys, &graph, &fake);
             stacks
                 .down(Some("other"), Volumes::DeleteConfirmed, DryRun::On)
                 .await
@@ -84,7 +84,7 @@ fn a_failing_start_stops_the_sequence_and_reports_the_project_and_the_output() {
     let fake = FakeDriver::failing("hub/api");
     let view = world
         .run(async |sys| {
-            let stacks = Stacks::new(sys, &graph, &fake)?;
+            let stacks = Stacks::new(sys, &graph, &fake);
             stacks
                 .up(Some("portal"), Path::new(ROOT), DryRun::Off)
                 .await
@@ -125,7 +125,7 @@ fn down_with_volumes_passes_the_confirmed_choice_to_every_stack() {
     let fake = FakeDriver::default();
     let view = world
         .run(async |sys| {
-            let stacks = Stacks::new(sys, &graph, &fake)?;
+            let stacks = Stacks::new(sys, &graph, &fake);
             stacks
                 .down(Some("hub"), Volumes::DeleteConfirmed, DryRun::Off)
                 .await
@@ -155,7 +155,7 @@ fn status_lists_every_stack_of_the_worktree_with_its_services() {
         ..FakeDriver::default()
     };
     let view = world
-        .run(async |sys| Stacks::new(sys, &graph, &fake)?.status().await)
+        .run(async |sys| Stacks::new(sys, &graph, &fake).status().await)
         .finished()
         .unwrap()
         .unwrap();
@@ -186,7 +186,7 @@ fn logs_pass_the_output_of_one_stack_with_its_project() {
     let observer = Collected::default();
     let view = world
         .run(async |sys| {
-            let stacks = Stacks::new(sys, &graph, &fake)?;
+            let stacks = Stacks::new(sys, &graph, &fake);
             stacks.logs("hub/db", &observer, DryRun::Off).await
         })
         .finished()
@@ -213,7 +213,7 @@ fn logs_that_compose_stops_following_say_why() {
     let observer = Collected::default();
     let view = world
         .run(async |sys| {
-            let stacks = Stacks::new(sys, &graph, &fake)?;
+            let stacks = Stacks::new(sys, &graph, &fake);
             stacks.logs("hub/db", &observer, DryRun::Off).await
         })
         .finished()
@@ -235,7 +235,7 @@ fn logs_of_a_project_without_a_stack_are_an_error() {
     let observer = Collected::default();
     let error = world
         .run(async |sys| {
-            let stacks = Stacks::new(sys, &graph, &fake)?;
+            let stacks = Stacks::new(sys, &graph, &fake);
             stacks.logs("portal/shared", &observer, DryRun::Off).await
         })
         .finished()
@@ -279,7 +279,7 @@ fn tasks_get_the_ports_of_the_worktree_as_variables() {
 fn a_workspace_that_names_no_port_exports_no_port_and_leases_nothing() {
     let mut world = World::new(1);
     world.set_home_folder(stack::HOME);
-    stack::write_workspace(&mut world, ROOT, "[\"compose\"]", &[("api", "[stack]\n")]);
+    stack::write_workspace(&mut world, ROOT, &[("api", "[stack]\n")]);
     let graph = stack::load(&mut world, ROOT);
     let variables = world
         .run(async |sys| urepo_core::stack::port_variables(sys, &graph))
@@ -297,7 +297,7 @@ fn more_than_sixty_four_port_names_are_an_error() {
     world.set_home_folder(stack::HOME);
     let names: Vec<String> = (0..65).map(|index| format!("\"p{index}\"")).collect();
     let file = format!("[stack]\nports = [{}]\n", names.join(", "));
-    stack::write_workspace(&mut world, ROOT, "[\"compose\"]", &[("api", &file)]);
+    stack::write_workspace(&mut world, ROOT, &[("api", &file)]);
     let graph = stack::load(&mut world, ROOT);
     let error = world
         .run(async |sys| urepo_core::stack::port_variables(sys, &graph))

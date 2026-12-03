@@ -80,8 +80,7 @@ fn run_of_a_runner_no_task_runs_on_exits_2() {
 
 #[test]
 fn a_failing_job_exits_1() {
-    let workspace =
-        Workspace::with_root("[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n");
+    let workspace = Workspace::with_root("[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\n");
     workspace.write(
         "a/urepo.toml",
         "[project]\nname = \"a\"\n\n[task.bad]\nrun = \"exit 1\"\n",
@@ -94,7 +93,7 @@ fn a_failing_job_exits_1() {
 /// A workspace with an environment chain and a project with release tables.
 fn release_workspace() -> Workspace {
     let workspace = Workspace::with_root(
-        "[workspace]\nname = \"shop\"\nurepo = \"0.1.0\"\nextensions = []\n\n[environment.dev]\nsource = \"main\"\nauto = true\n\n[environment.prod]\nafter = \"dev\"\n",
+        "[workspace]\nname = \"shop\"\nurepo = \"0.1.0\"\n\n[environment.dev]\nsource = \"main\"\nauto = true\n\n[environment.prod]\nafter = \"dev\"\n",
     );
     workspace.write(
         "api/urepo.toml",

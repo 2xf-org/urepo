@@ -21,16 +21,29 @@ fn help_exits_0_and_lists_the_flags_that_work_everywhere() {
     let workspace = Workspace::new();
     let run = workspace.urepo(&["--help"]);
     assert_eq!(run.status, 0);
-    for flag in ["--json", "--dry-run", "-C", "--quiet", "--yes"] {
+    for flag in ["--json", "-C"] {
         assert!(run.stdout.contains(flag), "{flag} in {}", run.stdout);
+    }
+    for flag in ["--dry-run", "--yes", "--quiet"] {
+        assert!(!run.stdout.contains(flag), "{flag} in {}", run.stdout);
     }
 }
 
 #[test]
 fn a_flag_that_works_everywhere_works_after_the_action() {
     let workspace = Workspace::with_root(LISTING_2);
-    let run = workspace.urepo(&["config", "show", "--dry-run", "--yes", "--quiet"]);
+    let run = workspace.urepo(&["config", "show", "--json"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
+}
+
+#[test]
+fn dry_run_and_yes_belong_to_the_commands_that_use_them() {
+    let workspace = Workspace::with_root(LISTING_2);
+    assert_eq!(workspace.urepo(&["config", "show", "--dry-run"]).status, 2);
+    assert_eq!(workspace.urepo(&["config", "show", "--yes"]).status, 2);
+    let help = workspace.urepo(&["task", "run", "--help"]);
+    assert!(help.stdout.contains("--dry-run"), "{}", help.stdout);
+    assert!(help.stdout.contains("--yes"), "{}", help.stdout);
 }
 
 #[test]

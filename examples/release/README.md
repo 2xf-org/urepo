@@ -7,7 +7,7 @@ A workspace with three projects and three environments. `ledger` and `gateway` d
 ```bash
 urepo config show
 urepo project show gateway
-urepo --dry-run run test
+urepo run test --dry-run
 ```
 
 Commands that read GitHub (`urepo release status`, `urepo release plan`) require a GitHub token and repository.

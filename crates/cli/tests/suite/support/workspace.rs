@@ -19,7 +19,7 @@ pub(crate) const LISTING_2: &str =
 /// than the root.
 pub(crate) fn explicit_workspace() -> Workspace {
     let workspace = Workspace::with_root(
-        "[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n\n[tools]\nnode = \"24.18.0\"\n",
+        "[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\n\n[tools]\nnode = \"24.18.0\"\n",
     );
     workspace.write(
         "packages/core/urepo.toml",
@@ -42,8 +42,7 @@ pub(crate) fn explicit_workspace() -> Workspace {
 /// another file. Each build also appends a line to `ran.log` of the workspace,
 /// so that a test can count how many times a command really ran.
 pub(crate) fn running_workspace() -> Workspace {
-    let workspace =
-        Workspace::with_root("[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n");
+    let workspace = Workspace::with_root("[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\n");
     for (project, depends, after) in [
         ("lib", "", ""),
         ("app", "depends = [\"lib\"]\n", "after = [\"^build\"]\n"),

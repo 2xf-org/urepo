@@ -156,7 +156,7 @@ fn a_file_an_extension_adds_to_the_inputs_stales_its_task() {
         &[
             (
                 ".urepo/urepo.toml",
-                "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nextensions = [\"locking\"]\n",
+                "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\n",
             ),
             ("ext/source.txt", "source\n"),
             ("ext.lock", "one\n"),

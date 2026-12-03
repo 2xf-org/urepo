@@ -1,8 +1,6 @@
 {
   "v": 1,
   "problems": 0,
-  "unchecked": 0,
-  "strictness": "lenient",
   "files": [
     {
       "path": ".urepo/urepo.lock",
@@ -19,7 +17,6 @@
       "title": "the configuration resolves into projects and tasks",
       "status": "passed",
       "problems": [],
-      "not_checked": [],
       "notes": []
     },
     {
@@ -27,7 +24,6 @@
       "title": "every tool is in the catalog for this platform",
       "status": "passed",
       "problems": [],
-      "not_checked": [],
       "notes": []
     },
     {
@@ -35,23 +31,6 @@
       "title": "the lock matches the tools and pins the running urepo",
       "status": "passed",
       "problems": [],
-      "not_checked": [],
-      "notes": []
-    },
-    {
-      "name": "deployment_credentials",
-      "title": "deployment credentials exist only in continuous integration",
-      "status": "passed",
-      "problems": [],
-      "not_checked": [],
-      "notes": []
-    },
-    {
-      "name": "protected_main",
-      "title": "the main branch and the configuration are protected",
-      "status": "passed",
-      "problems": [],
-      "not_checked": [],
       "notes": []
     }
   ]

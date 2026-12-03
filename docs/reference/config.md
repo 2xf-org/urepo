@@ -29,7 +29,6 @@ urepo reads five TOML file kinds. Unknown keys are errors naming the file, line,
 [workspace]
 name       = "cloud"
 urepo      = "202612.3.8"
-extensions = ["cargo", "uv", "js", "docker", "compose", "github"]
 roots      = ["apps/service", "apps/misc", "packages"]
 
 [tools]
@@ -57,7 +56,7 @@ after = "qa"
 | top level | `ambient` | list | `[]` | Caller variables every task copies without hashing them (written before the first table) |
 | `[workspace]` | `name` | string | required | Workspace name (used in stack and network names) |
 | | `urepo` | string | required | Exact version of `urepo` |
-| | `extensions` | list | `[]` | Enabled built-in or local extensions |
+| | `skip` | list | `[]` | Extensions that look for no projects, such as `["uv"]` |
 | | `roots` | list | `[]` | Folder prefixes stripped from project names |
 | `[tools]` | tool name | string | none | Exact tool version (`python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`; `rust` is refused) |
 | `[env]` | variable name | string | none | Variable passed to every task and hashed by value |
@@ -67,7 +66,6 @@ after = "qa"
 | `[environment.N]` | `source` | string | none | Source branch of the first environment (exactly one environment sets it) |
 | | `after` | string | none | Preceding environment in the chain, whose live commit the gate `after` compares with |
 | | `auto` | bool | `false` | Release passing commits automatically, without a request |
-| | `pushes` | bool | `false` | The `source` branch takes pushes without a pull request, so `urepo config check` asks for no rule on it (only on the environment with `source`) |
 
 The root file may also contain any project-file table (`[project]`, `[task.N]`, `[image.N]`, `[stack]`, `[release.N]`), making the workspace root a project.
 
@@ -166,18 +164,19 @@ hash = "b3:7d19c04e55ab31f8e26c0d94a7b3f15e8c20d6a49b7e13f5c8a2d0e64b91f37a"
 ## Extension file
 
 ```toml
-# .urepo/extensions/platform.toml
+# .urepo/extensions/go.toml
 [extension]
-name   = "platform"
+name   = "go"
 schema = 1
 
-[commands]
-current = "tools/release/current.sh"
-plan    = "tools/release/plan.sh"
-apply   = "tools/release/apply.sh"
+[detect]
+file = "go.mod"
+
+[task.test]
+run = "go test ./..."
 ```
 
-`[extension] name` must match the file stem and cannot be a built-in name or `explicit`. `[detect] file` matches a filename without slashes; `[task.N]` attaches default tasks to detected projects; `[commands]` maps question names to shell commands.
+`[extension] name` must match the file stem and cannot be a built-in name or `explicit`. `[detect] file` matches a filename without slashes; `[task.N]` attaches default tasks to detected projects.
 
 ## Tool file
 

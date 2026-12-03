@@ -24,7 +24,7 @@ use serde::Serialize;
 use urepo_sys::{Command, Sys, Variables};
 
 use crate::error::Error;
-use crate::extension::{ApplyRequest, Extension, MessageVersion, PlanRequest, Registry, Step};
+use crate::extension::{ApplyRequest, Extension, PlanRequest, Registry, Step};
 use crate::graph::Graph;
 use crate::model::{Commit, ImageName, relative_path};
 use crate::release::capabilities::capabilities::Reach;
@@ -210,7 +210,6 @@ pub(crate) async fn apply(
     let subject = placeholders.subject;
     if let Some(extension) = extension(registry, subject)? {
         let request = ApplyRequest {
-            v: MessageVersion,
             project: subject.project.name.clone(),
             root: root.to_string_lossy().into_owned(),
             path: path(subject),
@@ -258,7 +257,6 @@ pub(crate) async fn plan(
 ) -> Result<Option<PlanOutput>, Error> {
     if let Some(extension) = extension(registry, subject)? {
         let request = PlanRequest {
-            v: MessageVersion,
             project: subject.project.name.clone(),
             root: root.to_string_lossy().into_owned(),
             path: path(subject),
@@ -400,7 +398,6 @@ mod tests {
             name: "prod".parse().unwrap(),
             source: None,
             auto: false,
-            pushes: false,
             after: None,
         };
         let table = ReleaseTable {

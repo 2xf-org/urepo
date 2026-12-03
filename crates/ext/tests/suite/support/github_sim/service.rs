@@ -12,13 +12,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use urepo_sys::sim::Service;
 use urepo_sys::{Method, Request, Response, Timestamp, percent_decode, percent_encode};
-
-use super::conditions;
 
 /// A deployment record and the statuses set on it, oldest first.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,12 +98,6 @@ pub(crate) struct GitHubDispatch {
     pub(crate) inputs: BTreeMap<String, String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct File {
-    content: String,
-    sha: String,
-}
-
 /// One repository on a simulated GitHub, and the one token that may use it.
 pub(crate) struct GitHub {
     pub(super) repository: String,
@@ -120,14 +110,12 @@ pub(crate) struct GitHub {
     next_id: u64,
     commits: BTreeMap<String, String>,
     branches: BTreeMap<String, String>,
-    files: BTreeMap<(String, String), File>,
     pulls: Vec<GitHubPullRequest>,
     runs: Vec<GitHubRun>,
-    pub(super) teams: BTreeSet<(String, String)>,
+    teams: BTreeSet<(String, String)>,
     deployments: Vec<GitHubDeployment>,
     comments: Vec<GitHubComment>,
     dispatches: Vec<GitHubDispatch>,
-    pub(super) conditions: conditions::Conditions,
 }
 
 impl GitHub {
@@ -147,14 +135,12 @@ impl GitHub {
             next_id: 1000,
             commits: BTreeMap::new(),
             branches: BTreeMap::new(),
-            files: BTreeMap::new(),
             pulls: Vec::new(),
             runs: Vec::new(),
             teams: BTreeSet::new(),
             deployments: Vec::new(),
             comments: Vec::new(),
             dispatches: Vec::new(),
-            conditions: conditions::Conditions::default(),
         }
     }
 
@@ -198,19 +184,6 @@ impl GitHub {
     /// Points `branch` at a commit, which `commit` must have added.
     pub(crate) fn branch(&mut self, branch: impl Into<String>, commit: impl Into<String>) {
         self.branches.insert(branch.into(), commit.into());
-    }
-
-    /// Puts a file on `branch`.
-    pub(crate) fn file(
-        &mut self,
-        branch: impl Into<String>,
-        path: impl Into<String>,
-        content: impl Into<String>,
-    ) {
-        let content = content.into();
-        let sha = blob_sha(&content);
-        self.files
-            .insert((branch.into(), path.into()), File { content, sha });
     }
 
     /// Opens pull request `number`, which comments can then be written on.
@@ -319,11 +292,6 @@ impl Service for GitHub {
         };
         let owned_segments: Vec<String> = target.segments();
         let segments: Vec<&str> = owned_segments.iter().map(String::as_str).collect();
-        if method == Method::Get
-            && let Some(response) = self.conditions_route(&segments)
-        {
-            return response;
-        }
         match segments.as_slice() {
             ["repos", owner, name, rest @ ..] if format!("{owner}/{name}") == self.repository => {
                 self.repository_route(method, rest, &target, &body, at)
@@ -342,24 +310,13 @@ impl GitHub {
         body: &Value,
         at: Timestamp,
     ) -> Response {
-        if method == Method::Get
-            && let Some(response) = self.conditions_repository_route(rest, target)
-        {
-            return response;
-        }
         match (method, rest) {
-            (Method::Get, []) => reply(
-                200,
-                &json!({"default_branch": self.default_branch,
-                        "owner": {"login": self.repository.split('/').next().unwrap_or_default(),
-                                  "type": "Organization"}}),
-            ),
+            (Method::Get, []) => reply(200, &json!({"default_branch": self.default_branch})),
             (Method::Get, ["deployments"]) => self.list_deployments(target),
             (Method::Post, ["deployments"]) => self.create_deployment(body, at),
             (Method::Get, ["deployments", id, "statuses"]) => self.list_statuses(id, target),
             (Method::Post, ["deployments", id, "statuses"]) => self.create_status(id, body, at),
             (Method::Get, ["branches", branch @ ..]) => self.show_branch(&branch.join("/")),
-            (Method::Get, ["contents", path @ ..]) => self.show_file(&path.join("/"), target),
             (Method::Get, ["actions", "workflows", file, "runs"]) => self.list_runs(file, target),
             (Method::Post, ["actions", "workflows", file, "dispatches"]) => {
                 self.dispatch(file, body)
@@ -521,18 +478,6 @@ impl GitHub {
     fn pull(&self, number: &str) -> Option<&GitHubPullRequest> {
         let number: u64 = number.parse().ok()?;
         self.pulls.iter().find(|pull| pull.number == number)
-    }
-
-    fn show_file(&self, path: &str, target: &Target) -> Response {
-        let branch = target.query("ref").unwrap_or(&self.default_branch);
-        match self.files.get(&(branch.to_owned(), path.to_owned())) {
-            Some(file) => reply(
-                200,
-                &json!({"type": "file", "path": path, "sha": file.sha,
-                        "encoding": "base64", "content": STANDARD.encode(&file.content)}),
-            ),
-            None => failure(404, "Not Found"),
-        }
     }
 
     /// The runs of the workflow `file`, newest first, filtered by `event`
@@ -750,16 +695,6 @@ impl Target {
         pairs.push(format!("page={number}"));
         format!("{}{}?{}", self.origin, self.path, pairs.join("&"))
     }
-}
-
-/// A stand-in for a blob's hash: stable, forty hexadecimal digits.
-fn blob_sha(content: &str) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in content.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    format!("{hash:016x}{hash:016x}{:08x}", hash >> 32)
 }
 
 pub(super) fn reply(status: u16, body: &Value) -> Response {

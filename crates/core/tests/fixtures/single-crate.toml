@@ -3,7 +3,6 @@
 [workspace]
 name       = "tally"
 urepo    = "0.1.0"
-extensions = ["cargo"]
 
 [env]
 RUST_BACKTRACE = "1"

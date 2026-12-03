@@ -21,9 +21,9 @@ Start with the tutorial to see tasks, keys, and the store in action, then read t
 
 ## Reference
 
-- [Commands](reference/cli.md): every command, global flag, exit status, JSON view, and the full-screen view.
+- [Commands](reference/cli.md): every command, global flag, exit status, and JSON view.
 - [Configuration and variables](reference/config.md): all five configuration file formats, every key, and every environment variable.
-- [Messages](reference/messages.md): JSON requests and answers for local extensions, plus the store record schema.
+- [Messages](reference/messages.md): the store record schema.
 - [Limits and requirements](reference/limits.md): platform coverage, operational limits, and what has not been verified against live services.
 
 ## Examples

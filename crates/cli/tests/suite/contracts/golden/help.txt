@@ -13,16 +13,13 @@ Commands:
   release  Print the status and the plan of releases, request one, and list past ones
   stack    Start, stop and follow the stacks of the projects
   store    Print and clean the store
-  task     Run tasks, say why one is stale, and list the tasks and the graph between them
+  task     Run tasks, say why one is stale, and list the tasks with what each waits for
   tool     List, lock, install and run the tools of the workspace
   help     Print this message or the help of the given subcommand(s)
 
 Options:
       --json     Print one JSON document on standard output and everything else on standard error
-      --dry-run  Print what would happen and change nothing
   -C <FOLDER>    Act in this folder instead of the current one
-      --quiet    Print only failures
-      --yes      Answer every confirmation with yes
   -h, --help     Print help
   -V, --version  Print version
 --- stderr

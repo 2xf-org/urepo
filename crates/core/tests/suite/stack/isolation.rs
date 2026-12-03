@@ -34,8 +34,8 @@ fn two_worktrees_share_no_name_no_network_and_no_port() {
     let fake = FakeDriver::default();
     let (view_a, view_b) = world
         .run(async |sys| {
-            let stacks_a = Stacks::new(sys, &graph_a, &fake).unwrap();
-            let stacks_b = Stacks::new(sys, &graph_b, &fake).unwrap();
+            let stacks_a = Stacks::new(sys, &graph_a, &fake);
+            let stacks_b = Stacks::new(sys, &graph_b, &fake);
             future::join(up(&stacks_a, A), up(&stacks_b, B)).await
         })
         .finished()
@@ -85,8 +85,8 @@ fn compose_sees_each_worktrees_ports_as_variables() {
     let fake = FakeDriver::default();
     world
         .run(async |sys| {
-            let stacks_a = Stacks::new(sys, &graph_a, &fake).unwrap();
-            let stacks_b = Stacks::new(sys, &graph_b, &fake).unwrap();
+            let stacks_a = Stacks::new(sys, &graph_a, &fake);
+            let stacks_b = Stacks::new(sys, &graph_b, &fake);
             future::join(up(&stacks_a, A), up(&stacks_b, B)).await
         })
         .finished()
@@ -125,7 +125,7 @@ fn a_name_keeps_its_port_across_runs_and_a_new_name_takes_the_next_free_one() {
     let run = |world: &mut World, graph: &urepo_core::graph::Graph| {
         world
             .run(async |sys| {
-                let stacks = Stacks::new(sys, graph, &fake).unwrap();
+                let stacks = Stacks::new(sys, graph, &fake);
                 up(&stacks, A).await
             })
             .finished()
@@ -155,7 +155,7 @@ fn a_name_keeps_its_port_across_runs_and_a_new_name_takes_the_next_free_one() {
         "hub/api",
         "[project]\nrequires = [\"hub/db\"]\n[stack]\nports = [\"api\", \"metrics\"]\n",
     );
-    stack::write_workspace(&mut world, A, "[\"compose\"]", &projects);
+    stack::write_workspace(&mut world, A, &projects);
     let changed = stack::load(&mut world, A);
     let third = run(&mut world, &changed);
     let after = ports(&third);

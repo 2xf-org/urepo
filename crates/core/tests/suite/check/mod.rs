@@ -1,10 +1,6 @@
-//! `urepo config check` beyond the files: the graph, the tools and the
-//! lock, the store, the images, and the three conditions with the urepo app,
-//! against a deterministic fake of GitHub's answers.
+//! `urepo config check` beyond the files: the graph, the tools and the lock,
+//! and the images.
 
-mod conditions;
 mod graph;
 mod images;
 mod lock;
-mod store;
-mod strictness;

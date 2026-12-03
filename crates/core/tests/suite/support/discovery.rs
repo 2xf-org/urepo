@@ -14,8 +14,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use urepo_core::Error;
 use urepo_core::config::{Configuration, TaskTable};
 use urepo_core::extension::{
-    DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, ExtensionError, MessageVersion,
-    Question, Registry, Reply, TasksAnswer, TasksRequest,
+    DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, ExtensionError, Question,
+    Registry, Reply, TasksAnswer, TasksRequest,
 };
 use urepo_core::graph::Graph;
 use urepo_core::model::{ExtensionName, TaskName};
@@ -110,11 +110,7 @@ impl Extension for ManifestExtension {
                     after: Vec::new(),
                 })
                 .collect();
-            Ok(Some(DiscoverAnswer {
-                v: MessageVersion,
-                read: vec![self.manifest.to_owned()],
-                projects,
-            }))
+            Ok(Some(DiscoverAnswer { projects }))
         })
     }
 
@@ -143,10 +139,7 @@ impl Extension for ManifestExtension {
                     (task.name.parse().expect("the fixture is valid"), table)
                 })
                 .collect();
-            Ok(Some(TasksAnswer {
-                v: MessageVersion,
-                tasks,
-            }))
+            Ok(Some(TasksAnswer { tasks }))
         })
     }
 }
@@ -158,7 +151,7 @@ pub(crate) struct Fakes {
     pub(crate) asked: BTreeMap<&'static str, Arc<AtomicUsize>>,
     /// The key schema of `cargo`.
     pub(crate) cargo_schema: u32,
-    /// The names the root file enables, in order.
+    /// The extensions in the registry, as `[workspace] skip` leaves them.
     pub(crate) enabled: Vec<&'static str>,
 }
 
@@ -224,14 +217,6 @@ impl Fakes {
         self.asked[name].load(Ordering::SeqCst)
     }
 
-    /// How many questions every extension was asked so far.
-    pub(crate) fn total(&self) -> usize {
-        self.asked
-            .values()
-            .map(|count| count.load(Ordering::SeqCst))
-            .sum()
-    }
-
     /// The names of the built-in extensions, for `Configuration::load`.
     pub(crate) fn builtins() -> Vec<ExtensionName> {
         ["cargo", "uv", "js"]
@@ -256,18 +241,20 @@ impl Fakes {
             fake("cargo", "Cargo.toml", false, CARGO_TASKS, self.cargo_schema),
             fake("uv", "pyproject.toml", false, UV_TASKS, 1),
             fake("js", "package.json", true, NPM_TASKS, 1),
-            // A local extension as `urepo-ext` builds it answers nothing
-            // itself: its file's `[detect]` and `[task.N]` tables are the graph's.
+            // The local extension of `.urepo/extensions/cmake.toml`, as
+            // `urepo-ext` builds it: its `[detect]` and its `[task.N]` table.
             FakeExtension::new("cmake")
+                .detects("CMakeLists.txt")
+                .supplies("build", "cmake --build build")
                 .counted(&self.asked["cmake"])
                 .boxed(),
         ];
-        let enabled: Vec<ExtensionName> = self
-            .enabled
-            .iter()
-            .map(|name| name.parse().expect("the fixture is valid"))
-            .collect();
-        Registry::new(&enabled, available).expect("the fixture is valid")
+        Registry::new(
+            available
+                .into_iter()
+                .filter(|extension| self.enabled.contains(&extension.name().as_str()))
+                .collect(),
+        )
     }
 }
 
@@ -281,17 +268,11 @@ pub(crate) fn serve_js(world: &mut World) {
     });
 }
 
-/// The root file of every fixture, enabling `extensions`.
-pub(crate) fn root_file(extensions: &[&str]) -> String {
-    let names: Vec<String> = extensions
-        .iter()
-        .map(|name| format!("\"{name}\""))
-        .collect();
-    format!(
-        r#"[workspace]
+/// The root file of every fixture.
+pub(crate) fn root_file() -> String {
+    r#"[workspace]
 name       = "cloud"
 urepo    = "0.1.0"
-extensions = [{}]
 roots      = ["apps/service", "apps/misc", "packages"]
 
 [tools]
@@ -307,16 +288,15 @@ after = "dev"
 
 [environment.prod]
 after = "qa"
-"#,
-        names.join(", ")
-    )
+"#
+    .to_owned()
 }
 
 /// The `cloud` fixture: a dozen projects with roots, nesting, manifest edges, explicit `depends`,
 /// explicit and inferred tasks, a removed task, and ignored folders.
 pub(crate) fn cloud(world: &mut World) {
     serve_js(world);
-    let root = root_file(&["cargo", "uv", "js", "cmake"]);
+    let root = root_file();
     write(world, &[(".urepo/urepo.toml", &root)]);
     write(
         world,

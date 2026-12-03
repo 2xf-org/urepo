@@ -1,15 +1,14 @@
 //! What every extension needs to answer one question: workspace files,
-//! workspace walks, manifest reading, processes, and errors.
+//! manifest reading, processes, and errors.
 
 use std::fmt::Display;
 use std::path::Path;
 
 use serde::de::DeserializeOwned;
-use urepo_core::config::{Configuration, TaskTable};
-use urepo_core::extension::{DiscoverAnswer, ExtensionError, MessageVersion, Question};
-use urepo_core::ignore::{EntryKind, IgnoreRules};
+use urepo_core::config::TaskTable;
+use urepo_core::extension::{ExtensionError, Question};
 use urepo_core::model::{ExtensionName, Pattern, relative_path};
-use urepo_sys::{Command, Entry, Error, Kind, OperatingSystem, Sys, Variables};
+use urepo_sys::{Command, Error, Kind, OperatingSystem, Sys, Variables};
 
 use crate::members::{self, Expanded};
 
@@ -117,9 +116,6 @@ const RECORDED: [&str; 8] = [
 /// questions (for temporary files and executable extensions).
 const WINDOWS_RECORDED: [&str; 3] = ["TEMP", "TMP", "PATHEXT"];
 
-/// Folders that no extension looks into, whatever a `.gitignore` says.
-const SKIPPED: [&str; 3] = [".git", ".urepo", "node_modules"];
-
 /// The variables of a process whose answer is stored. A release question
 /// sees [`Variables::all`] instead: it runs in the release job, the only
 /// environment holding deployment credentials, as an inline release command
@@ -138,15 +134,6 @@ pub(crate) fn name(text: &str) -> ExtensionName {
     text.parse().expect("a built-in extension has a valid name")
 }
 
-/// An empty `discover` answer recording the `read` files that determined it.
-pub(crate) fn empty_discover(read: Vec<String>) -> DiscoverAnswer {
-    DiscoverAnswer {
-        v: MessageVersion,
-        read,
-        projects: Vec::new(),
-    }
-}
-
 /// A standard extension-supplied task with default inputs (`[".", "^"]`) and
 /// no declared outputs.
 pub(crate) fn default_task(run: String, description: impl Into<String>) -> TaskTable {
@@ -157,18 +144,6 @@ pub(crate) fn default_task(run: String, description: impl Into<String>) -> TaskT
         outputs: Some(Vec::new()),
         ..TaskTable::default()
     }
-}
-
-/// The folders a workspace walk found, and the ignore/workspace files that
-/// decided which folders were entered.
-pub(crate) struct WorkspaceFolders {
-    /// Every folder, relative to the root and written with `/`, in depth-first
-    /// order by name. The root itself is the empty string.
-    pub(crate) folders: Vec<String>,
-    /// The repository's exclude file when present (an absolute path when it
-    /// lies outside the root), each `.gitignore` read, and the
-    /// `.urepo/urepo.toml` of each nested workspace.
-    pub(crate) ignore_files: Vec<String>,
 }
 
 /// An extension answering one question in one workspace.
@@ -189,23 +164,12 @@ pub(crate) struct Answered {
     pub(crate) stdout: Vec<u8>,
     /// Why the process did not succeed, or `None` when it did.
     pub(crate) failure: Option<String>,
-    /// Its exit status, or `None` when a signal ended it.
-    pub(crate) status: Option<i32>,
 }
 
 impl Asking<'_> {
     /// The error for a question the extension tried and failed to answer.
     pub(crate) fn failed(&self, reason: impl Display) -> ExtensionError {
         ExtensionError::Failed {
-            extension: self.extension.clone(),
-            question: self.question,
-            reason: reason.to_string(),
-        }
-    }
-
-    /// The error for an answer that does not conform to the extension message schema.
-    pub(crate) fn malformed(&self, reason: impl Display) -> ExtensionError {
-        ExtensionError::Malformed {
             extension: self.extension.clone(),
             question: self.question,
             reason: reason.to_string(),
@@ -296,25 +260,6 @@ impl Asking<'_> {
         })
     }
 
-    /// Walks every non-ignored folder under the workspace root, never entering
-    /// `.git`, `.urepo`, `node_modules`, git-ignored folders, or nested
-    /// workspaces.
-    pub(crate) fn walk_folders(&self) -> Result<WorkspaceFolders, ExtensionError> {
-        let mut tree = WorkspaceFolders {
-            folders: Vec::new(),
-            ignore_files: Vec::new(),
-        };
-        let mut rules = IgnoreRules::default();
-        if let Some(exclude) = rules
-            .push_exclude(self.sys, self.root)
-            .map_err(|error| self.failed(error))?
-        {
-            tree.ignore_files.push(exclude);
-        }
-        self.visit_folders("", &mut rules, &mut tree)?;
-        Ok(tree)
-    }
-
     /// Expands workspace-member `patterns` relative to `base` against an
     /// already walked folder list, returning matched and explicitly excluded
     /// workspace-relative folders.
@@ -352,51 +297,6 @@ impl Asking<'_> {
         })
     }
 
-    fn visit_folders(
-        &self,
-        relative: &str,
-        rules: &mut IgnoreRules,
-        tree: &mut WorkspaceFolders,
-    ) -> Result<(), ExtensionError> {
-        let entries = match self.sys.list(&self.root.join(relative)) {
-            Ok(entries) => entries,
-            Err(Error::NotFound { .. }) if relative.is_empty() => return Ok(()),
-            Err(error) => return Err(self.failed(error)),
-        };
-        if !relative.is_empty()
-            && has_entry(&entries, ".urepo")
-            && Configuration::holds_workspace(self.sys, &self.root.join(relative))
-        {
-            tree.ignore_files
-                .push(relative_path::join(relative, Configuration::ROOT_FILE));
-            return Ok(());
-        }
-        let mark = rules.mark();
-        if has_entry(&entries, ".gitignore")
-            && let Some(file) = rules
-                .push_folder(self.sys, self.root, relative)
-                .map_err(|error| self.failed(error))?
-        {
-            tree.ignore_files.push(file);
-        }
-        tree.folders.push(relative.to_owned());
-        for entry in entries {
-            if entry.kind != Kind::Folder
-                || entry.name.starts_with('.')
-                || SKIPPED.contains(&entry.name.as_str())
-            {
-                continue;
-            }
-            let child = relative_path::join(relative, &entry.name);
-            if rules.ignores_entry(&child, EntryKind::Folder) {
-                continue;
-            }
-            self.visit_folders(&child, rules, tree)?;
-        }
-        rules.truncate(mark);
-        Ok(())
-    }
-
     /// Runs `command` and waits for it to end. A failure is its standard
     /// error, or how it ended when it wrote none.
     pub(crate) async fn run(&self, command: Command) -> Result<Answered, ExtensionError> {
@@ -418,16 +318,8 @@ impl Asking<'_> {
         Ok(Answered {
             stdout: finished.stdout(),
             failure,
-            status: finished.exit.status,
         })
     }
-}
-
-/// Whether sorted directory `entries` contain an entry named `name`.
-fn has_entry(entries: &[Entry], name: &str) -> bool {
-    entries
-        .binary_search_by(|entry| entry.name.as_str().cmp(name))
-        .is_ok()
 }
 
 #[cfg(test)]
@@ -445,51 +337,6 @@ mod tests {
             sys,
             root: Path::new("/work"),
         }
-    }
-
-    #[test]
-    fn the_exclude_file_yields_to_every_gitignore() {
-        let mut world = World::new(0);
-        world
-            .files_mut()
-            .write("/work/.gitignore", "!scratch\nvendor\n");
-        for folder in ["scratch/a", "vendor/b", "local/c"] {
-            world.files_mut().write(format!("/work/{folder}/file"), "");
-        }
-        world
-            .files_mut()
-            .write("/work/.git/info/exclude", "scratch\n!vendor\nlocal\n");
-        let ext_name = name("uv");
-        let tree = world
-            .run(async |sys| asking(sys, &ext_name).walk_folders())
-            .finished()
-            .expect("the run is not killed")
-            .expect("the folders are readable");
-        assert_eq!(tree.folders, ["", "scratch", "scratch/a"]);
-        assert_eq!(tree.ignore_files, [IgnoreRules::EXCLUDE_FILE, ".gitignore"]);
-    }
-
-    #[test]
-    fn a_nested_workspace_is_not_entered_and_its_root_file_is_noted() {
-        let mut world = World::new(0);
-        world.files_mut().write(
-            "/work/examples/tally/.urepo/urepo.toml",
-            "[workspace]\nname = \"tally\"\n",
-        );
-        world
-            .files_mut()
-            .write("/work/examples/tally/app/package.json", "{}");
-        world
-            .files_mut()
-            .write("/work/apps/web/urepo.toml", "[project]\nname = \"web\"\n");
-        let ext_name = name("js");
-        let tree = world
-            .run(async |sys| asking(sys, &ext_name).walk_folders())
-            .finished()
-            .expect("the run is not killed")
-            .expect("the folders are readable");
-        assert_eq!(tree.folders, ["", "apps", "apps/web", "examples"]);
-        assert_eq!(tree.ignore_files, ["examples/tally/.urepo/urepo.toml"]);
     }
 
     #[test]

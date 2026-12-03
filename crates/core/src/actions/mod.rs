@@ -3,10 +3,6 @@
 mod environment;
 mod workflows;
 
-pub(crate) use environment::{
-    append_output, append_summary, running, writes_trusted,
-};
+pub(crate) use environment::{append_output, append_summary, running, writes_trusted};
 pub use workflows::StoreCredentials;
-pub(crate) use workflows::{
-    CHECK_WORKFLOW_PATH, TRUSTED_ENVIRONMENT, github_setup, workflow_files,
-};
+pub(crate) use workflows::{CHECK_WORKFLOW_PATH, github_setup, workflow_files};

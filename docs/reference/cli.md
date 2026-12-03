@@ -4,7 +4,7 @@ Every command follows `urepo <group> <action> [target] [flags] [-- arguments]`. 
 
 | Group | Actions |
 | --- | --- |
-| [`task`](#task) | `run`, `list`, `why`, `graph` |
+| [`task`](#task) | `run`, `list`, `why` |
 | [`stack`](#stack) | `up`, `down`, `status`, `logs` |
 | [`project`](#project) | `list`, `show` |
 | [`tool`](#tool) | `list`, `install`, `lock`, `run`, `shell` |
@@ -20,10 +20,16 @@ Global flags work before or after any subcommand:
 | Flag | Effect |
 | --- | --- |
 | `--json` | Prints one JSON view (`"v": 1` first) on stdout and progress on stderr; errors also emit `{"v": 1, "error": "..."}` on stdout |
-| `--dry-run` | Previews actions without changing files, stores, or remote state |
 | `-C <folder>` | Runs as if invoked in `<folder>` |
-| `--quiet` | Prints only failures |
-| `--yes` | Answers every confirmation prompt with `yes` |
+
+Two more flags go after the command that takes them:
+
+| Flag | Effect | Commands |
+| --- | --- | --- |
+| `--dry-run` | Previews actions without changing files, stores, or remote state | Every command that changes something: `task run`, `stack up`, `stack down`, `tool install`, `tool lock`, `store clean`, `config init`, `release request`, `ci apply` |
+| `--yes` | Answers every confirmation prompt with `yes` | Every command that may ask: `task run`, `stack down`, `release plan`, `ci apply` |
+
+`urepo` with no command prints its help and exits 0.
 
 Standard output receives the command view (text or JSON); standard error receives live task progress and prefixed output.
 
@@ -49,7 +55,7 @@ Flags: `--all` ignores the store and reruns every task (still recording successe
 
 ### `urepo task list [target]`
 
-Lists tasks with their description, supplier, and local state (`current`, `stale`, `waiting`, `failed`, or `not applicable`). Reads only the local store.
+Lists tasks with their description, supplier, the tasks each waits for (`after`), and local state (`current`, `stale`, `waiting`, `failed`, or `not applicable`). Reads only the local store.
 
 `--json`: `v`, `tasks`.
 
@@ -59,15 +65,9 @@ Compares a task's current key document against its last local run and lists chan
 
 `--json`: `v`, `task`, `state`, `reason`, `key`, `record`, `failure`, `previous`, `changes`, `files`.
 
-### `urepo task graph [target]`
-
-Lists tasks in topological order with `selected` and `after` columns.
-
-`--json`: `v`, `nodes`, `edges`.
-
 ## stack
 
-Stack commands require the `compose` extension and Docker Compose.
+Stack commands require Docker Compose.
 
 ### `urepo stack up [project]` and `urepo up [project]`
 
@@ -91,7 +91,7 @@ Shows running Compose services (`project`, `service`, `state`, `health`, `addres
 
 Follows the log stream of one project's stack.
 
-`--json`: `v`, `dry_run`, `project`, `compose_project`, `command`, `ending`.
+`--json`: `v`, `dry_run`, `project`, `compose_project`, `command`, `ending`; `dry_run` is always `false`.
 
 ## project
 
@@ -183,21 +183,21 @@ Evicts least-recently-used local entries down to `[store] keep`, or removes all 
 
 ### `urepo config init [--name <name>] [--store-keys]`
 
-Detects built-in extensions and creates `.urepo/urepo.toml`, `.urepo/.gitignore`, `./urepo`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [With static keys](../guides/ci.md#with-static-keys)). The command names the GitHub environment `urepo-trusted` to create before the check workflow writes the store.
+Creates `.urepo/urepo.toml`, `.urepo/.gitignore`, `./urepo`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [With static keys](../guides/ci.md#with-static-keys)). The command names the GitHub environment `urepo-trusted` to create before the check workflow writes the store.
 
-`--json`: `v`, `dry_run`, `folder`, `name`, `detected`, `entries`, `github_setup`.
+`--json`: `v`, `dry_run`, `folder`, `name`, `entries`, `github_setup`.
 
 ### `urepo config show`
 
-Displays the resolved workspace, environments, extensions, and projects.
+Displays the workspace header: its name, the pinned `urepo`, the store, and the environments. `urepo project list`, `urepo project show`, and `urepo task list` show the rest.
 
-`--json`: `v`, `workspace`, `extensions`, `releases`, `projects`.
+`--json`: `v`, `name`, `urepo`, `store`, `environments`.
 
-### `urepo config check [--strict]`
+### `urepo config check`
 
-Validates configuration files, graph, tools, lock file, Dockerfiles, store configuration, and, in a workspace with environments or the `github` extension, GitHub release conditions. Exits 2 on any problem; `--strict` counts unchecked items as problems.
+Validates configuration files, graph, tools, lock file, and Dockerfiles. It reads only the workspace and never the network; `urepo store status` asks the remote store. Each check passes or fails, and exits 2 on any problem.
 
-`--json`: `v`, `problems`, `unchecked`, `strictness`, `files`, `checks`.
+`--json`: `v`, `problems`, `files`, `checks`.
 
 ## ci
 
@@ -221,15 +221,9 @@ Applies one release: reads its desired and live commits and its gates again, run
 
 `--json`: `v`, `dry_run`, `release` (or `v`, `releases`, `held`, `github_output`, `step_summary` with `--list`).
 
-## The full-screen view
-
-Running `urepo` without arguments on a terminal opens a three-pane view showing tasks, live task output, and release status. The view draws at once and fills in the state of each task once it has read them. An address too long for the tasks pane loses its start to `…`, and the release pane is only as tall as its lines, up to two fifths of the screen. Without a terminal, `urepo` prints help and exits 2.
-
-Keys: `up`/`down`/`k`/`j` move selection or scroll, `enter`/`r` runs the selected task, `a` runs every listed stale task without `confirm`, `tab` switches panes, and `q`/`esc`/`Ctrl-C` exits. `/` starts a filter: the tasks pane then lists only tasks whose address contains what you type, `enter` keeps the filter, and `esc` clears it. With no filter, `esc` exits. Keys work while the states are being read.
-
 ## `urepo-import`
 
-`urepo-import` is a command of its own, installed with `cargo install --locked urepo-import` and not part of the `urepo` binary or its release archives. It takes `--json`, `--dry-run`, `-C <folder>`, and `--quiet` as `urepo` does, and ends with the same exit statuses.
+`urepo-import` is a command of its own, installed with `cargo install --locked urepo-import` and not part of the `urepo` binary or its release archives. It takes `--json`, `--dry-run`, and `-C <folder>`, and ends with the same exit statuses as `urepo`.
 
 ### `urepo-import mise`
 

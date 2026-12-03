@@ -7,7 +7,7 @@ use crate::support::workspace::Workspace;
 /// A workspace with two environments and a project with a release table.
 fn release_workspace() -> Workspace {
     let workspace = Workspace::with_root(
-        "[workspace]\nname = \"shop\"\nurepo = \"0.1.0\"\nextensions = []\n\n[environment.dev]\nsource = \"main\"\nauto = true\n\n[environment.prod]\nafter = \"dev\"\n",
+        "[workspace]\nname = \"shop\"\nurepo = \"0.1.0\"\n\n[environment.dev]\nsource = \"main\"\nauto = true\n\n[environment.prod]\nafter = \"dev\"\n",
     );
     workspace.write(
         "api/urepo.toml",

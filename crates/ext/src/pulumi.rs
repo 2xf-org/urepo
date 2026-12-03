@@ -7,11 +7,9 @@
 //! which names the backend (`PULUMI_BACKEND_URL`) and holds the secrets
 //! passphrase or key. The core puts the project's tools first on its `PATH`.
 //!
-//! - `current`: the commit the stack's `urepo:commit` tag names, or none when
-//!   the stack or the tag does not exist.
 //! - `plan`: `pulumi preview --refresh`, one step per resource it would
 //!   change, so a change made outside Pulumi shows as a step too.
-//! - `apply`: `pulumi up --refresh`, then the tag set to the commit.
+//! - `apply`: `pulumi up --refresh`.
 //!
 //! Before `plan` and `apply`, `pulumi install` installs the program's
 //! dependencies and plugins, and `pulumi stack select --create` makes the
@@ -22,16 +20,13 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use urepo_core::extension::{
-    ApplyAnswer, ApplyRequest, CurrentAnswer, CurrentRequest, Extension, ExtensionError,
-    MessageVersion, PlanAnswer, PlanRequest, Question, Reply, Step,
+    ApplyAnswer, ApplyRequest, Extension, ExtensionError, PlanAnswer, PlanRequest, Question, Reply,
+    Step,
 };
-use urepo_core::model::{Commit, ExtensionName};
+use urepo_core::model::ExtensionName;
 use urepo_sys::{Command, Input, Output, Sys, Variables};
 
 use crate::asking::{self, Asking};
-
-/// The stack tag that names the commit a stack was last released at.
-const TAG: &str = "urepo:commit";
 
 /// Releases Pulumi projects.
 pub struct Pulumi {
@@ -121,12 +116,6 @@ fn folder(root: &str, path: &str) -> PathBuf {
     if path == "." { root } else { root.join(path) }
 }
 
-/// One stack of `pulumi stack ls --json`.
-#[derive(Deserialize)]
-struct Listed {
-    name: String,
-}
-
 /// The output of `pulumi preview --json`, of which only the steps matter.
 #[derive(Deserialize)]
 struct Preview {
@@ -180,49 +169,6 @@ impl Extension for Pulumi {
         1
     }
 
-    fn current<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        request: &'call CurrentRequest,
-    ) -> Reply<'call, CurrentAnswer> {
-        Box::pin(async move {
-            let root = PathBuf::from(&request.root);
-            let asking = self.asking(sys, Question::Current, &root);
-            let folder = folder(&request.root, &request.path);
-            let stack = request.environment.as_str();
-            let listed = self
-                .pulumi(&asking, &folder, &["stack", "ls", "--json"])
-                .await?;
-            let stacks: Vec<Listed> =
-                serde_json::from_slice(&listed).map_err(|error| asking.malformed(error))?;
-            if !stacks.iter().any(|listed| listed.name == stack) {
-                return Ok(Some(CurrentAnswer {
-                    v: MessageVersion,
-                    commit: None,
-                }));
-            }
-            let tags = self
-                .pulumi(
-                    &asking,
-                    &folder,
-                    &["stack", "tag", "ls", "--stack", stack, "--json"],
-                )
-                .await?;
-            let tags: BTreeMap<String, String> =
-                serde_json::from_slice(&tags).map_err(|error| asking.malformed(error))?;
-            let commit = match tags.get(TAG) {
-                Some(text) => Some(text.parse::<Commit>().map_err(|error| {
-                    asking.malformed(format!("the tag {TAG} holds `{text}`: {error}"))
-                })?),
-                None => None,
-            };
-            Ok(Some(CurrentAnswer {
-                v: MessageVersion,
-                commit,
-            }))
-        })
-    }
-
     fn plan<'call>(
         &'call self,
         sys: &'call dyn Sys,
@@ -241,10 +187,12 @@ impl Extension for Pulumi {
                     &["preview", "--stack", stack, "--refresh", "--json"],
                 )
                 .await?;
-            let preview: Preview =
-                serde_json::from_slice(&printed).map_err(|error| asking.malformed(error))?;
+            let preview: Preview = serde_json::from_slice(&printed).map_err(|error| {
+                asking.failed(format!(
+                    "pulumi preview printed what urepo cannot read: {error}"
+                ))
+            })?;
             Ok(Some(PlanAnswer {
-                v: MessageVersion,
                 steps: preview.steps.iter().filter_map(step).collect(),
             }))
         })
@@ -278,16 +226,7 @@ impl Extension for Pulumi {
                 ],
             )
             .await?;
-            self.pulumi(
-                &asking,
-                &folder,
-                &["stack", "tag", "set", TAG, commit, "--stack", stack],
-            )
-            .await?;
-            Ok(Some(ApplyAnswer {
-                v: MessageVersion,
-                ok: true,
-            }))
+            Ok(Some(ApplyAnswer { ok: true }))
         })
     }
 }

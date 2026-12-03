@@ -17,7 +17,7 @@ urepo is a six-crate Cargo workspace with strict dependency layering enforced by
 
 - Only `urepo-sys` reads a clock, opens a file, starts a process, opens a network socket, or draws randomness. Every other crate accepts `&dyn Sys`.
 - Concurrent work inside `urepo-core` polls futures together (`futures::future::join_all` / `try_join_all`) and never spawns tasks, so the deterministic simulator controls scheduling order.
-- Every command in `urepo-core` returns one `Serialize` view struct with `pub v: u32` first and an `Exits` impl. Text output, `--json`, and the terminal view all render that same value.
+- Every command in `urepo-core` returns one `Serialize` view struct with `pub v: u32` first and an `Exits` impl. Text output and `--json` both render that same value.
 - `unsafe` is forbidden workspace-wide (`unsafe_code = "forbid"`). Libraries return typed `thiserror` errors; only `urepo-cli` uses `anyhow`.
 
 ## Enforced policies

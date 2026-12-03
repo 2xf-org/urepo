@@ -7,6 +7,7 @@ use urepo_ext::Github;
 
 use crate::capabilities::ReleaseCapabilities;
 use crate::context::Context;
+use crate::flags::{DryRunFlag, YesFlag};
 use crate::progress::Progress;
 use crate::view::Report;
 
@@ -32,6 +33,8 @@ enum Action {
         /// The commit to release; by default the commit live in the preceding environment.
         #[arg(long)]
         commit: Option<Commit>,
+        #[command(flatten)]
+        yes: YesFlag,
     },
     /// Request a release: dispatch the release workflow for it; `--override after` with `--reason` waives the gate after.
     Request {
@@ -46,6 +49,8 @@ enum Action {
         /// Why the gate is waived, which a waiver requires.
         #[arg(long, requires = "waive")]
         reason: Option<String>,
+        #[command(flatten)]
+        dry_run: DryRunFlag,
     },
     /// Print past releases from the deployments.
     List {
@@ -72,17 +77,21 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let view = release::status(session, capabilities.borrow(), &projects).await?;
             context.report(&view)
         }
-        Action::Plan { target, commit } => {
+        Action::Plan {
+            target,
+            commit,
+            yes,
+        } => {
             let capabilities = ReleaseCapabilities::open(session).await?;
             let graph = context.graph().await?;
             let address = graph.release_address(&target)?;
-            let progress = Progress::new(context);
+            let progress = Progress::new();
             let tasks = ReleaseTasks {
                 scheduler: context.scheduler().await?,
                 catalog: session.catalog(),
                 outside: session.outside(),
                 observer: &progress,
-                confirmation: context.confirmation(),
+                confirmation: yes.confirmation(),
             };
             let view = release::plan(
                 session,
@@ -100,6 +109,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             commit,
             waive,
             reason,
+            dry_run,
         } => {
             let capabilities = ReleaseCapabilities::open(session).await?;
             let graph = context.graph().await?;
@@ -114,7 +124,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
                 &address,
                 commit.as_ref(),
                 waiver,
-                context.dry_run(),
+                dry_run.get(),
             )
             .await?;
             context.report(&view)

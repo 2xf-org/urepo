@@ -13,7 +13,6 @@ Environments in `.urepo/urepo.toml` form one chain. Exactly one environment name
 [workspace]
 name       = "harbor"
 urepo      = "202612.3.8"
-extensions = ["github"]
 
 [environment.dev]
 source = "main"
@@ -88,7 +87,7 @@ runner  = "ubuntu-24.04"
 | `{from}` | The commit live before the release, empty when none is |
 | `{image:NAME}` | The image's digest from the trusted records at the target commit |
 
-Set `use = "<extension>"` to let an extension answer `plan` and `apply` instead: `pulumi`, which is built in, or a local one.
+Set `use = "pulumi"` to delegate `plan` and `apply` to the built-in `pulumi` extension instead.
 
 `plan` and `apply` deploy the target commit's files. When the workspace is checked out at the target commit they run in it. Otherwise urepo checks the target commit out beside it, in `.urepo/local/trees/`, runs them there, and removes the tree afterwards, so a clone needs the whole history (`fetch-depth: 0`).
 
@@ -102,8 +101,8 @@ Release commands and extensions see the caller's whole environment, with the too
 
 `use = "pulumi"` releases the Pulumi project in the project's folder, whose stack for each environment has the environment's name. Every `pulumi` command runs without prompts and with the caller's environment, which names the backend (`PULUMI_BACKEND_URL`, such as an S3 bucket for a self-managed state) and holds the passphrase or key for secrets. Pin `pulumi` in `[tools]` so every release uses the same version, or put it on the `PATH`.
 
-- `plan` runs `pulumi install`, `pulumi stack select <environment> --create`, and `pulumi preview --refresh`, with one step for each resource the preview changes.
-- `apply` runs the same two commands and `pulumi up --refresh`, then sets the stack's `urepo:commit` tag to the commit.
+- `plan` runs `pulumi install`, `pulumi stack select <environment> --create`, and `pulumi preview --refresh`, with one step for each resource the preview changes, so a change made outside Pulumi shows as a step too.
+- `apply` runs the same two commands and `pulumi up --refresh`.
 
 ## The release workflow
 

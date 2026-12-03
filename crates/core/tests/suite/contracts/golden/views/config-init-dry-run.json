@@ -3,7 +3,6 @@
   "dry_run": true,
   "folder": "/new",
   "name": "fresh",
-  "detected": [],
   "entries": [
     {
       "path": ".urepo/urepo.toml",

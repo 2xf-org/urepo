@@ -13,19 +13,14 @@ pub enum CheckName {
     Tools,
     /// The lock matches the tools and pins `urepo`.
     Lock,
-    /// Base images are pinned by digest and their digest folder is ignored.
+    /// The digest folder of the images is ignored; a base image that is not
+    /// pinned by digest is a note.
     Images,
-    /// The remote store answers, and a laptop is not set to write to it.
-    Store,
-    /// Deployment credentials exist only in continuous integration.
-    DeploymentCredentials,
-    /// The main branch and the configuration are protected by rulesets and `CODEOWNERS`.
-    ProtectedMain,
 }
 
 impl CheckName {
     /// The name as a person reads it in the text of `urepo config check`, such
-    /// as `protected-main`; JSON writes `protected_main`.
+    /// as `lock`.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -33,9 +28,6 @@ impl CheckName {
             Self::Tools => "tools",
             Self::Lock => "lock",
             Self::Images => "images",
-            Self::Store => "store",
-            Self::DeploymentCredentials => "deployment-credentials",
-            Self::ProtectedMain => "protected-main",
         }
     }
 
@@ -46,12 +38,7 @@ impl CheckName {
             Self::Graph => "the configuration resolves into projects and tasks",
             Self::Tools => "every tool is in the catalog for this platform",
             Self::Lock => "the lock matches the tools and pins the running urepo",
-            Self::Images => "base images are pinned by digest",
-            Self::Store => "the remote store answers and a laptop never writes to it",
-            Self::DeploymentCredentials => {
-                "deployment credentials exist only in continuous integration"
-            }
-            Self::ProtectedMain => "the main branch and the configuration are protected",
+            Self::Images => "the digest files of images are ignored by git",
         }
     }
 }
@@ -60,24 +47,10 @@ impl CheckName {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckStatus {
-    /// Everything the check looks at holds, and it looked at everything.
+    /// Everything the check looks at holds.
     Passed,
     /// It found at least one problem.
     Failed,
-    /// It found no problem, but could not look at something: a token or a
-    /// permission it needs is missing. This is never a pass.
-    NotChecked,
-}
-
-/// What `urepo config check` makes of the items that were not checked.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Strictness {
-    /// Items that were not checked are printed and do not fail the command.
-    #[default]
-    Lenient,
-    /// Each item that was not checked counts as a problem.
-    Strict,
 }
 
 /// One check, with its name, how it ended and why.
@@ -91,10 +64,7 @@ pub struct Check {
     pub status: CheckStatus,
     /// What does not hold, one sentence each.
     pub problems: Vec<String>,
-    /// What could not be looked at, each with what is needed to look.
-    pub not_checked: Vec<String>,
-    /// What a person should know that is neither: a variable that was
-    /// deliberately left alone, a question the token cannot ask.
+    /// What a person should know that does not fail the check.
     pub notes: Vec<String>,
 }
 
@@ -102,7 +72,6 @@ pub struct Check {
 #[derive(Debug, Default)]
 pub(crate) struct Findings {
     problems: Vec<String>,
-    not_checked: Vec<String>,
     notes: Vec<String>,
 }
 
@@ -112,11 +81,6 @@ impl Findings {
         self.problems.push(sentence.into());
     }
 
-    /// Records something that could not be looked at.
-    pub(crate) fn not_checked(&mut self, sentence: impl Into<String>) {
-        self.not_checked.push(sentence.into());
-    }
-
     /// Records a remark that does not change the outcome.
     pub(crate) fn note(&mut self, sentence: impl Into<String>) {
         self.notes.push(sentence.into());
@@ -124,19 +88,16 @@ impl Findings {
 
     /// The check `name` with what was collected.
     pub(crate) fn into_check(self, name: CheckName) -> Check {
-        let status = if !self.problems.is_empty() {
-            CheckStatus::Failed
-        } else if !self.not_checked.is_empty() {
-            CheckStatus::NotChecked
-        } else {
+        let status = if self.problems.is_empty() {
             CheckStatus::Passed
+        } else {
+            CheckStatus::Failed
         };
         Check {
             name,
             title: name.title(),
             status,
             problems: self.problems,
-            not_checked: self.not_checked,
             notes: self.notes,
         }
     }

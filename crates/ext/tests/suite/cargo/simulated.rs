@@ -93,34 +93,11 @@ fn a_path_dependency_between_members_is_an_edge() {
 }
 
 #[test]
-fn discover_reports_every_manifest_and_the_lock_file_it_read() {
-    let mut world = world_with_metadata(0, METADATA, "");
-    world.files_mut().write("/work/Cargo.lock", "");
-    let answer = discover(&mut world, &cargo()).unwrap().unwrap();
-    assert_eq!(
-        answer.read,
-        [
-            "Cargo.toml",
-            "apps/cli/Cargo.toml",
-            "packages/ir/Cargo.toml",
-            "packages/macros/Cargo.toml",
-            "packages/runtime/Cargo.toml",
-            "Cargo.lock",
-        ]
-    );
-}
-
-#[test]
 fn a_workspace_without_a_root_manifest_has_no_projects() {
     // No process handler: starting `cargo` would fail the test.
     let mut world = world();
     let answer = discover(&mut world, &cargo()).unwrap().unwrap();
     assert!(answer.projects.is_empty());
-    assert_eq!(
-        answer.read,
-        ["Cargo.toml"],
-        "adding the manifest changes the answer"
-    );
 }
 
 #[test]
@@ -347,17 +324,18 @@ fn cargo_metadata_is_reused_until_a_manifest_changes() {
     assert_eq!(first.files, second.files);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
-    // A changed member manifest invalidates the cached metadata once the
-    // next pass over the keys begins.
+    // Another process reads the answer from .urepo/local/cargo-metadata.json.
+    let fresh = cargo();
+    inputs(&mut world, &fresh, "packages/macros:test")
+        .unwrap()
+        .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // A changed member manifest makes the next lookup ask again.
     world.files_mut().write(
         "/work/packages/runtime/Cargo.toml",
         "[package]\nname = \"bimetal\"\nversion = \"0.2.0\"\n",
     );
-    inputs(&mut world, &extension, "packages/macros:test")
-        .unwrap()
-        .unwrap();
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "the pass has not ended");
-    extension.recheck();
     let third = inputs(&mut world, &extension, "packages/macros:test")
         .unwrap()
         .unwrap();
@@ -436,13 +414,6 @@ fn standalone_crates_without_a_root_manifest_connect_across_path_dependencies() 
             ("apps/billing", vec!["packages/shared"]),
             ("packages/shared", vec![]),
         ]
-    );
-    assert!(answer.read.contains(&"apps/billing/Cargo.toml".to_owned()));
-    assert!(answer.read.contains(&"apps/billing/Cargo.lock".to_owned()));
-    assert!(
-        answer
-            .read
-            .contains(&"packages/shared/Cargo.toml".to_owned())
     );
 
     // Enclosing lockfile is hashed for the standalone mini-app.

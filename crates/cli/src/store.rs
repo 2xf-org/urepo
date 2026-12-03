@@ -7,6 +7,7 @@ use urepo_core::store::{
 };
 
 use crate::context::Context;
+use crate::flags::DryRunFlag;
 use crate::names;
 use crate::table::{self, Table};
 use crate::view::{Report, View};
@@ -28,6 +29,8 @@ enum Action {
         /// Drop every entry, whatever `keep` says.
         #[arg(long)]
         all: bool,
+        #[command(flatten)]
+        dry_run: DryRunFlag,
     },
 }
 
@@ -40,14 +43,14 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let view = context.session().store()?.status(settings.keep).await?;
             context.report(&view)
         }
-        Action::Clean { all } => {
+        Action::Clean { all, dry_run } => {
             let scope = if all {
                 CleanScope::All
             } else {
                 CleanScope::DownToKeep
             };
             let store = LocalStore::open(sys)?;
-            let view = store.clean(settings.keep, scope, context.dry_run())?;
+            let view = store.clean(settings.keep, scope, dry_run.get())?;
             context.report(&view)
         }
     }

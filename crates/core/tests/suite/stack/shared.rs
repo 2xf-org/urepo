@@ -32,7 +32,7 @@ const SHARING: [(&str, &str); 3] = [
 fn sharing_world() -> World {
     let mut world = World::new(3);
     world.set_home_folder(stack::HOME);
-    stack::write_workspace(&mut world, ROOT, "[\"compose\"]", &SHARING);
+    stack::write_workspace(&mut world, ROOT, &SHARING);
     world
         .files_mut()
         .write(format!("{ROOT}/compose.yaml"), "services: {}\n");
@@ -63,7 +63,7 @@ fn stacks_of_one_compose_file_share_one_compose_project_with_their_own_profiles(
     let fake = FakeDriver::default();
     let view = world
         .run(async |sys| {
-            let stacks = Stacks::new(sys, &graph, &fake)?;
+            let stacks = Stacks::new(sys, &graph, &fake);
             stacks.up(Some("web"), Path::new(ROOT), DryRun::Off).await
         })
         .finished()
@@ -99,7 +99,7 @@ fn a_stack_of_its_own_files_keeps_its_own_compose_project_and_builds() {
     let fake = FakeDriver::default();
     let view = world
         .run(async |sys| {
-            let stacks = Stacks::new(sys, &graph, &fake)?;
+            let stacks = Stacks::new(sys, &graph, &fake);
             stacks.up(Some("jobs"), Path::new(ROOT), DryRun::Off).await
         })
         .finished()
@@ -126,7 +126,7 @@ fn down_of_one_project_uses_its_profiles_and_down_of_all_stops_a_shared_project_
     let one = FakeDriver::default();
     world
         .run(async |sys| {
-            let stacks = Stacks::new(sys, &graph, &one)?;
+            let stacks = Stacks::new(sys, &graph, &one);
             stacks.down(Some("api"), Volumes::Keep, DryRun::Off).await
         })
         .finished()
@@ -139,7 +139,7 @@ fn down_of_one_project_uses_its_profiles_and_down_of_all_stops_a_shared_project_
     let all = FakeDriver::default();
     world
         .run(async |sys| {
-            let stacks = Stacks::new(sys, &graph, &all)?;
+            let stacks = Stacks::new(sys, &graph, &all);
             stacks.down(None, Volumes::Keep, DryRun::Off).await
         })
         .finished()
@@ -165,7 +165,7 @@ fn status_lists_a_shared_projects_service_once() {
         ..FakeDriver::default()
     };
     let view = world
-        .run(async |sys| Stacks::new(sys, &graph, &fake)?.status().await)
+        .run(async |sys| Stacks::new(sys, &graph, &fake).status().await)
         .finished()
         .expect("not killed")
         .expect("status runs");

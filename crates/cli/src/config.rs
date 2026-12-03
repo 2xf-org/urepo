@@ -4,17 +4,17 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use clap::{Args, Subcommand};
-use urepo_core::check::{CheckStatus, ConfigCheckRequest, ConfigCheckView, Strictness};
-use urepo_core::graph::ConfigShowView;
+use urepo_core::check::{CheckStatus, ConfigCheckRequest, ConfigCheckView};
+use urepo_core::config::ConfigShowView;
 use urepo_core::init::{ConfigInitRequest, ConfigInitView, FileAction, StoreCredentials};
-use urepo_core::model::{DryRun, Version, relative_path, words};
+use urepo_core::model::{DryRun, Version, words};
 use urepo_core::{check, init};
-use urepo_ext::{Docker, Github};
+use urepo_ext::Docker;
 
 use crate::context::Context;
 use crate::exit::Exit;
-use crate::names;
-use crate::table::Table;
+use crate::flags::DryRunFlag;
+use crate::table::{self, Table};
 use crate::view::{Report, View};
 
 /// The arguments of `urepo config`.
@@ -27,7 +27,7 @@ pub(crate) struct Arguments {
 /// The commands of the `config` group.
 #[derive(Debug, Subcommand)]
 enum Action {
-    /// Print the configuration as urepo resolved it.
+    /// Print the workspace's name, its pinned urepo, its store and its environments.
     Show,
     /// Create the root file and the `.urepo` folder of a new workspace in this folder.
     Init {
@@ -38,24 +38,22 @@ enum Action {
         /// for a bucket that takes no AWS IAM role, such as Cloudflare R2.
         #[arg(long)]
         store_keys: bool,
+        #[command(flatten)]
+        dry_run: DryRunFlag,
     },
-    /// Validate every file, the lock, the tools, and GitHub release conditions.
-    Check {
-        /// Count each item that could not be checked, for want of a token or
-        /// a permission, as a problem.
-        #[arg(long)]
-        strict: bool,
-    },
+    /// Validate every file, the graph, the tools, the lock, and Dockerfiles, offline.
+    Check,
 }
 
 /// Runs the action of `arguments` and reports its view.
 pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::Result<Report> {
     match arguments.action {
-        Action::Show => {
-            let graph = context.graph().await?;
-            context.report(&graph.config_show(context.configuration()?))
-        }
-        Action::Init { name, store_keys } => {
+        Action::Show => context.report(&context.configuration()?.config_show()),
+        Action::Init {
+            name,
+            store_keys,
+            dry_run,
+        } => {
             let version = Version::urepo();
             let files = init::default_files(if store_keys {
                 StoreCredentials::Keys
@@ -66,23 +64,16 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
                 name: name.as_deref(),
                 version: &version,
                 files: &files,
-                dry_run: context.dry_run(),
+                dry_run: dry_run.get(),
             };
             let view = init::workspace(context.session(), &request).await?;
             context.report(&view)
         }
-        Action::Check { strict } => {
+        Action::Check => {
             let running = Version::urepo();
-            let github = Github::new(context.folder());
-            let docker = Docker::new(context.folder());
+            let docker = Docker::new(context.folder(), None);
             let request = ConfigCheckRequest {
                 running: &running,
-                strictness: if strict {
-                    Strictness::Strict
-                } else {
-                    Strictness::Lenient
-                },
-                conditions: &github,
                 images: &docker,
             };
             let view = check::workspace(context.session(), &request).await?;
@@ -93,33 +84,25 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
 
 impl View for ConfigShowView {
     fn text(&self) -> String {
-        let workspace = &self.workspace;
-        let mut lines = vec![
-            format!("workspace  {}", workspace.name),
-            format!("folder     {}", workspace.folder.display()),
-            format!("urepo      {}", workspace.urepo),
-            format!("extensions {}", names::list(&workspace.extensions)),
-            format!(
-                "store      keep {}{}",
-                workspace.store.keep,
-                workspace
-                    .store
-                    .remote
-                    .as_ref()
-                    .map_or_else(String::new, |remote| format!(", remote {remote}")),
+        let mut text = table::fields([
+            ("workspace", self.name.to_string()),
+            ("urepo", self.urepo.to_string()),
+            (
+                "store",
+                format!(
+                    "keep {}{}",
+                    self.store.keep,
+                    self.store
+                        .remote
+                        .as_ref()
+                        .map_or_else(String::new, |remote| format!(", remote {remote}")),
+                ),
             ),
-        ];
-        if !workspace.tools.is_empty() {
-            let mut table = Table::new(["tool", "version"]);
-            for (tool, version) in &workspace.tools {
-                table.push([tool.to_string(), version.to_string()]);
-            }
-            lines.push(format!("\n{}", table.render()));
-        }
-        if !workspace.environments.is_empty() {
-            let mut table = Table::new(["environment", "source", "after"]);
-            for environment in &workspace.environments {
-                table.push([
+        ]);
+        if !self.environments.is_empty() {
+            let mut environments = Table::new(["environment", "source", "after", "auto"]);
+            for environment in &self.environments {
+                environments.push([
                     environment.name.to_string(),
                     environment.source.clone().unwrap_or_default(),
                     environment
@@ -127,61 +110,12 @@ impl View for ConfigShowView {
                         .as_ref()
                         .map(ToString::to_string)
                         .unwrap_or_default(),
+                    if environment.auto { "yes" } else { "no" }.to_owned(),
                 ]);
             }
-            lines.push(format!("\n{}", table.render()));
+            text.push_str(&format!("\n\n{}", environments.render()));
         }
-        if !self.extensions.is_empty() {
-            let mut table = Table::new(["local extension"]);
-            for extension in &self.extensions {
-                table.push([extension.name.to_string()]);
-            }
-            lines.push(format!("\n{}", table.render()));
-        }
-        if !self.projects.is_empty() {
-            let mut table = Table::new(["project", "path", "origin"]);
-            for project in &self.projects {
-                table.push([
-                    project.name.to_string(),
-                    relative_path::shown(&relative_path::slashed(&project.folder)).to_owned(),
-                    project.origin.to_string(),
-                ]);
-            }
-            lines.push(format!("\n{}", table.render()));
-        }
-        let releases = release_tables(self);
-        if !releases.is_empty() {
-            lines.push(format!("\n{releases}"));
-        }
-        lines.join("\n")
-    }
-}
-
-/// Each `[release.N]` table of each project: how it applies and the
-/// environment it follows.
-fn release_tables(view: &ConfigShowView) -> String {
-    let mut table = Table::new(["release", "apply", "after"]);
-    for project in &view.projects {
-        for release in project.releases.values() {
-            let apply = match (&release.extension, &release.apply) {
-                (Some(extension), _) => format!("use {extension}"),
-                (None, Some(command)) => command.clone(),
-                (None, None) => String::new(),
-            };
-            table.push([
-                format!("{}@{}", project.name, release.environment),
-                apply,
-                release
-                    .after
-                    .as_ref()
-                    .map_or_else(|| "none".to_owned(), ToString::to_string),
-            ]);
-        }
-    }
-    if table.is_empty() {
-        String::new()
-    } else {
-        table.render()
+        text
     }
 }
 
@@ -191,14 +125,6 @@ impl View for ConfigInitView {
             DryRun::Off => ("created", "left alone"),
             DryRun::On => ("would create", "would leave alone"),
         };
-        let mut found = Table::new(["extension", "enabled", "projects"]);
-        for extension in &self.detected {
-            found.push([
-                extension.extension.clone(),
-                if extension.enabled { "yes" } else { "no" }.to_owned(),
-                names::list(&extension.projects),
-            ]);
-        }
         let mut entries = Table::new(["path", "outcome"]);
         for entry in &self.entries {
             let outcome = match entry.action {
@@ -208,10 +134,9 @@ impl View for ConfigInitView {
             entries.push([entry.path.display().to_string(), outcome.to_owned()]);
         }
         let mut text = format!(
-            "workspace  {}\nfolder     {}\n\n{}\n\n{}",
+            "workspace  {}\nfolder     {}\n\n{}",
             self.name,
             self.folder.display(),
-            found.render(),
             entries.render()
         );
         if !self.github_setup.is_empty() {
@@ -250,7 +175,6 @@ impl View for ConfigCheckView {
                         Exit::INVALID.word(),
                         words::count(check.problems.len(), "problem", "problems")
                     ),
-                    CheckStatus::NotChecked => "not checked".to_owned(),
                 };
                 checks.push([check.name.as_str().to_owned(), status]);
             }
@@ -275,12 +199,6 @@ impl View for ConfigCheckView {
                     message,
                 })
             })));
-        }
-        if self.strictness == Strictness::Strict {
-            text.push_str(&unchecked_list(self));
-        } else if self.unchecked > 0 {
-            text.push_str(&format!("\n\n{} not checked:", self.unchecked));
-            text.push_str(&unchecked_list(self));
         }
         for check in &self.checks {
             for note in &check.notes {
@@ -310,15 +228,4 @@ fn problem_list<'problem>(problems: impl IntoIterator<Item = Located<'problem>>)
         let _ = write!(list, ": {}", problem.message);
     }
     list
-}
-
-/// The items no check could look at, as a list.
-fn unchecked_list(view: &ConfigCheckView) -> String {
-    problem_list(view.checks.iter().flat_map(|check| {
-        check.not_checked.iter().map(|message| Located {
-            path: Path::new(check.name.as_str()),
-            line: None,
-            message,
-        })
-    }))
 }

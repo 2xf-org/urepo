@@ -512,7 +512,7 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
     use urepo_core::config::TaskTable;
     use urepo_core::extension::{
         DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, InputsAnswer, InputsRequest,
-        MessageVersion, Reply, TasksAnswer, TasksRequest,
+        Reply, TasksAnswer, TasksRequest,
     };
     use urepo_core::model::ExtensionName;
 
@@ -540,8 +540,6 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
         ) -> Reply<'call, DiscoverAnswer> {
             Box::pin(async {
                 Ok(Some(DiscoverAnswer {
-                    v: MessageVersion,
-                    read: Vec::new(),
                     projects: vec![DiscoveredProject {
                         path: "app".to_owned(),
                         depends: Vec::new(),
@@ -566,7 +564,6 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
             };
             Box::pin(async move {
                 Ok(Some(TasksAnswer {
-                    v: MessageVersion,
                     tasks: BTreeMap::from([("install".parse().unwrap(), install)]),
                 }))
             })
@@ -579,7 +576,6 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
         ) -> Reply<'call, InputsAnswer> {
             Box::pin(async {
                 Ok(Some(InputsAnswer {
-                    v: MessageVersion,
                     files: Vec::new(),
                     values: BTreeMap::new(),
                     present: vec!["app/node_modules".to_owned()],
@@ -595,7 +591,7 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
         &mut world,
         &[(
             ".urepo/urepo.toml",
-            "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nextensions = [\"inst\"]\n",
+            "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\n",
         )],
     );
     process::serve(&mut world);

@@ -7,7 +7,7 @@ A workspace of three projects whose tasks need only `sh`: `lib` sorts a word lis
 ```bash
 urepo run build
 urepo run lint
-urepo task graph
+urepo task list
 ```
 
 | Task | Demonstrates |

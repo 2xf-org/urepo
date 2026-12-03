@@ -39,25 +39,25 @@ urepo finds the workspace by walking upward from the current folder to the neare
 
 A folder becomes a project in either of two ways:
 
-1. An enabled extension detects it anywhere in the workspace (for example a `Cargo.toml`, `pyproject.toml`, `package.json`, or `pnpm-workspace.yaml`, whether inside a language workspace or standalone).
+1. An extension detects it anywhere in the workspace (for example a `Cargo.toml`, `pyproject.toml`, `package.json`, or `pnpm-workspace.yaml`, whether inside a language workspace or standalone).
 2. It contains a `urepo.toml` with a `[project]` table.
 
-A folder with a `urepo.toml` that has no `[project]` table and is not detected by any enabled extension is an error, so stray files are never ignored silently.
+A folder with a `urepo.toml` that has no `[project]` table and is not detected by any extension is an error, so stray files are never ignored silently.
 
 A project's default name is its relative path with any matching prefix from `[workspace] roots` removed; `[project] name` overrides it. Any project-level table (`[project]`, `[task.N]`, `[image.N]`, `[stack]`, `[release.N]`) in `.urepo/urepo.toml` makes the workspace root a project too, taking `[workspace] name` unless overridden.
 
 Each project owns all non-ignored files in its folder except files owned by nested projects and `.urepo/`.
 
-## Dependency edges and discovery cache
+## Dependency edges and discovery
 
 Edges come from language manifests discovered by extensions plus any extra entries in `[project] depends`. Cycles between projects or tasks are refused before any task runs.
 
-Extension discovery answers are cached in `.urepo/local/graph.json` keyed by the BLAKE3 hashes of every watched manifest file, lockfile, and ignore file across the repository. Adding or removing a subfolder manifest invalidates the cache automatically; when none of those files changed, `urepo` reuses the cached graph without spawning Cargo or other package managers.
+urepo walks the workspace once per command, skipping what git ignores, hidden folders, `node_modules`, and nested workspaces, and gives every extension the list of folders it found. Each extension looks for its manifests in those folders. Only `cargo metadata` is cached: its output lives in `.urepo/local/cargo-metadata.json` and is reused while every `Cargo.toml` and `Cargo.lock` it read hashes the same.
 
 Inspect the resolved graph at any time:
 
 ```bash
 urepo project list
 urepo project show hub/api
-urepo config show
+urepo task list
 ```

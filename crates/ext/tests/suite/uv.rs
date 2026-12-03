@@ -154,32 +154,10 @@ fn a_root_with_a_project_table_is_a_member_of_its_own_workspace() {
 }
 
 #[test]
-fn discover_reports_every_file_it_read() {
-    let mut world = workspace();
-    let answer = discover(&mut world, &uv()).unwrap().unwrap();
-    assert_eq!(
-        answer.read,
-        [
-            "pyproject.toml",
-            ".gitignore",
-            "packages/api/pyproject.toml",
-            "packages/cli/pyproject.toml",
-            "packages/core/pyproject.toml",
-            "packages/data/pyproject.toml",
-        ]
-    );
-}
-
-#[test]
 fn a_root_without_a_manifest_has_no_projects() {
     let mut world = world();
     let answer = discover(&mut world, &uv()).unwrap().unwrap();
     assert!(answer.projects.is_empty());
-    assert_eq!(
-        answer.read,
-        ["pyproject.toml"],
-        "adding the manifest changes the answer"
-    );
 }
 
 #[test]
@@ -188,9 +166,7 @@ fn a_root_that_is_one_project_is_a_project_at_the_root() {
     world
         .files_mut()
         .write("/work/pyproject.toml", "[project]\nname = \"solo\"\n");
-    let answer = discover(&mut world, &uv()).unwrap().unwrap();
     assert_eq!(found(&mut world), [(".".to_owned(), Vec::new())]);
-    assert_eq!(answer.read, ["pyproject.toml"]);
 }
 
 #[test]

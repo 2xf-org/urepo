@@ -21,12 +21,11 @@ cargo install --locked urepo-cli
 Using:
 
 ```bash
-urepo config init        # detect Cargo, uv, JS, Docker across the repo and create .urepo/
+urepo config init        # create .urepo/ and the workflows
 urepo project list       # inspect every discovered workspace and standalone project
 urepo run build          # run stale build tasks in parallel, restoring cached outputs
 urepo task why lib:build # see the exact file or variable that made a task stale
 urepo up api             # start a project's Compose stack on isolated worktree ports
-urepo                    # open the three-pane terminal view
 ```
 
 The [tutorial](docs/tutorial.md) goes through each step, and [the requirements](docs/reference/limits.md#requirements) list what urepo needs to run.
@@ -38,7 +37,7 @@ Every part below uses one repository, `acme`, with Rust, JavaScript and Python p
 ```text
 acme/
 ├── .urepo/
-│   └── urepo.toml             # the workspace: extensions, tools, environments
+│   └── urepo.toml             # the workspace: tools, environments
 ├── apps/
 │   ├── api/
 │   │   ├── Cargo.toml         # depends on shared = { path = "../../packages/shared" }
@@ -66,7 +65,6 @@ acme/
 [workspace]
 name       = "acme"
 urepo      = "202612.3.8"
-extensions = ["cargo", "js", "uv", "compose", "github"]
 roots      = ["apps", "packages"]
 
 [tools]
@@ -87,11 +85,10 @@ ui       packages/ui      js
 web      apps/web         js
 worker   packages/worker  uv
 
-$ urepo task graph web
-task         selected  after
-ui:build     no
-web:install  yes
-web:build    yes       ui:build, web:install
+$ urepo task list web
+task         state    supplier  after                  description
+web:build    waiting  js        ui:build, web:install  bun script: vite build
+web:install  stale    js                               Install dependencies with bun
 ```
 
 ### Tasks and the cache
@@ -198,7 +195,7 @@ Each passing commit on `main` that touches `api` goes to `dev` on its own. `urep
 
 A language urepo doesn't know is one file in `.urepo/extensions/`, such as a `go.mod` detector with a `go test ./...` task. [Extensions](docs/concepts/extensions.md)
 
-Every command prints text, or one JSON document with `--json`. `urepo` alone opens a terminal view of tasks and releases. [Commands](docs/reference/cli.md)
+Every command prints text, or one JSON document with `--json`. [Commands](docs/reference/cli.md)
 
 ## Documentation
 

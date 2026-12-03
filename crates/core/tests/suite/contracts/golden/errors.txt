@@ -36,23 +36,11 @@ the configuration has 2 problems:
   - apps/hub/urepo.toml:3: unknown key `task.build.inptus`; the nearest known key is `inputs`
   - apps/hub/urepo.toml: `project.name` is required
 
-## Extension::Unavailable exit 2
-the extension `rails` is enabled, but neither urepo nor .urepo/extensions has it
-
 ## Extension::Failed exit 4
 the extension `cargo` failed to answer `discover`: cargo metadata exited with status 101
 
-## Extension::Unstartable exit 2
-the extension `rails` cannot start its command for `tasks`, `.urepo/extensions/rails/run`: permission denied; its extension file names this command, so make the program it runs exist and be executable (`chmod +x`)
-
-## Extension::Malformed exit 4
-the extension `rails` answered `inputs` with a message urepo cannot read: missing field `v`
-
 ## Graph::Read exit 4
 cannot read /work/.urepo/urepo.toml: permission denied
-
-## Graph::Write exit 4
-cannot write /work/.urepo/local/graph.json: cannot read /work/.urepo/urepo.toml: permission denied
 
 ## Graph::FolderName exit 2
 the project in `apps/Bad Name` needs a name: `Bad Name` is not a valid project name: it has capital letters and a space; set `[project] name`
@@ -67,7 +55,7 @@ the projects in `apps/hub` and `services/hub` are both named `hub`
 the extension `cargo` reports that `hub` depends on `crates/gone`, but that folder holds no project
 
 ## Graph::StrayProjectFile exit 2
-`apps/hub/urepo.toml` has no [project] table, and no enabled extension detects its folder
+`apps/hub/urepo.toml` has no [project] table, and no extension detects its folder
 
 ## Graph::ProjectCycle exit 2
 projects depend on each other in a cycle: a -> b -> a
@@ -77,6 +65,9 @@ tasks wait for each other in a cycle: a:build -> a:test -> a:build
 
 ## Graph::UnknownTask exit 2
 `hub:test` names `core:bild` in `after`, but there is no such task
+
+## Graph::SameTask exit 2
+`cargo` and `js` both infer the task `build` of `web`; define [task.build] in its project file, or name one of them in `[workspace] skip`
 
 ## Graph::DuplicateImage exit 2
 `hub` and `portal` both declare the image `api`; image names are unique
@@ -154,7 +145,7 @@ the tasks of hub@prod: cannot read /work/.urepo/urepo.toml: permission denied
 `release.prod` of `hub` has no `apply` command and no `use`
 
 ## Release::UnknownExtension exit 2
-`release.prod` of `hub` uses `helm`, which is not enabled
+`release.prod` of `hub` uses `helm`, which this workspace does not have
 
 ## Release::Command exit 4
 the `apply` command of hub@prod: exited with status 1
@@ -170,9 +161,6 @@ the gate `checks` cannot be waived; only `after` can
 
 ## Release::NoTarget exit 2
 hub@prod has no target: staging runs nothing yet; name one with --commit
-
-## Stack::ComposeNotEnabled exit 2
-stacks need the compose extension; add `compose` to `extensions` in .urepo/urepo.toml
 
 ## Stack::NoStack exit 2
 no project in `apps/web` or among the projects it requires has a [stack] table

@@ -14,6 +14,7 @@ use urepo_sys::Chunk;
 
 use crate::context::Context;
 use crate::exit::Exit;
+use crate::flags::{DryRunFlag, YesFlag};
 use crate::progress::{Destination, LineWriter};
 use crate::table::{self, Table};
 use crate::view::{Refused, Report, View};
@@ -30,6 +31,8 @@ pub(crate) struct Arguments {
 pub(crate) struct UpArguments {
     /// A project such as `hub/api`, or `hub` for it and everything below; the project of the current folder by default.
     project: Option<String>,
+    #[command(flatten)]
+    dry_run: DryRunFlag,
 }
 
 /// The arguments of `urepo stack down`.
@@ -40,6 +43,10 @@ pub(crate) struct DownArguments {
     /// Delete the data of the stacks too, after a confirmation.
     #[arg(long)]
     volumes: bool,
+    #[command(flatten)]
+    dry_run: DryRunFlag,
+    #[command(flatten)]
+    yes: YesFlag,
 }
 
 /// The commands of the `stack` group.
@@ -71,7 +78,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
         Action::Logs { project } => {
             let stacks = context.stacks().await?;
             let observer = Prefixed::new(context);
-            let logged = stacks.logs(&project, &observer, context.dry_run()).await;
+            let logged = stacks.logs(&project, &observer, DryRun::Off).await;
             observer.finish();
             context.report(&logged?)
         }
@@ -90,7 +97,7 @@ pub(crate) async fn up(arguments: UpArguments, context: &Context<'_>) -> anyhow:
         .up(
             arguments.project.as_deref(),
             context.folder(),
-            context.dry_run(),
+            arguments.dry_run.get(),
         )
         .await?;
     let report = context.report(&view)?;
@@ -119,7 +126,7 @@ pub(crate) async fn up(arguments: UpArguments, context: &Context<'_>) -> anyhow:
         } else {
             report.exit
         },
-        silent: context.flags().json || (context.flags().quiet && !failed),
+        silent: context.flags().json,
     })
 }
 
@@ -131,11 +138,12 @@ pub(crate) async fn up(arguments: UpArguments, context: &Context<'_>) -> anyhow:
 )]
 async fn down(arguments: DownArguments, context: &Context<'_>) -> anyhow::Result<Report> {
     let stacks = context.stacks().await?;
-    let dry_run = context.dry_run();
+    let dry_run = arguments.dry_run.get();
     let volumes = if arguments.volumes {
         if dry_run == DryRun::Off {
             let question = "stopping with --volumes deletes the data of the stacks";
-            context
+            arguments
+                .yes
                 .confirmation()
                 .ask(context.sys(), || {
                     let mut stderr = io::stderr().lock();

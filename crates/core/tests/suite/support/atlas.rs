@@ -53,7 +53,6 @@ pub(crate) const ATLAS: [(&str, &str); 22] = [
         r#"[workspace]
 name       = "atlas"
 urepo    = "0.1.0"
-extensions = ["schema"]
 
 [env]
 SHARED = "workspace"

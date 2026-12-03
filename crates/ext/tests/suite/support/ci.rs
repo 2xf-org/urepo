@@ -16,10 +16,6 @@ use super::questions::ROOT;
 /// The program that runs stacks, which no test here starts.
 static STACKS: LazyLock<Compose> = LazyLock::new(Compose::new);
 
-fn no_built_in(_: &Path) -> Vec<Box<dyn Extension>> {
-    Vec::new()
-}
-
 fn no_available(_: &Configuration) -> Vec<Box<dyn Extension>> {
     Vec::new()
 }
@@ -32,7 +28,6 @@ pub(crate) fn session_with<'call>(
 ) -> Session<'call> {
     let catalog = ExtensionCatalog {
         built_in_names,
-        built_in: &no_built_in,
         available: &no_available,
     };
     let outside = Outside { stacks: &*STACKS };

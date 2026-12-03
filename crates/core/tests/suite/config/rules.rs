@@ -62,7 +62,7 @@ after = "qa"
 /// The messages of the problems of a project file checked against a root
 /// file with `CHAIN`.
 fn checked_project_problems(source: &str) -> Vec<String> {
-    let root = format!("{WORKSPACE}extensions = [\"cargo\"]\n{CHAIN}");
+    let root = format!("{WORKSPACE}{CHAIN}");
     in_world(&[("/w/.urepo/urepo.toml", root.as_str())], async |sys| {
         let configuration =
             Configuration::load(sys, Path::new("/w"), &builtins()).expect("the root file is valid");
@@ -79,7 +79,7 @@ fn checked_project_problems(source: &str) -> Vec<String> {
 /// The messages of the problems of a root file with `CHAIN` and `rest`, which
 /// may hold the tables of a project, each with its file and line.
 fn checked_root_problems(rest: &str) -> Vec<String> {
-    let root = format!("{WORKSPACE}extensions = [\"cargo\"]\n{CHAIN}{rest}");
+    let root = format!("{WORKSPACE}{CHAIN}{rest}");
     in_world(&[("/w/.urepo/urepo.toml", root.as_str())], async |sys| {
         let (files, _) = Configuration::check_and_load(sys, Path::new("/w"), &builtins())
             .expect("the workspace reads");
@@ -144,15 +144,6 @@ fn environments_that_follow_each_other_form_a_cycle() {
 }
 
 #[test]
-fn only_the_environment_with_a_source_says_its_branch_takes_pushes() {
-    let problems = root_problems(
-        "[environment.dev]\nsource = \"main\"\npushes = true\n[environment.qa]\nafter = \"dev\"\npushes = true\n",
-    );
-    assert_eq!(problems.len(), 1, "{problems:?}");
-    assert!(mentions(&problems, "environment.qa.pushes"), "{problems:?}");
-}
-
-#[test]
 fn rust_is_not_a_tool_of_the_tools_table() {
     let problems = root_problems("[tools]\nrust = \"1.94.0\"\n");
     assert!(mentions(&problems, "rust-toolchain.toml"), "{problems:?}");
@@ -171,8 +162,8 @@ fn a_root_is_a_relative_folder_path() {
 }
 
 #[test]
-fn an_extension_is_enabled_once() {
-    let problems = root_problems("extensions = [\"cargo\", \"cargo\"]\n");
+fn an_extension_is_skipped_once() {
+    let problems = root_problems("skip = [\"uv\", \"uv\"]\n");
     assert!(
         mentions(&problems, "each extension is named once"),
         "{problems:?}"
@@ -253,15 +244,6 @@ fn a_release_table_after_names_an_earlier_environment() {
 }
 
 #[test]
-fn a_release_table_uses_an_enabled_extension() {
-    let problems = checked_project_problems("[release.prod]\nuse = \"uv\"\n");
-    assert!(
-        mentions(&problems, "`uv` is not an enabled extension"),
-        "{problems:?}"
-    );
-}
-
-#[test]
 fn every_problem_of_a_file_is_reported_at_once() {
     let problems =
         root_problems("[store]\nkeep = \"lots\"\nremot = \"s3://x\"\n[tools]\nnode = 24\n");
@@ -270,12 +252,12 @@ fn every_problem_of_a_file_is_reported_at_once() {
 
 #[test]
 fn an_unknown_key_names_the_file_the_line_and_the_nearest_key() {
-    let source = "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nextension = [\"cargo\"]\n";
+    let source = "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nskips = [\"cargo\"]\n";
     in_world(&[("/w/.urepo/urepo.toml", source)], async |sys| {
         let error = Configuration::load(sys, Path::new("/w"), &builtins()).unwrap_err();
         assert_eq!(
             error.to_string(),
-            ".urepo/urepo.toml:4: unknown key `workspace.extension`; the nearest known key is `extensions`"
+            ".urepo/urepo.toml:4: unknown key `workspace.skips`; the nearest known key is `skip`"
         );
         assert_eq!(error.exit_status(), ExitStatus::Invalid);
     })
@@ -402,8 +384,8 @@ fn a_local_extension_is_named_as_its_file() {
 }
 
 #[test]
-fn an_enabled_extension_is_built_in_or_local() {
-    let root = format!("{WORKSPACE}extensions = [\"cargo\", \"cmake\", \"bazel\"]\n");
+fn a_skipped_extension_is_built_in_or_local() {
+    let root = format!("{WORKSPACE}skip = [\"cargo\", \"cmake\", \"bazel\"]\n");
     in_world(
         &[
             ("/w/.urepo/urepo.toml", root.as_str()),
@@ -416,7 +398,7 @@ fn an_enabled_extension_is_built_in_or_local() {
             let error = Configuration::load(sys, Path::new("/w"), &builtins()).unwrap_err();
             assert_eq!(
                 error.to_string(),
-                ".urepo/urepo.toml:1: `workspace.extensions`: `bazel` is neither built in nor a file in .urepo/extensions"
+                ".urepo/urepo.toml:1: `workspace.skip`: `bazel` is neither built in nor a file in .urepo/extensions"
             );
         },
     )
@@ -479,20 +461,16 @@ fn a_release_table_of_the_root_follows_the_rules_of_any_release_table() {
     let problems = checked_root_problems(
         "[release.staging]\napply = \"x\"\n[release.qa]\napply = \"x\"\nafter = \"prod\"\n[release.prod]\nuse = \"uv\"\n",
     );
-    assert_eq!(problems.len(), 3, "{problems:?}");
+    assert_eq!(problems.len(), 2, "{problems:?}");
     assert!(
         mentions(
             &problems,
-            ".urepo/urepo.toml:15: `release.staging`: `staging` names no environment"
+            ".urepo/urepo.toml:16: `release.staging`: `staging` names no environment"
         ),
         "{problems:?}"
     );
     assert!(
         mentions(&problems, "not an environment before `qa`"),
-        "{problems:?}"
-    );
-    assert!(
-        mentions(&problems, "`uv` is not an enabled extension"),
         "{problems:?}"
     );
 }

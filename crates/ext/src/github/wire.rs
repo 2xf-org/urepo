@@ -50,20 +50,6 @@ pub(crate) struct Object {
     pub(crate) sha: String,
 }
 
-#[derive(Deserialize)]
-pub(crate) struct Content {
-    #[serde(default)]
-    pub(crate) encoding: String,
-    #[serde(default)]
-    pub(crate) content: String,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Repository {
-    pub(crate) default_branch: String,
-    pub(crate) owner: Option<Account>,
-}
-
 /// A commit as GitHub spells it.
 pub(crate) fn commit_of(sha: &str) -> Result<Commit, ReleaseError> {
     sha.parse().map_err(|_| ReleaseError::GitHub {

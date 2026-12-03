@@ -6,6 +6,7 @@ use urepo_core::release::{self, ReleaseTasks};
 
 use crate::capabilities::ReleaseCapabilities;
 use crate::context::Context;
+use crate::flags::{DryRunFlag, YesFlag};
 use crate::names;
 use crate::progress::{self, Progress};
 use crate::table::Table;
@@ -40,6 +41,10 @@ enum Action {
         /// Print the releases whose gates pass as a matrix; with GITHUB_OUTPUT set, also write it there.
         #[arg(long, conflicts_with = "release")]
         list: bool,
+        #[command(flatten)]
+        dry_run: DryRunFlag,
+        #[command(flatten)]
+        yes: YesFlag,
     },
 }
 
@@ -52,14 +57,19 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             context.report(&view)
         }
         Action::Run { runner } => {
-            let progress = Progress::new(context);
+            let progress = Progress::new();
             let ran = ci::run(session, &runner, &progress).await;
             progress.finish();
             let view = ran?;
             progress::warn(&view.run.remote_problems);
             context.report(&view)
         }
-        Action::Apply { release, list } => match (release, list) {
+        Action::Apply {
+            release,
+            list,
+            dry_run,
+            yes,
+        } => match (release, list) {
             (_, true) => {
                 let capabilities = ReleaseCapabilities::open(session).await?;
                 let view = release::ci_apply_list(session, capabilities.borrow()).await?;
@@ -69,20 +79,20 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
                 let scheduler = context.scheduler().await?;
                 let address = scheduler.graph().release_address(&target)?;
                 let capabilities = ReleaseCapabilities::open(session).await?;
-                let progress = Progress::new(context);
+                let progress = Progress::new();
                 let tasks = ReleaseTasks {
                     scheduler,
                     catalog: session.catalog(),
                     outside: session.outside(),
                     observer: &progress,
-                    confirmation: context.confirmation(),
+                    confirmation: yes.confirmation(),
                 };
                 let applied = release::ci_apply(
                     session,
                     capabilities.borrow(),
                     &tasks,
                     &address,
-                    context.dry_run(),
+                    dry_run.get(),
                 )
                 .await;
                 progress.finish();

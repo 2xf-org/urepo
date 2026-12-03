@@ -1,31 +1,24 @@
-//! `Github`: the extension, release operations, and read-only repository
-//! condition checks over GitHub's REST API.
+//! `Github`: the extension and release operations over GitHub's REST API.
 
 use std::path::Path;
 use std::sync::OnceLock;
 
-use urepo_core::check::{
-    Account, Asked, Conditions, DeploymentEnvironment, RepositoryFacts, Ruleset, Unanswered,
-};
-use urepo_core::extension::Extension;
 use urepo_core::git::Repository;
-use urepo_core::model::{Commit, EnvironmentName, ExtensionName, ProjectName, ReleaseAddress};
+use urepo_core::model::{Commit, EnvironmentName, ProjectName, ReleaseAddress};
 use urepo_core::release::{Answer, GitHub, PastRelease, ReleaseError, ReleaseInputs, Request};
 use urepo_sys::Sys;
 
-use crate::asking;
 use crate::github::api::Api;
 use crate::github::settings::Settings;
-use crate::github::{accounts, branches, deployments, rulesets, runs};
+use crate::github::{branches, deployments, runs};
 
-/// GitHub as releases, CI, and `urepo config check` use it, over the REST API.
+/// GitHub as releases and CI use it, over the REST API.
 ///
 /// It reads its token from `GITHUB_TOKEN` or `GH_TOKEN`, its repository
 /// from `GITHUB_REPOSITORY` or else from the remote `origin` of the clone at
-/// the workspace root, and its API address from `GITHUB_API_URL`. It answers
-/// no [`Extension`] questions directly.
+/// the workspace root, and its API address from `GITHUB_API_URL`. An
+/// `[environment]` or a release table is what turns it on.
 pub struct Github {
-    name: ExtensionName,
     repository: Repository,
     /// Cached `git remote get-url origin` result so multiple calls on a laptop
     /// do not spawn `git` repeatedly.
@@ -37,7 +30,6 @@ impl Github {
     #[must_use]
     pub fn new(root: &Path) -> Self {
         Self {
-            name: asking::name("github"),
             repository: Repository::new(root),
             origin: OnceLock::new(),
         }
@@ -48,30 +40,6 @@ impl Github {
             sys,
             Settings::read(sys, &self.repository, &self.origin).await?,
         ))
-    }
-
-    /// The API as this caller's token sees it for read-only condition checks,
-    /// or why it cannot be queried.
-    async fn asking<'call>(&self, sys: &'call dyn Sys) -> Result<Api<'call>, Unanswered> {
-        if !Settings::has_token(sys) {
-            return Err(Unanswered::NoToken);
-        }
-        self.api(sys).await.map_err(|error| Unanswered::Failed {
-            reason: match error {
-                ReleaseError::GitHub { reason, .. } => reason,
-                other => other.to_string(),
-            },
-        })
-    }
-}
-
-impl Extension for Github {
-    fn name(&self) -> &ExtensionName {
-        &self.name
-    }
-
-    fn schema(&self) -> u32 {
-        1
     }
 }
 
@@ -134,54 +102,5 @@ impl GitHub for Github {
         inputs: &'call ReleaseInputs,
     ) -> Answer<'call, ()> {
         Box::pin(async move { runs::dispatch(&self.api(sys).await?, branch, inputs).await })
-    }
-}
-
-impl Conditions for Github {
-    fn repository<'call>(&'call self, sys: &'call dyn Sys) -> Asked<'call, RepositoryFacts> {
-        Box::pin(async move { accounts::repository(&self.asking(sys).await?).await })
-    }
-
-    fn account<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        login: &'call str,
-    ) -> Asked<'call, Option<Account>> {
-        Box::pin(async move { accounts::account(&self.asking(sys).await?, login).await })
-    }
-
-    fn team_exists<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        organization: &'call str,
-        team: &'call str,
-    ) -> Asked<'call, bool> {
-        Box::pin(async move {
-            accounts::team_exists(&self.asking(sys).await?, organization, team).await
-        })
-    }
-
-    fn rulesets<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        branch: &'call str,
-    ) -> Asked<'call, Vec<Ruleset>> {
-        Box::pin(async move { rulesets::rulesets(&self.asking(sys).await?, branch).await })
-    }
-
-    fn file<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        branch: &'call str,
-        path: &'call str,
-    ) -> Asked<'call, Option<String>> {
-        Box::pin(async move { branches::file_text(&self.asking(sys).await?, branch, path).await })
-    }
-
-    fn environments<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-    ) -> Asked<'call, Vec<DeploymentEnvironment>> {
-        Box::pin(async move { deployments::environments(&self.asking(sys).await?).await })
     }
 }

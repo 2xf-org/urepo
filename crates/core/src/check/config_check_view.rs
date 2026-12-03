@@ -1,16 +1,13 @@
 //! `urepo config check`: every check of a workspace, in one view of the files and
-//! repository checks.
+//! the checks beyond them.
 
-use futures::future;
 use serde::Serialize;
 
-use crate::check::check::{Check, CheckName, Findings, Strictness};
-use crate::check::conditions::{credentials_check, protection_check};
+use crate::check::check::Check;
 use crate::check::configuration::graph_check::Resolved;
 use crate::check::configuration::lock_check::{LockCheck, UrepoScript};
 use crate::check::configuration::project_checks::ProjectChecks;
-use crate::check::configuration::{graph_check, image_check, store_check};
-use crate::check::github::conditions::Conditions;
+use crate::check::configuration::{graph_check, image_check};
 use crate::config::{Configuration, FileCheck};
 use crate::error::Error;
 use crate::error::{ExitStatus, Exits};
@@ -18,23 +15,18 @@ use crate::model::{Project, Version};
 use crate::session::Session;
 
 /// Every file checked, each with its problems, and the checks beyond parsing:
-/// the graph, tools, lock, images, store, and GitHub release conditions.
+/// the graph, tools, lock, and images.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ConfigCheckView {
     /// The version of the view.
     pub v: u32,
-    /// How many problems the files and the checks have together, and with
-    /// [`Strictness::Strict`] the items that were not checked; any makes the
-    /// command exit with status 2.
+    /// How many problems the files and the checks have together; any makes
+    /// the command exit with status 2.
     pub problems: usize,
-    /// How many items the checks could not look at.
-    pub unchecked: usize,
-    /// What the items that were not checked count for.
-    pub strictness: Strictness,
     /// The files, each with its problems, which may be none.
     pub files: Vec<FileCheck>,
     /// The checks that are not about a file, each by name, in the order they
-    /// run.
+    /// run. None run while the root file has problems.
     pub checks: Vec<Check>,
 }
 
@@ -54,20 +46,13 @@ impl Exits for ConfigCheckView {
 pub struct ConfigCheckRequest<'call> {
     /// The version of the `urepo` that runs.
     pub running: &'call Version,
-    /// What the items that were not checked count for.
-    pub strictness: Strictness,
-    /// Read-only GitHub queries for release conditions.
-    pub conditions: &'call dyn Conditions,
     /// The extension that checks images, which the core cannot name.
     pub images: &'call dyn ProjectChecks,
 }
 
 /// Runs every check of `urepo config check`: files, graph, tools and lock,
-/// images, store, and, for a workspace with environments or the `github`
-/// extension, GitHub release conditions.
-/// Every problem is in the view, and so is every check that could not run. A
-/// problem makes the view's `problems` greater than zero, which exits with
-/// status 2; with [`Strictness::Strict`] so does a check that was not run.
+/// and images. It reads only the workspace. A problem makes the view's
+/// `problems` greater than zero, which exits with status 2.
 ///
 /// # Errors
 ///
@@ -79,27 +64,16 @@ pub async fn workspace(
     let (mut files, configuration) = session.checked_configuration()?;
     let checks = match configuration {
         Some(configuration) => checks(session, request, configuration, &mut files).await,
-        None => {
-            let mut findings = Findings::default();
-            findings
-                .not_checked("everything else: the root file has problems, listed under the files");
-            vec![findings.into_check(CheckName::Graph)]
-        }
+        None => Vec::new(),
     };
-    let found: usize = checks.iter().map(|check| check.problems.len()).sum();
-    let unchecked = checks.iter().map(|check| check.not_checked.len()).sum();
-    let in_files: usize = files.iter().map(|file| file.problems.len()).sum();
-    let problems = in_files
-        + found
-        + match request.strictness {
-            Strictness::Lenient => 0,
-            Strictness::Strict => unchecked,
-        };
+    let problems = files.iter().map(|file| file.problems.len()).sum::<usize>()
+        + checks
+            .iter()
+            .map(|check| check.problems.len())
+            .sum::<usize>();
     Ok(ConfigCheckView {
         v: 1,
         problems,
-        unchecked,
-        strictness: request.strictness,
         files,
         checks,
     })
@@ -135,32 +109,7 @@ async fn checks(
         script,
     }
     .run();
-    let conditions = request.conditions;
-    let images = image_check::run(sys, request.images, &projects);
     let mut checks = vec![graph_check, tools, lock];
-    checks.extend(images);
-    // The GitHub release conditions matter to a workspace that releases: one with environments,
-    // or with the `github` extension enabled.
-    let releases = !workspace.environments.is_empty()
-        || workspace
-            .extensions
-            .iter()
-            .any(|extension| extension.as_str() == "github");
-    if !releases {
-        checks.extend(store_check::run(sys, &workspace.store).await);
-        return checks;
-    }
-    let repository_checks = async {
-        let repository = conditions.repository(sys).await;
-        protection_check::run(sys, &workspace, graph, conditions, repository.as_ref()).await
-    };
-    let (store, credentials, protection) = future::join3(
-        store_check::run(sys, &workspace.store),
-        credentials_check::run(sys, &workspace, graph, conditions),
-        repository_checks,
-    )
-    .await;
-    checks.extend(store);
-    checks.extend([credentials, protection]);
+    checks.extend(image_check::run(sys, request.images, &projects));
     checks
 }

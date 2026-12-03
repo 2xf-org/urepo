@@ -6,7 +6,6 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use urepo_core::extension::Extension;
 use urepo_core::stack::{DriverError, StackAction, StackDriver, StackSpec, Volumes};
 use urepo_ext::Compose;
 use urepo_sys::sim::{Behaviour, World};
@@ -83,13 +82,6 @@ fn lines(commands: &[Command]) -> Vec<String> {
         .iter()
         .map(|command| format!("{} {}", command.program, command.arguments.join(" ")))
         .collect()
-}
-
-#[test]
-fn the_extension_is_named_compose_and_answers_no_question() {
-    let compose = Compose::new();
-    assert_eq!(compose.name().as_str(), "compose");
-    assert_eq!(compose.schema(), 1);
 }
 
 #[test]
