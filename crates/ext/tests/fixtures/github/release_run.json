@@ -1,0 +1,97 @@
+{
+  "provenance": "Hand-written from GitHub's REST documentation (API version 2022-11-28), with the shapes the documentation shows. Not yet recorded from the real system: the refresh job of Section 14 replaces this file with a recording.",
+  "operation": "Github::release_run",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/shop/actions/runs/77"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 77,
+          "name": "Release",
+          "node_id": "WFR_kwLOabc",
+          "head_branch": "main",
+          "head_sha": "9999999999999999999999999999999999999999",
+          "path": ".github/workflows/release.yml",
+          "display_title": "request hub@prod 5555555555555555555555555555555555555555 override window",
+          "run_number": 77,
+          "event": "workflow_dispatch",
+          "status": "completed",
+          "conclusion": "success",
+          "workflow_id": 12,
+          "created_at": "2026-12-01T08:00:00Z",
+          "updated_at": "2026-12-01T08:03:10Z",
+          "run_started_at": "2026-12-01T08:00:01Z",
+          "actor": {
+            "login": "mara",
+            "id": 7,
+            "type": "User"
+          },
+          "triggering_actor": {
+            "login": "mara",
+            "id": 7,
+            "type": "User"
+          },
+          "repository": {
+            "full_name": "acme/shop"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/shop/actions/runs/80"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 80,
+          "name": "Release",
+          "node_id": "WFR_kwLOabc",
+          "head_branch": "main",
+          "head_sha": "9999999999999999999999999999999999999999",
+          "path": ".github/workflows/check.yml",
+          "display_title": "Check",
+          "run_number": 80,
+          "event": "workflow_dispatch",
+          "status": "completed",
+          "conclusion": "success",
+          "workflow_id": 12,
+          "created_at": "2026-12-01T08:00:00Z",
+          "updated_at": "2026-12-01T08:03:10Z",
+          "run_started_at": "2026-12-01T08:00:01Z",
+          "actor": {
+            "login": "mara",
+            "id": 7,
+            "type": "User"
+          },
+          "triggering_actor": {
+            "login": "mara",
+            "id": 7,
+            "type": "User"
+          },
+          "repository": {
+            "full_name": "acme/shop"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/shop/actions/runs/81"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "Not Found",
+          "documentation_url": "https://docs.github.com/rest/actions/workflow-runs"
+        }
+      }
+    }
+  ]
+}

@@ -15,7 +15,7 @@ use urepo_sys::sim::World;
 use super::ci;
 use super::github::{self, TOKEN};
 use super::github_sim::{
-    GitHub as SimulatedGitHub, GitHubEnvironment, GitHubInstallation, GitHubRuleset,
+    GitHub as SimulatedGitHub, GitHubEnvironment, GitHubRuleset,
 };
 use super::questions::ROOT;
 
@@ -109,12 +109,6 @@ pub(crate) fn compliant_repository() -> SimulatedGitHub {
         "/.urepo/ @acme/owners\n/hub/urepo.toml @acme/owners\n",
     );
     service.environment(GitHubEnvironment::new("prod:hub").limited_to_protected_branches());
-    service.install(
-        GitHubInstallation::new("urepo")
-            .granting("pull_requests", "write")
-            .granting("issues", "write")
-            .granting("deployments", "write"),
-    );
     service
 }
 

@@ -1,11 +1,9 @@
 //! The questions of the conditions of §9 against recorded exchanges
 //! (hand-written for now, see `fixtures/github/README.md`).
 
-use std::collections::BTreeMap;
-
 use urepo_core::check::{
-    Account, AccountKind, Conditions, DeploymentEnvironment, Enforcement, Installation,
-    PullRequestRule, RefPatterns, RepositoryAccess, RepositoryFacts, RulesetOrigin, Unanswered,
+    Account, AccountKind, Conditions, DeploymentEnvironment, Enforcement, PullRequestRule,
+    RefPatterns, RepositoryFacts, RulesetOrigin, Unanswered,
 };
 
 use crate::support::github::{TOKEN, github, world};
@@ -18,7 +16,6 @@ fn every_conditions_fixture_says_it_was_not_recorded_from_the_real_system() {
         fixture!("conditions_denied"),
         fixture!("conditions_environments"),
         fixture!("conditions_file"),
-        fixture!("conditions_installations"),
         fixture!("conditions_no_rules"),
         fixture!("conditions_repository"),
         fixture!("conditions_rulesets"),
@@ -199,43 +196,14 @@ fn environments_are_read_across_pages_with_what_limits_each() {
 }
 
 #[test]
-fn an_installation_on_selected_repositories_is_checked_against_the_list() {
-    let mut world = replaying(fixture!("conditions_installations"));
-    let github = github();
-    let installation = world
-        .run(async |sys| github.installation(sys, "urepo").await)
-        .finished()
-        .expect("the run is not killed")
-        .expect("the recordings answer");
-    assert_eq!(
-        installation,
-        Some(Installation {
-            access: RepositoryAccess::Selected {
-                includes_repository: true
-            },
-            permissions: BTreeMap::from(
-                [
-                    ("deployments", "write"),
-                    ("issues", "write"),
-                    ("metadata", "read"),
-                    ("pull_requests", "write")
-                ]
-                .map(|(name, level)| (name.to_owned(), level.to_owned()))
-            ),
-        })
-    );
-    assert_complete(&mut world);
-}
-
-#[test]
 fn a_refused_permission_and_a_rejected_token_are_unanswered_and_never_show_the_token() {
     let mut world = replaying(fixture!("conditions_denied"));
     let github = github();
-    let (rulesets, installation) = world
+    let (rulesets, environments) = world
         .run(async |sys| {
             (
                 github.rulesets(sys, "main").await,
-                github.installation(sys, "urepo").await,
+                github.environments(sys).await,
             )
         })
         .finished()
@@ -246,7 +214,7 @@ fn a_refused_permission_and_a_rejected_token_are_unanswered_and_never_show_the_t
             needs: "administration: read".to_owned()
         })
     );
-    let Err(Unanswered::Failed { reason }) = installation else {
+    let Err(Unanswered::Failed { reason }) = environments else {
         panic!("a 401 is a failure, not a permission");
     };
     assert!(reason.contains("GITHUB_TOKEN or GH_TOKEN"), "{reason}");

@@ -6,12 +6,12 @@
       "request": {
         "method": "GET",
         "path": "/repos/acme/shop/deployments",
-        "query": "environment=prod%3Ahub&per_page=100"
+        "query": "environment=prod%3Ahub&task=deploy&per_page=100"
       },
       "response": {
         "status": 200,
         "headers": {
-          "link": "<https://api.github.test/repos/acme/shop/deployments?environment=prod%3Ahub&per_page=100&page=2>; rel=\"next\", <https://api.github.test/repos/acme/shop/deployments?environment=prod%3Ahub&per_page=100&page=2>; rel=\"last\""
+          "link": "<https://api.github.test/repos/acme/shop/deployments?environment=prod%3Ahub&task=deploy&per_page=100&page=2>; rel=\"next\", <https://api.github.test/repos/acme/shop/deployments?environment=prod%3Ahub&task=deploy&per_page=100&page=2>; rel=\"last\""
         },
         "body": [
           {
@@ -67,12 +67,12 @@
       "request": {
         "method": "GET",
         "path": "/repos/acme/shop/deployments",
-        "query": "environment=prod%3Ahub&per_page=100&page=2"
+        "query": "environment=prod%3Ahub&task=deploy&per_page=100&page=2"
       },
       "response": {
         "status": 200,
         "headers": {
-          "link": "<https://api.github.test/repos/acme/shop/deployments?environment=prod%3Ahub&per_page=100&page=1>; rel=\"prev\", <https://api.github.test/repos/acme/shop/deployments?environment=prod%3Ahub&per_page=100&page=1>; rel=\"first\""
+          "link": "<https://api.github.test/repos/acme/shop/deployments?environment=prod%3Ahub&task=deploy&per_page=100&page=1>; rel=\"prev\", <https://api.github.test/repos/acme/shop/deployments?environment=prod%3Ahub&task=deploy&per_page=100&page=1>; rel=\"first\""
         },
         "body": [
           {

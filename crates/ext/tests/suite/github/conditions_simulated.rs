@@ -1,13 +1,12 @@
 //! The questions of the conditions of §9 against the simulated GitHub.
 
-use urepo_core::check::{AccountKind, Conditions, Enforcement, RepositoryAccess, Unanswered};
+use urepo_core::check::{AccountKind, Conditions, Enforcement, Unanswered};
 use urepo_sys::Method;
 use urepo_sys::sim::World;
 
 use crate::support::github::{PREFIX, TOKEN, github, sha, world};
 use crate::support::github_sim::{
-    GitHub as SimulatedGitHub, GitHubEnvironment, GitHubInstallation, GitHubProtection,
-    GitHubRuleset,
+    GitHub as SimulatedGitHub, GitHubEnvironment, GitHubProtection, GitHubRuleset,
 };
 
 fn served(service: SimulatedGitHub) -> World {
@@ -167,62 +166,17 @@ fn environments_are_listed_across_pages() {
 }
 
 #[test]
-fn an_installation_on_every_repository_and_one_on_selected_repositories_are_told_apart() {
-    let mut service = repository();
-    service.install(GitHubInstallation::new("urepo").granting("deployments", "write"));
-    service.install(
-        GitHubInstallation::new("other")
-            .on_repositories(["acme/other"])
-            .granting("issues", "write"),
-    );
-    service.install(
-        GitHubInstallation::new("mine")
-            .on_repositories(["acme/shop"])
-            .granting("issues", "write"),
-    );
-    let mut world = served(service);
-    let github = github();
-    let (all, other, mine, absent) = world
-        .run(async |sys| {
-            (
-                github.installation(sys, "urepo").await,
-                github.installation(sys, "other").await,
-                github.installation(sys, "mine").await,
-                github.installation(sys, "nothing").await,
-            )
-        })
-        .finished()
-        .expect("the run is not killed");
-    let all = all.expect("answered").expect("installed");
-    assert_eq!(all.access, RepositoryAccess::All);
-    assert!(all.can_write("deployments") && !all.can_write("issues"));
-    assert_eq!(
-        other.expect("answered").expect("installed").access,
-        RepositoryAccess::Selected {
-            includes_repository: false
-        }
-    );
-    assert_eq!(
-        mine.expect("answered").expect("installed").access,
-        RepositoryAccess::Selected {
-            includes_repository: true
-        }
-    );
-    assert_eq!(absent, Ok(None));
-}
-
-#[test]
 fn a_service_that_refuses_a_permission_is_a_denial_naming_it() {
     let mut service = repository();
     service.deny(Method::Get, "/repos/acme/shop/rulesets");
-    service.deny(Method::Get, "/orgs/acme/installations");
+    service.deny(Method::Get, "/repos/acme/shop/environments");
     let mut world = served(service);
     let github = github();
-    let (rulesets, installation) = world
+    let (rulesets, environments) = world
         .run(async |sys| {
             (
                 github.rulesets(sys, "main").await,
-                github.installation(sys, "urepo").await,
+                github.environments(sys).await,
             )
         })
         .finished()
@@ -234,9 +188,9 @@ fn a_service_that_refuses_a_permission_is_a_denial_naming_it() {
         })
     );
     assert_eq!(
-        installation,
+        environments,
         Err(Unanswered::Denied {
-            needs: "organization_administration: read".to_owned()
+            needs: "administration: read".to_owned()
         })
     );
 }
