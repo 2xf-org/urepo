@@ -6,7 +6,7 @@ $ urepo --json config show
   "workspace": {
     "name": "tally",
     "folder": "$ROOT",
-    "urepo": "202612.3.4",
+    "urepo": "202612.3.5",
     "extensions": [],
     "roots": [],
     "tools": {},
