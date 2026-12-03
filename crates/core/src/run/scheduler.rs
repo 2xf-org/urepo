@@ -118,7 +118,7 @@ impl<'call> Scheduler<'call> {
     /// # Errors
     ///
     /// When a key cannot be computed (an extension fails, an input cannot be
-    /// read), the store cannot be read or written, ports cannot be leased,
+    /// read), the store cannot be read or written, ports cannot be assigned,
     /// or an output is tracked by git. A task that fails is a state of the
     /// view, not an error, and so is a task whose tool is not locked: it
     /// fails with [`Reason::ToolNotLocked`], what waits for it is blocked,

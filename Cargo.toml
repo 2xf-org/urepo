@@ -41,10 +41,6 @@ getrandom = "0.3"
 # Matches workspace member globs and ignore patterns against paths, without
 # touching the file system.
 globset = { version = "0.4", default-features = false }
-# Reads release windows in their time zone, from a copy of the IANA time zone
-# database compiled into the binary, never from the machine's.
-jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
-# Prints the parsed Rust of the policies back as text.
 # The real world's HTTP client, on rustls with the system's certificates.
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 # Ends a process group on Unix without `unsafe`.

@@ -28,7 +28,7 @@ Groups: `task`, `stack`, `project`, `tool`, `release`, `store`, `config`, and `c
 | --- | --- | --- |
 | 0 | `exit`, `flags`, `names`, `table`, `capabilities` | Exit codes, global flags, inline name formatting, column alignment, and lazy `ReleaseCapabilities` (`Github`, `Repository`, `TrustedRecords`, optional `Scheduler`) |
 | 1 | `context`, `view` | `Context` wrapping flags + `Session` (`graph`, `scheduler`, `stacks`, `report`, `report_with_text`), and `View` / `Report` / `Refused` |
-| 2 | `progress`, `release_view` | Shared `LineWriter<K>` (with `Destination::{Stdout, Stderr, Silent}`) used by `Progress` and `stack::Prefixed`, plus shared release view rendering (`ReleaseStatusView`, `ReleasePlanView`) |
+| 2 | `progress`, `release_view` | `LineWriter<K>` (with `Destination::{Stdout, Stderr, Silent}`) used by `Progress`, plus shared release view rendering (`ReleaseStatusView`, `ReleasePlanView`) |
 | 3 | `ci`, `config`, `project`, `release`, `stack`, `store`, `task`, `tool` | One module per command group (no cross-group imports) |
 | 4 | `cli` | Clap argument tree and top-level dispatch |
 

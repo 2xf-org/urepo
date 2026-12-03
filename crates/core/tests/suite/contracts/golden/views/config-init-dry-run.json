@@ -13,7 +13,7 @@
       "action": "create"
     },
     {
-      "path": "urepo",
+      "path": ".github/workflows/check.yml",
       "action": "create"
     }
   ],

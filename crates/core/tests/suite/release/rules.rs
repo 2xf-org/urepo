@@ -751,7 +751,7 @@ fn a_release_command_finds_the_projects_tools_first_on_the_path() {
 }
 
 #[test]
-fn a_release_whose_tools_are_not_installed_stops_before_it_applies() {
+fn a_release_installs_its_missing_tools_and_stops_before_it_applies_when_it_cannot() {
     let (mut world, lab, shipped) = tooled_lab(false);
     lab.ledger().push(&["a"]);
     lab.ledger().pass_all();
@@ -759,9 +759,14 @@ fn a_release_whose_tools_are_not_installed_stops_before_it_applies() {
         .apply(&mut world, "a@staging", DryRun::Off)
         .finished()
         .expect("no faults")
-        .expect_err("pulumi is not installed");
-    assert!(error.to_string().contains("is not installed"), "{error}");
-    assert_eq!(error.exit_status(), ExitStatus::Invalid);
+        .expect_err("no service serves pulumi");
+    assert!(
+        error
+            .to_string()
+            .starts_with("cannot download pulumi 3.140.0 from https://get.pulumi.com/"),
+        "{error}"
+    );
+    assert_eq!(error.exit_status(), ExitStatus::Failed);
     assert!(lab.ledger().deployments.is_empty());
     assert!(shipped.lock().unwrap().is_empty());
 }

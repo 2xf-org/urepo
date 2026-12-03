@@ -93,7 +93,7 @@ Set `use = "pulumi"` to delegate `plan` and `apply` to the built-in `pulumi` ext
 
 `prepare` lists tasks that run in that checkout before `plan` and `apply`, so the commands find what the tasks make. The checkout is loaded as its own workspace, so the tasks are the target commit's, and the tasks they wait for run first. A failing task of `prepare` fails the release before `apply` runs, and fails a plan.
 
-Release commands and extensions see the caller's whole environment, with the tools the lock pins for the project first on `PATH`, as `urepo tool run` gives them. A tool that `urepo tool install` has not installed stops the release before it applies anything.
+Release commands and extensions see the caller's whole environment, with the tools the lock pins for the project first on `PATH`, as `urepo tool run` gives them. A locked tool the machine lacks is installed first; one that cannot be installed stops the release before it applies anything.
 
 `runner` is the runner label of the job that applies the release, `ubuntu-latest` by default.
 

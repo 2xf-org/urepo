@@ -74,7 +74,7 @@ pub(crate) async fn reconcile(
         return Ok(report);
     }
     let prepare = addresses(graph, subject)?;
-    let tooled = reach.tooled(sys, subject.project)?;
+    let tooled = reach.tooled(sys, subject.project).await?;
     let checkout = Checkout::of(sys, graph, reach.history, &target).await?;
     let applied = async {
         if !prepare.is_empty() {

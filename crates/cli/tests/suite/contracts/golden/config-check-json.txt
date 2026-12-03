@@ -30,9 +30,7 @@ $ urepo --json config check
       "title": "the lock matches the tools",
       "status": "passed",
       "problems": [],
-      "notes": [
-        ".urepo/urepo.lock does not pin urepo <version>; nothing reads the pin, since the workspace root has no `urepo` script"
-      ]
+      "notes": []
     }
   ]
 }

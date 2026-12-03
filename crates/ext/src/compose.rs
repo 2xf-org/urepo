@@ -9,7 +9,6 @@ use serde::Deserialize;
 use urepo_core::stack::{DriverError, StackAction, StackDriver, StackService, StackSpec, Volumes};
 use urepo_sys::{BoxFuture, Chunk, Command, Finished, Input, Output, Sys, Variables};
 
-
 /// Drives stacks with `docker compose`.
 #[derive(Default)]
 pub struct Compose;

@@ -84,18 +84,23 @@ impl<'call> Reach<'call> {
     }
 
     /// `sys` with the tools of `project` first on the `PATH`, for the
-    /// commands and extensions of its release.
+    /// commands and extensions of its release. A locked tool this machine
+    /// lacks is installed first, as it is for a task.
     ///
     /// # Errors
     ///
-    /// When a tool of the project is not installed.
-    pub(crate) fn tooled<'sys>(
+    /// When a tool of the project is not locked, or cannot be downloaded,
+    /// checked or unpacked.
+    pub(crate) async fn tooled<'sys>(
         self,
         sys: &'sys dyn Sys,
         project: &Project,
     ) -> Result<Overlay<'sys>, Error> {
         match self.toolbox {
-            Some(toolbox) => toolbox.overlay(sys, project),
+            Some(toolbox) => {
+                toolbox.install(sys, project).await?;
+                toolbox.overlay(sys, project)
+            }
             None => Ok(Overlay::new(sys)),
         }
     }

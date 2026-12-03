@@ -105,7 +105,7 @@ fn config_init_in_an_empty_folder_makes_a_workspace_that_checks() {
     assert_eq!(run.status, 0, "{}", run.stderr);
     let root =
         std::fs::read_to_string(workspace.path().join(".urepo/urepo.toml")).expect("a root file");
-    assert!(root.contains("urepo      = \""), "{root}");
+    assert!(root.contains("urepo = \""), "{root}");
     assert!(!workspace.path().join(".urepo/releases").exists());
     workspace.pin(&[]);
     let check = workspace.urepo(&["config", "check"]);
@@ -123,7 +123,14 @@ fn config_init_writes_the_two_workflows() {
         let text = std::fs::read_to_string(workspace.path().join(".github/workflows").join(file))
             .expect("the workflow");
         assert!(text.contains(command), "{file}");
+        assert!(
+            text.contains("run: curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh"),
+            "{file}"
+        );
+        assert!(!text.contains("./urepo"), "{file}");
+        assert!(!text.contains("tool install"), "{file}");
     }
+    assert!(!workspace.path().join("urepo").exists());
 }
 
 #[test]

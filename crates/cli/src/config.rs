@@ -71,9 +71,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
         }
         Action::Check => {
             let docker = Docker::new(context.folder(), None);
-            let request = ConfigCheckRequest {
-                images: &docker,
-            };
+            let request = ConfigCheckRequest { images: &docker };
             let view = check::workspace(context.session(), &request).await?;
             context.report(&view)
         }

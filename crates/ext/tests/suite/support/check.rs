@@ -68,9 +68,7 @@ pub(crate) fn check(world: &mut World) -> ConfigCheckView {
     let names = urepo_ext::built_in_names();
     world
         .run(async |sys| {
-            let request = ConfigCheckRequest {
-                images: &docker,
-            };
+            let request = ConfigCheckRequest { images: &docker };
             check::workspace(&ci::session_with(sys, &names), &request).await
         })
         .finished()

@@ -121,6 +121,42 @@ mod tests {
         }
     }
 
+    /// Every job that runs urepo installs it with the installer first, the
+    /// PowerShell one on a Windows runner, and calls it as `urepo`.
+    #[test]
+    fn every_job_that_runs_urepo_installs_it() {
+        const SH: &str =
+            "curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh";
+        const PWSH: &str =
+            "irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex";
+        for (_, text) in every_workflow() {
+            let (_, jobs) = text.split_once("\njobs:\n").expect("a jobs table");
+            let mut each: Vec<String> = Vec::new();
+            for line in jobs.lines() {
+                if line.starts_with("  ") && !line.starts_with("   ") {
+                    each.push(String::new());
+                }
+                if let Some(job) = each.last_mut() {
+                    job.push_str(line);
+                    job.push('\n');
+                }
+            }
+            let running: Vec<&String> = each
+                .iter()
+                .filter(|job| job.contains("run: urepo "))
+                .collect();
+            assert_eq!(running.len(), 2, "{text}");
+            for job in running {
+                assert!(job.contains(SH), "{job}");
+                if job.contains("runs-on: ${{ matrix.") {
+                    assert!(job.contains(PWSH), "{job}");
+                }
+            }
+            assert!(!text.contains("./urepo"), "{text}");
+            assert!(!text.contains("tool install"), "{text}");
+        }
+    }
+
     /// The step outputs the workflows read are the names the commands write.
     #[test]
     fn the_workflows_read_the_outputs_the_commands_write() {

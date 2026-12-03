@@ -21,7 +21,6 @@ toml_edit.workspace = true
 
 [dev-dependencies]
 urepo-sys = { workspace = true, features = ["sim"] }
-tempfile.workspace = true
 
 [lints]
 workspace = true

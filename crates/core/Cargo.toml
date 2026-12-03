@@ -16,7 +16,6 @@ flate2.workspace = true
 urepo-sys.workspace = true
 futures.workspace = true
 globset.workspace = true
-jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

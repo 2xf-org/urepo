@@ -81,7 +81,7 @@ pub async fn plan(
         let checkout = Checkout::of(sys, graph, reach.history, &target).await?;
         let planned = async {
             prepare(sys, graph, tasks, &subject, &checkout).await?;
-            let tooled = reach.tooled(sys, subject.project)?;
+            let tooled = reach.tooled(sys, subject.project).await?;
             table_commands::plan(
                 &tooled,
                 reach.registry,
