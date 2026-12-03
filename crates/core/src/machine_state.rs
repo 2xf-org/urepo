@@ -25,11 +25,6 @@ pub(crate) fn last_keys(root: &Path) -> PathBuf {
     local(root).join("keys")
 }
 
-/// The ports assigned to the worktree's stacks.
-pub(crate) fn port_assignments(root: &Path) -> PathBuf {
-    local(root).join("ports.toml")
-}
-
 /// The check workflow's trail when no remote store is in use, which a
 /// workflow carries between its jobs as an artifact.
 pub(crate) fn trail(root: &Path) -> PathBuf {
@@ -85,15 +80,6 @@ pub(crate) fn tools(sys: &dyn Sys) -> urepo_sys::Result<PathBuf> {
 /// When the machine has no home folder.
 pub(crate) fn versions(sys: &dyn Sys) -> urepo_sys::Result<PathBuf> {
     Ok(home(sys)?.join("versions"))
-}
-
-/// The leases of port blocks, one file per block.
-///
-/// # Errors
-///
-/// When the machine has no home folder.
-pub(crate) fn port_leases(sys: &dyn Sys) -> urepo_sys::Result<PathBuf> {
-    Ok(home(sys)?.join("ports"))
 }
 
 #[cfg(test)]

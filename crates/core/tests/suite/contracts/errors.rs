@@ -595,21 +595,11 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Stack::NoFreeBlock",
-            StackError::NoFreeBlock { stale: Vec::new() }.into(),
-        ),
-        (
-            "Stack::NoFreeBlock (stale)",
-            StackError::NoFreeBlock {
-                stale: vec![path("/old/worktree")],
-            }
-            .into(),
-        ),
-        (
-            "Stack::PortsFile",
-            StackError::PortsFile {
-                path: path("/work/.urepo/local/ports.toml"),
-                reason: "not TOML".to_owned(),
+            "Stack::PortInUse",
+            StackError::PortInUse {
+                port: 20_001,
+                name: "hub/db:db".to_owned(),
+                variable: "UREPO_PORT_HUB_DB_DB".to_owned(),
             }
             .into(),
         ),

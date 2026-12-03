@@ -135,6 +135,10 @@ impl Sys for Real {
         Box::pin(network::send(&self.client, request))
     }
 
+    fn port_in_use(&self, port: u16) -> bool {
+        std::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, port)).is_err()
+    }
+
     fn arguments(&self) -> Vec<String> {
         env::args_os()
             .skip(1)

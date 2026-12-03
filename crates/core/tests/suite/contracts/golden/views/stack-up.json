@@ -8,33 +8,33 @@
     "network": "urepo-cloud-f1f221cf"
   },
   "block": {
-    "first": 20000,
-    "last": 20063
+    "first": 26336,
+    "last": 26399
   },
   "ports": [
     {
       "variable": "UREPO_PORT_HUB_API_API",
       "project": "hub/api",
       "name": "api",
-      "port": 20000
+      "port": 26336
     },
     {
       "variable": "UREPO_PORT_HUB_DB_DB",
       "project": "hub/db",
       "name": "db",
-      "port": 20001
+      "port": 26337
     },
     {
       "variable": "UREPO_PORT_OTHER_OTHER",
       "project": "other",
       "name": "other",
-      "port": 20002
+      "port": 26338
     },
     {
       "variable": "UREPO_PORT_PORTAL_WEB",
       "project": "portal",
       "name": "web",
-      "port": 20003
+      "port": 26339
     }
   ],
   "network": {

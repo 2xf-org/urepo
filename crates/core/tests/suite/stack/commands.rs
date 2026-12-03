@@ -48,12 +48,7 @@ fn a_dry_run_lists_the_commands_in_order_and_starts_nothing() {
     );
     assert_eq!(view.network.create[1], "network");
     assert_eq!(view.follow.len(), 2);
-    assert!(view.ports.is_empty() && view.block.is_none());
-    let touched = world
-        .files()
-        .paths()
-        .any(|path| path.starts_with("/home/user/.urepo") || path.ends_with("ports.toml"));
-    assert!(!touched, "a dry run leased or recorded ports");
+    assert_eq!(view.ports.len(), 4, "a dry run shows the ports");
 }
 
 #[test]
@@ -248,11 +243,8 @@ fn logs_of_a_project_without_a_stack_are_an_error() {
 fn tasks_get_the_ports_of_the_worktree_as_variables() {
     let mut world = stack::world(1, &[ROOT]);
     let graph = stack::load(&mut world, ROOT);
-    let variables = world
-        .run(async |sys| urepo_core::stack::port_variables(sys, &graph))
-        .finished()
-        .unwrap()
-        .unwrap();
+    let variables = urepo_core::stack::port_variables(&graph).unwrap();
+    let first = stack::first_port(ROOT);
     let shown: Vec<(String, String)> = variables
         .iter()
         .filter(|(name, _)| name.as_str().starts_with("UREPO_PORT_"))
@@ -261,10 +253,10 @@ fn tasks_get_the_ports_of_the_worktree_as_variables() {
     assert_eq!(
         shown,
         [
-            ("UREPO_PORT_HUB_API_API".to_owned(), "20000".to_owned()),
-            ("UREPO_PORT_HUB_DB_DB".to_owned(), "20001".to_owned()),
-            ("UREPO_PORT_OTHER_OTHER".to_owned(), "20002".to_owned()),
-            ("UREPO_PORT_PORTAL_WEB".to_owned(), "20003".to_owned()),
+            ("UREPO_PORT_HUB_API_API".to_owned(), first.to_string()),
+            ("UREPO_PORT_HUB_DB_DB".to_owned(), (first + 1).to_string()),
+            ("UREPO_PORT_OTHER_OTHER".to_owned(), (first + 2).to_string()),
+            ("UREPO_PORT_PORTAL_WEB".to_owned(), (first + 3).to_string()),
         ]
     );
     // Each stack's compose project comes too, the name `urepo stack up` gives it.
@@ -276,19 +268,14 @@ fn tasks_get_the_ports_of_the_worktree_as_variables() {
 }
 
 #[test]
-fn a_workspace_that_names_no_port_exports_no_port_and_leases_nothing() {
+fn a_workspace_that_names_no_port_exports_no_port() {
     let mut world = World::new(1);
     world.set_home_folder(stack::HOME);
     stack::write_workspace(&mut world, ROOT, "[\"compose\"]", &[("api", "[stack]\n")]);
     let graph = stack::load(&mut world, ROOT);
-    let variables = world
-        .run(async |sys| urepo_core::stack::port_variables(sys, &graph))
-        .finished()
-        .unwrap()
-        .unwrap();
+    let variables = urepo_core::stack::port_variables(&graph).unwrap();
     let names: Vec<String> = variables.keys().map(ToString::to_string).collect();
     assert_eq!(names, ["UREPO_STACK_API"]);
-    assert!(stack::leases(world.files()).is_empty());
 }
 
 #[test]
@@ -299,11 +286,7 @@ fn more_than_sixty_four_port_names_are_an_error() {
     let file = format!("[stack]\nports = [{}]\n", names.join(", "));
     stack::write_workspace(&mut world, ROOT, "[\"compose\"]", &[("api", &file)]);
     let graph = stack::load(&mut world, ROOT);
-    let error = world
-        .run(async |sys| urepo_core::stack::port_variables(sys, &graph))
-        .finished()
-        .unwrap()
-        .unwrap_err();
+    let error = urepo_core::stack::port_variables(&graph).unwrap_err();
     assert_eq!(
         error.to_string(),
         "the stacks name 65 ports, and a worktree has a block of 64"

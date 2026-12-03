@@ -134,6 +134,10 @@ impl Sys for Overlay<'_> {
         variables
     }
 
+    fn port_in_use(&self, port: u16) -> bool {
+        self.sys.port_in_use(port)
+    }
+
     fn platform(&self) -> Platform {
         self.sys.platform()
     }

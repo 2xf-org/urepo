@@ -59,8 +59,10 @@ fn two_worktrees_share_no_name_no_network_and_no_port() {
     assert!(names(&view_a).is_disjoint(&names(&view_b)));
     assert!(names(&view_a).contains(&format!("urepo-cloud-{}-hub_2fapi", identifier(A))));
 
-    let block_a = view_a.block.expect("worktree a leased a block");
-    let block_b = view_b.block.expect("worktree b leased a block");
+    let block_a = view_a.block.expect("worktree a has a block");
+    let block_b = view_b.block.expect("worktree b has a block");
+    assert_eq!(block_a.first, stack::first_port(A));
+    assert_eq!(block_b.first, stack::first_port(B));
     assert!(block_a.last < block_b.first || block_b.last < block_a.first);
     let ports = |view: &StackUpView| -> BTreeSet<u16> {
         view.ports
@@ -72,9 +74,6 @@ fn two_worktrees_share_no_name_no_network_and_no_port() {
     for port in ports(&view_a) {
         assert!((block_a.first..=block_a.last).contains(&port));
     }
-
-    stack::assert_leases_are_sound(world.files());
-    assert_eq!(stack::leases(world.files()).len(), 2);
 }
 
 #[test]
@@ -118,7 +117,7 @@ fn compose_sees_each_worktrees_ports_as_variables() {
 }
 
 #[test]
-fn a_name_keeps_its_port_across_runs_and_a_new_name_takes_the_next_free_one() {
+fn ports_follow_the_declarations_and_stay_the_same_across_runs() {
     let mut world = stack::world(5, &[A]);
     let graph = stack::load(&mut world, A);
     let fake = FakeDriver::default();
@@ -137,16 +136,17 @@ fn a_name_keeps_its_port_across_runs_and_a_new_name_takes_the_next_free_one() {
             .map(|assignment| (assignment.variable.clone(), assignment.port))
             .collect()
     };
-    let first = run(&mut world, &graph);
-    let second = run(&mut world, &graph);
-    assert_eq!(ports(&first), ports(&second));
+    let first = stack::first_port(A);
+    let once = run(&mut world, &graph);
+    let twice = run(&mut world, &graph);
+    assert_eq!(ports(&once), ports(&twice));
     assert_eq!(
-        ports(&first),
+        ports(&once),
         [
-            ("UREPO_PORT_HUB_API_API".to_owned(), 20_000),
-            ("UREPO_PORT_HUB_DB_DB".to_owned(), 20_001),
-            ("UREPO_PORT_OTHER_OTHER".to_owned(), 20_002),
-            ("UREPO_PORT_PORTAL_WEB".to_owned(), 20_003),
+            ("UREPO_PORT_HUB_API_API".to_owned(), first),
+            ("UREPO_PORT_HUB_DB_DB".to_owned(), first + 1),
+            ("UREPO_PORT_OTHER_OTHER".to_owned(), first + 2),
+            ("UREPO_PORT_PORTAL_WEB".to_owned(), first + 3),
         ]
     );
 
@@ -157,25 +157,18 @@ fn a_name_keeps_its_port_across_runs_and_a_new_name_takes_the_next_free_one() {
     );
     stack::write_workspace(&mut world, A, "[\"compose\"]", &projects);
     let changed = stack::load(&mut world, A);
-    let third = run(&mut world, &changed);
-    let after = ports(&third);
-    assert_eq!(&after[..1], &ports(&first)[..1]);
-    let metrics = after
-        .iter()
-        .find(|(variable, _)| variable == "UREPO_PORT_HUB_API_METRICS")
-        .unwrap();
-    assert_eq!(metrics.1, 20_004);
-    for (variable, port) in ports(&first) {
-        assert!(after.contains(&(variable, port)), "a name moved");
-    }
-    let recorded = world
-        .files()
-        .read("/work/a/.urepo/local/ports.toml")
-        .unwrap();
-    let recorded = String::from_utf8(recorded.to_vec()).unwrap();
-    assert!(recorded.contains("block = 20000"), "{recorded}");
+    let after = run(&mut world, &changed);
+    assert_eq!(
+        ports(&after)[..2],
+        [
+            ("UREPO_PORT_HUB_API_API".to_owned(), first),
+            ("UREPO_PORT_HUB_API_METRICS".to_owned(), first + 1),
+        ]
+    );
     assert!(
-        recorded.contains("\"hub/api:metrics\" = 20004"),
-        "{recorded}"
+        world
+            .files()
+            .read("/work/a/.urepo/local/ports.toml")
+            .is_none()
     );
 }

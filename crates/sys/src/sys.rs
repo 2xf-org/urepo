@@ -140,6 +140,10 @@ pub trait Sys: Send + Sync {
     /// whose name or value is not Unicode is left out.
     fn variables(&self) -> Vec<(String, String)>;
 
+    /// Whether a program on this machine holds the TCP port `port`, so that
+    /// another cannot listen on it.
+    fn port_in_use(&self, port: u16) -> bool;
+
     /// The operating system and processor of this machine.
     fn platform(&self) -> Platform;
 

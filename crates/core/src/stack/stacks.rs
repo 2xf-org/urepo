@@ -15,7 +15,8 @@ use crate::stack::commands::stack_down_view::StackDownView;
 use crate::stack::commands::stack_logs_view::StackLogsView;
 use crate::stack::commands::stack_status_view::{StackStatus, StackStatusView};
 use crate::stack::commands::stack_up_view::{FollowStep, NetworkSteps, StackFailure, StackUpView};
-use crate::stack::ports::{naming, port_assignment};
+use crate::stack::ports::naming;
+use crate::stack::ports::port_assignment::{self, Ports};
 use crate::stack::selection;
 use crate::stack::sharing;
 use crate::stack::stack_driver::{
@@ -94,8 +95,8 @@ impl<'call> Stacks<'call> {
     /// # Errors
     ///
     /// When the target selects nothing, no stack is among what it starts,
-    /// projects require each other in a cycle, ports cannot be leased or
-    /// assigned, or the driver cannot run at all.
+    /// projects require each other in a cycle, ports cannot be assigned,
+    /// another program holds one of them, or the driver cannot run at all.
     ///
     /// # Panics
     ///
@@ -115,16 +116,17 @@ impl<'call> Stacks<'call> {
         if projects.is_empty() {
             return Err(no_stack(target).into());
         }
-        let ports = match dry_run {
-            DryRun::Off => port_assignment::assign(self.sys, self.graph, &self.worktree)?,
-            DryRun::On => None,
-        };
-        let variables = ports.as_ref().map(port_assignment::Ports::variables);
-        let variables = variables.unwrap_or_default();
+        let ports = port_assignment::assign(self.graph, &self.worktree)?;
+        let variables = ports.as_ref().map(Ports::variables).unwrap_or_default();
         let specs: Vec<StackSpec> = projects
             .iter()
             .map(|project| self.spec(project, &variables))
             .collect();
+        if dry_run == DryRun::Off
+            && let Some(ports) = &ports
+        {
+            self.check_ports(&specs, ports).await?;
+        }
 
         let first = specs.first().expect("a stack was selected");
         let mut stacks = Vec::with_capacity(specs.len());
@@ -216,7 +218,7 @@ impl<'call> Stacks<'call> {
         if projects.is_empty() {
             return Err(no_stack(target).into());
         }
-        let variables = self.recorded_variables()?;
+        let variables = self.port_variables()?;
         let mut stacks = Vec::with_capacity(projects.len());
         let mut stopped: BTreeSet<String> = BTreeSet::new();
         for project in projects {
@@ -255,7 +257,7 @@ impl<'call> Stacks<'call> {
     ///
     /// When compose cannot list a stack's services.
     pub async fn status(&self) -> Result<StackStatusView, Error> {
-        let variables = self.recorded_variables()?;
+        let variables = self.port_variables()?;
         let specs: Vec<StackSpec> = self
             .graph
             .projects()
@@ -298,7 +300,7 @@ impl<'call> Stacks<'call> {
         projects: &[ProjectName],
         observer: &dyn StackObserver,
     ) -> Result<Vec<FollowEnding>, Error> {
-        let variables = self.recorded_variables()?;
+        let variables = self.port_variables()?;
         let mut specs = Vec::with_capacity(projects.len());
         for name in projects {
             specs.push(self.spec(self.stack_project(name)?, &variables));
@@ -325,7 +327,7 @@ impl<'call> Stacks<'call> {
             .map_err(|source| GraphError::Target { source })?;
         let found = self.stack_project(&name)?;
         let variables = match dry_run {
-            DryRun::Off => self.recorded_variables()?,
+            DryRun::Off => self.port_variables()?,
             DryRun::On => BTreeMap::new(),
         };
         let spec = self.spec(found, &variables);
@@ -363,12 +365,43 @@ impl<'call> Stacks<'call> {
         }
     }
 
-    /// The port variables already recorded for this worktree.
-    fn recorded_variables(&self) -> Result<BTreeMap<String, String>, StackError> {
-        Ok(port_assignment::variables(&port_assignment::recorded(
-            self.sys,
-            &self.worktree,
-        )?))
+    /// The port variables of this worktree.
+    fn port_variables(&self) -> Result<BTreeMap<String, String>, StackError> {
+        Ok(port_assignment::assign(self.graph, &self.worktree)?
+            .map(|ports| ports.variables())
+            .unwrap_or_default())
+    }
+
+    /// Refuses to start `specs` when another program holds one of their
+    /// ports. A port their running services publish is theirs already.
+    async fn check_ports(&self, specs: &[StackSpec], ports: &Ports) -> Result<(), StackError> {
+        let listings = future::join_all(
+            specs
+                .iter()
+                .map(|spec| self.driver.services(self.sys, spec)),
+        )
+        .await;
+        let published: BTreeSet<u16> = listings
+            .into_iter()
+            .flatten()
+            .flatten()
+            .flat_map(|service| service.addresses)
+            .filter_map(|address| address.rsplit_once(':')?.1.parse().ok())
+            .collect();
+        let starting: BTreeSet<&ProjectName> = specs.iter().map(|spec| &spec.project).collect();
+        let clash = ports.assignments.iter().find(|assignment| {
+            starting.contains(&assignment.project)
+                && !published.contains(&assignment.port)
+                && self.sys.port_in_use(assignment.port)
+        });
+        match clash {
+            Some(assignment) => Err(StackError::PortInUse {
+                port: assignment.port,
+                name: format!("{}:{}", assignment.project, assignment.name),
+                variable: assignment.variable.clone(),
+            }),
+            None => Ok(()),
+        }
     }
 
     /// The project named `name`, which must have a stack.
@@ -445,25 +478,20 @@ impl<'call> Stacks<'call> {
 /// to compose: `UREPO_PORT_`, the project's name and the port's name in upper
 /// case, and the compose project of each stack as `UREPO_STACK_` and the
 /// project's name, so a task can read a service's logs or join its network.
-/// A workspace whose stacks name no port leases nothing.
-/// Otherwise the worktree's block is leased on the first call, and the
-/// assignment is recorded in `.urepo/local/ports.toml`, so a name keeps its
-/// port.
+/// The ports come from the worktree's block, in the order the stacks name
+/// them.
 ///
 /// # Errors
 ///
-/// When ports cannot be leased or assigned: more than 64 names, two names
-/// that export one variable, or every block of the machine leased.
+/// When ports cannot be assigned: more than 64 names, or two names that
+/// export one variable.
 ///
 /// # Panics
 ///
 /// Never: a variable is `UREPO_PORT_` or `UREPO_STACK_` and upper-case letters, digits and `_`.
-pub fn port_variables(
-    sys: &dyn Sys,
-    graph: &Graph,
-) -> Result<BTreeMap<VariableName, String>, Error> {
+pub fn port_variables(graph: &Graph) -> Result<BTreeMap<VariableName, String>, Error> {
     let worktree = Worktree::of(graph.workspace());
-    let mut variables: BTreeMap<String, String> = port_assignment::assign(sys, graph, &worktree)?
+    let mut variables: BTreeMap<String, String> = port_assignment::assign(graph, &worktree)?
         .map(|ports| ports.variables())
         .unwrap_or_default();
     for (project, name) in sharing::compose_projects(graph, &worktree) {

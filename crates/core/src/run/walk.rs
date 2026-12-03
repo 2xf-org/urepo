@@ -169,7 +169,7 @@ impl Walk<'_> {
                     continue;
                 }
                 if ports.is_none() {
-                    ports = Some(stack::port_variables(self.sys, self.keying.graph)?);
+                    ports = Some(stack::port_variables(self.keying.graph)?);
                 }
                 let defined = Defined {
                     cpus,

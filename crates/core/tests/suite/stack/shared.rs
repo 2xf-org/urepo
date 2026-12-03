@@ -181,11 +181,7 @@ fn status_lists_a_shared_projects_service_once() {
 fn tasks_get_the_shared_compose_project_of_each_stack() {
     let mut world = sharing_world();
     let graph = stack::load(&mut world, ROOT);
-    let variables = world
-        .run(async |sys| urepo_core::stack::port_variables(sys, &graph))
-        .finished()
-        .expect("not killed")
-        .expect("ports assign");
+    let variables = urepo_core::stack::port_variables(&graph).expect("ports assign");
     let web = &variables[&"UREPO_STACK_WEB".parse().expect("a name")];
     let api = &variables[&"UREPO_STACK_API".parse().expect("a name")];
     let jobs = &variables[&"UREPO_STACK_JOBS".parse().expect("a name")];

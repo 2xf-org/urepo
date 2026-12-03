@@ -210,14 +210,8 @@ the stacks name 70 ports, and a worktree has a block of 64
 ## Stack::VariableCollision exit 2
 port `web-api` and port `web_api` both export UREPO_PORT_WEB_API; rename one of them
 
-## Stack::NoFreeBlock exit 4
-every block of host ports is leased
-
-## Stack::NoFreeBlock (stale) exit 4
-every block of host ports is leased; these leases name worktrees that no longer exist, and removing their files frees the blocks: /old/worktree
-
-## Stack::PortsFile exit 4
-cannot read /work/.urepo/local/ports.toml: not TOML
+## Stack::PortInUse exit 4
+port 20001 of `hub/db:db` (UREPO_PORT_HUB_DB_DB) is in use by another program on this machine; stop that program and start the stack again
 
 ## Stack::Driver (World) exit 4
 the stack of `hub/db` failed to start: cannot read /work/.urepo/urepo.toml: permission denied

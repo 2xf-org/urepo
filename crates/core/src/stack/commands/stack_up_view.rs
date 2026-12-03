@@ -36,10 +36,9 @@ pub struct StackUpView {
     pub dry_run: DryRun,
     /// The worktree the stacks belong to.
     pub worktree: Worktree,
-    /// The worktree's block of host ports; `None` in a dry run, and when no
-    /// stack names a port.
+    /// The worktree's block of host ports; `None` when no stack names a port.
     pub block: Option<PortBlock>,
-    /// Each port name with its port; empty in a dry run.
+    /// Each port name with its port.
     pub ports: Vec<PortAssignment>,
     /// What runs once for the worktree before the first stack: the
     /// network is looked for, and created only when it is missing.

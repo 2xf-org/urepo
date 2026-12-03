@@ -11,8 +11,9 @@
 //!   character other than a lowercase letter, a digit or `-`, such as the `/`
 //!   of `hub/api`, becomes `_` and two hexadecimal digits, so no two names
 //!   give one compose project.
-//! - A block of 64 host ports per worktree is leased from 20000 to 32735, one
-//!   lease file per block under `~/.urepo/ports`, which names its worktree.
+//! - A worktree has a block of 64 host ports between 20000 and 32735, which
+//!   its worktree hash picks. Port names take its ports in the order the
+//!   projects declare them, and `up` refuses a port another program holds.
 //! - A port is exported as `UREPO_PORT_`, the project's name and the port's name
 //!   in upper case, with `/`, `-` and `.` written as `_`. Two names that give
 //!   one variable are an error.
@@ -26,7 +27,7 @@
 //! - The core never names the program that runs a stack. A [`StackDriver`]
 //!   does, and `urepo-ext` implements it for Docker Compose.
 //!
-//! `ports/` holds port leases, assignments and the variables that carry them, `commands/` the views
+//! `ports/` holds port assignments and the variables that carry them, `commands/` the views
 //! of `urepo stack up`, `down`, `status` and `logs`, and the folder itself `Stacks`, the `StackDriver`
 //! trait, selection, shared compose projects and worktrees.
 

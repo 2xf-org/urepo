@@ -120,6 +120,11 @@ impl World {
             .collect();
     }
 
+    /// Makes another program hold the TCP port `port`.
+    pub fn hold_port(&mut self, port: u16) {
+        self.state().host.ports_in_use.insert(port);
+    }
+
     /// Sets a variable of the caller.
     pub fn set_variable(&mut self, name: impl Into<String>, value: impl Into<String>) {
         self.state()

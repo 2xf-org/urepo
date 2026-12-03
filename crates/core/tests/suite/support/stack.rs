@@ -1,6 +1,5 @@
-//! The fixture workspace, a fake driver, and the invariants of leases.
+//! The fixture workspace, a fake driver, and the block of a worktree.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -12,7 +11,7 @@ use urepo_core::model::ExtensionName;
 use urepo_core::stack::{
     DriverError, StackAction, StackDriver, StackObserver, StackService, StackSpec, Volumes,
 };
-use urepo_sys::sim::{Files, World};
+use urepo_sys::sim::World;
 use urepo_sys::{BoxFuture, Chunk, Sys};
 
 use super::extension::FakeExtension;
@@ -265,52 +264,10 @@ impl StackObserver for Collected {
     }
 }
 
-/// Every lease of the machine as `(first port, worktree)`.
-pub(crate) fn leases(files: &Files) -> Vec<(u16, String)> {
-    let folder = Path::new(HOME).join(".urepo/ports");
-    let mut leases = Vec::new();
-    let leased = files
-        .paths()
-        .filter(|path| path.starts_with(&folder) && path.extension().is_some_and(|e| e == "lease"));
-    for path in leased {
-        let first = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .and_then(|name| name.strip_suffix(".lease"))
-            .and_then(|stem| stem.parse().ok())
-            .expect("a file under ports is a lease named for its block");
-        let text = String::from_utf8(files.read(path).expect("the lease exists").to_vec())
-            .expect("a lease is text");
-        let worktree = text
-            .lines()
-            .find_map(|line| line.strip_prefix("worktree = "))
-            .expect("a lease names its worktree")
-            .trim_matches('"')
-            .to_owned();
-        leases.push((first, worktree));
-    }
-    leases
-}
-
-/// What must hold after every run, killed or not: a block belongs to one
-/// worktree, a worktree has at most one block, and each block is aligned
-/// inside the machine's range.
-pub(crate) fn assert_leases_are_sound(files: &Files) {
-    let leases = leases(files);
-    let mut blocks: BTreeMap<u16, &str> = BTreeMap::new();
-    let mut worktrees: BTreeMap<&str, u16> = BTreeMap::new();
-    for (first, worktree) in &leases {
-        assert!(
-            (20_000..32_736).contains(first) && (first - 20_000) % 64 == 0,
-            "block {first} is not one of the machine's blocks"
-        );
-        assert!(
-            blocks.insert(*first, worktree).is_none(),
-            "block {first} has two leases"
-        );
-        assert!(
-            worktrees.insert(worktree, *first).is_none(),
-            "{worktree} has two leases"
-        );
-    }
+/// The first port of the block the worktree at `root` has: the one its
+/// worktree hash picks among the 199 blocks of 64 ports from 20000.
+pub(crate) fn first_port(root: &str) -> u16 {
+    let identifier = &blake3::hash(root.as_bytes()).to_hex()[..8];
+    let hash = u32::from_str_radix(identifier, 16).expect("hexadecimal digits");
+    20_000 + u16::try_from(hash % 199).expect("below 199") * 64
 }
