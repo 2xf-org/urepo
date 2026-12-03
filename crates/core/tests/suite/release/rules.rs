@@ -119,7 +119,8 @@ fn a_change_to_a_dependency_moves_the_dependent() {
 }
 
 /// Three environments, where `b` skips `qa` by setting `after` in its own
-/// table.
+/// table, `c` releases to `qa` and `prod` only, following none, and `d`
+/// releases to `prod` alone without saying what it follows.
 fn skipping_lab() -> (World, Lab) {
     let root = r#"[workspace]
 name    = "skip"
@@ -151,13 +152,23 @@ after = "qa"
         table("dev", ""),
         table("prod", "after = \"dev\"\n")
     );
+    let c = format!(
+        "[project]\nname = \"c\"\n\n{}\n{}",
+        table("qa", "after = false\n"),
+        table("prod", "")
+    );
     let files = vec![
         (format!("{ROOT}/.urepo/urepo.toml"), root.to_owned()),
         (format!("{ROOT}/a/urepo.toml"), a),
         (format!("{ROOT}/b/urepo.toml"), b),
+        (format!("{ROOT}/c/urepo.toml"), c),
+        (
+            format!("{ROOT}/d/urepo.toml"),
+            format!("[project]\nname = \"d\"\n\n{}", table("prod", "")),
+        ),
     ];
     let mut world = World::new(1);
-    let lab = Lab::custom(files, &[("a", &[]), ("b", &[])]);
+    let lab = Lab::custom(files, &[("a", &[]), ("b", &[]), ("c", &[]), ("d", &[])]);
     lab.install(&mut world);
     (world, lab)
 }
@@ -179,6 +190,39 @@ fn a_project_skips_an_environment_with_after_in_its_own_table() {
         pending.releases.iter().all(|release| release.id != "b@qa"),
         "b takes no part in qa"
     );
+}
+
+#[test]
+fn after_false_makes_a_release_follow_no_environment() {
+    let (mut world, lab) = skipping_lab();
+    lab.ledger().pass_all();
+    let genesis = lab.ledger().head();
+    let path = ReleaseFile::path(&"qa".parse().unwrap(), &"c".parse().unwrap());
+    lab.ledger()
+        .write_release_file(&path, &format!("commit = \"{genesis}\"\n"));
+    let view = apply(&lab, &mut world, "c@qa");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
+    let after = gate(&view, Gate::After);
+    assert_eq!(after.state, GateState::Absent);
+    assert!(
+        after.reason.contains("follows no environment"),
+        "{}",
+        after.reason
+    );
+}
+
+#[test]
+fn a_project_missing_from_the_preceding_environment_is_held_with_the_way_out() {
+    let (mut world, lab) = skipping_lab();
+    lab.ledger().pass_all();
+    let genesis = lab.ledger().head();
+    let path = ReleaseFile::path(&"prod".parse().unwrap(), &"d".parse().unwrap());
+    lab.ledger()
+        .write_release_file(&path, &format!("commit = \"{genesis}\"\n"));
+    let view = apply(&lab, &mut world, "d@prod");
+    let after = gate(&view, Gate::After);
+    assert_eq!(after.state, GateState::Held, "{}", after.reason);
+    assert!(after.reason.contains("`false`"), "{}", after.reason);
 }
 
 #[test]

@@ -874,3 +874,20 @@ fn a_stack_names_one_compose_file_or_a_list_and_may_build() {
     assert!(!project_problems("[stack]\ncompose = 3\n").is_empty());
     assert!(!project_problems("[stack]\nbuild = \"yes\"\n").is_empty());
 }
+
+#[test]
+fn after_false_is_for_a_projects_release_table_only() {
+    let file =
+        ProjectFile::parse("[release.qa]\napply = \"deploy\"\nafter = false\n").expect("valid");
+    let table = &file.releases[0];
+    assert!(table.gates.after.is_some());
+    assert!(mentions(
+        &project_problems("[release.qa]\napply = \"deploy\"\nafter = true\n"),
+        "`false`"
+    ));
+    let problems = root_problems("\n[environment.dev]\nsource = \"main\"\nafter = false\n");
+    assert!(
+        mentions(&problems, "only a project's release table"),
+        "{problems:?}"
+    );
+}

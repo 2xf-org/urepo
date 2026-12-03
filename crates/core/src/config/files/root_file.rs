@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::config::files::project_file::{self, ProjectFile};
 use crate::config::problem::{Problem, ProblemKind};
 use crate::config::reader::{Reader, Section};
-use crate::config::tables::gate_table::GateTable;
+use crate::config::tables::gate_table::{After, GateTable};
 use crate::config::tables::shared_tables;
 use crate::model::relative_path;
 use crate::model::{
@@ -203,7 +203,7 @@ impl RootFile {
             next = self
                 .environments
                 .iter()
-                .find(|candidate| candidate.gates.after.as_ref() == Some(&environment.name));
+                .find(|candidate| candidate.gates.preceding() == Some(&environment.name));
         }
         chain
     }
@@ -274,6 +274,13 @@ fn read_environments(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<Environm
         let source = reader.string(&section, "source");
         let auto = reader.boolean(&section, "auto");
         let gates = GateTable::read(reader, &section);
+        if gates.after == Some(After::Nothing) {
+            reader.invalid(
+                &section,
+                "after",
+                "only a project's release table sets `after = false`",
+            );
+        }
         if gates.approvals.unwrap_or(0) > 0 && gates.approvers.as_ref().is_none_or(Vec::is_empty) {
             reader.invalid(
                 &section,
@@ -337,7 +344,7 @@ fn chain_problems(
     }
     let mut followed: BTreeMap<&EnvironmentName, &EnvironmentName> = BTreeMap::new();
     for environment in environments {
-        match (&environment.source, &environment.gates.after) {
+        match (&environment.source, environment.gates.preceding()) {
             (Some(_), Some(_)) => problems.push((
                 environment,
                 "after",

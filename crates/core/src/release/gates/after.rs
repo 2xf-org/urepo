@@ -40,7 +40,8 @@ pub(super) async fn evaluate(
                 Gate::After,
                 GateState::Held,
                 format!(
-                    "{} takes no part in {preceding}; set `after` to skip it",
+                    "{} takes no part in {preceding}; set `after` in its release table to an \
+                     environment it takes part in, or to `false` to follow none",
                     subject.project.name
                 ),
             ));

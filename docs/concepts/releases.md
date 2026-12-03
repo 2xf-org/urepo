@@ -113,6 +113,8 @@ Every configured gate must pass before a release applies (`checks` is always act
 
 `approvals`, `approvers`, and `window` are always read from the main branch, never from the PR under review.
 
+A project that takes no part in the preceding environment is held by `after` until its release table says what it follows: `after = "<environment>"` names an earlier environment it does release to, and `after = false` follows none, so the gate is absent, as for a project that releases to `qa` and `prod` but not `dev`. Only a project's release table sets `after = false`.
+
 Request a release with `urepo release request gateway@prod --commit <sha>` (omitting `--commit` uses the commit live in the preceding environment). That dispatches `release.yml`, which runs `urepo ci request` as the urepo GitHub App to open a release PR containing the plan. Once reviewed and merged, `release.yml` runs `urepo ci apply --list` and `urepo ci apply <project@environment>` on pushes to `main` and every 15 minutes until live.
 
 Each `urepo ci apply` job runs on the release table's `runner` (`ubuntu-latest` by default) inside the GitHub environment named after the urepo environment, so a release to `prod` reads the secrets of the GitHub environment `prod`. Put deployment credentials there. Leave required reviewers off those GitHub environments: the `approvals` gate already decides who approves a release, and a GitHub reviewer would hold the job a second time. The job sets `deployment: false`, so GitHub writes no deployment record beside urepo's `<environment>:<project>` records.

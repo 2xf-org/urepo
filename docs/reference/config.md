@@ -159,7 +159,8 @@ Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` e
 | | `before`, `finally` | list | `[]` | Tasks bracketing the rollout |
 | | `instances`, `rollout` | | unnamed, one wave | Instance names (or JSON file path) and rollout waves (`*` for rest) |
 | | `runner` | string | `"ubuntu-latest"` | CI runner label of the job that applies the release |
-| | `after`, `soak`, `window`, `approvals`, `approvers` | | from environment | Project-specific gate overrides |
+| | `after` | string or `false` | from environment | An earlier environment this release follows, or `false` to follow none |
+| | `soak`, `window`, `approvals`, `approvers` | | from environment | Project-specific gate overrides |
 
 ## Lock file
 
