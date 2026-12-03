@@ -73,7 +73,8 @@ struct MatrixEntry<'job> {
 ///
 /// When `GITHUB_OUTPUT` is set, the line `jobs=<json>` is appended to it,
 /// the JSON being a list of `{"id", "runner"}`; in a workflow run that
-/// writes to the store, the jobs are also left there for `urepo ci result`.
+/// keeps a trail, in the folder `UREPO_CI_TRAIL` names or the prefix of the
+/// store it writes to, the jobs are also left there for `urepo ci result`.
 ///
 /// # Errors
 ///
@@ -81,7 +82,7 @@ struct MatrixEntry<'job> {
 /// label cannot be a job's, a contract's `check` does not pass
 /// `UREPO_PEER_COMMIT`, a key cannot be computed, git cannot name this commit,
 /// GitHub or the history cannot be read, or the store or the output file
-/// cannot be read or written.
+/// cannot be read or written, or the trail cannot be written.
 ///
 /// # Panics
 ///

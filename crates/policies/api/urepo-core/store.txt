@@ -86,6 +86,7 @@ async fn urepo_core::store::Records::lookup(&self, key: &Key) -> Result<Option<R
 async fn urepo_core::store::Records::put(&self, record: &Record, blobs: &[&Blob]) -> Result<Created, StoreError>
 async fn urepo_core::store::Records::blob(&self, hash: &Hash) -> Result<Option<Vec<u8>>, StoreError>
 struct urepo_core::store::Remote<'sys> (private fields)
+const urepo_core::store::Remote::VARIABLE: &'static str = "UREPO_STORE_REMOTE"
 fn urepo_core::store::Remote::from_variables(sys: &'sys dyn Sys, address: &str) -> Result<Self, StoreError>
 fn urepo_core::store::Remote::address(&self) -> String
 fn urepo_core::store::Remote::objects(&self, prefix: RemotePrefix) -> impl Objects + '_

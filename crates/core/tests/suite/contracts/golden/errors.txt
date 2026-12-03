@@ -14,10 +14,10 @@ no response from https://s3.test/bucket: timed out
 no home folder
 
 ## Ci::StoreWriteUnset exit 2
-UREPO_STORE_WRITE is not set, so this job would share nothing through the remote store: set it to `pr/<number>` on a pull request and `trusted` on the main branch
+UREPO_STORE_WRITE is not set, so this job would share nothing through the remote store: set it to `pr/<number>` on a pull request and `trusted` on the main branch, or set UREPO_CI_TRAIL to a folder to keep the jobs' trail there
 
 ## Ci::NoSharedStore exit 2
-urepo ci result reads what the jobs wrote to the remote store: the workspace needs `remote` in [store], and UREPO_STORE_WRITE must name the prefix the jobs wrote to
+urepo ci result reads the trail the jobs left: set UREPO_CI_TRAIL to the folder that holds it, or give the workspace `remote` in [store] and set UREPO_STORE_WRITE to the prefix the jobs wrote to
 
 ## Ci::RunVariable exit 2
 GITHUB_RUN_ID is `abc`, and urepo ci result needs the number GitHub Actions sets

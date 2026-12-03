@@ -60,15 +60,14 @@ fn sentence(failure: &CheckFailure) -> String {
         CheckFailure::Stopped { job, error } => {
             format!("The job `{job}` stopped before its tasks finished: {error}.")
         }
-        CheckFailure::Lost { job } => format!(
-            "The job `{job}` left nothing in the store: it died, was cancelled or never started."
-        ),
+        CheckFailure::Lost { job } => {
+            format!("The job `{job}` left no summary: it died, was cancelled or never started.")
+        }
         CheckFailure::Unrecorded { task } => {
             format!("`{task}` has no record after the run, and no job ran it.")
         }
         CheckFailure::NoPlan => {
-            "`urepo ci jobs` left no list of jobs in the store, so the run cannot be checked."
-                .to_owned()
+            "`urepo ci jobs` left no list of jobs, so the run cannot be checked.".to_owned()
         }
     }
 }

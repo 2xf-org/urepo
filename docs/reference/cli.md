@@ -170,7 +170,7 @@ Lists past GitHub deployment records (`id`, `instance`, `commit`, `state`, `upda
 
 ### `urepo store status`
 
-Reports the local store path, bytes used against `keep`, entry counts, and remote store reachability.
+Reports the local store path, bytes used against `keep`, entry counts, and remote store reachability, or that `UREPO_STORE_REMOTE=off` turned the remote store off.
 
 `--json`: `v`, `local`, `remote`.
 
@@ -212,19 +212,19 @@ Commands invoked by the generated GitHub Actions workflows (see [Continuous inte
 
 ### `urepo ci jobs`
 
-Plans the matrix of stale `<project>+<runner>` jobs, a `<project>:<task>+<runner>` job for each stale task with `exclusive = true`, and contract compatibility jobs on `main`, and appends `jobs=<json>` to `GITHUB_OUTPUT` when set.
+Plans the matrix of stale `<project>+<runner>` jobs, a `<project>:<task>+<runner>` job for each stale task with `exclusive = true`, and contract compatibility jobs on `main`, appends `jobs=<json>` to `GITHUB_OUTPUT` when set, and writes the plan to the trail: the folder `UREPO_CI_TRAIL` names, or else the remote store's write prefix. Under GitHub Actions it refuses to run with a remote store and neither `UREPO_STORE_WRITE` nor `UREPO_CI_TRAIL` set.
 
 `--json`: `v`, `jobs`, `github_output`.
 
 ### `urepo ci run <job>`
 
-Re-evaluates staleness for the job (`<project>+<runner>`, `<project>:<task>+<runner>`, or a contract check), runs remaining stale tasks, and uploads a job summary when `UREPO_STORE_WRITE` is set.
+Re-evaluates staleness for the job (`<project>+<runner>`, `<project>:<task>+<runner>`, or a contract check), runs remaining stale tasks, and writes a job summary to the trail, as `urepo ci jobs` does with its plan.
 
 `--json`: `v`, `id`, `project`, `runner`, `run`.
 
 ### `urepo ci result`
 
-Aggregates job summaries from the remote store, updates the pull request comment, and exits 1 if any task failed or any planned job left no summary.
+Aggregates the plan and job summaries from the trail (the folder `UREPO_CI_TRAIL` names, or else the remote store's write prefix, which then needs `UREPO_STORE_WRITE`), updates the pull request comment when `UREPO_STORE_WRITE` is `pr/<number>`, and exits 1 if any task failed or any planned job left no summary.
 
 `--json`: `v`, `outcome`, `ran`, `current`, `failures`, `environments`, `pull_request`, `comment`.
 

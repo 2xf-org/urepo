@@ -244,7 +244,9 @@ bin    = ["example-tool-v{version}-{target}"]
 | --- | --- |
 | `UREPO_CPUS`, `UREPO_ROOT`, `UREPO_PORT_<PROJECT>_<PORT>`, `UREPO_STACK_<PROJECT>`, `UREPO_PEER_COMMIT` | Set by `urepo` for tasks (granted CPUs, absolute workspace root, leased stack ports, stack Compose project names, live peer commit for contract checks) |
 | `UREPO_RELEASE_PROJECT`, `UREPO_RELEASE_ENVIRONMENT`, `UREPO_RELEASE_COMMIT`, `UREPO_RELEASE_FROM` | Set by `urepo` for a release's `before` and `finally` tasks (project, environment, target commit, and the commit live before, empty when none) |
-| `UREPO_STORE_WRITE` | Remote store write prefix in CI (`trusted` or `pr/<number>`); omitted on laptops |
+| `UREPO_STORE_WRITE` | Remote store write prefix in CI (`trusted` or `pr/<number>`); omitted on laptops. With `UREPO_STORE_REMOTE=off` nothing is written, and it only names the pull request whose comment `urepo ci result` keeps |
+| `UREPO_STORE_REMOTE` | `off` makes this process ignore `[store] remote`: no reads and no writes, as if none were configured, while the local store works as usual. Unset or empty leaves the remote on; any other value is an error |
+| `UREPO_CI_TRAIL` | A folder, absolute or relative to the current folder, that holds the check workflow's trail (`v1/ci/<run>/<attempt>/jobs.json` and `jobs/<job>.json`) in place of the remote store; unset or empty keeps the trail in the store |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_ENDPOINT_URL` | S3-compatible remote store credentials, region (`us-east-1` default), and custom endpoint |
 | `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` | GitHub REST API authentication, `owner/name` (falls back to `origin`), and endpoint |
 | `GITHUB_ACTIONS`, `GITHUB_EVENT_PATH`, `GITHUB_OUTPUT`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` | GitHub Actions runner detection, dispatch payload, matrix outputs, and CI summary namespace |

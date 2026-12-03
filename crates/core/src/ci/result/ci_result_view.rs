@@ -70,7 +70,7 @@ pub enum CheckFailure {
         /// Why.
         error: String,
     },
-    /// A job of the plan left nothing in the store: it died, was cancelled,
+    /// A job of the plan left nothing in the trail: it died, was cancelled,
     /// or never started.
     Lost {
         /// The job.
@@ -81,7 +81,7 @@ pub enum CheckFailure {
         /// The task.
         task: TaskAddress,
     },
-    /// `urepo ci jobs` left no plan in the store, so the run cannot be checked.
+    /// `urepo ci jobs` left no plan in the trail, so the run cannot be checked.
     NoPlan,
 }
 
@@ -98,7 +98,7 @@ pub struct EnvironmentImpact {
     pub untouched: Vec<ProjectName>,
 }
 
-/// Reads what every job of this workflow run left in the store, resolves
+/// Reads what every job of this workflow run left in its trail, resolves
 /// every task again, and keeps the pull request's comment.
 ///
 /// A task fails the check when a job reports it failed or blocked, or when
@@ -109,9 +109,10 @@ pub struct EnvironmentImpact {
 ///
 /// # Errors
 ///
-/// When the workspace has no remote store, `UREPO_STORE_WRITE` or
-/// `GITHUB_RUN_ID` is not set, a key cannot be computed, the store cannot
-/// be read, or the comment cannot be kept.
+/// When there is no trail to read (no `UREPO_CI_TRAIL`, and no remote store
+/// or no `UREPO_STORE_WRITE`), `GITHUB_RUN_ID` is not set, a key cannot be
+/// computed, the trail or the store cannot be read, or the comment cannot
+/// be kept.
 pub async fn result(
     session: &Session<'_>,
     comment: &dyn PullRequestComment,

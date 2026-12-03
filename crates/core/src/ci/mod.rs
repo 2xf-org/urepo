@@ -11,8 +11,9 @@
 //! - "Stale" is a dry resolution against the local store, the pull
 //!   request's prefix and `trusted`, read in place without copying.
 //! - Jobs leave a plan and one summary each under `v1/ci/<run>/<attempt>/`
-//!   of the prefix `UREPO_STORE_WRITE` names; `ci result` reads them back and
-//!   resolves again, and a planned job with no summary has failed.
+//!   of the folder `UREPO_CI_TRAIL` names, or else of the prefix
+//!   `UREPO_STORE_WRITE` names; `ci result` reads them back and resolves
+//!   again, and a planned job with no summary has failed.
 //! - The gate *checks* covers every cached task whose result is shared; it
 //!   reads the commit's tree from a temporary `git worktree`.
 //! - The planner and the trusted lookups count a task as recorded when its
@@ -22,7 +23,7 @@
 //!   commit with another contract hash, run with `UREPO_PEER_COMMIT` set.
 //!
 //! `jobs/` holds planning and running the jobs of the check workflow and the jobs of a contract's
-//! check, `result/` `urepo ci result` and its pull request comment, and the folder itself the store of
+//! check, `result/` `urepo ci result` and its pull request comment, and the folder itself the trail of
 //! a workflow run, the trusted records and the workflow files.
 
 mod ci_error;

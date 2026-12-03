@@ -252,7 +252,7 @@ store store::ObjectEntry: tests
 store store::Objects: tests
 store store::Record: tests
 store store::Records: tests
-store store::Remote: tests
+store store::Remote: cli
 store store::RemotePrefix: tests
 store store::Restored: nothing
 store store::Sharing: tests
@@ -277,4 +277,4 @@ tool tool::install: cli
 tool tool::list: cli
 tool tool::lock: cli
 tool tool::shell: cli
-# 279 names: cli 111, ext 71, ext cli 8, nothing 5, tests 84
+# 279 names: cli 112, ext 71, ext cli 8, nothing 5, tests 83

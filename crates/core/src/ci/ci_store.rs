@@ -1,17 +1,21 @@
-//! Where the jobs of one workflow run leave what they did: the prefix of the
-//! remote store that `UREPO_STORE_WRITE` names.
+//! Where the jobs of one workflow run leave what they did, their trail: the
+//! folder `UREPO_CI_TRAIL` names, or else the prefix of the remote store that
+//! `UREPO_STORE_WRITE` names.
 //!
-//! Every job of a run writes under `v1/ci/<run>/<attempt>/` of that prefix,
+//! Every job of a run writes under `v1/ci/<run>/<attempt>/` of the trail,
 //! with `<run>` and `<attempt>` from `GITHUB_RUN_ID` and
 //! `GITHUB_RUN_ATTEMPT`:
 //!
 //! - `urepo ci jobs` writes `jobs.json`, the jobs it printed.
 //! - `urepo ci run` writes `jobs/<job>.json` when its run ends, with the state
-//!   and duration of every task, or the error that stopped it.
+//!   and duration of every task, or the error that stopped it. `<job>` is the
+//!   job's identifier percent-encoded, so `hub:e2e+ubuntu-latest` is
+//!   `hub%3Ae2e%2Bubuntu-latest`, a name every file system and artifact
+//!   takes.
 //!
 //! `urepo ci result` lists the folder of its run over every attempt, so a job
 //! that a later attempt ran again reports its latest summary. Each object is
-//! written once, with the store's conditional write.
+//! written once, with a conditional write.
 
 use std::collections::BTreeMap;
 
@@ -23,23 +27,37 @@ use crate::ci::ci_error::CiError;
 use crate::error::Error;
 use crate::model::TaskAddress;
 use crate::run::TaskState;
-use crate::store::{Objects, RemotePrefix, WorkspaceStore};
+use crate::store::{Disk, Objects, RemotePrefix, WorkspaceStore};
+
+/// The variable that names a folder for the trail, in place of the remote
+/// store.
+const TRAIL: &str = "UREPO_CI_TRAIL";
 
 /// Whether a command refuses a run in continuous integration that would
 /// share nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Unshared {
     /// `ci jobs` and `ci run`: refused under `GITHUB_ACTIONS` with a remote
-    /// store and no `UREPO_STORE_WRITE`.
+    /// store, no `UREPO_STORE_WRITE` and no `UREPO_CI_TRAIL`.
     Refused,
-    /// `ci result`: the remote store and `UREPO_STORE_WRITE` are required.
+    /// `ci result`: `UREPO_CI_TRAIL`, or the remote store and
+    /// `UREPO_STORE_WRITE`, are required.
     Required,
 }
 
-/// The workspace store and run identity as the commands of the check workflow
-/// write and read their job trail.
+/// Where the jobs of a run keep their trail.
+enum Trail<'store> {
+    /// The folder `UREPO_CI_TRAIL` names.
+    Folder(Disk<'store>),
+    /// The prefix of the remote store this machine writes to.
+    Store(Box<dyn Objects + 'store>),
+}
+
+/// The trail of a workflow run as the commands of the check workflow write
+/// and read it, with the prefix `UREPO_STORE_WRITE` names.
 pub(crate) struct CiStore<'store> {
-    store: &'store WorkspaceStore<'store>,
+    trail: Option<Trail<'store>>,
+    write: Option<RemotePrefix>,
     run: Option<RunIdentity>,
 }
 
@@ -87,27 +105,39 @@ pub(crate) struct RunTrail {
 }
 
 impl<'store> CiStore<'store> {
-    /// Opens the CI trail view over `store`, enforcing the sharing policy and
-    /// reading the workflow run identity from `sys`.
+    /// Opens the trail of this workflow run: the folder `UREPO_CI_TRAIL`
+    /// names, relative to the current folder, or else the prefix of `store`
+    /// this machine writes to. It enforces the sharing policy and reads the
+    /// workflow run identity from `sys`.
     ///
     /// # Errors
     ///
-    /// As `unshared` says, and when a variable of the run is not a number.
+    /// As `unshared` says, when the current folder cannot be read, and when
+    /// a variable of the run is not a number.
     pub(crate) fn open(
-        sys: &dyn Sys,
+        sys: &'store dyn Sys,
         store: &'store WorkspaceStore<'store>,
         unshared: Unshared,
     ) -> Result<Self, Error> {
-        let has_remote = store.has_remote();
         let write = store.write_prefix();
+        let trail = match sys.variable(TRAIL).filter(|folder| !folder.is_empty()) {
+            Some(folder) => {
+                let root = sys.current_folder()?.join(folder);
+                Some(Trail::Folder(Disk::new(sys, root)))
+            }
+            None => store
+                .written_objects()
+                .map(|objects| Trail::Store(Box::new(objects))),
+        };
+        let folder = matches!(trail, Some(Trail::Folder(_)));
         match unshared {
             Unshared::Refused => {
-                if actions::running(sys) && has_remote && write.is_none() {
+                if actions::running(sys) && store.has_remote() && write.is_none() && !folder {
                     return Err(CiError::StoreWriteUnset.into());
                 }
             }
             Unshared::Required => {
-                if !has_remote || write.is_none() {
+                if trail.is_none() {
                     return Err(CiError::NoSharedStore.into());
                 }
             }
@@ -123,34 +153,40 @@ impl<'store> CiStore<'store> {
             }
             .into());
         }
-        Ok(Self { store, run })
+        Ok(Self { trail, write, run })
     }
 
-    /// The prefix this machine writes to.
-    pub(crate) fn write(&self) -> Option<RemotePrefix> {
-        self.store.write_prefix()
+    /// The prefix `UREPO_STORE_WRITE` names.
+    pub(crate) const fn write(&self) -> Option<RemotePrefix> {
+        self.write
     }
 
-    /// Writes the plan of `urepo ci jobs`, when this machine writes to a prefix
-    /// in a workflow run.
+    /// Writes the plan of `urepo ci jobs`, when this machine keeps a trail in
+    /// a workflow run.
     ///
     /// # Errors
     ///
-    /// When the bucket refuses the write.
+    /// When the folder or the bucket refuses the write.
     pub(crate) async fn put_plan(&self, plan: &JobPlan) -> Result<(), Error> {
         self.put(|run| format!("{}jobs.json", run.folder()), plan)
             .await
     }
 
-    /// Writes the summary of `urepo ci run`, when this machine writes to a
-    /// prefix in a workflow run.
+    /// Writes the summary of `urepo ci run`, when this machine keeps a trail
+    /// in a workflow run.
     ///
     /// # Errors
     ///
-    /// When the bucket refuses the write.
+    /// When the folder or the bucket refuses the write.
     pub(crate) async fn put_summary(&self, summary: &JobSummary) -> Result<(), Error> {
         self.put(
-            |run| format!("{}jobs/{}.json", run.folder(), summary.id),
+            |run| {
+                format!(
+                    "{}jobs/{}.json",
+                    run.folder(),
+                    urepo_sys::percent_encode(&summary.id)
+                )
+            },
             summary,
         )
         .await
@@ -161,28 +197,28 @@ impl<'store> CiStore<'store> {
         name: impl FnOnce(RunIdentity) -> String,
         document: &impl Serialize,
     ) -> Result<(), Error> {
-        let (Some(objects), Some(run)) = (self.store.written_objects(), self.run) else {
+        let (Some(trail), Some(run)) = (&self.trail, self.run) else {
             return Ok(());
         };
         let bytes = serde_json::to_vec(document).expect("a document of this module is JSON");
-        objects.put_if_absent(&name(run), &bytes).await?;
+        trail.objects().put_if_absent(&name(run), &bytes).await?;
         Ok(())
     }
 
-    /// Everything the jobs of this run left in the prefix this machine
-    /// writes. An object that cannot be parsed is left out, as if its job
-    /// had written nothing.
+    /// Everything the jobs of this run left in the trail. An object that
+    /// cannot be parsed is left out, as if its job had written nothing.
     ///
     /// # Errors
     ///
-    /// When the bucket cannot be listed or read.
+    /// When the folder or the bucket cannot be listed or read.
     pub(crate) async fn trail(&self) -> Result<RunTrail, Error> {
-        let (Some(objects), Some(run)) = (self.store.written_objects(), self.run) else {
+        let (Some(trail), Some(run)) = (&self.trail, self.run) else {
             return Ok(RunTrail::default());
         };
+        let objects = trail.objects();
         let base = format!("v1/ci/{}/", run.run);
         let mut latest: BTreeMap<String, (u64, JobSummary)> = BTreeMap::new();
-        let mut trail = RunTrail::default();
+        let mut found = RunTrail::default();
         for entry in objects.list(&base).await? {
             let Some((attempt, rest)) = entry.name[base.len()..].split_once('/') else {
                 continue;
@@ -200,7 +236,7 @@ impl<'store> CiStore<'store> {
                 if let Ok(plan) = serde_json::from_slice::<JobPlan>(&bytes)
                     && plan.v == 1
                 {
-                    trail.plans.push(plan);
+                    found.plans.push(plan);
                 }
             } else if rest.starts_with("jobs/")
                 && let Ok(summary) = serde_json::from_slice::<JobSummary>(&bytes)
@@ -214,8 +250,17 @@ impl<'store> CiStore<'store> {
                 }
             }
         }
-        trail.summaries = latest.into_values().map(|(_, summary)| summary).collect();
-        Ok(trail)
+        found.summaries = latest.into_values().map(|(_, summary)| summary).collect();
+        Ok(found)
+    }
+}
+
+impl Trail<'_> {
+    fn objects(&self) -> &dyn Objects {
+        match self {
+            Self::Folder(disk) => disk,
+            Self::Store(objects) => objects.as_ref(),
+        }
     }
 }
 
@@ -228,11 +273,143 @@ impl RunIdentity {
 
 #[cfg(test)]
 mod tests {
-    use urepo_sys::sim::{Bucket, World};
+    use std::path::Path;
+
+    use urepo_sys::sim::{self, Bucket, World};
 
     use crate::model::StoreSettings;
 
     use super::*;
+
+    /// A job identifier of each form, with `/`, `:` and `+`.
+    const IDS: [&str; 3] = [
+        "hub+ubuntu-latest",
+        "hub/api:test+linux-8cpu",
+        "hub:compat+ubuntu-latest+7c1e0d4a",
+    ];
+
+    fn summary(id: &str, state: TaskState) -> JobSummary {
+        JobSummary {
+            v: 1,
+            id: id.to_owned(),
+            tasks: vec![SummaryTask {
+                task: "hub:build".parse().expect("an address"),
+                state,
+                milliseconds: Some(5),
+            }],
+            error: None,
+        }
+    }
+
+    /// The trail of run 42 as attempt `attempt` reads it from the folder.
+    fn read_trail(world: &mut World, attempt: &str) -> RunTrail {
+        world.set_variable("GITHUB_RUN_ATTEMPT", attempt);
+        world
+            .run(async |sys| {
+                let workspace =
+                    WorkspaceStore::open(sys, &StoreSettings::default()).expect("workspace store");
+                let store = CiStore::open(sys, &workspace, Unshared::Required).expect("ci store");
+                store.trail().await.expect("read trail")
+            })
+            .finished()
+            .expect("not killed")
+    }
+
+    fn states(trail: &RunTrail) -> Vec<(&str, TaskState)> {
+        trail
+            .summaries
+            .iter()
+            .map(|summary| (summary.id.as_str(), summary.tasks[0].state))
+            .collect()
+    }
+
+    #[test]
+    fn a_folder_trail_holds_the_plans_and_the_latest_summary_of_each_job() {
+        sim::check(|world| {
+            world.set_current_folder("/runner");
+            world.set_variable("UREPO_CI_TRAIL", "temp/trail");
+            world.set_variable("GITHUB_RUN_ID", "42");
+            for (attempt, state) in [("1", TaskState::Failed), ("2", TaskState::Ran)] {
+                world.set_variable("GITHUB_RUN_ATTEMPT", attempt);
+                world
+                    .run(async |sys| {
+                        let workspace = WorkspaceStore::open(sys, &StoreSettings::default())
+                            .expect("workspace store");
+                        let store =
+                            CiStore::open(sys, &workspace, Unshared::Refused).expect("ci store");
+                        if state == TaskState::Failed {
+                            let jobs = IDS
+                                .iter()
+                                .map(|id| PlannedJob {
+                                    id: (*id).to_owned(),
+                                    stale: Vec::new(),
+                                })
+                                .collect();
+                            store
+                                .put_plan(&JobPlan { v: 1, jobs })
+                                .await
+                                .expect("put plan");
+                            for id in IDS {
+                                store.put_summary(&summary(id, state)).await.expect("put");
+                            }
+                        } else {
+                            store
+                                .put_summary(&summary(IDS[1], state))
+                                .await
+                                .expect("put");
+                        }
+                    })
+                    .finished()
+                    .expect("not killed");
+            }
+            let second = read_trail(world, "2");
+            assert_eq!(second.plans.len(), 1);
+            assert_eq!(
+                states(&second),
+                [
+                    (IDS[0], TaskState::Failed),
+                    (IDS[1], TaskState::Ran),
+                    (IDS[2], TaskState::Failed),
+                ]
+            );
+            let first = read_trail(world, "1");
+            assert_eq!(
+                states(&first),
+                [
+                    (IDS[0], TaskState::Failed),
+                    (IDS[1], TaskState::Failed),
+                    (IDS[2], TaskState::Failed),
+                ]
+            );
+            let folder = Path::new("/runner/temp/trail/v1/ci/42");
+            let mut names: Vec<String> = world
+                .files()
+                .paths()
+                .filter_map(|path| path.strip_prefix(folder).ok())
+                .map(|path| path.to_string_lossy().into_owned())
+                .filter(|name| name.ends_with(".json"))
+                .collect();
+            names.sort();
+            assert_eq!(
+                names,
+                [
+                    "1/jobs.json",
+                    "1/jobs/hub%2Bubuntu-latest.json",
+                    "1/jobs/hub%2Fapi%3Atest%2Blinux-8cpu.json",
+                    "1/jobs/hub%3Acompat%2Bubuntu-latest%2B7c1e0d4a.json",
+                    "2/jobs/hub%2Fapi%3Atest%2Blinux-8cpu.json",
+                ]
+            );
+            let decoded: Vec<String> = names[1..4]
+                .iter()
+                .map(|name| {
+                    let file = name.trim_start_matches("1/jobs/").trim_end_matches(".json");
+                    urepo_sys::percent_decode(file)
+                })
+                .collect();
+            assert_eq!(decoded, IDS, "a file name reads back as its job");
+        });
+    }
 
     #[test]
     fn trail_ignores_plans_and_summaries_of_another_version() {
