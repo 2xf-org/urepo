@@ -8,7 +8,7 @@ The seam between urepo and the world. Only this crate reads a clock, opens a fil
 | --- | --- | --- |
 | `Real` | `urepo_sys::real` | Production OS seam: `std::fs` for files, Tokio for processes and timers, reqwest on rustls for HTTP |
 | `World` | `urepo_sys::sim` | Deterministic simulator driven by one `u64` seed (behind the `sim` feature, enabled only in dev-dependencies) |
-| `Overlay` | `urepo_sys` | Wraps any `&dyn Sys` to override caller variables (`with_variable`) or mark a session non-interactive (`unattended`) |
+| `Overlay` | `urepo_sys` | Wraps any `&dyn Sys` to override caller variables (`with_variable`) |
 
 `crates/policies/tests/implementations.rs` confines `impl Sys` and `impl Child` to this crate.
 

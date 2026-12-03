@@ -20,19 +20,19 @@ Run a single crate during development:
 | `cargo test -p urepo-sys` | Real OS seam, simulator, simulated S3 bucket, and `Real`/`World` file conformance |
 | `cargo test -p urepo-core` | Domain rules, key and view golden contracts, and multi-seed simulation invariants |
 | `cargo test -p urepo-ext` | Built-in and local extensions, recorded `cargo metadata`, GitHub replay fixtures, and `github_sim` |
-| `cargo test -p urepo-cli` | Real `urepo` binary exit codes, JSON views, the terminal view, examples, and doc sample validation |
+| `cargo test -p urepo-cli` | Real `urepo` binary exit codes, JSON views, examples, and doc sample validation |
 | `cargo test -p urepo-import` | The `mise.toml` translation in the simulator, its view and error golden contracts, and the real `urepo-import` binary |
-| `cargo test -p urepo-policies` | Crate layers, module DAGs, seam isolation, mechanism homes, API snapshots, and doc checks |
+| `cargo test -p urepo-policies` | Crate layers, seam isolation, and doc links |
 
 ## Test layers
 
 | Layer | Location | Verifies |
 | --- | --- | --- |
-| Unit tests | `#[cfg(test)]` in source files | Names, sizes, periods, windows, gates, ignore matching, canonical hashing, TUI keys |
+| Unit tests | `#[cfg(test)]` in source files | Names, sizes, gates, ignore matching, canonical hashing |
 | Golden contracts | `crates/core/tests/suite/contracts`, `crates/cli/tests/suite/contracts`, `crates/import/tests/suite/contracts` | Key stability, archive bytes, JSON view schemas, CLI help text (`UREPO_BLESS=1` to update) |
 | Simulation invariants | `sim::check` in `crates/core/tests/suite` and `crates/sys/tests/suite` | Store durability, scheduler ordering, key determinism, and release safety under injected kills and faults |
-| End-to-end CLI and UI | `crates/cli/tests/suite/command`, `crates/cli/src/acceptance.rs` | Real `urepo` binary exit codes, JSON output, and full-screen terminal UI |
-| Policies and docs | `crates/policies/tests/`, `crates/cli/tests/suite/{docs,examples}.rs` | Architecture rules, API snapshots, valid TOML/JSON doc samples, CLI command coverage, runnable examples |
+| End-to-end CLI | `crates/cli/tests/suite/command` | Real `urepo` binary exit codes and JSON output |
+| Policies and docs | `crates/policies/tests/`, `crates/cli/tests/suite/{docs,examples}.rs` | Architecture rules, doc links, valid TOML/JSON doc samples, CLI command coverage, runnable examples |
 
 ## Deterministic simulation
 
@@ -48,12 +48,14 @@ Key simulation invariants guarded across seeds:
 - Store: readable records always have both blobs present; concurrent writers for one key leave one valid record; `store clean` never deletes a blob referenced by a readable record.
 - Scheduler: tasks run at most once per run, never before prerequisites finish, and `current` tasks always have satisfying records; an interrupted run finishes cleanly on restart.
 - Keys: identical declared inputs yield identical keys across platform classes, and changing any key input field changes the key.
-- Releases: independent projects release without moving siblings; unverified commits, unapproved PRs, and contract disagreements stay held; killed release runs resume from remaining unapplied instances.
+- Releases: one apply per project and environment runs at a time; only tested, desired commits are applied, and none twice; a commit reaches an environment only once it is live in the one before, unless a request waives `after`; a release moves only its own project; once faults stop, every release whose gates pass ends live.
 
-## Updating committed snapshots
+## Updating golden files
 
-When intentionally changing a public library interface or golden view contract, regenerate snapshots and inspect `git diff`:
+When you change a view or another golden contract on purpose, rewrite the golden files and read the `git diff`:
 
 ```bash
-UREPO_BLESS=1 cargo test -p urepo-policies --test api --locked
+UREPO_BLESS=1 cargo test -p urepo-core --test suite contracts::
 ```
+
+Use `-p urepo-cli` or `-p urepo-import` for the goldens of those crates.

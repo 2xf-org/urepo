@@ -3,18 +3,13 @@
 
 use std::sync::{Arc, Mutex};
 
-use urepo_core::extension::{
-    ApplyRequest, CurrentRequest, Extension, ExtensionError, MessageVersion, PlanRequest,
-};
+use urepo_core::extension::{ApplyRequest, Extension, ExtensionError, PlanRequest};
 use urepo_ext::Pulumi;
 use urepo_sys::sim::{Behaviour, World};
 
 /// The checkout the requests name, and the project's folder in it.
 const ROOT: &str = "/trees/1/work";
 const FOLDER: &str = "/trees/1/work/apps/site/infra";
-
-/// What `pulumi stack ls --json` prints for a backend holding `dev`.
-const STACKS: &str = r#"[{"name":"dev","current":true,"resourceCount":3}]"#;
 
 /// What `pulumi preview --json` prints: the stack itself, one resource that
 /// stays, one to create and one to replace.
@@ -60,58 +55,6 @@ fn ran(ran: &Ran) -> Vec<String> {
     ran.lock().expect("no handler panicked").clone()
 }
 
-fn current(environment: &str) -> CurrentRequest {
-    CurrentRequest {
-        v: MessageVersion,
-        project: "site/infra".parse().expect("a valid value"),
-        root: ROOT.to_owned(),
-        path: "apps/site/infra".to_owned(),
-        environment: environment.parse().expect("a valid value"),
-        instance: None,
-    }
-}
-
-/// A stack the backend does not hold has no commit live, and nothing else
-/// runs.
-#[test]
-fn a_stack_that_does_not_exist_has_no_commit() {
-    let (mut world, log) = world(|arguments| {
-        (arguments.join(" ") == "stack ls --json --non-interactive").then(|| STACKS.to_owned())
-    });
-    let request = current("prod");
-    let answer = world
-        .run(async |sys| Pulumi::new().current(sys, &request).await)
-        .finished()
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    assert_eq!(answer.commit, None);
-    assert_eq!(
-        ran(&log),
-        [format!("{FOLDER}: stack ls --json --non-interactive")]
-    );
-}
-
-/// The commit live on a stack is the one its `urepo:commit` tag names.
-#[test]
-fn the_live_commit_is_the_stacks_tag() {
-    let (mut world, _) = world(|arguments| match arguments.join(" ").as_str() {
-        "stack ls --json --non-interactive" => Some(STACKS.to_owned()),
-        "stack tag ls --stack dev --json --non-interactive" => {
-            Some(r#"{"pulumi:project":"site","urepo:commit":"7c1e0d4a9b1f"}"#.to_owned())
-        }
-        _ => None,
-    });
-    let request = current("dev");
-    let answer = world
-        .run(async |sys| Pulumi::new().current(sys, &request).await)
-        .finished()
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    assert_eq!(answer.commit.unwrap().as_str(), "7c1e0d4a9b1f");
-}
-
 /// A plan installs the program, selects the stack, and has one step for each
 /// resource the preview changes, leaving out the stack itself.
 #[test]
@@ -124,12 +67,10 @@ fn a_plan_has_a_step_for_each_resource_the_preview_changes() {
         _ => None,
     });
     let request = PlanRequest {
-        v: MessageVersion,
         project: "site/infra".parse().expect("a valid value"),
         root: ROOT.to_owned(),
         path: "apps/site/infra".to_owned(),
         environment: "dev".parse().expect("a valid value"),
-        instance: None,
         from: None,
         to: "7c1e0d4a9b1f".parse().unwrap(),
     };
@@ -173,21 +114,18 @@ fn a_plan_has_a_step_for_each_resource_the_preview_changes() {
 
 fn apply() -> ApplyRequest {
     ApplyRequest {
-        v: MessageVersion,
         project: "site/infra".parse().expect("a valid value"),
         root: ROOT.to_owned(),
         path: "apps/site/infra".to_owned(),
         environment: "dev".parse().expect("a valid value"),
-        instance: None,
         commit: "7c1e0d4a9b1f".parse().expect("a valid value"),
         images: Default::default(),
     }
 }
 
-/// An apply updates the stack in the project's folder of the checkout, then
-/// tags it with the commit.
+/// An apply updates the stack in the project's folder of the checkout.
 #[test]
-fn an_apply_updates_the_stack_then_tags_it_with_the_commit() {
+fn an_apply_updates_the_stack() {
     let (mut world, log) = world(|_| Some(String::new()));
     let request = apply();
     let answer = world
@@ -205,17 +143,13 @@ fn an_apply_updates_the_stack_then_tags_it_with_the_commit() {
             format!(
                 "{FOLDER}: up --stack dev --refresh --yes --skip-preview --message urepo releases 7c1e0d4a9b1f --non-interactive"
             ),
-            format!(
-                "{FOLDER}: stack tag set urepo:commit 7c1e0d4a9b1f --stack dev --non-interactive"
-            ),
         ]
     );
 }
 
-/// A failed update fails the apply with what pulumi wrote, and leaves the tag
-/// as it was.
+/// A failed update fails the apply with what pulumi wrote.
 #[test]
-fn a_failed_update_fails_the_apply_and_leaves_the_tag() {
+fn a_failed_update_fails_the_apply() {
     let (mut world, log) = world(|arguments| (arguments[0] != "up").then(String::new));
     let request = apply();
     let error = world
@@ -225,5 +159,5 @@ fn a_failed_update_fails_the_apply_and_leaves_the_tag() {
         .unwrap_err();
     assert!(matches!(error, ExtensionError::Failed { .. }), "{error}");
     assert!(error.to_string().contains("the update failed"), "{error}");
-    assert!(ran(&log).iter().all(|line| !line.contains("tag set")));
+    assert_eq!(ran(&log).len(), 3);
 }

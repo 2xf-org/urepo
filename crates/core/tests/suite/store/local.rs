@@ -1,5 +1,5 @@
-//! The local store: records as Listing 14, failures, restoring, archives,
-//! and cleaning (§4.5, §5).
+//! The local store: the bytes of a record, failures, restoring, archives,
+//! and cleaning.
 
 use std::path::Path;
 use std::time::Duration;
@@ -48,7 +48,7 @@ fn outputs(sys: &dyn Sys) -> Archive {
 }
 
 #[test]
-fn a_record_is_written_as_listing_14() {
+fn a_record_is_written_whole() {
     let mut world = built();
     let address = task();
     let record = world
@@ -260,7 +260,7 @@ fn restoring_leaves_an_identical_file_untouched() {
     assert_eq!(files.read("/work/hub/api/dist/app.map"), Some(&b"map"[..]));
 }
 
-/// Guards §5.3: an edit of a restored output cannot reach the store.
+/// Guards that an edit of a restored output cannot reach the store.
 #[test]
 fn an_edit_after_restoring_does_not_damage_the_store() {
     let mut world = built();

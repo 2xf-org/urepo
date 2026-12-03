@@ -114,29 +114,21 @@ fn history_answers_match_what_real_git_has() {
             .expect("log");
         assert_eq!(listed, [third.clone(), second.clone(), first.clone()]);
 
-        assert!(
+        let short = commit(&first.as_str()[..10]);
+        assert_eq!(
             history
-                .is_ancestor(&real, &first, "main")
+                .on_branch(&real, &short, "main")
                 .await
-                .expect("ancestry")
+                .expect("ancestry"),
+            Some(first.clone())
         );
-        assert!(
-            !history
-                .is_ancestor(&real, &side, "main")
+        assert_eq!(
+            history
+                .on_branch(&real, &side, "main")
                 .await
-                .expect("ancestry")
+                .expect("ancestry"),
+            None
         );
-
-        let hub_file = Path::new("hub/a.txt");
-        let at_first = history.file(&real, &first, hub_file).await.expect("show");
-        assert_eq!(at_first.as_deref(), Some("one\n"));
-        let at_third = history.file(&real, &third, hub_file).await.expect("show");
-        assert_eq!(at_third.as_deref(), Some("three\n"));
-        let absent = history
-            .file(&real, &first, Path::new("portal/b.txt"))
-            .await
-            .expect("show");
-        assert_eq!(absent, None);
 
         let origin = history.origin(&real).await.expect("origin");
         assert_eq!(origin, "git@github.com:acme/shop.git");
@@ -144,63 +136,9 @@ fn history_answers_match_what_real_git_has() {
         let missing = commit("4444444444444444444444444444444444444444");
         let error = history.commits(&real, Some(&missing), &third, &hub).await;
         assert!(error.is_err(), "a commit the repository lacks is an error");
-
-        let inner = Repository::new(&repository.join("hub"));
-        let relative = inner
-            .file(&real, &first, Path::new("a.txt"))
-            .await
-            .expect("show");
-        assert_eq!(relative.as_deref(), Some("one\n"));
     });
 }
 
-#[test]
-fn files_lists_the_tree_of_a_commit_under_folders() {
-    let real = Real::new().expect("the runtime starts");
-    let root = tempfile::tempdir().expect("a temporary folder");
-    let home = tempfile::tempdir().expect("a temporary home");
-    let repository = root.path();
-    if git(&real, repository, home.path(), &["--version"]).is_none() {
-        eprintln!("skipped: git is not on the PATH");
-        return;
-    }
-    let run = |arguments: &[&str]| git(&real, repository, home.path(), arguments);
-    run(&["init", "--quiet", "-b", "main"]).expect("git init");
-    write(&repository.join("api/hub/a b.proto"), "one\n");
-    write(&repository.join("api/portal/c.proto"), "two\n");
-    write(&repository.join("hub/main.rs"), "fn main() {}\n");
-    run(&["add", "."]).expect("add");
-    run(&["commit", "--quiet", "-m", "first"]).expect("commit");
-    let first = commit(&run(&["rev-parse", "HEAD"]).expect("rev-parse"));
-    run(&["rm", "--quiet", "api/portal/c.proto"]).expect("rm");
-    run(&["commit", "--quiet", "-m", "second"]).expect("commit");
-    let second = commit(&run(&["rev-parse", "HEAD"]).expect("rev-parse"));
-
-    let history = Repository::new(repository);
-    real.block_on(async {
-        let api = [Path::new("api").to_path_buf()];
-        let listed = history.files(&real, &first, &api).await.expect("ls-tree");
-        assert_eq!(
-            listed,
-            [
-                Path::new("api/hub/a b.proto"),
-                Path::new("api/portal/c.proto")
-            ]
-        );
-        let listed = history.files(&real, &second, &api).await.expect("ls-tree");
-        assert_eq!(listed, [Path::new("api/hub/a b.proto")]);
-        let whole = [Path::new("").to_path_buf()];
-        let listed = history
-            .files(&real, &second, &whole)
-            .await
-            .expect("ls-tree");
-        assert_eq!(listed.len(), 2, "{listed:?}");
-    });
-}
-
-/// A checkout of another commit holds that commit's files, with the workspace
-/// root where it is in the repository, and `close` removes it; a checkout of
-/// the commit the workspace has is the workspace itself.
 #[test]
 fn a_checkout_holds_the_commits_tree_until_it_is_closed() {
     let real = Real::new().expect("the runtime starts");

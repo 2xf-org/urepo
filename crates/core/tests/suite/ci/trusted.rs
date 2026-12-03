@@ -1,4 +1,4 @@
-//! The trusted records of a commit (§8.5, §8.6, §8.9, Table 4): keys
+//! The trusted records of a commit: keys
 //! computed in the commit's own tree and looked up under `trusted` only.
 
 use std::path::Path;
@@ -7,13 +7,13 @@ use std::time::Duration;
 use urepo_core::Error;
 use urepo_core::ci::TrustedRecords;
 use urepo_core::model::{Commit, ProjectName, TaskAddress};
-use urepo_core::release::{ReleaseError, Trusted};
+use urepo_core::release::Trusted;
 use urepo_sys::sim::{Bucket, Faults, Kill, Outcome, World};
 use urepo_sys::{Sys, Timestamp};
 
 use crate::support::session;
-use crate::support::store::{self, BASE};
-use crate::support::workflow::{self, Branch, Commits};
+use crate::support::store::{self, BASE, Job};
+use crate::support::workflow::{self, Commits};
 use crate::support::world::{self, ROOT};
 
 /// Hub at the commit the main branch tested.
@@ -64,12 +64,12 @@ fn commits(web: &[(&str, &str)]) -> Commits {
 
 /// A machine on `branch` whose every job ran on the workspace as it is at
 /// the tested commit.
-fn after_every_job(seed: u64, branch: Branch) -> World {
+fn after_every_job(seed: u64, branch: Job) -> World {
     after_every_job_with(seed, branch, &WEB)
 }
 
 /// As [`after_every_job`], with `web` for the `web` project.
-fn after_every_job_with(seed: u64, branch: Branch, web: &[(&str, &str)]) -> World {
+fn after_every_job_with(seed: u64, branch: Job, web: &[(&str, &str)]) -> World {
     let mut world = workflow::machine_with(seed, branch, commits(web));
     world::write(&mut world, web);
     workflow::run_every_job(&mut world);
@@ -110,7 +110,7 @@ async fn tested(sys: &dyn Sys, project_name: &str, at: &str) -> bool {
 
 #[test]
 fn a_commit_whose_tasks_all_have_trusted_records_is_tested() {
-    let mut world = after_every_job(1, Branch::Main);
+    let mut world = after_every_job(1, Job::Main);
     for name in ["core", "hub", "hub/api", "portal", "web"] {
         assert_eq!(
             untested(&mut world, name, TESTED),
@@ -122,7 +122,7 @@ fn a_commit_whose_tasks_all_have_trusted_records_is_tested() {
 
 #[test]
 fn one_missing_record_names_the_task() {
-    let mut world = after_every_job(2, Branch::Main);
+    let mut world = after_every_job(2, Job::Main);
     assert_eq!(
         untested(&mut world, "hub/api", "a11a11a1"),
         ["hub/api:test"]
@@ -133,11 +133,11 @@ fn one_missing_record_names_the_task() {
     );
 }
 
-/// *Only tested commits*: what a pull request's jobs recorded, in their
-/// prefix and in the local store, is not a trusted record.
+/// *Only tested commits*: what a pull request's jobs ran, kept only in
+/// the local store, is not a trusted record.
 #[test]
-fn a_record_under_a_pull_request_or_in_the_local_store_does_not_count() {
-    let mut world = after_every_job(3, Branch::PullRequest);
+fn a_record_a_pull_request_kept_locally_does_not_count() {
+    let mut world = after_every_job(3, Job::PullRequest);
     assert_eq!(
         untested(&mut world, "core", TESTED),
         ["core:build", "core:test"]
@@ -146,7 +146,7 @@ fn a_record_under_a_pull_request_or_in_the_local_store_does_not_count() {
 
 #[test]
 fn an_untested_dependency_fails_the_project() {
-    let mut world = after_every_job(4, Branch::Main);
+    let mut world = after_every_job(4, Job::Main);
     assert_eq!(
         untested(&mut world, "core", "c04ec04e"),
         ["core:build", "core:test"]
@@ -166,7 +166,7 @@ fn an_untested_dependency_fails_the_project() {
 /// `{image:NAME}`: the digest file of the image task's trusted record.
 #[test]
 fn the_digest_comes_back() {
-    let mut world = after_every_job(5, Branch::Main);
+    let mut world = after_every_job(5, Job::Main);
     let digest = world.run(async |sys| {
         let session = session::empty(sys);
         let records = TrustedRecords::new(&session).expect("the workspace loads");
@@ -209,7 +209,7 @@ outputs = ["dist/digest", "Dockerfile"]
         ),
         ("apps/web/Dockerfile", "FROM base\n"),
     ];
-    let mut world = after_every_job_with(7, Branch::Main, &two);
+    let mut world = after_every_job_with(7, Job::Main, &two);
     let error = world
         .run(async |sys| {
             let session = session::empty(sys);
@@ -234,7 +234,7 @@ outputs = ["dist/digest", "Dockerfile"]
 
 #[test]
 fn a_commit_the_clone_lacks_is_an_error_that_says_to_fetch_the_history() {
-    let mut world = after_every_job(6, Branch::Main);
+    let mut world = after_every_job(6, Job::Main);
     let error = world
         .run(async |sys| {
             let session = session::empty(sys);
@@ -254,7 +254,7 @@ fn a_commit_the_clone_lacks_is_an_error_that_says_to_fetch_the_history() {
 /// the killed one left.
 #[test]
 fn a_kill_while_a_tree_exists_leaves_nothing_that_breaks_the_next_run() {
-    let mut prepared = after_every_job(7, Branch::Main);
+    let mut prepared = after_every_job(7, Job::Main);
     let objects: Vec<(String, Vec<u8>)> = {
         let bucket = store::bucket_of(&mut prepared);
         let keys: Vec<String> = bucket.keys().map(str::to_owned).collect();
@@ -266,7 +266,7 @@ fn a_kill_while_a_tree_exists_leaves_nothing_that_breaks_the_next_run() {
             .collect()
     };
     let fresh = |seed: u64| {
-        let mut world = workflow::machine_with(seed, Branch::Main, commits(&WEB));
+        let mut world = workflow::machine_with(seed, Job::Main, commits(&WEB));
         world::write(&mut world, &WEB);
         let bucket = world.service_mut::<Bucket>(BASE).expect("served");
         for (key, bytes) in &objects {
@@ -312,49 +312,6 @@ fn a_kill_while_a_tree_exists_leaves_nothing_that_breaks_the_next_run() {
     }
 }
 
-/// §8.9: the contract's `check` task declared the change compatible only
-/// with the peer commit its trusted record was computed for.
-#[test]
-fn a_check_recorded_for_one_peer_commit_is_compatible_with_that_peer_only() {
-    let check = r#"[project]
-name = "web"
-
-[task.check]
-run  = "fake check in=Dockerfile"
-pass = ["UREPO_PEER_COMMIT"]
-"#;
-    let files = [
-        ("apps/web/urepo.toml", check),
-        ("apps/web/Dockerfile", "FROM base\n"),
-    ];
-    let mut commits = Commits::new();
-    commits.insert(TESTED.to_owned(), workflow::tree(&files));
-    let mut world = workflow::machine_with(8, Branch::Main, commits);
-    world::write(&mut world, &files);
-    world.set_variable("UREPO_PEER_COMMIT", "abcd1234");
-    workflow::run_every_job(&mut world);
-    world.set_variable("UREPO_PEER_COMMIT", "");
-    let task: TaskAddress = "web:check".parse().expect("an address");
-    let answers = world.run(async |sys| {
-        let session = session::empty(sys);
-        let records = TrustedRecords::new(&session).expect("the workspace loads");
-        let live = records
-            .compatible(sys, &task, &commit(TESTED), &commit("abcd1234"))
-            .await?;
-        let other = records
-            .compatible(sys, &task, &commit(TESTED), &commit("beef0000"))
-            .await?;
-        Ok::<_, ReleaseError>((live, other))
-    });
-    assert_eq!(
-        answers
-            .finished()
-            .expect("not killed")
-            .expect("the records can be read"),
-        (true, false)
-    );
-}
-
 /// A commit from before the root file moved into `.urepo` is refused with
 /// the error that says where the root file lives now: no release can have
 /// tested it, so nothing reads its old layout.
@@ -369,7 +326,7 @@ fn a_commit_with_the_root_file_in_the_old_place_is_refused() {
     old.push(("urepo.toml".to_owned(), root));
     let mut commits = commits(&WEB);
     commits.insert("01d01d01".to_owned(), old);
-    let mut world = workflow::machine_with(9, Branch::Main, commits);
+    let mut world = workflow::machine_with(9, Job::Main, commits);
     world::write(&mut world, &WEB);
     let error = world
         .run(async |sys| {

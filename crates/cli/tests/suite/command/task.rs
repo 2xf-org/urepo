@@ -1,4 +1,4 @@
-//! `urepo task run`, `urepo task why`, `urepo task list` and `urepo task graph`, and the
+//! `urepo task run`, `urepo task why` and `urepo task list`, and the
 //! shortcut `urepo run`.
 
 use std::collections::BTreeMap;
@@ -69,40 +69,28 @@ fn task_list_of_an_unknown_target_exits_2() {
 }
 
 #[test]
-fn task_graph_puts_each_task_after_what_it_waits_for() {
+fn task_list_names_what_each_task_waits_for() {
     let workspace = explicit_workspace();
-    let run = workspace.urepo(&["task", "graph", "web"]);
-    assert_eq!(run.status, 0, "{}", run.stderr);
-    let lines: Vec<&str> = run.stdout.lines().collect();
-    let position = |task: &str| {
-        lines
-            .iter()
-            .position(|line| line.starts_with(task))
-            .unwrap_or_else(|| panic!("{task} in {}", run.stdout))
-    };
-    assert!(position("core:build") < position("web:build"));
-    assert!(position("web:build") < position("web:test"));
-    let build = lines[position("web:build")];
-    assert!(build.ends_with("core:build, docs:build"), "{build}");
-}
-
-#[test]
-fn task_graph_marks_the_tasks_a_selected_task_waits_for() {
-    let workspace = explicit_workspace();
-    let run = workspace.urepo(&["task", "graph", "web", "--json"]);
+    let run = workspace.urepo(&["task", "list", "web", "--json"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
     let document: serde_json::Value = serde_json::from_str(&run.stdout).expect("one document");
-    assert_eq!(document["v"], 1);
-    let nodes = document["nodes"].as_array().expect("a list");
-    let selected = |task: &str| {
-        nodes
-            .iter()
-            .find(|node| node["task"] == task)
-            .map(|node| node["selected"].clone())
-    };
-    assert_eq!(selected("web:build"), Some(true.into()));
-    assert_eq!(selected("core:build"), Some(false.into()));
-    assert_eq!(document["edges"].as_array().expect("a list").len(), 3);
+    let build = document["tasks"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .find(|task| task["task"] == "web:build")
+        .expect("web:build");
+    assert_eq!(
+        build["after"],
+        serde_json::json!(["core:build", "docs:build"])
+    );
+    let text = workspace.urepo(&["task", "list", "web"]);
+    let line = text
+        .stdout
+        .lines()
+        .find(|line| line.starts_with("web:build"))
+        .expect("the row of web:build");
+    assert!(line.contains("core:build, docs:build"), "{line}");
 }
 
 #[test]
@@ -172,21 +160,6 @@ fn a_failing_task_exits_1_and_shows_its_output_under_the_table() {
         run.stdout.contains("exited with status 3"),
         "{}",
         run.stdout
-    );
-}
-
-#[test]
-fn quiet_prints_a_failure_and_nothing_of_a_success() {
-    let workspace = failing_workspace();
-    let failed = workspace.urepo(&["task", "run", "bad", "--quiet"]);
-    assert_eq!(failed.status, 1);
-    assert!(failed.stdout.contains("oops"), "{}", failed.stdout);
-    assert!(!failed.stderr.contains("oops"), "{}", failed.stderr);
-    let succeeded = workspace.urepo(&["task", "run", "good", "--quiet"]);
-    assert_eq!(succeeded.status, 0, "{}", succeeded.stderr);
-    assert_eq!(
-        (succeeded.stdout.as_str(), succeeded.stderr.as_str()),
-        ("", "")
     );
 }
 
@@ -317,7 +290,7 @@ fn list_says_which_tasks_are_current_and_which_are_stale() {
 }
 
 /// A root file with no extension and no tool.
-const EMPTY_ROOT: &str = "[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n";
+const EMPTY_ROOT: &str = "[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\n";
 
 /// A project `a` with a task that fails with status 3 after printing, and one
 /// that succeeds.
@@ -357,7 +330,7 @@ fn list_shows_a_task_whose_tool_is_not_locked_with_its_key_unknown() {
         .find(|task| task["task"] == "a:build")
         .expect("a:build is listed");
     assert_eq!(a["state"], "key_unknown");
-    assert_eq!(a["reason"]["why"], "tool_missing");
+    assert_eq!(a["reason"]["why"], "tool_not_locked");
     let text = workspace.urepo(&["task", "list"]);
     assert!(
         text.stdout
@@ -374,7 +347,7 @@ fn why_says_which_tool_leaves_the_key_unknown_and_what_to_run() {
     assert_eq!(run.status, 0, "{}", run.stderr);
     assert!(run.stdout.contains("key unknown"), "{}", run.stdout);
     assert!(
-        run.stdout.contains("run `urepo tool install`"),
+        run.stdout.contains("run `urepo tool lock`"),
         "{}",
         run.stdout
     );
@@ -399,7 +372,7 @@ fn a_run_fails_the_task_whose_tool_is_not_locked_and_runs_the_others() {
 }
 
 #[test]
-fn a_run_fails_the_task_whose_locked_tool_is_not_installed_and_runs_the_others() {
+fn a_run_fails_the_task_whose_locked_tool_cannot_be_installed_and_runs_the_others() {
     let workspace = unlocked_workspace();
     let mut lock = "v = 1\n".to_owned();
     for platform in [
@@ -411,7 +384,7 @@ fn a_run_fails_the_task_whose_locked_tool_is_not_installed_and_runs_the_others()
         "windows-aarch64",
     ] {
         lock.push_str(&format!(
-            "\n[tools.node.\"24.18.0\".{platform}]\nurl = \"https://example.test/node.tar.xz\"\nhash = \"b3:{}\"\n",
+            "\n[tools.node.\"24.18.0\".{platform}]\nurl = \"https://example.test/node.tar.gz\"\nhash = \"sha256:{}\"\n",
             "c".repeat(64)
         ));
     }
@@ -420,7 +393,7 @@ fn a_run_fails_the_task_whose_locked_tool_is_not_installed_and_runs_the_others()
     assert_eq!(run.status, 1, "{}", run.stderr);
     assert!(
         run.stdout
-            .contains("node 24.18.0 is not installed; run `urepo tool install`"),
+            .contains("a tool cannot be installed: cannot download node 24.18.0 from https://example.test/node.tar.gz"),
         "{}",
         run.stdout
     );

@@ -15,7 +15,7 @@ use crate::config::files::root_file::RootFile;
 use crate::config::files::tool_file::ToolFile;
 use crate::config::problem::{FileCheck, FileProblems, Problem, ProblemKind, ProblemView};
 use crate::error::Error;
-use crate::model::{ExtensionName, StoreSettings, ToolName, Workspace, relative_path};
+use crate::model::{ExtensionName, StoreSettings, ToolName, Version, Workspace, relative_path};
 
 /// The name of every project file.
 const FILE_NAME: &str = "urepo.toml";
@@ -83,6 +83,24 @@ impl Configuration {
         Err(ConfigError::NoWorkspace {
             start: start.to_path_buf(),
         })
+    }
+
+    /// The version `urepo` of the root file of the workspace that holds
+    /// `start` names, or `None` when there is no workspace, the file cannot
+    /// be read, or it names no exact version. It reads that one key, so that a
+    /// root file written for another version of urepo still names it.
+    #[must_use]
+    pub fn pinned_urepo(sys: &dyn Sys, start: &Path) -> Option<Version> {
+        let folder = Self::find_workspace(sys, start).ok()?;
+        let source = read_text(sys, &folder.join(ROOT_FILE)).ok()??;
+        let document = Document::parse(source.as_str()).ok()?;
+        document
+            .as_table()
+            .get("workspace")?
+            .get("urepo")?
+            .as_str()?
+            .parse()
+            .ok()
     }
 
     /// The file that holds the tables of the project in `folder`, both
@@ -236,7 +254,7 @@ impl Configuration {
             name: root.workspace.name.clone(),
             folder: self.folder.clone(),
             urepo: root.workspace.urepo.clone(),
-            extensions: root.workspace.extensions.clone().unwrap_or_default(),
+            skip: root.workspace.skip.clone().unwrap_or_default(),
             roots: root.workspace.roots.clone().unwrap_or_default(),
             tools: root.tools.clone(),
             variables: root.variables.clone(),
@@ -249,11 +267,6 @@ impl Configuration {
                 .chain()
                 .into_iter()
                 .map(|table| table.to_environment())
-                .collect(),
-            contracts: root
-                .contracts
-                .iter()
-                .map(|table| (table.name.clone(), table.to_contract()))
                 .collect(),
         }
     }
@@ -319,12 +332,10 @@ fn load(sys: &dyn Sys, start: &Path, builtins: &[ExtensionName]) -> Result<Loade
         }
     }
 
-    retired_releases(sys, &folder, &mut record)?;
-
     let configuration = root.ok().map(|root| {
         record(
             PathBuf::from(ROOT_FILE),
-            cross_check::enabled_extensions(&root, &extensions, builtins),
+            cross_check::skipped_extensions(&root, &extensions, builtins),
         );
         if let Some(project) = &root.project {
             record(
@@ -388,32 +399,6 @@ fn tool_paths(
         }
     }
     Ok(paths)
-}
-
-/// The folder of the release files that requests were once merged as.
-const RETIRED_RELEASES: &str = ".urepo/releases";
-
-/// A problem on `.urepo/releases` when it holds anything: a release is now a
-/// request that the release workflow records.
-fn retired_releases(
-    sys: &dyn Sys,
-    folder: &Path,
-    record: &mut impl FnMut(PathBuf, Vec<Problem>),
-) -> Result<(), ConfigError> {
-    if !list(sys, &folder.join(RETIRED_RELEASES))?.is_empty() {
-        record(
-            PathBuf::from(RETIRED_RELEASES),
-            vec![Problem::new(
-                None,
-                ProblemKind::Retired {
-                    instead: "delete it, and ask for a release with `urepo release request`, \
-                              which the release workflow records"
-                        .to_owned(),
-                },
-            )],
-        );
-    }
-    Ok(())
 }
 
 /// The problem of a file that does not belong where it is.

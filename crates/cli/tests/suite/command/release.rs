@@ -7,7 +7,7 @@ use crate::support::workspace::Workspace;
 /// A workspace with two environments and a project with a release table.
 fn release_workspace() -> Workspace {
     let workspace = Workspace::with_root(
-        "[workspace]\nname = \"shop\"\nurepo = \"0.1.0\"\nextensions = []\n\n[environment.dev]\nsource = \"main\"\nauto = true\n\n[environment.prod]\nafter = \"dev\"\n",
+        "[workspace]\nname = \"shop\"\nurepo = \"0.1.0\"\n\n[environment.dev]\nsource = \"main\"\nauto = true\n\n[environment.prod]\nafter = \"dev\"\n",
     );
     workspace.write(
         "api/urepo.toml",
@@ -42,17 +42,6 @@ fn list_of_an_environment_the_project_does_not_release_to_exits_2() {
     let run = workspace.urepo(&["release", "list", "api@dev"]);
     assert_eq!(run.status, 2, "{}", run.stderr);
     assert!(run.stderr.contains("release.dev"), "{}", run.stderr);
-}
-
-#[test]
-fn list_of_an_instance_the_release_does_not_have_exits_2_and_names_it() {
-    let workspace = release_workspace();
-    let run = without_token(
-        &workspace,
-        &["release", "list", "api@prod", "--instance", "east"],
-    );
-    assert_eq!(run.status, 2, "{}", run.stderr);
-    assert!(run.stderr.contains("no instance `east`"), "{}", run.stderr);
 }
 
 #[test]

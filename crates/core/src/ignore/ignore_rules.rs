@@ -1,12 +1,17 @@
 //! Git's ignore rules, read from `.gitignore` files through `Sys`.
 //!
 //! urepo reads the rules itself rather than asking git, so that the
-//! simulator replays a walk exactly. It reads the repository's exclude file
-//! and every `.gitignore` on the way down, and supports what git's patterns
-//! write: comments, `!` to re-include, a trailing `/` for folders only, a `/`
-//! that anchors a pattern to its file's folder, and the globs `*`, `?`,
-//! `[...]` and `**`. It does not read the user's global excludes file, which
-//! differs between machines.
+//! simulator replays a walk exactly. It reads the user's global excludes
+//! file, the repository's exclude file and every `.gitignore` on the way
+//! down, and supports what git's patterns write: comments, `!` to re-include,
+//! a trailing `/` for folders only, a `/` that anchors a pattern to its
+//! file's folder, and the globs `*`, `?`, `[...]` and `**`.
+//!
+//! The global excludes file is the one `core.excludesFile` names in the
+//! user's git configuration, `$XDG_CONFIG_HOME/git/config` and then
+//! `~/.gitconfig`, which overrides it; without that setting, it is
+//! `$XDG_CONFIG_HOME/git/ignore`, or `~/.config/git/ignore` when
+//! `XDG_CONFIG_HOME` is unset or empty.
 //!
 //! The exclude file is `.git/info/exclude` when `.git` is a folder. A linked
 //! worktree or a submodule has a `.git` file instead, whose `gitdir:` line
@@ -17,7 +22,8 @@
 //!
 //! Precedence is git's: the last pattern that matches decides, so a line
 //! overrides the lines above it, a deeper `.gitignore` overrides a shallower
-//! one, and `.git/info/exclude` yields to every `.gitignore`. Nothing inside
+//! one, `.git/info/exclude` yields to every `.gitignore`, and the global
+//! excludes file yields to all of them. Nothing inside
 //! an ignored folder can be taken back.
 
 use std::borrow::Cow;
@@ -81,8 +87,8 @@ impl IgnoreRules {
     /// is a folder, which applies before every `.gitignore`.
     pub const EXCLUDE_FILE: &str = ".git/info/exclude";
 
-    /// The rules of the workspace root: `.git/info/exclude`, then the root's
-    /// `.gitignore`.
+    /// The rules of the workspace root: the global excludes file,
+    /// `.git/info/exclude`, then the root's `.gitignore`.
     ///
     /// # Errors
     ///
@@ -117,19 +123,23 @@ impl IgnoreRules {
         Ok(rules)
     }
 
-    /// Adds the repository's exclude file when it exists, returning the path
-    /// it was read from: [`Self::EXCLUDE_FILE`] when `.git` is a folder, and
-    /// the absolute path of the shared exclude file when `.git` is a file.
+    /// Adds the user's global excludes file and then the repository's
+    /// exclude file, each when it exists, returning the path the repository's
+    /// was read from: [`Self::EXCLUDE_FILE`] when `.git` is a folder, and the
+    /// absolute path of the shared exclude file when `.git` is a file.
     ///
     /// # Errors
     ///
-    /// When `.git`, the files it points through, or the exclude file exist
-    /// and cannot be read.
+    /// When the git configuration, `.git`, the files it points through, or
+    /// an exclude file exist and cannot be read.
     pub fn push_exclude(
         &mut self,
         sys: &dyn Sys,
         root: &Path,
     ) -> Result<Option<String>, IgnoreFileError> {
+        if let Some(global) = global_excludes(sys)? {
+            self.add_file(sys, &global, "")?;
+        }
         let Some((path, name)) = exclude_file(sys, root)? else {
             return Ok(None);
         };
@@ -264,6 +274,61 @@ fn exclude_file(sys: &dyn Sys, root: &Path) -> Result<Option<(PathBuf, String)>,
     let path = without_dots(&shared.join("info").join("exclude"));
     let name = path.to_string_lossy().into_owned();
     Ok(Some((path, name)))
+}
+
+/// The user's global excludes file: the one `core.excludesFile` names, or
+/// git's default, or `None` when the machine names no home folder.
+fn global_excludes(sys: &dyn Sys) -> Result<Option<PathBuf>, IgnoreFileError> {
+    let Ok(home) = sys.home_folder() else {
+        return Ok(None);
+    };
+    let config = sys
+        .variable("XDG_CONFIG_HOME")
+        .filter(|folder| !folder.is_empty())
+        .map_or_else(|| home.join(".config"), PathBuf::from)
+        .join("git");
+    let mut named = None;
+    for file in [config.join("config"), home.join(".gitconfig")] {
+        if let Some(text) = read_text(sys, &file)?
+            && let Some(value) = excludes_file_setting(&text)
+        {
+            named = Some(value);
+        }
+    }
+    Ok(Some(match named {
+        Some(value) => match value.strip_prefix("~/") {
+            Some(rest) => home.join(rest),
+            None => PathBuf::from(value),
+        },
+        None => config.join("ignore"),
+    }))
+}
+
+/// The last `excludesFile` of the `[core]` section of a git configuration
+/// file, whose section and key names git reads in any case.
+fn excludes_file_setting(text: &str) -> Option<String> {
+    let mut in_core = false;
+    let mut found = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(section) = line.strip_prefix('[') {
+            let name = section.split([']', ' ', '"']).next().unwrap_or_default();
+            in_core = name.eq_ignore_ascii_case("core");
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if in_core && key.trim().eq_ignore_ascii_case("excludesfile") {
+            let value = value.trim();
+            let value = match value.strip_prefix('"') {
+                Some(quoted) => quoted.split('"').next().unwrap_or_default(),
+                None => value.split(['#', ';']).next().unwrap_or_default().trim(),
+            };
+            found = Some(value.to_owned()).filter(|value| !value.is_empty());
+        }
+    }
+    found
 }
 
 /// The text of the file at `path`, or `None` when nothing is there.
@@ -402,6 +467,20 @@ fn escape_braces(pattern: &str) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_excludes_file_setting_is_read_from_the_core_section_in_any_case() {
+        let text = "[user]\n\texcludesfile = /not/this\n[Core]\n\tExcludesFile = ~/.gitignore_global # mine\n";
+        assert_eq!(
+            excludes_file_setting(text).as_deref(),
+            Some("~/.gitignore_global")
+        );
+        assert_eq!(
+            excludes_file_setting("[core]\nexcludesFile = \"/a b/ignore\"\n").as_deref(),
+            Some("/a b/ignore")
+        );
+        assert_eq!(excludes_file_setting("[core]\nautocrlf = true\n"), None);
+    }
 
     fn rules(text: &str) -> IgnoreRules {
         let mut rules = IgnoreRules::default();

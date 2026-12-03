@@ -1,5 +1,5 @@
 //! The tasks of `urepo task list [target]`: the selected tasks with their
-//! descriptions.
+//! descriptions and the tasks each waits for.
 
 use std::path::Path;
 
@@ -18,6 +18,8 @@ pub struct TaskListEntry {
     pub description: Option<String>,
     /// Who supplied it: a project file, or an extension.
     pub supplier: Supplier,
+    /// The tasks it waits for directly, by address.
+    pub after: Vec<TaskAddress>,
 }
 
 impl Graph {
@@ -35,13 +37,21 @@ impl Graph {
         let mut tasks = Vec::new();
         for project in self.select_projects(target, current)? {
             for task in project.tasks.values() {
+                let address = TaskAddress {
+                    project: project.name.clone(),
+                    task: task.name.clone(),
+                };
+                let after = self
+                    .predecessors(&address)
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+                    .collect();
                 tasks.push(TaskListEntry {
-                    task: TaskAddress {
-                        project: project.name.clone(),
-                        task: task.name.clone(),
-                    },
+                    task: address,
                     description: task.description.clone(),
                     supplier: task.supplier.clone(),
+                    after,
                 });
             }
         }

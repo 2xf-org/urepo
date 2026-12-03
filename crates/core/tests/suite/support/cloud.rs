@@ -29,7 +29,7 @@ urepo = "0.1.0"
 SHARED = "workspace"
 "#;
 
-/// The `cloud` fixture, modelled on the specification's examples: Core,
+/// The `cloud` fixture, modelled on a typical product: Core,
 /// Hub with its API nested in its folder as a project of its own, and
 /// Portal, both of which build on Core's output.
 ///

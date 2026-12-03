@@ -1,51 +1,30 @@
-# deployment records: id environment commit state updated
-1 staging:b:east 10000001 success 2026-01-01T07:00:00Z
-2 staging:b:west 10000001 success 2026-01-01T07:00:00Z
-3 staging:a:east 10000001 success 2026-01-01T07:00:00Z
-4 staging:a:west 10000001 success 2026-01-01T07:00:00Z
-5 staging:c:east 10000001 success 2026-01-01T07:00:00Z
-6 staging:c:west 10000001 success 2026-01-01T07:00:00Z
-7 prod:a:east 10000001 success 2026-01-01T08:00:00Z
-8 prod:a:west 10000001 success 2026-01-01T08:00:00Z
+# deployments: id environment task commit success created
+1 staging urepo:a 1000000100000000000000000000000000000000 true 2026-01-01T00:00:00Z
+2 staging urepo:c 1000000100000000000000000000000000000000 true 2026-01-01T00:00:00Z
+3 staging urepo:b 1000000100000000000000000000000000000000 true 2026-01-01T00:00:00Z
+4 prod urepo:a 1000000100000000000000000000000000000000 true 2026-01-01T00:00:00Z
 
-# workflow dispatches
-{"action":"request","project":"a","with":[],"environment":"prod","commit":"10000001","override":[],"reason":null}
+# workflow dispatches: branch inputs
+main {"commit":"1000000100000000000000000000000000000000","environment":"prod","project":"a"}
 
 # runs of the release workflow: id branch event actor name
-1 main workflow_dispatch felipe request a@prod 10000001
-2 main workflow_dispatch alice approve a@prod 10000001
-
-# release records: id environment creator payload
-1000000 prod:a github-actions[bot] {"action":"request","project":"a","with":[],"member":"a","environment":"prod","commit":"10000001","override":[],"reason":null,"actor":"felipe","run":1,"request":null}
-1000001 prod:a github-actions[bot] {"action":"approve","project":"a","with":[],"member":"a","environment":"prod","commit":"10000001","override":[],"reason":null,"actor":"alice","run":2,"request":1}
+1 main workflow_dispatch felipe release a@prod 1000000100000000000000000000000000000000
 
 # apply commands, in the order they started
-deploy b staging east 10000001
-deploy a staging east 10000001
-deploy b staging west 10000001
-deploy a staging west 10000001
-deploy c staging east 10000001
-deploy c staging west 10000001
-deploy a prod east 10000001
-deploy a prod west 10000001
+deploy a staging 1000000100000000000000000000000000000000
+deploy c staging 1000000100000000000000000000000000000000
+deploy b staging 1000000100000000000000000000000000000000
+deploy a prod 1000000100000000000000000000000000000000
 
 # GITHUB_OUTPUT after `urepo ci jobs`
 earlier=1
-jobs=[{"id":"portal+ubuntu-latest","runner":"ubuntu-latest"}]
+runners=["ubuntu-latest"]
 
-# comment on pull request 7 with marker ci-result (written 1 times)
-2 tasks ran and 5 tasks were current.
+# GITHUB_STEP_SUMMARY after `urepo ci run ubuntu-latest`
+### ubuntu-latest
 
-<details><summary>Tasks and releases</summary>
-
-| Task | Time |
-| --- | --- |
-| `portal:build` | 50ms |
-| `portal:test` | 50ms |
-
-| Environment | Affected | Untouched |
+| task | state | time |
 | --- | --- | --- |
-| prod | `portal` | `hub` |
-
-</details>
-
+| `core:build` | current |  |
+| `portal:build` | ran | 0.1 s |
+| `portal:test` | ran | 0.1 s |

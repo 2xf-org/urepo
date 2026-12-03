@@ -3,14 +3,14 @@
 `urepo-import` translates a repository's `mise.toml` files into urepo's configuration, once. It is a command of its own, installed with `cargo install --locked urepo-import`, so the `urepo` binary carries no importer. [Moving from mise](../../docs/guides/mise.md) shows how to use it.
 
 ```text
-urepo-import mise [--dry-run] [--json] [-C <folder>] [--quiet]
+urepo-import mise [--dry-run] [--json] [-C <folder>]
 ```
 
 It reads the workspace's `mise.toml` and that of each project folder that holds one, edits `.urepo/urepo.toml` and project files in place, and never writes a `mise.toml`. Its view is one `Serialize` struct with `v` first, printed as text or, with `--json`, as one JSON document, and its exit statuses are those of `urepo`: 0 on success, 2 for a missing or invalid `mise.toml` or a result that would not load, and 4 when the world refuses a read or a write.
 
 ## Layout
 
-The crate depends on `urepo-sys`, `urepo-core`, and `urepo-ext`, which finds the projects as `urepo` does; nothing depends on it. [`modules.toml`](modules.toml) orders its modules, enforced by `crates/policies/tests/modules.rs`.
+The crate depends on `urepo-sys`, `urepo-core`, and `urepo-ext`, which finds the projects as `urepo` does; nothing depends on it.
 
 | Module | Holds |
 | --- | --- |

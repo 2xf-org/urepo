@@ -12,15 +12,15 @@ use urepo_sys::Sys;
 use crate::error::Error;
 use crate::extension::Registry;
 use crate::graph::Graph;
+use crate::key::InputCache;
 use crate::key::Key;
 use crate::model::{DryRun, Hash, Task, TaskAddress};
-use crate::run::commands::ci_canary_view::CanaryCheck;
 use crate::run::commands::task_run_view::{RunOutcome, TaskReport, TaskRunView};
 use crate::run::commands::task_state::{Reason, TaskState};
-use crate::run::keys::keying::{self, Keying};
+use crate::run::keys::keying::Keying;
 use crate::run::run_observer::RunObserver;
 use crate::run::survey;
-use crate::run::task_run_request::{StoreUse, TaskRunRequest};
+use crate::run::task_run_request::TaskRunRequest;
 use crate::run::walk::Walk;
 use crate::store::{Sharing, WorkspaceStore};
 use crate::tool::Toolbox;
@@ -35,21 +35,12 @@ use crate::tool::Toolbox;
 pub struct Scheduler<'call> {
     /// The resolved workspace.
     pub(crate) graph: &'call Graph,
-    /// The enabled extensions.
+    /// The extensions of the workspace.
     pub(crate) registry: &'call Registry,
     /// The tools of this machine.
     pub(crate) tools: &'call Toolbox,
     /// The store of the workspace: local, and remote when it has one.
     pub(crate) store: &'call WorkspaceStore<'call>,
-}
-
-/// What a walk does with each task.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Mode {
-    /// Run what is stale, or everything when the store is ignored.
-    Run(StoreUse),
-    /// Run everything and compare each result with its record.
-    Canary,
 }
 
 /// Where a task ended in a walk.
@@ -63,7 +54,6 @@ pub(crate) struct Settled {
     pub(crate) duration: Option<Duration>,
     pub(crate) local: bool,
     pub(crate) log: Option<String>,
-    pub(crate) canary: Option<CanaryCheck>,
 }
 
 impl Settled {
@@ -76,7 +66,6 @@ impl Settled {
             duration: None,
             local: false,
             log: None,
-            canary: None,
         }
     }
 }
@@ -129,11 +118,13 @@ impl<'call> Scheduler<'call> {
     /// # Errors
     ///
     /// When a key cannot be computed (an extension fails, an input cannot be
-    /// read), the store cannot be read or written, ports cannot be leased,
+    /// read), the store cannot be read or written, ports cannot be assigned,
     /// or an output is tracked by git. A task that fails is a state of the
-    /// view, not an error, and so is a task whose tool is not locked or not
-    /// installed: it fails with [`Reason::ToolMissing`], what waits for it
-    /// is blocked, and the rest of the run goes on.
+    /// view, not an error, and so is a task whose tool is not locked: it
+    /// fails with [`Reason::ToolNotLocked`], what waits for it is blocked,
+    /// and the rest of the run goes on. A locked tool that is not installed is
+    /// installed before a task that needs it runs, and a task whose tool
+    /// cannot be installed fails with [`Reason::ToolNotInstalled`].
     pub async fn run(
         &self,
         sys: &dyn Sys,
@@ -145,9 +136,7 @@ impl<'call> Scheduler<'call> {
         let reports = if options.dry_run == DryRun::On {
             self.dry_run(sys, tasks, options).await?
         } else {
-            let walked = self
-                .walk(sys, tasks, options, Mode::Run(options.store), observer)
-                .await?;
+            let walked = self.walk(sys, tasks, options, observer).await?;
             walked
                 .into_iter()
                 .map(|(task, settled)| report(task, settled))
@@ -233,7 +222,6 @@ impl<'call> Scheduler<'call> {
         sys: &dyn Sys,
         tasks: &[TaskAddress],
         options: &TaskRunRequest,
-        mode: Mode,
         observer: &dyn RunObserver,
     ) -> Result<Vec<(TaskAddress, Settled)>, Error> {
         let platform = sys.platform();
@@ -242,12 +230,11 @@ impl<'call> Scheduler<'call> {
             keying: self.keying(),
             sys,
             options,
-            mode,
             observer,
             plan: self.graph.task_order(tasks),
             partial: partial_tasks(tasks, options),
             runner: format!("{platform}-{}cpu", sys.processors()),
-            cache: Mutex::new(keying::pass(self.registry)),
+            cache: Mutex::new(InputCache::default()),
         };
         let slots = walk.run().await?;
         Ok(walk.plan.into_iter().zip(slots).collect())

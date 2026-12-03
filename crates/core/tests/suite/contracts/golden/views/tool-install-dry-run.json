@@ -2,22 +2,13 @@
   "v": 1,
   "platform": "linux-x86_64",
   "dry_run": true,
-  "urepo": null,
   "tools": [
-    {
-      "tool": "node",
-      "version": "24.18.0",
-      "outcome": "would_resolve",
-      "url": "https://nodejs.org/dist/v24.18.0/node-v24.18.0-linux-x64.tar.gz",
-      "hash": null,
-      "folder": null
-    },
     {
       "tool": "python",
       "version": "3.13.2",
       "outcome": "already_installed",
       "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20250212/cpython-3.13.2+20250212-x86_64-unknown-linux-gnu-install_only.tar.gz",
-      "hash": "b3:1111111111111111111111111111111111111111111111111111111111111111",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
       "folder": "/home/user/.urepo/tools/python-3.13.2-1111111111111111111111111111111111111111111111111111111111111111"
     }
   ],

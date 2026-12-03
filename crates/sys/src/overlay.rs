@@ -12,14 +12,13 @@ use crate::http::{Request, Response};
 use crate::process::{Child, Command};
 use crate::sys::{BoxFuture, Sys};
 
-/// `sys` with some of its answers replaced: some of the caller's variables,
-/// or the person at its terminal. Every other call goes to `sys`. It is the
+/// `sys` with some of the caller's variables replaced. Every other call goes
+/// to `sys`. It is the
 /// one [`Sys`] beside the real and the simulated world, so that a new method
 /// of the trait is forwarded in one place.
 pub struct Overlay<'sys> {
     sys: &'sys dyn Sys,
     variables: BTreeMap<String, String>,
-    unattended: bool,
 }
 
 impl<'sys> Overlay<'sys> {
@@ -29,7 +28,6 @@ impl<'sys> Overlay<'sys> {
         Self {
             sys,
             variables: BTreeMap::new(),
-            unattended: false,
         }
     }
 
@@ -37,13 +35,6 @@ impl<'sys> Overlay<'sys> {
     #[must_use]
     pub fn with_variable(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.variables.insert(name.into(), value.into());
-        self
-    }
-
-    /// Says that no person is at a terminal, and reads no line.
-    #[must_use]
-    pub const fn unattended(mut self) -> Self {
-        self.unattended = true;
         self
     }
 }
@@ -120,6 +111,10 @@ impl Sys for Overlay<'_> {
         }
     }
 
+    fn arguments(&self) -> Vec<String> {
+        self.sys.arguments()
+    }
+
     fn variables(&self) -> Vec<(String, String)> {
         let mut variables = self.sys.variables();
         if !self.variables.is_empty() {
@@ -128,6 +123,10 @@ impl Sys for Overlay<'_> {
             variables.sort();
         }
         variables
+    }
+
+    fn port_in_use(&self, port: u16) -> bool {
+        self.sys.port_in_use(port)
     }
 
     fn platform(&self) -> Platform {
@@ -147,13 +146,10 @@ impl Sys for Overlay<'_> {
     }
 
     fn terminal(&self) -> bool {
-        !self.unattended && self.sys.terminal()
+        self.sys.terminal()
     }
 
     fn read_line(&self) -> Result<Option<String>> {
-        if self.unattended {
-            return Ok(None);
-        }
         self.sys.read_line()
     }
 }

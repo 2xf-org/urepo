@@ -1,5 +1,5 @@
 //! Each rule of the graph that a workspace can break is an error that
-//! names what breaks it (§4.1, §4.2).
+//! names what breaks it.
 
 use crate::support::discovery::{self, Fakes};
 use crate::support::world;
@@ -9,7 +9,7 @@ use urepo_sys::sim::World;
 /// The error of a workspace that enables `cargo` and holds `files`.
 fn error(files: &[(&str, &str)]) -> Error {
     let mut world = World::new(1);
-    let root = discovery::root_file(&["cargo"]);
+    let root = discovery::root_file();
     world::write(&mut world, &[(".urepo/urepo.toml", &root)]);
     world::write(&mut world, files);
     let mut fakes = Fakes::new();
@@ -35,7 +35,7 @@ fn two_projects_with_one_name_name_both_folders() {
 
 #[test]
 fn the_root_project_and_a_nested_project_with_one_name_name_both_folders() {
-    let root = format!("{}[project]\n", discovery::root_file(&["cargo"]));
+    let root = format!("{}[project]\n", discovery::root_file());
     let text = message(&[
         (".urepo/urepo.toml", root.as_str()),
         ("a/urepo.toml", "[project]\nname = \"cloud\"\n"),
@@ -46,13 +46,13 @@ fn the_root_project_and_a_nested_project_with_one_name_name_both_folders() {
 #[test]
 fn a_release_table_of_the_root_that_names_no_task_names_its_key() {
     let root = format!(
-        "{}[release.prod]\napply = \"deploy\"\nbefore = [\"pause\"]\n",
-        discovery::root_file(&["cargo"])
+        "{}[release.prod]\napply = \"deploy\"\nprepare = [\"pause\"]\n",
+        discovery::root_file()
     );
     let text = message(&[(".urepo/urepo.toml", root.as_str())]);
     assert_eq!(
         text,
-        "`cloud` names `pause` in `release.prod.before`, but there is no such task"
+        "`cloud` names `pause` in `release.prod.prepare`, but there is no such task"
     );
 }
 
@@ -124,18 +124,18 @@ fn an_after_entry_that_names_no_task_names_the_task_that_refers_to_it() {
 fn a_release_table_that_names_no_task_names_its_key() {
     let text = message(&[(
         "a/urepo.toml",
-        "[project]\n[release.prod]\napply = \"deploy\"\nbefore = [\"pause\"]\n",
+        "[project]\n[release.prod]\napply = \"deploy\"\nprepare = [\"pause\"]\n",
     )]);
     assert_eq!(
         text,
-        "`a` names `pause` in `release.prod.before`, but there is no such task"
+        "`a` names `pause` in `release.prod.prepare`, but there is no such task"
     );
 }
 
 #[test]
 fn a_dependency_without_the_task_is_not_an_error_for_a_caret_reference() {
     let mut world = World::new(1);
-    let root = discovery::root_file(&["cargo"]);
+    let root = discovery::root_file();
     world::write(
         &mut world,
         &[
@@ -159,7 +159,7 @@ fn a_project_file_without_a_project_table_that_nothing_detects_is_an_error() {
     let text = message(&[("a/urepo.toml", "[task.x]\nrun = \"x\"\n")]);
     assert_eq!(
         text,
-        "`a/urepo.toml` has no [project] table, and no enabled extension detects its folder"
+        "`a/urepo.toml` has no [project] table, and no extension detects its folder"
     );
 }
 

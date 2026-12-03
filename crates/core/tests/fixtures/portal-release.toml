@@ -1,0 +1,6 @@
+[release.prod]
+apply   = "tools/release/portal {commit}"
+plan    = "tools/release/portal --dry-run {commit}"
+prepare = ["hub:build-portals"]
+runner  = "ubuntu-24.04"
+after   = "dev"

@@ -1,18 +1,18 @@
-//! The keys' invariant of Table 9, over many seeds: equal declared inputs
+//! The keys' invariant, over many seeds: equal declared inputs
 //! give equal keys on every platform class, with the tools the lock pins in
 //! play, and a change to an input file changes the key.
 //!
 //! `UREPO_SEEDS=1000000 cargo test --release -p urepo-core --test suite key::invariants`
-//! runs the acceptance of W4.
+//! runs a million seeds.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use urepo_core::config::{Checksum, LockFile, LockedArchive};
+use urepo_core::config::{LockFile, LockedArchive};
 use urepo_core::key::{InputFiles, Key, KeyDocument, KeyPlatform};
 use urepo_core::model::{
-    Hash, Origin, Pattern, PlatformScope, Project, StoreSettings, Supplier, Workspace,
+    Checksum, Origin, Pattern, PlatformScope, Project, StoreSettings, Supplier, Workspace,
 };
 use urepo_core::tool::{Catalog, Toolbox};
 use urepo_sys::sim::{self, World};
@@ -91,15 +91,16 @@ fn lock_of(seed: u64, reversed: bool) -> (BTreeMap<String, String>, LockFile) {
     for (tool, version) in &pinned {
         for (number, platform) in Platform::ALL.into_iter().enumerate() {
             let digit = choose(seed, 300 + number as u64 + tool.len() as u64, 16);
-            let hash: Hash = format!("b3:{}", format!("{digit:x}").repeat(64))
+            let hash: Checksum = format!("sha256:{}", format!("{digit:x}").repeat(64))
                 .parse()
-                .expect("a valid hash");
+                .expect("a valid checksum");
             archives.push(LockedArchive {
                 tool: tool.parse().expect("a valid name"),
                 version: version.parse().expect("a valid version"),
                 platform,
                 url: format!("https://example.test/{tool}-{platform}"),
-                hash: Checksum::Blake3(hash),
+                tag: None,
+                hash,
             });
         }
     }
@@ -110,10 +111,7 @@ fn lock_of(seed: u64, reversed: bool) -> (BTreeMap<String, String>, LockFile) {
         .into_iter()
         .map(|(tool, version)| (tool.to_owned(), version.to_owned()))
         .collect();
-    let lock = LockFile {
-        urepo: None,
-        archives,
-    };
+    let lock = LockFile { archives };
     (tools, lock)
 }
 
@@ -133,13 +131,12 @@ fn workspace(tools: &BTreeMap<String, String>) -> (Workspace, Project) {
         name: "keys".parse().expect("a valid name"),
         folder: PathBuf::from("/work"),
         urepo: "0.1.0".parse().expect("a valid version"),
-        extensions: Vec::new(),
+        skip: Vec::new(),
         roots: Vec::new(),
         tools,
         variables: BTreeMap::new(),
         store: StoreSettings::default(),
         environments: Vec::new(),
-        contracts: BTreeMap::new(),
     };
     let project = Project {
         name: "app".parse().expect("a valid name"),

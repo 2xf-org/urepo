@@ -1,7 +1,8 @@
 //! What goes wrong: GitHub's refusals, a missing credential, and the rule
 //! that the token never shows.
 
-use urepo_core::release::{DeploymentState, GitHub, ReleaseError};
+use urepo_core::model::{EnvironmentName, ProjectName};
+use urepo_core::release::{GitHub, ReleaseError};
 use urepo_core::{ExitStatus, Fault};
 use urepo_sys::sim::{Behaviour, World};
 
@@ -29,19 +30,15 @@ fn each_status_names_the_endpoint_and_says_what_to_do_and_none_shows_the_token()
     let mut world = replaying(fixture!("failures"));
     let github = github();
     let (first, second) = (commit(&sha('1')), commit(&sha('2')));
+    let prod: EnvironmentName = "prod".parse().expect("an environment");
+    let hub: ProjectName = "hub".parse().expect("a project");
     let reasons = world
         .run(async |sys| {
             vec![
                 github.branch_head(sys, "unauthorized").await.err(),
-                github
-                    .create_deployment_record(sys, "prod:hub", &first)
-                    .await
-                    .err(),
+                github.record_release(sys, &prod, &hub, &first).await.err(),
                 github.branch_head(sys, "gone").await.err(),
-                github
-                    .create_deployment_record(sys, "prod:hub", &second)
-                    .await
-                    .err(),
+                github.record_release(sys, &prod, &hub, &second).await.err(),
                 github.branch_head(sys, "limited").await.err(),
                 github.branch_head(sys, "broken").await.err(),
             ]
@@ -114,15 +111,7 @@ fn a_missing_token_is_reported_before_any_request() {
     world.set_variable("GITHUB_REPOSITORY", "acme/shop");
     let github = github();
     let error = world
-        .run(async |sys| {
-            github
-                .set_deployment_state(
-                    sys,
-                    urepo_core::release::DeploymentId(1),
-                    DeploymentState::Success,
-                )
-                .await
-        })
+        .run(async |sys| github.branch_head(sys, "main").await)
         .finished()
         .expect("the run is not killed")
         .expect_err("no token");

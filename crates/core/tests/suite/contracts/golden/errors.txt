@@ -13,29 +13,14 @@ no response from https://s3.test/bucket: timed out
 ## Sys::Host exit 4
 no home folder
 
-## Ci::NoWritePrefix exit 2
-this run writes to no prefix of the remote store, so this job would share nothing through it: only a push, schedule or dispatch on the main branch and a pull request from a branch of this repository that Dependabot did not open write there; set UREPO_STORE_REMOTE=off for other runs to keep the jobs' trail in .urepo/local/trail
+## Ci::NoPlatform exit 2
+hub:test runs on `linux-8cpu`, which names no platform urepo knows: set `platform` beside `runner` to the runner's platform, such as "linux-aarch64"
 
-## Ci::NoSharedStore exit 2
-urepo ci result reads the trail the jobs left in the remote store, and this run has no prefix there: set UREPO_STORE_REMOTE=off to read the trail in .urepo/local/trail, or run it on the main branch or on a pull request from a branch of this repository
+## Ci::UnknownRunner exit 2
+no task of this workspace runs on `macos-latest`
 
-## Ci::RunVariable exit 2
-GITHUB_RUN_ID is `abc`, and urepo ci result needs the number GitHub Actions sets
-
-## Ci::RunVariable (unset) exit 2
-GITHUB_RUN_ID is not set, and urepo ci result needs the number GitHub Actions sets
-
-## Ci::JobId exit 2
-the job `hub` is not a top-level project and a runner label joined by `+`
-
-## Ci::UnknownJob exit 2
-the job `nope+ubuntu-latest` names no top-level project of this workspace
-
-## Ci::Runner exit 2
-the runner label `linux 8cpu` of hub:test is not letters, digits, `-`, `_` and `.`, which a job identifier needs
-
-## Graph::CheckWithoutPeer exit 2
-the check a:compat of contract `api` does not name UREPO_PEER_COMMIT in `pass`, so its record cannot say which peer commit it checked
+## Ci::WrongPlatform exit 2
+hub:test is keyed for macos-aarch64, and this runner is linux-x86_64: set `platform` beside its `runner` to linux-x86_64
 
 ## Config::NoWorkspace exit 2
 no .urepo/urepo.toml with a [workspace] table in /work/apps or any folder above it
@@ -51,23 +36,11 @@ the configuration has 2 problems:
   - apps/hub/urepo.toml:3: unknown key `task.build.inptus`; the nearest known key is `inputs`
   - apps/hub/urepo.toml: `project.name` is required
 
-## Extension::Unavailable exit 2
-the extension `rails` is enabled, but neither urepo nor .urepo/extensions has it
-
 ## Extension::Failed exit 4
 the extension `cargo` failed to answer `discover`: cargo metadata exited with status 101
 
-## Extension::Unstartable exit 2
-the extension `rails` cannot start its command for `tasks`, `.urepo/extensions/rails/run`: permission denied; its extension file names this command, so make the program it runs exist and be executable (`chmod +x`)
-
-## Extension::Malformed exit 4
-the extension `rails` answered `inputs` with a message urepo cannot read: missing field `v`
-
 ## Graph::Read exit 4
 cannot read /work/.urepo/urepo.toml: permission denied
-
-## Graph::Write exit 4
-cannot write /work/.urepo/local/graph.json: cannot read /work/.urepo/urepo.toml: permission denied
 
 ## Graph::FolderName exit 2
 the project in `apps/Bad Name` needs a name: `Bad Name` is not a valid project name: it has capital letters and a space; set `[project] name`
@@ -82,7 +55,7 @@ the projects in `apps/hub` and `services/hub` are both named `hub`
 the extension `cargo` reports that `hub` depends on `crates/gone`, but that folder holds no project
 
 ## Graph::StrayProjectFile exit 2
-`apps/hub/urepo.toml` has no [project] table, and no enabled extension detects its folder
+`apps/hub/urepo.toml` has no [project] table, and no extension detects its folder
 
 ## Graph::ProjectCycle exit 2
 projects depend on each other in a cycle: a -> b -> a
@@ -92,6 +65,9 @@ tasks wait for each other in a cycle: a:build -> a:test -> a:build
 
 ## Graph::UnknownTask exit 2
 `hub:test` names `core:bild` in `after`, but there is no such task
+
+## Graph::SameTask exit 2
+`cargo` and `js` both infer the task `build` of `web`; define [task.build] in its project file, or name one of them in `[workspace] skip`
 
 ## Graph::DuplicateImage exit 2
 `hub` and `portal` both declare the image `api`; image names are unique
@@ -165,17 +141,11 @@ the tasks of hub@prod: there is no task `hub:pause`
 ## Release::Tasks (4) exit 4
 the tasks of hub@prod: cannot read /work/.urepo/urepo.toml: permission denied
 
-## Release::InstancesFile exit 2
-.urepo/instances/prod/hub.toml, the instances of hub@prod: not TOML
-
-## Release::Rollout exit 2
-`release.prod.rollout` of `hub`: `north` is not an instance
-
 ## Release::NoApply exit 2
 `release.prod` of `hub` has no `apply` command and no `use`
 
 ## Release::UnknownExtension exit 2
-`release.prod` of `hub` uses `helm`, which is not enabled
+`release.prod` of `hub` uses `helm`, which this workspace does not have
 
 ## Release::Command exit 4
 the `apply` command of hub@prod: exited with status 1
@@ -184,19 +154,13 @@ the `apply` command of hub@prod: exited with status 1
 a release that waives a gate gives a reason with --reason
 
 ## Release::Unwaivable exit 2
-the gate `approvals` cannot be waived
+the gate `checks` cannot be waived; only `after` can
 
 ## Release::NotOnBranch exit 2
 `2000000a` is not a commit of the branch `main`
 
 ## Release::NoTarget exit 2
 hub@prod has no target: staging runs nothing yet; name one with --commit
-
-## Release::UnknownInstance exit 2
-hub@prod has no instance `north`
-
-## Stack::ComposeNotEnabled exit 2
-stacks need the compose extension; add `compose` to `extensions` in .urepo/urepo.toml
 
 ## Stack::NoStack exit 2
 no project in `apps/web` or among the projects it requires has a [stack] table
@@ -210,26 +174,20 @@ the stacks name 70 ports, and a worktree has a block of 64
 ## Stack::VariableCollision exit 2
 port `web-api` and port `web_api` both export UREPO_PORT_WEB_API; rename one of them
 
-## Stack::NoFreeBlock exit 4
-every block of host ports is leased
-
-## Stack::NoFreeBlock (stale) exit 4
-every block of host ports is leased; these leases name worktrees that no longer exist, and removing their files frees the blocks: /old/worktree
-
-## Stack::PortsFile exit 4
-cannot read /work/.urepo/local/ports.toml: not TOML
+## Stack::PortInUse exit 4
+port 20001 of `hub/db:db` (UREPO_PORT_HUB_DB_DB) is in use by another program on this machine; stop that program and start the stack again
 
 ## Stack::Driver (World) exit 4
-the stack of `hub/db` failed to start: cannot read /work/.urepo/urepo.toml: permission denied
+the stacks failed to start: cannot read /work/.urepo/urepo.toml: permission denied
 
 ## Stack::Driver (Exited) exit 4
-the stack of `hub/db` failed to start: `docker compose up` exited with status 1: service db is unhealthy
+the stacks failed to start: `docker compose up` exited with status 1: service db is unhealthy
 
 ## Stack::Driver (Exited, no status) exit 4
-the stack of `hub/db` failed to stop: `docker compose down` was ended by a signal
+the stacks failed to stop: `docker compose down` was ended by a signal
 
 ## Stack::Driver (Unreadable) exit 4
-the stack of `hub/db` failed to list its services: not JSON
+the stacks failed to list their services: not JSON
 
 ## Stack::Sys exit 4
 cannot read /work/.urepo/urepo.toml: permission denied
@@ -258,9 +216,6 @@ git could not be started to list the files it tracks in /work (not found); insta
 ## Store::RemoteSetting exit 2
 UREPO_STORE_REMOTE is `on`, which is not valid: it is `off`, or unset
 
-## Store::Event exit 2
-the GitHub event of this pull request's run cannot be read: GITHUB_EVENT_PATH is not set
-
 ## Store::Remote exit 4
 the remote store s3://bucket cannot read v1/records: no answer
 
@@ -268,7 +223,7 @@ the remote store s3://bucket cannot read v1/records: no answer
 the remote store s3://bucket refused the write under `trusted`: these credentials may not write there
 
 ## Store::NoCredentials exit 2
-the remote store s3://bucket refused a write under `pr/7` sent without credentials: set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
+the remote store s3://bucket refused a write under `trusted` sent without credentials: set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
 
 ## Store::Sys exit 4
 cannot read /work/.urepo/urepo.toml: permission denied
@@ -276,29 +231,29 @@ cannot read /work/.urepo/urepo.toml: permission denied
 ## Tool::UnknownTool exit 2
 the catalog has no tool `rubyx`; it has node and python
 
-## Tool::UnknownVersion exit 2
-the catalog has no node 99.0.0; it has 22.4.0 and 24.18.0
+## Tool::NoTag exit 2
+no release among the 100 newest tags of astral-sh/python-build-standalone has python 3.99.0; set an exact version it publishes
+
+## Tool::NotListed exit 2
+node 99.0.0: https://nodejs.org/dist/v99.0.0/SHASUMS256.txt does not list node-v99.0.0-linux-x64.tar.gz, so the archive does not exist
 
 ## Tool::UnsupportedPlatform exit 2
 the catalog has no uv 0.6.0 archive for windows-aarch64
-
-## Tool::UnsupportedHash exit 2
-.urepo/urepo.lock records sha256:0000000000000000000000000000000000000000000000000000000000000000 for python 3.13.2, and archives are hashed with b3; remove that entry from .urepo/urepo.lock so that `urepo tool install` resolves it again
 
 ## Tool::Download exit 4
 cannot download node 24.18.0 from https://nodejs.org/dist/v24.18.0/node.tar.gz: status 404
 
 ## Tool::HashMismatch exit 4
-node 24.18.0 does not match .urepo/urepo.lock: expected b3:1111111111111111111111111111111111111111111111111111111111111111, got b3:2222222222222222222222222222222222222222222222222222222222222222
+node 24.18.0 does not match .urepo/urepo.lock: expected sha256:1111111111111111111111111111111111111111111111111111111111111111, got sha256:2222222222222222222222222222222222222222222222222222222222222222
 
 ## Tool::Unpack exit 4
 cannot unpack node 24.18.0: unexpected end of archive
 
 ## Tool::NotLocked exit 2
-node 24.18.0 is not in .urepo/urepo.lock; run `urepo tool install`
+node 24.18.0 is not in .urepo/urepo.lock for this platform; run `urepo tool lock`
 
 ## Tool::NotLockedForTasks exit 2
-the keys of web:bundle and web:test cannot be computed: .urepo/urepo.lock has no archive of node 24.18.0 for their platform; run `urepo tool install` and commit .urepo/urepo.lock
+the keys of web:bundle and web:test cannot be computed: .urepo/urepo.lock has no archive of node 24.18.0 for their platform; run `urepo tool lock` and commit .urepo/urepo.lock
 
 ## Tool::NotInstalled exit 2
 node 24.18.0 is not installed (/home/user/.urepo/tools/node-24.18.0-1111); run `urepo tool install`
@@ -306,8 +261,11 @@ node 24.18.0 is not installed (/home/user/.urepo/tools/node-24.18.0-1111); run `
 ## Tool::NoUrepoRelease exit 2
 urepo 0.9.0 has no release: https://github.com/2xf-org/urepo/releases/download/v0.9.0/ is not there; set `urepo` in .urepo/urepo.toml to a released version
 
-## Tool::UrepoChecksums exit 4
-cannot read the checksums of urepo 0.1.0 from https://github.com/2xf-org/urepo/releases/download/v0.1.0/sha256sums.txt: status 500
+## Tool::NoUrepoArchive exit 2
+urepo 0.1.0 has no archive urepo-v0.1.0-x86_64-apple-darwin.tar.gz for macos-x86_64
+
+## Tool::UrepoDownload exit 4
+cannot download urepo 0.1.0 from https://github.com/2xf-org/urepo/releases/download/v0.1.0/SHA256SUMS: the server answered 500
 
 ## Tool::Sys exit 4
 cannot read /work/.urepo/urepo.toml: permission denied

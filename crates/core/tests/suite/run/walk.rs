@@ -1,4 +1,4 @@
-//! The walk of §4.4: what reruns after an edit, and what stays current.
+//! The walk: what reruns after an edit, and what stays current.
 
 use std::path::Path;
 
@@ -38,7 +38,7 @@ fn a_second_run_is_all_current_and_starts_nothing() {
     assert_eq!(cloud::spawns(&world, 2), 0);
 }
 
-/// W5's acceptance: editing one file in Hub runs the tasks of Hub and
+/// Editing one file in Hub runs the tasks of Hub and
 /// reports every other task as current, the project nested in Hub's folder
 /// included.
 #[test]
@@ -67,7 +67,7 @@ fn editing_a_file_of_the_nested_project_leaves_hub_current() {
     assert_eq!(cloud::in_state(&view, TaskState::Ran), ["hub/api:test"]);
 }
 
-/// §4.4's early cutoff: Core's build reruns for a changed comment, writes
+/// The early cutoff: Core's build reruns for a changed comment, writes
 /// the same output, and the builds that read it stay current.
 #[test]
 fn a_rerun_with_the_same_outputs_leaves_its_dependents_current() {

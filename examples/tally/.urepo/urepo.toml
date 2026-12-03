@@ -2,7 +2,6 @@
 [workspace]
 name       = "tally"
 urepo      = "202612.3.8"
-extensions = []
 
 [task.lint]
 description = "Check that every script stops at its first error"

@@ -3,10 +3,7 @@
 use std::path::PathBuf;
 
 use crate::graph::{Graph, GraphError};
-use crate::model::{
-    Environment, EnvironmentName, InstanceName, Project, ReleaseAddress, ReleaseTable,
-};
-use crate::release::contracts::contract_hashes;
+use crate::model::{Environment, EnvironmentName, Project, ReleaseAddress, ReleaseTable};
 use crate::release::release_error::ReleaseError;
 
 /// A project and an environment it has a release table for.
@@ -78,7 +75,7 @@ impl<'graph> Subject<'graph> {
     /// The environment the gate *after* compares with: the table's `after`,
     /// which replaces the environment's, so a project may skip one.
     pub(crate) fn preceding(&self) -> Option<&'graph EnvironmentName> {
-        self.table.gates.after.as_ref()
+        self.table.after.as_ref()
     }
 
     /// The release of the same project in the preceding environment: `None`
@@ -103,18 +100,9 @@ impl<'graph> Subject<'graph> {
         }))
     }
 
-    /// The environment name of the deployment records of one instance:
-    /// `environment:project`, and `:instance` when the instance has a name.
-    pub(crate) fn record_name(&self, instance: Option<&InstanceName>) -> String {
-        match instance {
-            Some(instance) => format!("{}:{}:{instance}", self.environment.name, self.project.name),
-            None => format!("{}:{}", self.environment.name, self.project.name),
-        }
-    }
-
-    /// The folders of the project, of every project it depends on, and of
-    /// the files of every contract that binds it, relative to the workspace
-    /// root: what a commit must change to matter to this release.
+    /// The folders of the project and of every project it depends on,
+    /// relative to the workspace root: what a commit must change to matter
+    /// to this release.
     pub(crate) fn folders(&self, graph: &Graph) -> Vec<PathBuf> {
         let mut folders = vec![self.project.folder.clone()];
         let dependencies = graph.dependencies(&self.project.name);
@@ -122,9 +110,6 @@ impl<'graph> Subject<'graph> {
             if let Some(project) = graph.project(dependency) {
                 folders.push(project.folder.clone());
             }
-        }
-        for contract in contract_hashes::binding(graph, &self.project.name) {
-            folders.extend(contract_hashes::folders(contract));
         }
         folders
     }

@@ -2,11 +2,19 @@
 
 This tutorial builds `tally`, a three-project workspace that needs only `sh`: `lib` sorts a word list, `app` counts the sorted words, and `docs` appends the list to a page. The finished workspace lives in [`examples/tally`](../examples/tally) and is verified by [`crates/cli/tests/suite/examples.rs`](../crates/cli/tests/suite/examples.rs).
 
-Install `urepo`:
+Install `urepo` once. On Linux and macOS:
 
 ```bash
-cargo install --locked urepo-cli
+curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
 ```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex
+```
+
+The installer puts `urepo` in `~/.urepo/bin` and adds that folder to your `PATH`. Open a new shell after it runs.
 
 ## Create the workspace
 
@@ -15,7 +23,7 @@ mkdir tally && cd tally
 urepo config init
 ```
 
-`urepo config init` checks for Cargo, uv, JS, Docker, Compose, and GitHub files, creates `.urepo/urepo.toml`, `.urepo/.gitignore`, `.urepo/extensions/`, the `./urepo` wrapper script, and starter workflows under `.github/workflows/`.
+`urepo config init` creates `.urepo/urepo.toml`, `.urepo/.gitignore`, and starter workflows under `.github/workflows/`.
 
 ## Add the first project
 
@@ -151,16 +159,17 @@ docs:build  current
 
 ## Inspect the graph, uncached tasks, and root tasks
 
-View tasks in dependency order:
+List the tasks with what each waits for:
 
 ```bash
-$ urepo task graph
-task        selected  after
-lib:build   yes
-app:build   yes       lib:build
-app:show    yes       app:build
-docs:build  yes       lib:build
-lib:test    yes       lib:build
+$ urepo task list
+task        state    supplier  after      description
+app:build   current  explicit  lib:build  Count the words of the library
+app:show    stale    explicit  app:build  Print the report
+docs:build  current  explicit  lib:build  Join the page and the vocabulary
+lib:build   current  explicit             Sort the words and drop the repeats
+lib:test    stale    explicit  lib:build  Check that the vocabulary is not empty
+tally:lint  stale    explicit             Check that every script stops at its first error
 ```
 
 Run the uncached `show` task (`cache = false` always runs without recording, while its prerequisites stay `current`):
@@ -191,5 +200,5 @@ urepo run test lib --json
 - [Workspaces and projects](concepts/workspace.md) for project discovery and addresses.
 - [Tasks, keys, and the store](concepts/tasks.md) for variables, secrets, and shared S3 stores.
 - [Tools, stacks, and images](concepts/tools-and-stacks.md) for locked toolchains and Compose stacks.
-- [Releases and contracts](concepts/releases.md) for gated GitHub releases.
+- [Releases](concepts/releases.md) for gated GitHub releases.
 - [Commands](reference/cli.md) for every subcommand and flag.

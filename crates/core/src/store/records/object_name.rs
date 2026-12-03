@@ -94,7 +94,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_follow_listing_5_and_parse_back() {
+    fn names_parse_back() {
         let hash = Hash::of(b"outputs");
         let key = Key::from_hash(Hash::of(b"document"));
         let hex = key.hex();

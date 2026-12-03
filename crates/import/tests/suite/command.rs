@@ -11,7 +11,7 @@ use crate::support::binary::Workspace;
 fn mise_workspace() -> Workspace {
     let version = env!("CARGO_PKG_VERSION");
     let workspace = Workspace::with_root(&format!(
-        "[workspace]\nname = \"site\"\nurepo = \"{version}\"\nextensions = []\n\n[project]\n"
+        "[workspace]\nname = \"site\"\nurepo = \"{version}\"\n\n[project]\n"
     ));
     workspace.write(
         "mise.toml",
@@ -66,9 +66,8 @@ fn with_json_the_view_is_one_document() {
 
 #[test]
 fn a_workspace_without_a_mise_toml_exits_2_and_with_json_says_why() {
-    let workspace = Workspace::with_root(
-        "[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n\n[project]\n",
-    );
+    let workspace =
+        Workspace::with_root("[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\n\n[project]\n");
     let run = workspace.import(&["mise"]);
     assert_eq!(run.status, 2, "{}", run.stderr);
     assert!(run.stderr.starts_with("error: "), "{}", run.stderr);

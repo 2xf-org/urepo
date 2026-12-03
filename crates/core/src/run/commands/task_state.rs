@@ -1,5 +1,5 @@
 //! The state of a task and the reason for it, which `urepo task run`, `urepo task list`, `urepo task
-//! why` and `urepo ci result` report.
+//! why` and `urepo ci run` report.
 
 use std::fmt::{self, Display};
 
@@ -48,7 +48,7 @@ pub enum Reason {
         /// The missing path, relative to the workspace root.
         path: String,
     },
-    /// `--all` or the canary ignores the store.
+    /// `--all` ignores the store.
     StoreIgnored,
     /// It sets `cache = false`, so it always runs.
     Uncached,
@@ -92,26 +92,19 @@ pub enum Reason {
         from: TaskAddress,
     },
     /// A tool of its project is not in the lock file, so its key, which
-    /// holds the hash of the tool's archive, cannot be computed; or it is
-    /// locked but not installed, so the task cannot run.
-    ToolMissing {
+    /// holds the checksum of the tool's archive, cannot be computed.
+    ToolNotLocked {
         /// The tool.
         tool: ToolName,
         /// The version the project resolves.
         version: Version,
-        /// What is missing.
-        missing: MissingTool,
     },
-}
-
-/// What a task lacks of a tool its project needs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MissingTool {
-    /// The lock file has no archive of it for this platform.
-    NotLocked,
-    /// The lock file has it, and it is not unpacked on this machine.
-    NotInstalled,
+    /// A locked tool of its project is not installed, and installing it
+    /// failed, so the task cannot run.
+    ToolNotInstalled {
+        /// Why the installation failed.
+        error: String,
+    },
 }
 
 impl TaskState {
@@ -168,22 +161,13 @@ impl Display for Reason {
             Self::Inherited { from } => {
                 write!(formatter, "waits for {from}, which is not applicable here")
             }
-            Self::ToolMissing {
-                tool,
-                version,
-                missing: MissingTool::NotLocked,
-            } => write!(
+            Self::ToolNotInstalled { error } => {
+                write!(formatter, "a tool cannot be installed: {error}")
+            }
+            Self::ToolNotLocked { tool, version } => write!(
                 formatter,
-                "{tool} {version} is not in .urepo/urepo.lock, and the key needs the hash of its \
-                 archive; run `urepo tool install`"
-            ),
-            Self::ToolMissing {
-                tool,
-                version,
-                missing: MissingTool::NotInstalled,
-            } => write!(
-                formatter,
-                "{tool} {version} is not installed; run `urepo tool install`"
+                "{tool} {version} is not in .urepo/urepo.lock, and the key needs the checksum of \
+                 its archive; run `urepo tool lock`"
             ),
         }
     }
@@ -230,23 +214,21 @@ mod tests {
 
     #[test]
     fn an_unlocked_tool_says_why_the_key_is_unknown_and_what_to_run() {
-        let reason = Reason::ToolMissing {
+        let reason = Reason::ToolNotLocked {
             tool: "node".parse().unwrap(),
             version: "24.18.0".parse().unwrap(),
-            missing: MissingTool::NotLocked,
         };
         assert_eq!(
             reason.to_string(),
-            "node 24.18.0 is not in .urepo/urepo.lock, and the key needs the hash of its archive; \
-             run `urepo tool install`"
+            "node 24.18.0 is not in .urepo/urepo.lock, and the key needs the checksum of its \
+             archive; run `urepo tool lock`"
         );
         assert_eq!(
             serde_json::to_value(&reason).unwrap(),
             serde_json::json!({
-                "why": "tool_missing",
+                "why": "tool_not_locked",
                 "tool": "node",
-                "version": "24.18.0",
-                "missing": "not_locked"
+                "version": "24.18.0"
             })
         );
     }

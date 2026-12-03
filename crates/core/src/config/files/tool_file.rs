@@ -6,7 +6,8 @@
 //! name without `.toml`:
 //!
 //! ```toml
-//! url = "https://example.com/releases/v{version}/example-tool-v{version}-{target}.{format}"
+//! url       = "https://example.com/releases/v{version}/example-tool-v{version}-{target}.{format}"
+//! checksums = "https://example.com/releases/v{version}/SHA256SUMS"
 //!
 //! [platform.linux-x86_64]
 //! target = "x86_64-unknown-linux-gnu"
@@ -14,9 +15,12 @@
 //! bin    = ["example-tool-v{version}-{target}"]
 //! ```
 //!
-//! `url` and each folder of `bin` may hold `{version}`, `{tag}`, `{target}`
-//! and `{format}`. With a `[tags]` table, which maps each version to its
-//! release tag, only the versions it lists are known.
+//! `url`, `checksums` and each folder of `bin` may hold `{version}`, `{tag}`,
+//! `{target}` and `{format}`. `checksums` is the vendor's checksum file in the
+//! form `sha256sum` writes; without it, `urepo tool lock` downloads and hashes
+//! each archive. `tags` names a GitHub repository, such as `owner/name`, whose
+//! release tags address the tool, and needs `checksums` to find the tag that
+//! holds a version.
 
 use std::collections::BTreeMap;
 
@@ -28,7 +32,7 @@ use crate::config::reader::{Reader, Section};
 use crate::model::{ArchiveFormat, NameError, ToolName};
 
 /// The keys of a tool file.
-const TOP_KEYS: [&str; 3] = ["url", "tags", "platform"];
+const TOP_KEYS: [&str; 4] = ["url", "checksums", "tags", "platform"];
 /// The keys of each `[platform.N]`.
 const PLATFORM_KEYS: [&str; 3] = ["target", "format", "bin"];
 
@@ -39,9 +43,10 @@ pub struct ToolFile {
     pub name: ToolName,
     /// `url`: the address template of an archive.
     pub url: String,
-    /// `[tags]`: the release tag of each version the tool knows, empty when
-    /// it accepts any version.
-    pub tags: BTreeMap<String, String>,
+    /// `checksums`: the address template of the vendor's checksum file.
+    pub checksums: Option<String>,
+    /// `tags`: the GitHub repository whose release tags address the tool.
+    pub tags: Option<String>,
     /// Each `[platform.N]`, by the platform as [`Platform`] prints it.
     pub platforms: BTreeMap<String, ToolPlatform>,
 }
@@ -85,7 +90,15 @@ impl ToolFile {
         reader.known_keys(&top, &TOP_KEYS);
         let url = reader.string(&top, "url");
         let url = reader.require(&top, "url", url);
-        let tags = read_tags(&mut reader, &top);
+        let checksums = reader.string(&top, "checksums");
+        let tags = reader.string(&top, "tags");
+        if tags.is_some() && checksums.is_none() {
+            reader.invalid(
+                &top,
+                "tags",
+                "a tool addressed by tags names its `checksums` file, which shows the tag of each version",
+            );
+        }
         let platforms = reader.section(&top, "platform");
         let platforms = reader.require(&top, "platform", platforms);
         let platforms = platforms.map(|section| read_platforms(&mut reader, &section));
@@ -99,24 +112,11 @@ impl ToolFile {
         reader.finish(url.zip(platforms).map(|(url, platforms)| Self {
             name,
             url,
+            checksums,
             tags,
             platforms,
         }))
     }
-}
-
-/// Reads `[tags]`: each key a version, each value its release tag.
-fn read_tags(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, String> {
-    let mut tags = BTreeMap::new();
-    let Some(section) = reader.section(top, "tags") else {
-        return tags;
-    };
-    for (version, _) in section.table.iter() {
-        if let Some(tag) = reader.string(&section, version) {
-            tags.insert(version.to_owned(), tag);
-        }
-    }
-    tags
 }
 
 /// Reads each `[platform.N]`.

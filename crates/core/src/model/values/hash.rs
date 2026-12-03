@@ -96,6 +96,18 @@ impl<'de> Deserialize<'de> for Hash {
     }
 }
 
+/// The SHA-256 digest of `bytes`, as 64 lowercase hexadecimal digits: the
+/// digest vendors publish for their archives and the remote store signs.
+#[must_use]
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest as _, Sha256};
+
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

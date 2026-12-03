@@ -86,7 +86,7 @@ impl KeyPlatform {
     #[must_use]
     pub const fn of(scope: PlatformScope, host: Platform) -> Self {
         match scope {
-            PlatformScope::Host => Self::Host(host),
+            PlatformScope::Host | PlatformScope::Runner(_) => Self::Host(host),
             PlatformScope::Any => Self::Any,
         }
     }
@@ -96,7 +96,7 @@ impl Display for KeyPlatform {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Host(platform) => Display::fmt(platform, formatter),
-            Self::Any => formatter.write_str(PlatformScope::Any.as_str()),
+            Self::Any => Display::fmt(&PlatformScope::Any, formatter),
         }
     }
 }

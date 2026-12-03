@@ -5,11 +5,11 @@ use urepo_core::model::Project;
 use urepo_core::tool;
 use urepo_core::tool::{
     InstallOutcome, LockOutcome, Shell, ToolInstallView, ToolListView, ToolLockView, ToolShellView,
-    UrepoPin, UrepoPinOutcome,
 };
 
 use crate::context::Context;
 use crate::exit::Exit;
+use crate::flags::DryRunFlag;
 use crate::table::Table;
 use crate::view::{Report, View};
 
@@ -25,10 +25,16 @@ pub(crate) struct Arguments {
 enum Action {
     /// List the version of each tool that each project resolves.
     List,
-    /// Download, check and unpack the tools of every project.
-    Install,
-    /// Lock the archive of every tool for every platform, without installing it.
-    Lock,
+    /// Download, check and unpack the locked tools of every project.
+    Install {
+        #[command(flatten)]
+        dry_run: DryRunFlag,
+    },
+    /// Lock the archive and checksum of every tool for every platform.
+    Lock {
+        #[command(flatten)]
+        dry_run: DryRunFlag,
+    },
     /// Run a program with the tools of the project of the current folder first on the path.
     Run {
         /// The program and its arguments, after `--`.
@@ -73,35 +79,22 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let projects: Vec<&Project> = graph.projects().collect();
             context.report(&tool::list(graph.workspace(), &projects))
         }
-        Action::Install => {
+        Action::Install { dry_run } => {
             let projects: Vec<&Project> = graph.projects().collect();
-            let catalog = context.session().tool_catalog()?;
-            let view = tool::install(
-                sys,
-                graph.workspace(),
-                &projects,
-                catalog,
-                context.dry_run(),
-            )
-            .await?;
+            let view = tool::install(sys, graph.workspace(), &projects, dry_run.get()).await?;
             context.report(&view)
         }
-        Action::Lock => {
+        Action::Lock { dry_run } => {
             let projects: Vec<&Project> = graph.projects().collect();
             let catalog = context.session().tool_catalog()?;
-            let view = tool::lock(
-                sys,
-                graph.workspace(),
-                &projects,
-                catalog,
-                context.dry_run(),
-            )
-            .await?;
+            let view =
+                tool::lock(sys, graph.workspace(), &projects, catalog, dry_run.get()).await?;
             context.report(&view)
         }
         Action::Run { command } => {
             let project = graph.tools_owner(context.folder())?;
             let toolbox = context.session().toolbox()?;
+            toolbox.install(sys, &project).await?;
             let (program, arguments) = command
                 .split_first()
                 .expect("clap requires at least the program");
@@ -117,6 +110,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
         Action::Shell { shell } => {
             let project = graph.tools_owner(context.folder())?;
             let toolbox = context.session().toolbox()?;
+            toolbox.install(sys, &project).await?;
             let shell = shell.map_or_else(|| Shell::default_for(sys.platform()), Shell::from);
             let view = tool::shell(sys, toolbox, &project, shell)?;
             context.report(&view)
@@ -162,17 +156,16 @@ impl View for ToolListView {
 
 impl View for ToolInstallView {
     fn text(&self) -> String {
-        let tools = match &self.empty {
+        match &self.empty {
             Some(empty) => empty.clone(),
             None => tools_table(self),
-        };
-        with_pin(self.urepo.as_ref(), tools)
+        }
     }
 }
 
 impl View for ToolLockView {
     fn text(&self) -> String {
-        let tools = match &self.empty {
+        match &self.empty {
             Some(empty) => empty.clone(),
             None => {
                 let mut table = Table::new(["tool", "version", "platform", "outcome", "url"]);
@@ -194,30 +187,7 @@ impl View for ToolLockView {
                 }
                 table.render()
             }
-        };
-        with_pin(self.urepo.as_ref(), tools)
-    }
-}
-
-/// `tools` under a line that says what happened to the pin of `urepo`, when
-/// the workspace has the `urepo` script.
-fn with_pin(pin: Option<&UrepoPin>, tools: String) -> String {
-    let Some(pin) = pin else {
-        return tools;
-    };
-    let outcome = match pin.outcome {
-        UrepoPinOutcome::Recorded => "pinned",
-        UrepoPinOutcome::AlreadyRecorded => "already pinned",
-        UrepoPinOutcome::WouldRecord => "would pin",
-    };
-    if pin.platforms.is_empty() {
-        format!("urepo {}  {outcome}\n\n{tools}", pin.version)
-    } else {
-        format!(
-            "urepo {}  {outcome} for {}\n\n{tools}",
-            pin.version,
-            pin.platforms.join(", ")
-        )
+        }
     }
 }
 
@@ -229,7 +199,6 @@ fn tools_table(view: &ToolInstallView) -> String {
             InstallOutcome::Installed => "installed",
             InstallOutcome::AlreadyInstalled => "already installed",
             InstallOutcome::WouldInstall => "would install",
-            InstallOutcome::WouldResolve => "would resolve",
         };
         table.push([
             tool.tool.to_string(),

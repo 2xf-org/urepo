@@ -1,5 +1,5 @@
 //! The `atlas` workspace: one fixture whose tasks between them assemble a
-//! key document in every way §4.4 and Table 2 allow, the scripted processes
+//! key document in every way the key rules allow, the scripted processes
 //! that run them, and the extension that supplies one of them.
 //!
 //! ```text
@@ -53,7 +53,6 @@ pub(crate) const ATLAS: [(&str, &str); 22] = [
         r#"[workspace]
 name       = "atlas"
 urepo    = "0.1.0"
-extensions = ["schema"]
 
 [env]
 SHARED = "workspace"
@@ -239,11 +238,12 @@ fn lock_file() -> String {
             .source(
                 &"python".parse().expect("a tool"),
                 &"3.13.2".parse().expect("a version"),
+                Some("20250212"),
                 platform,
             )
-            .expect("the catalog knows python 3.13.2");
+            .expect("the catalog knows python");
         text.push_str(&format!(
-            "\n[tools.python.\"3.13.2\".{platform}]\nurl = \"{}\"\nhash = \"b3:{}\"\n",
+            "\n[tools.python.\"3.13.2\".{platform}]\nurl = \"{}\"\ntag = \"20250212\"\nhash = \"sha256:{}\"\n",
             source.url,
             python_hash(platform)
         ));

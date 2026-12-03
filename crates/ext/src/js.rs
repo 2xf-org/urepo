@@ -5,21 +5,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 
 use serde::Deserialize;
 use serde_json::Value;
 use urepo_core::config::TaskTable;
 use urepo_core::extension::{
     DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, ExtensionError, InputsAnswer,
-    InputsRequest, MessageVersion, ProjectTask, Question, Reply, TasksAnswer, TasksRequest,
+    InputsRequest, ProjectTask, Question, Reply, TasksAnswer, TasksRequest,
 };
 use urepo_core::model::{ExtensionName, Pattern, TaskName, TaskReference, relative_path};
 use urepo_sys::Sys;
 
 use crate::asking::{self, Asking, FileScope};
-
-/// Manifest file names watched for discovery cache invalidation.
-const DETECT_FILES: [&str; 2] = ["package.json", "pnpm-workspace.yaml"];
 
 /// Lockfiles probed to detect package managers and invalidate discovery cache
 /// when a repository switches or adds a lockfile.
@@ -78,15 +76,17 @@ const DOT_OUTPUT_DIRS: [&str; 4] = [".next", ".nuxt", ".output", ".svelte-kit"];
 ///
 /// Each workspace root or standalone project with dependencies or a lockfile
 /// gets a local-only `install` task that runs before script tasks and checks
-/// `node_modules` on disk. Build and verification scripts wait on `^build`,
-/// and `build`, `compile` and `bundle` scripts infer `outputs` from
-/// `package.json` artifact fields (`main`, `module`, `types`, `typings`,
-/// `exports`, `files`, `bin`); a `build-*` script, or a build script with no
-/// inferable outputs, defaults to `cache = false` until a project file extends
-/// it with `outputs`.
+/// `node_modules` on disk. Every script waits on `^build`. `build` is cached
+/// with `outputs` inferred from `package.json` artifact fields (`main`,
+/// `module`, `types`, `typings`, `exports`, `files`, `bin`) and runs in CI;
+/// `test` and `lint` are cached and run in CI; every other script is local
+/// and uncached unless a project file says otherwise.
 pub struct Js {
     name: ExtensionName,
     root: PathBuf,
+    /// The workspace's folders from the last `discover`, in which `tasks`
+    /// finds the members of a JS workspace.
+    folders: Mutex<Vec<String>>,
 }
 
 impl Js {
@@ -96,7 +96,14 @@ impl Js {
         Self {
             name: asking::name("js"),
             root: root.to_path_buf(),
+            folders: Mutex::new(Vec::new()),
         }
+    }
+
+    fn folders(&self) -> MutexGuard<'_, Vec<String>> {
+        self.folders
+            .lock()
+            .expect("the lock is held only to copy the folders, which cannot panic")
     }
 
     fn asking<'call>(&'call self, sys: &'call dyn Sys, question: Question) -> Asking<'call> {
@@ -261,21 +268,15 @@ impl Extension for Js {
         1
     }
 
-    fn detect_files(&self) -> &[&str] {
-        &DETECT_FILES
-    }
-
     fn discover<'call>(
         &'call self,
         sys: &'call dyn Sys,
         request: &'call DiscoverRequest,
     ) -> Reply<'call, DiscoverAnswer> {
         Box::pin(async move {
-            let asking = Asking {
-                root: Path::new(&request.root),
-                ..self.asking(sys, Question::Discover)
-            };
-            discover(&asking).map(Some)
+            let asking = self.asking(sys, Question::Discover);
+            *self.folders() = request.folders.clone();
+            discover(&asking, &request.folders).map(Some)
         })
     }
 
@@ -289,7 +290,8 @@ impl Extension for Js {
             let folder = asking::normalize_folder(&request.project);
             let manifest = relative_path::join(folder, "package.json");
             let package = asking.json::<PackageJson>(&manifest)?;
-            let role = project_role(&asking, folder)?;
+            let folders = self.folders().clone();
+            let role = project_role(&asking, &folders, folder)?;
             if package.is_none() && !matches!(role, ProjectRole::WorkspaceRoot { .. }) {
                 return Ok(None);
             }
@@ -318,10 +320,7 @@ impl Extension for Js {
             };
             let tasks = build_tasks(package.as_ref(), manager, owns_install, has_lockfile)
                 .map_err(|reason| asking.failed(format!("{manifest}: {reason}")))?;
-            Ok(Some(TasksAnswer {
-                v: MessageVersion,
-                tasks,
-            }))
+            Ok(Some(TasksAnswer { tasks }))
         })
     }
 
@@ -334,11 +333,11 @@ impl Extension for Js {
             let asking = self.asking(sys, Question::Inputs);
             let folder = asking::normalize_folder(&request.project);
             if request.task.task.as_str() == "install" {
-                return install_inputs(&asking, folder).map(Some);
+                let folders = self.folders().clone();
+                return install_inputs(&asking, &folders, folder).map(Some);
             }
             let files = asking.ancestor_files(folder, &SHARED_FILES);
             Ok(Some(InputsAnswer {
-                v: MessageVersion,
                 files,
                 values: BTreeMap::new(),
                 present: Vec::new(),
@@ -352,7 +351,11 @@ impl Extension for Js {
 /// absolute install folder (so separate worktrees do not collide in the local
 /// store), and `node_modules` as a required on-disk path when dependencies are
 /// declared.
-fn install_inputs(asking: &Asking<'_>, folder: &str) -> Result<InputsAnswer, ExtensionError> {
+fn install_inputs(
+    asking: &Asking<'_>,
+    folders: &[String],
+    folder: &str,
+) -> Result<InputsAnswer, ExtensionError> {
     let mut files = Vec::new();
     let mut push = |path: String| {
         if asking.is_file(&path) && !files.contains(&path) {
@@ -368,7 +371,7 @@ fn install_inputs(asking: &Asking<'_>, folder: &str) -> Result<InputsAnswer, Ext
     let manifest = relative_path::join(folder, "package.json");
     let package = asking.json::<PackageJson>(&manifest)?;
     let mut has_dependencies = package.as_ref().is_some_and(PackageJson::has_dependencies);
-    if let ProjectRole::WorkspaceRoot { members } = project_role(asking, folder)? {
+    if let ProjectRole::WorkspaceRoot { members } = project_role(asking, folders, folder)? {
         for member in &members {
             let member_manifest = relative_path::join(member, "package.json");
             if let Some(member_package) = asking.json::<PackageJson>(&member_manifest)? {
@@ -396,18 +399,15 @@ fn install_inputs(asking: &Asking<'_>, folder: &str) -> Result<InputsAnswer, Ext
         Vec::new()
     };
     Ok(InputsAnswer {
-        v: MessageVersion,
         files,
         values,
         present,
     })
 }
 
-/// Discovers every JS/TS workspace and standalone project under `asking.root`.
-fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
-    let tree = asking.walk_folders()?;
-    let mut manifest_folders: Vec<String> = tree
-        .folders
+/// Discovers every JS/TS workspace and standalone project among `folders`.
+fn discover(asking: &Asking<'_>, folders: &[String]) -> Result<DiscoverAnswer, ExtensionError> {
+    let mut manifest_folders: Vec<String> = folders
         .iter()
         .filter(|folder| {
             asking.is_file(&relative_path::join(folder, "package.json"))
@@ -416,20 +416,10 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
         .cloned()
         .collect();
     if manifest_folders.is_empty() {
-        let mut read = vec!["package.json".to_owned(), "pnpm-workspace.yaml".to_owned()];
-        read.extend(tree.ignore_files);
-        return Ok(asking::empty_discover(read));
+        return Ok(DiscoverAnswer::default());
     }
     asking::depth_sorted(&mut manifest_folders);
 
-    let mut read: Vec<String> = Vec::new();
-    let mut read_seen: BTreeSet<String> = BTreeSet::new();
-    let mut push_read = |path: String| {
-        if read_seen.insert(path.clone()) {
-            read.push(path);
-        }
-    };
-    let mut ignore_recorded = false;
     let mut claimed: BTreeSet<String> = BTreeSet::new();
     let mut excluded: BTreeSet<String> = BTreeSet::new();
     let mut found: Vec<FoundProject> = Vec::new();
@@ -441,13 +431,7 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
         let pnpm_path = relative_path::join(&folder, "pnpm-workspace.yaml");
         let package_path = relative_path::join(&folder, "package.json");
         let pnpm_globs = read_pnpm_workspace(asking, &pnpm_path)?;
-        if pnpm_globs.is_some() {
-            push_read(pnpm_path.clone());
-        }
         let package = asking.json::<PackageJson>(&package_path)?;
-        if package.is_some() {
-            push_read(package_path.clone());
-        }
 
         let workspace_globs: Option<(Vec<String>, String)> = if let Some(globs) = pnpm_globs {
             Some((globs, pnpm_path))
@@ -464,14 +448,7 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
         };
 
         if let Some((globs, source)) = workspace_globs {
-            if !ignore_recorded {
-                for ignore_file in &tree.ignore_files {
-                    push_read(ignore_file.clone());
-                }
-                ignore_recorded = true;
-            }
-            record_ancestor_lockfiles(&folder, &mut push_read);
-            let expanded = asking.expand_members_in(&folder, &tree.folders, &globs, &source)?;
+            let expanded = asking.expand_members_in(&folder, folders, &globs, &source)?;
             for removed in expanded.excluded {
                 excluded.insert(removed);
             }
@@ -486,8 +463,6 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
                 let Some(member_package) = asking.json::<PackageJson>(&member_manifest)? else {
                     continue;
                 };
-                push_read(member_manifest);
-                record_ancestor_lockfiles(&member_folder, &mut push_read);
                 any_member_dependencies |= member_package.has_dependencies();
                 members.push((member_folder, member_package));
             }
@@ -522,7 +497,6 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
         } else if let Some(package) = package
             && package.is_standalone_project()
         {
-            record_ancestor_lockfiles(&folder, &mut push_read);
             claimed.insert(folder.clone());
             found.push(FoundProject {
                 folder,
@@ -532,29 +506,10 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
             });
         }
     }
-    if !ignore_recorded {
-        for ignore_file in &tree.ignore_files {
-            push_read(ignore_file.clone());
-        }
-    }
 
     found.sort_by(|left, right| left.folder.cmp(&right.folder));
     let projects = resolve_edges(&found);
-    Ok(DiscoverAnswer {
-        v: MessageVersion,
-        read,
-        projects,
-    })
-}
-
-/// Records every known lockfile path along `folder`'s ancestor chain so the
-/// discovery cache invalidates if a lockfile is added, removed, or swapped.
-fn record_ancestor_lockfiles(folder: &str, push_read: &mut impl FnMut(String)) {
-    for ancestor in asking::ancestors(folder) {
-        for lock in LOCKFILES {
-            push_read(relative_path::join(&ancestor, lock));
-        }
-    }
+    Ok(DiscoverAnswer { projects })
 }
 
 /// Resolves intra-workspace and relative-path dependency edges across all
@@ -640,11 +595,14 @@ fn relative_dependency_path(spec: &str) -> Option<&str> {
 
 /// Determines whether `folder` is a JS workspace root, a member of an
 /// enclosing JS workspace, or standalone.
-fn project_role(asking: &Asking<'_>, folder: &str) -> Result<ProjectRole, ExtensionError> {
+fn project_role(
+    asking: &Asking<'_>,
+    folders: &[String],
+    folder: &str,
+) -> Result<ProjectRole, ExtensionError> {
     let normalized = asking::normalize_folder(folder);
     if let Some(globs) = workspace_globs_at(asking, normalized)? {
-        let tree = asking.walk_folders()?;
-        let expanded = asking.expand_members_in(normalized, &tree.folders, &globs, "workspaces")?;
+        let expanded = asking.expand_members_in(normalized, folders, &globs, "workspaces")?;
         let members = expanded
             .included
             .into_iter()
@@ -659,8 +617,7 @@ fn project_role(asking: &Asking<'_>, folder: &str) -> Result<ProjectRole, Extens
         let Some(globs) = workspace_globs_at(asking, &ancestor)? else {
             continue;
         };
-        let tree = asking.walk_folders()?;
-        let expanded = asking.expand_members_in(&ancestor, &tree.folders, &globs, "workspaces")?;
+        let expanded = asking.expand_members_in(&ancestor, folders, &globs, "workspaces")?;
         if expanded.included.iter().any(|member| member == normalized) {
             return Ok(ProjectRole::WorkspaceMember);
         }
@@ -800,34 +757,20 @@ fn build_tasks(
             format!("{} script: {command}", manager.as_str())
         };
 
-        let kind = classify_script(name.as_str());
         let mut after = Vec::new();
         if owns_install {
             after.push(TaskReference::Local(install_name.clone()));
         }
-        if waits_for_upstream_build(kind, name.as_str()) {
-            after.push(TaskReference::Dependencies(
-                "build".parse().expect("`build` is a valid task name"),
-            ));
-        }
-
-        let (outputs, cache, local, confirm) = match kind {
-            // package.json's artifact fields describe the package's own build, so a
-            // `build-*` script, which builds something else (a Storybook, say), infers none.
-            ScriptKind::Build
-                if inferred_outputs.is_empty() || name.as_str().starts_with("build-") =>
-            {
-                (Vec::new(), Some(false), None, None)
-            }
-            ScriptKind::Build => (inferred_outputs.clone(), Some(true), None, None),
-            ScriptKind::Check => (Vec::new(), Some(true), None, None),
-            ScriptKind::Deploy => (
-                Vec::new(),
-                Some(false),
-                Some(true),
-                Some(format!("Runs {} script `{script}`", manager.as_str())),
-            ),
-            ScriptKind::Local => (Vec::new(), Some(false), Some(true), None),
+        after.push(TaskReference::Dependencies(
+            "build".parse().expect("`build` is a valid task name"),
+        ));
+        // `build` is cached with the outputs package.json names, `test` and
+        // `lint` are cached with none, and both run in CI; every other script
+        // is local and uncached.
+        let (outputs, cache, local) = match name.as_str() {
+            "build" => (inferred_outputs.clone(), true, false),
+            "test" | "lint" => (Vec::new(), true, false),
+            _ => (Vec::new(), false, true),
         };
 
         tasks.insert(
@@ -835,86 +778,16 @@ fn build_tasks(
             TaskTable {
                 run: vec![manager.run_script(script)],
                 description: Some(description),
-                after: (!after.is_empty()).then_some(after),
+                after: Some(after),
                 inputs: Some(Pattern::defaults()),
                 outputs: Some(outputs),
-                cache,
-                local,
-                confirm,
+                cache: Some(cache),
+                local: local.then_some(true),
                 ..TaskTable::default()
             },
         );
     }
     Ok(tasks)
-}
-
-/// How an inferred `package.json` script participates in caching and CI.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ScriptKind {
-    /// Compiled artifact builder (`build`, `build-*`, `compile`, `bundle`).
-    Build,
-    /// Read-only verification step (`test`, `lint`, `check`, `typecheck`,
-    /// `types`, `verify`, `format-check`, `fmt-check`).
-    Check,
-    /// Deployment or package publish script (`deploy`, `publish`, `release`).
-    Deploy,
-    /// Dev server, watcher, cache cleaner, mutating formatter, lifecycle hook,
-    /// or ad-hoc helper script: runnable locally via `urepo run`, never cached
-    /// or scheduled in CI.
-    Local,
-}
-
-/// Classifies a normalized JS task name into its caching and CI role. A
-/// script that watches or clears caches is local whatever its prefix, so
-/// `test-watch` never runs in CI.
-fn classify_script(task: &str) -> ScriptKind {
-    if task == "watch"
-        || task.ends_with("-watch")
-        || task.ends_with("-cache-clear")
-        || task.ends_with("-clean")
-    {
-        return ScriptKind::Local;
-    }
-    if task == "build" || task.starts_with("build-") || matches!(task, "compile" | "bundle") {
-        return ScriptKind::Build;
-    }
-    if task == "test"
-        || task.starts_with("test-")
-        || task == "lint"
-        || task.starts_with("lint-")
-        || task == "check"
-        || task.starts_with("check-")
-        || task == "typecheck"
-        || task.starts_with("typecheck-")
-        || matches!(task, "types" | "verify" | "format-check" | "fmt-check")
-    {
-        return ScriptKind::Check;
-    }
-    if task == "deploy"
-        || task.starts_with("deploy-")
-        || task == "publish"
-        || task.starts_with("publish-")
-        || task == "release"
-        || task.starts_with("release-")
-    {
-        return ScriptKind::Deploy;
-    }
-    ScriptKind::Local
-}
-
-/// Whether `task` depends on upstream shared packages having built first.
-fn waits_for_upstream_build(kind: ScriptKind, task: &str) -> bool {
-    matches!(
-        kind,
-        ScriptKind::Build | ScriptKind::Check | ScriptKind::Deploy
-    ) || task == "dev"
-        || task.starts_with("dev-")
-        || task == "start"
-        || task.starts_with("start-")
-        || task == "serve"
-        || task.starts_with("serve-")
-        || task == "preview"
-        || task.starts_with("preview-")
 }
 
 /// Which `package.json` field supplied a candidate output path.

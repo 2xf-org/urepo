@@ -15,25 +15,9 @@ pub(crate) fn local(root: &Path) -> PathBuf {
     root.join(LOCAL)
 }
 
-/// The extensions' last answers.
-pub(crate) fn discovery_cache(root: &Path) -> PathBuf {
-    local(root).join("graph.json")
-}
-
 /// The key documents this machine last saw, one file per task.
 pub(crate) fn last_keys(root: &Path) -> PathBuf {
     local(root).join("keys")
-}
-
-/// The ports assigned to the worktree's stacks.
-pub(crate) fn port_assignments(root: &Path) -> PathBuf {
-    local(root).join("ports.toml")
-}
-
-/// The check workflow's trail when no remote store is in use, which a
-/// workflow carries between its jobs as an artifact.
-pub(crate) fn trail(root: &Path) -> PathBuf {
-    local(root).join("trail")
 }
 
 /// The trees of other commits, checked out beside the workspace.
@@ -78,13 +62,13 @@ pub(crate) fn tools(sys: &dyn Sys) -> urepo_sys::Result<PathBuf> {
     Ok(home(sys)?.join("tools"))
 }
 
-/// The leases of port blocks, one file per block.
+/// The releases of `urepo` that workspaces pin, one folder per version.
 ///
 /// # Errors
 ///
 /// When the machine has no home folder.
-pub(crate) fn port_leases(sys: &dyn Sys) -> urepo_sys::Result<PathBuf> {
-    Ok(home(sys)?.join("ports"))
+pub(crate) fn versions(sys: &dyn Sys) -> urepo_sys::Result<PathBuf> {
+    Ok(home(sys)?.join("versions"))
 }
 
 #[cfg(test)]
@@ -93,7 +77,7 @@ mod tests {
 
     #[test]
     fn machine_state_is_local_at_any_depth_and_nowhere_else() {
-        assert!(is_local(".urepo/local/graph.json"));
+        assert!(is_local(".urepo/local/keys"));
         assert!(is_local("apps/hub/.urepo/local/image-hub.digest"));
         assert!(!is_local(".urepo/extensions/cmake.toml"));
         assert!(!is_local("local/.urepo"));

@@ -5,6 +5,7 @@ use std::sync::Mutex;
 
 use urepo_sys::{Created, Sys};
 
+use crate::actions;
 use crate::error::Error;
 use crate::key::Key;
 use crate::model::Hash;
@@ -21,7 +22,6 @@ use crate::store::records::records::Records;
 use crate::store::records::sharing::Sharing;
 use crate::store::remote::remote::Remote;
 use crate::store::remote::remote_objects::RemoteObjects;
-use crate::store::remote::remote_prefix::RemotePrefix;
 use crate::store::remote::remote_status::RemoteStatus;
 use crate::store::store_error::StoreError;
 use crate::store::store_status_view::StoreStatusView;
@@ -35,51 +35,41 @@ enum RemoteUse<'sys> {
     /// `UREPO_STORE_REMOTE=off`: the remote at `address` is neither read nor
     /// written.
     TurnedOff { address: String },
-    /// The remote is read and written.
-    On(Shared<'sys>),
-}
-
-/// The remote store and where this machine reads and writes it.
-struct Shared<'sys> {
-    remote: Remote<'sys>,
-    /// The prefixes a lookup reads, in order.
-    read: Vec<RemotePrefix>,
+    /// The remote is read, and written when this machine writes `trusted`.
+    On(Remote<'sys>),
 }
 
 /// The local store, and the remote store when the workspace has one.
 ///
 /// It has the operations of [`LocalStore`] that the scheduler uses, over both:
 ///
-/// - This machine writes to the prefix its GitHub Actions event gives it:
-///   `trusted` on the main branch, `pr/<number>` on a pull request from a
-///   branch of the repository that Dependabot did not open, and none
-///   otherwise. A laptop never writes to the bucket.
-/// - A lookup reads the local store, then the pull request's prefix when this
-///   machine writes there, then `trusted`. A hit in a remote prefix is
-///   copied, record and blobs, into the local store, and the next lookup of
-///   the key is local.
+/// - Only a job of GitHub Actions for a push to the main branch writes to
+///   the bucket, under `trusted`. A pull request's run, any other run and a
+///   laptop only read it.
+/// - A lookup reads the local store, then `trusted`. A hit there is copied,
+///   record and blobs, into the local store, and the next lookup of the key
+///   is local.
 /// - A result is always written to the local store. When the caller allows
-///   it with [`Sharing::Shared`] and this machine writes to a prefix, it is
+///   it with [`Sharing::Shared`] and this machine writes `trusted`, it is
 ///   written there too, blobs first and the record last, so that a reader of
 ///   the bucket never finds a record whose blob is missing.
 /// - A failure, a restore and a log are local.
 ///
 /// "Trust is a property of credentials, not of configuration": the event
-/// says where to write, and the bucket decides whether the credentials may.
-/// A refused write is an error that names the prefix.
+/// says whether to write, and the bucket decides whether the credentials may.
+/// A refused write is an error.
 ///
 /// The remote store is an optimization of lookups, so a remote that cannot be
 /// read is a miss, and the error waits in [`remote_problems`](Self::remote_problems)
 /// for the caller to print.
 ///
 /// With `UREPO_STORE_REMOTE=off` the process neither reads nor writes the
-/// remote store, as if `[store]` named none, and the prefix only names the
-/// pull request or branch of continuous integration.
+/// remote store, as if `[store]` named none.
 pub struct WorkspaceStore<'sys> {
     local: LocalStore<'sys>,
     remote: RemoteUse<'sys>,
-    /// The prefix this machine writes to, or would with the remote store on.
-    write: Option<RemotePrefix>,
+    /// Whether this machine writes `trusted`, or would with the remote store on.
+    writes: bool,
     problems: Mutex<Vec<StoreError>>,
 }
 
@@ -91,8 +81,7 @@ impl<'sys> WorkspaceStore<'sys> {
     /// # Errors
     ///
     /// When the machine has no home folder, `[store] remote` is not an
-    /// address, `UREPO_STORE_REMOTE` is set to anything but `off`, or the
-    /// event of a pull request's run cannot be read.
+    /// address, or `UREPO_STORE_REMOTE` is set to anything but `off`.
     pub fn open(
         sys: &'sys dyn Sys,
         settings: &StoreSettings,
@@ -119,22 +108,18 @@ impl<'sys> WorkspaceStore<'sys> {
         settings: &StoreSettings,
         main_branch: &str,
     ) -> Result<Self, StoreError> {
-        let write = RemotePrefix::from_caller(sys, main_branch)?;
         let turned_off = Remote::turned_off(sys)?;
         let remote = match &settings.remote {
             Some(address) if turned_off => RemoteUse::TurnedOff {
                 address: Remote::from_variables(sys, address)?.address(),
             },
-            Some(address) => RemoteUse::On(Shared {
-                remote: Remote::from_variables(sys, address)?,
-                read: RemotePrefix::read_order(write),
-            }),
+            Some(address) => RemoteUse::On(Remote::from_variables(sys, address)?),
             None => RemoteUse::None,
         };
         Ok(Self {
             local,
             remote,
-            write,
+            writes: actions::writes_trusted(sys, main_branch),
             problems: Mutex::new(Vec::new()),
         })
     }
@@ -145,47 +130,22 @@ impl<'sys> WorkspaceStore<'sys> {
         &self.local
     }
 
-    /// Whether this process reads and writes a remote store.
-    pub(crate) const fn has_remote(&self) -> bool {
-        self.shared().is_some()
-    }
-
-    /// The prefix of this machine's GitHub Actions event: where it writes,
-    /// or, without a remote store in use, where it would.
-    pub(crate) const fn write_prefix(&self) -> Option<RemotePrefix> {
-        self.write
-    }
-
-    /// The remote prefix this machine writes to as an [`Objects`] store.
-    pub(crate) fn written_objects(&self) -> Option<RemoteObjects<'_>> {
-        let shared = self.shared()?;
-        Some(shared.remote.prefix_objects(self.write?))
-    }
-
     /// The remote store when this process uses it.
-    const fn shared(&self) -> Option<&Shared<'sys>> {
+    const fn shared(&self) -> Option<&Remote<'sys>> {
         match &self.remote {
-            RemoteUse::On(shared) => Some(shared),
+            RemoteUse::On(remote) => Some(remote),
             RemoteUse::None | RemoteUse::TurnedOff { .. } => None,
         }
     }
 
-    /// The local store followed by the remote read prefixes in lookup order,
-    /// read in place without copying hits into the local store.
+    /// The local store followed by `trusted`, read in place without copying
+    /// hits into the local store.
     pub(crate) fn read_layers(&self) -> Layers<'_> {
-        let remote = match self.shared() {
-            Some(shared) => shared
-                .read
-                .iter()
-                .map(|prefix| shared.remote.prefix_objects(*prefix))
-                .collect(),
-            None => Vec::new(),
-        };
-        Layers::new(self.local.disk(), remote)
+        Layers::new(self.local.disk(), self.shared().map(Remote::trusted))
     }
 
-    /// The readable record of `key`: from the local store, or else from the
-    /// remote prefixes in order, copied into the local store first.
+    /// The readable record of `key`: from the local store, or else from
+    /// `trusted`, copied into the local store first.
     ///
     /// # Errors
     ///
@@ -195,23 +155,20 @@ impl<'sys> WorkspaceStore<'sys> {
         if let Some(record) = self.local.lookup(key).await? {
             return Ok(Some(record));
         }
-        let Some(shared) = self.shared() else {
+        let Some(remote) = self.shared() else {
             return Ok(None);
         };
-        for prefix in &shared.read {
-            let objects = shared.remote.prefix_objects(*prefix);
-            match Self::download(&objects, key).await {
-                Ok(Some(transfer)) => {
-                    self.keep(&transfer).await?;
-                    if let Some(record) = self.local.lookup(key).await? {
-                        return Ok(Some(record));
-                    }
-                }
-                Ok(None) => {}
-                Err(error) => self.problems().push(error),
+        match Self::download(&remote.trusted(), key).await {
+            Ok(Some(transfer)) => {
+                self.keep(&transfer).await?;
+                self.local.lookup(key).await
+            }
+            Ok(None) => Ok(None),
+            Err(error) => {
+                self.problems().push(error);
+                Ok(None)
             }
         }
-        Ok(None)
     }
 
     /// As [`WorkspaceStore::lookup`], consulting only the local store when
@@ -233,7 +190,7 @@ impl<'sys> WorkspaceStore<'sys> {
 
     /// Records the success of a task in the local store, as
     /// [`LocalStore::record_success`] does, and shares it when `sharing`
-    /// says so and this machine writes to a prefix. It returns the record the
+    /// says so and this machine writes `trusted`. It returns the record the
     /// local store holds.
     ///
     /// # Errors
@@ -248,11 +205,10 @@ impl<'sys> WorkspaceStore<'sys> {
     ) -> Result<Record, StoreError> {
         let record = self.local.record_success(finished, outputs).await?;
         if sharing == Sharing::Shared
-            && let Some(shared) = self.shared()
-            && let Some(prefix) = self.write
+            && self.writes
+            && let Some(remote) = self.shared()
         {
-            self.upload(&shared.remote.prefix_objects(prefix), &record)
-                .await?;
+            self.upload(&remote.trusted(), &record).await?;
         }
         Ok(record)
     }
@@ -304,22 +260,6 @@ impl<'sys> WorkspaceStore<'sys> {
         self.local.restore(record, folder).await
     }
 
-    /// Removes the record of `key` from the local store and from the prefix
-    /// this machine writes to, for the canary. Blobs stay: another
-    /// record may name them, and the bucket's lifecycle rule expires them.
-    ///
-    /// # Errors
-    ///
-    /// When a removal fails, or the bucket refuses it.
-    pub async fn remove(&self, key: &Key) -> Result<(), Error> {
-        let name = object_name::record(key);
-        self.local.disk().remove(&name)?;
-        if let (Some(shared), Some(prefix)) = (self.shared(), self.write) {
-            shared.remote.prefix_objects(prefix).delete(&name).await?;
-        }
-        Ok(())
-    }
-
     /// The view of `urepo store status`: the local store, and the remote store
     /// with the prefixes read and written and whether it answered, or that
     /// `UREPO_STORE_REMOTE` turned it off, in which case it is not asked.
@@ -335,24 +275,17 @@ impl<'sys> WorkspaceStore<'sys> {
             RemoteUse::TurnedOff { address } => {
                 view.remote = Some(RemoteStatus {
                     address: address.clone(),
-                    read: Vec::new(),
-                    write: None,
+                    writes: false,
                     answered: false,
                     problem: None,
                     turned_off: true,
                 });
             }
-            RemoteUse::On(shared) => {
-                let first = shared
-                    .read
-                    .first()
-                    .copied()
-                    .unwrap_or(RemotePrefix::Trusted);
-                let answer = shared.remote.answers(first).await;
+            RemoteUse::On(remote) => {
+                let answer = remote.answers().await;
                 view.remote = Some(RemoteStatus {
-                    address: shared.remote.address(),
-                    read: shared.read.iter().map(ToString::to_string).collect(),
-                    write: self.write.map(|prefix| prefix.to_string()),
+                    address: remote.address(),
+                    writes: self.writes,
                     answered: answer.is_ok(),
                     problem: answer.err().map(|error| error.to_string()),
                     turned_off: false,

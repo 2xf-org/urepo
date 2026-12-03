@@ -6,8 +6,7 @@ use crate::support::workspace::{Workspace, explicit_workspace};
 
 /// A workspace of one project with no tools, where a program runs at once.
 fn toolless_workspace() -> Workspace {
-    let workspace =
-        Workspace::with_root("[workspace]\nname = \"bare\"\nurepo = \"0.1.0\"\nextensions = []\n");
+    let workspace = Workspace::with_root("[workspace]\nname = \"bare\"\nurepo = \"0.1.0\"\n");
     workspace.write("app/urepo.toml", "[project]\nname = \"app\"\n");
     workspace
 }
@@ -36,8 +35,22 @@ fn tool_list_json_has_the_root_and_each_project() {
 }
 
 #[test]
+fn install_without_a_lock_says_to_lock_first() {
+    let workspace = explicit_workspace();
+    let run = workspace.urepo(&["tool", "install"]);
+    assert_eq!(run.status, 2, "{}", run.stdout);
+    assert!(
+        run.stderr.contains("run `urepo tool lock`"),
+        "{}",
+        run.stderr
+    );
+    assert!(!workspace.path().join(".urepo/urepo.lock").exists());
+}
+
+#[test]
 fn a_dry_run_install_names_each_tool_and_downloads_nothing() {
     let workspace = explicit_workspace();
+    workspace.pin(&[("node", "24.18.0"), ("node", "22.4.0")]);
     let run = workspace.urepo(&["tool", "install", "--dry-run", "--json"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
     let document: serde_json::Value = serde_json::from_str(&run.stdout).expect("one document");
@@ -49,17 +62,17 @@ fn a_dry_run_install_names_each_tool_and_downloads_nothing() {
         .map(|tool| tool["version"].as_str().expect("a version"))
         .collect();
     assert_eq!(versions, ["22.4.0", "24.18.0"]);
-    assert_eq!(document["tools"][0]["outcome"], "would_resolve");
-    assert!(!workspace.path().join(".urepo/urepo.lock").exists());
+    assert_eq!(document["tools"][0]["outcome"], "would_install");
     assert!(!workspace.path().join(".urepo/tools").exists());
 }
 
 #[test]
 fn a_dry_run_install_prints_what_it_would_do() {
     let workspace = explicit_workspace();
+    workspace.pin(&[("node", "24.18.0"), ("node", "22.4.0")]);
     let run = workspace.urepo(&["tool", "install", "--dry-run"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
-    assert!(run.stdout.contains("would resolve"), "{}", run.stdout);
+    assert!(run.stdout.contains("would install"), "{}", run.stdout);
 }
 
 #[test]

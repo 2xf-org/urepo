@@ -1,4 +1,4 @@
-//! Each rule of §4.3, §4.5 and §4.6 on a one-project workspace.
+//! Each scheduler rule on a one-project workspace.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -373,16 +373,15 @@ fn all_ignores_the_store_and_still_records() {
     assert_eq!(cloud::records(world.files()).len(), 1);
 }
 
-/// The processors each task of [`PARALLEL`] asks for, how long it lasts,
-/// and whether it runs alone.
-const SHAPES: [(&str, usize, u64, bool); 7] = [
-    ("two-a", 2, 300, false),
-    ("two-b", 2, 200, false),
-    ("three", 3, 250, false),
-    ("one-a", 1, 100, false),
-    ("one-b", 1, 400, false),
-    ("alone", 4, 150, true),
-    ("huge", 4, 120, false),
+/// The processors each task of [`PARALLEL`] asks for, and how long it
+/// lasts.
+const SHAPES: [(&str, usize, u64); 6] = [
+    ("two-a", 2, 300),
+    ("two-b", 2, 200),
+    ("three", 3, 250),
+    ("one-a", 1, 100),
+    ("one-b", 1, 400),
+    ("huge", 4, 120),
 ];
 
 const PARALLEL: &str = r#"
@@ -404,43 +403,39 @@ run = "fake one-a ms=100"
 [task.one-b]
 run = "fake one-b ms=400"
 
-[task.alone]
-run       = "fake alone ms=150"
-exclusive = true
-
 [task.huge]
 run  = "fake huge ms=120"
 cpus = 16
 
 [task.all]
 run   = "fake all ms=1"
-after = ["two-a", "two-b", "three", "one-a", "one-b", "alone", "huge"]
+after = ["two-a", "two-b", "three", "one-a", "one-b", "huge"]
 "#;
 
 /// Over many seeds, the processes running at any time never ask for more
-/// than the machine's four processors, an exclusive task runs alone, and
-/// each task sees the number it was granted.
+/// than the machine's four processors, and each task sees the number it was
+/// granted.
 #[test]
-fn processors_are_never_over_committed_and_exclusive_runs_alone() {
+fn processors_are_never_over_committed() {
     for seed in sim::seeds() {
         let (mut world, list) = cloud::app(seed, PARALLEL);
         world.set_processors(4);
         cloud::run(&mut world, "all", &options());
-        let intervals: Vec<(&str, Duration, Duration, usize, bool)> = world
+        let intervals: Vec<(&str, Duration, Duration, usize)> = world
             .trace()
             .steps()
             .iter()
             .filter(|step| step.text.starts_with("spawn sh "))
             .filter_map(|step| {
-                let (label, cpus, milliseconds, alone) = SHAPES
+                let (label, cpus, milliseconds) = SHAPES
                     .iter()
                     .find(|shape| step.text.contains(&format!("fake {} ", shape.0)))?;
                 let end = step.time + Duration::from_millis(*milliseconds);
-                Some((*label, step.time, end, *cpus, *alone))
+                Some((*label, step.time, end, *cpus))
             })
             .collect();
         assert_eq!(intervals.len(), SHAPES.len(), "seed {seed}");
-        for (label, start, _, _, alone) in &intervals {
+        for (label, start, _, _) in &intervals {
             let overlapping: Vec<_> = intervals
                 .iter()
                 .filter(|other| other.1 <= *start && *start < other.2)
@@ -450,9 +445,6 @@ fn processors_are_never_over_committed_and_exclusive_runs_alone() {
                 used <= 4,
                 "seed {seed}: {used} processors at the start of {label}"
             );
-            if *alone {
-                assert_eq!(overlapping.len(), 1, "seed {seed}: {label} ran with others");
-            }
         }
         let granted: BTreeMap<String, String> = started(&list)
             .into_iter()
@@ -462,7 +454,6 @@ fn processors_are_never_over_committed_and_exclusive_runs_alone() {
             })
             .collect();
         assert_eq!(granted["huge"], "4");
-        assert_eq!(granted["alone"], "4");
         assert_eq!(granted["three"], "3");
         assert_eq!(granted["one-a"], "1");
     }
@@ -521,7 +512,7 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
     use urepo_core::config::TaskTable;
     use urepo_core::extension::{
         DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, InputsAnswer, InputsRequest,
-        MessageVersion, Reply, TasksAnswer, TasksRequest,
+        Reply, TasksAnswer, TasksRequest,
     };
     use urepo_core::model::ExtensionName;
 
@@ -549,8 +540,6 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
         ) -> Reply<'call, DiscoverAnswer> {
             Box::pin(async {
                 Ok(Some(DiscoverAnswer {
-                    v: MessageVersion,
-                    read: Vec::new(),
                     projects: vec![DiscoveredProject {
                         path: "app".to_owned(),
                         depends: Vec::new(),
@@ -575,7 +564,6 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
             };
             Box::pin(async move {
                 Ok(Some(TasksAnswer {
-                    v: MessageVersion,
                     tasks: BTreeMap::from([("install".parse().unwrap(), install)]),
                 }))
             })
@@ -588,7 +576,6 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
         ) -> Reply<'call, InputsAnswer> {
             Box::pin(async {
                 Ok(Some(InputsAnswer {
-                    v: MessageVersion,
                     files: Vec::new(),
                     values: BTreeMap::new(),
                     present: vec!["app/node_modules".to_owned()],
@@ -604,7 +591,7 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
         &mut world,
         &[(
             ".urepo/urepo.toml",
-            "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nextensions = [\"inst\"]\n",
+            "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\n",
         )],
     );
     process::serve(&mut world);

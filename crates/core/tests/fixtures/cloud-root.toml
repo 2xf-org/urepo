@@ -1,0 +1,23 @@
+[workspace]
+name       = "cloud"
+urepo    = "0.1.0"
+roots      = ["apps/service", "apps/misc", "packages"]
+
+[tools]
+node   = "24.18.0"
+python = "3.11.14"
+uv     = "0.10.9"
+
+[store]
+remote = "s3://acme-urepo"
+keep   = "40GB"
+
+[environment.dev]
+source = "main"
+auto   = true
+
+[environment.qa]
+after = "dev"
+
+[environment.prod]
+after = "qa"

@@ -1,15 +1,13 @@
 //! Why a release cannot be planned, requested or applied.
 
-use std::path::PathBuf;
-
 use thiserror::Error;
 
 use crate::error::{Error, ExitStatus, Fault};
 use crate::git::GitError;
-use crate::model::{Commit, EnvironmentName, Gate, InstanceName, ProjectName, ReleaseAddress};
+use crate::model::{Commit, EnvironmentName, Gate, ProjectName, ReleaseAddress};
 
 /// Why a release cannot be planned, requested or applied. A release held by
-/// a gate is not an error: it is a state of the view, which exits 3.
+/// a gate is not an error: it is a state of the view.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum ReleaseError {
     /// The workspace has no environment, so no branch feeds a release.
@@ -57,7 +55,7 @@ pub enum ReleaseError {
         /// What the failing tasks wrote.
         output: String,
     },
-    /// The tasks of `prepare`, `before` or `finally` could not be run at all.
+    /// The tasks of `prepare` could not be run at all.
     #[error("the tasks of {address}: {source}")]
     Tasks {
         /// The release whose tasks they are.
@@ -65,27 +63,6 @@ pub enum ReleaseError {
         /// What stopped them, which decides whose fault it is: the
         /// configuration's (2) or urepo's and the world's (4).
         source: Box<Error>,
-    },
-    /// The file that `instances` names cannot be read as a list of names.
-    #[error("{}, the instances of {address}: {reason}", path.display())]
-    InstancesFile {
-        /// The release whose instances it holds.
-        address: ReleaseAddress,
-        /// The file, relative to the workspace root.
-        path: PathBuf,
-        /// Why it cannot be read.
-        reason: String,
-    },
-    /// `rollout` names an instance the release does not have, or leaves one
-    /// out without an asterisk.
-    #[error("`release.{environment}.rollout` of `{project}`: {reason}")]
-    Rollout {
-        /// The project.
-        project: ProjectName,
-        /// The environment.
-        environment: EnvironmentName,
-        /// What is wrong.
-        reason: String,
     },
     /// The release table has neither an `apply` command nor an extension.
     #[error("`release.{environment}` of `{project}` has no `apply` command and no `use`")]
@@ -95,8 +72,11 @@ pub enum ReleaseError {
         /// The environment.
         environment: EnvironmentName,
     },
-    /// The extension a release table names with `use` is not enabled.
-    #[error("`release.{environment}` of `{project}` uses `{extension}`, which is not enabled")]
+    /// The extension a release table names with `use` does not exist, or
+    /// `[workspace] skip` names it.
+    #[error(
+        "`release.{environment}` of `{project}` uses `{extension}`, which this workspace does not have"
+    )]
     UnknownExtension {
         /// The project.
         project: ProjectName,
@@ -111,30 +91,22 @@ pub enum ReleaseError {
     Command {
         /// The release.
         address: ReleaseAddress,
-        /// `apply`, `current` or `plan`.
+        /// `apply` or `plan`.
         key: &'static str,
         /// What failed.
         reason: String,
     },
-    /// A request waives a gate that cannot be waived, or gives no reason.
+    /// A request waives a gate without a reason.
     #[error("{reason}")]
     Override {
         /// What is wrong with the waiver.
         reason: String,
     },
-    /// A gate named in a request does not exist.
-    #[error("the gate `{gate}` cannot be waived")]
+    /// A request waives a gate that cannot be waived.
+    #[error("the gate `{gate}` cannot be waived; only `after` can")]
     Unwaivable {
         /// The gate.
         gate: Gate,
-    },
-    /// A request or an approval that the release workflow cannot record: its
-    /// run does not vouch for it, its approver is not one, or it leaves out a
-    /// partner it must move.
-    #[error("{reason}")]
-    Refused {
-        /// Why, and what to do instead.
-        reason: String,
     },
     /// The commit of a request is not on the main branch.
     #[error("`{commit}` is not a commit of the branch `{branch}`")]
@@ -151,14 +123,6 @@ pub enum ReleaseError {
         address: ReleaseAddress,
         /// Why there is none.
         reason: String,
-    },
-    /// `--instance` names an instance the release does not have.
-    #[error("{address} has no instance `{instance}`")]
-    UnknownInstance {
-        /// The release.
-        address: ReleaseAddress,
-        /// The instance.
-        instance: InstanceName,
     },
 }
 
@@ -199,16 +163,12 @@ impl Fault for ReleaseError {
         match self {
             Self::NoEnvironment
             | Self::Setup { .. }
-            | Self::InstancesFile { .. }
-            | Self::Rollout { .. }
             | Self::NoApply { .. }
             | Self::UnknownExtension { .. }
             | Self::Override { .. }
-            | Self::Refused { .. }
             | Self::Unwaivable { .. }
             | Self::NotOnBranch { .. }
-            | Self::NoTarget { .. }
-            | Self::UnknownInstance { .. } => ExitStatus::Invalid,
+            | Self::NoTarget { .. } => ExitStatus::Invalid,
             Self::Tasks { source, .. } => source.exit_status(),
             Self::GitHub { .. }
             | Self::History { .. }

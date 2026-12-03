@@ -21,10 +21,11 @@
         "path": "/repos/acme/shop/deployments",
         "body": {
           "ref": "1111111111111111111111111111111111111111",
-          "environment": "prod:hub",
+          "environment": "prod",
+          "task": "urepo:hub",
           "auto_merge": false,
           "required_contexts": [],
-          "description": "urepo release"
+          "description": "urepo release of hub"
         }
       },
       "response": {
@@ -54,10 +55,11 @@
         "path": "/repos/acme/shop/deployments",
         "body": {
           "ref": "2222222222222222222222222222222222222222",
-          "environment": "prod:hub",
+          "environment": "prod",
+          "task": "urepo:hub",
           "auto_merge": false,
           "required_contexts": [],
-          "description": "urepo release"
+          "description": "urepo release of hub"
         }
       },
       "response": {

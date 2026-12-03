@@ -3,7 +3,6 @@
 [workspace]
 name       = "tally"
 urepo    = "0.1.0"
-extensions = ["cargo"]
 
 [env]
 RUST_BACKTRACE = "1"
@@ -31,5 +30,5 @@ run   = "cargo fuzz run parse -- -max_total_time=60"
 cache = false
 
 [release.crates]
-apply  = "cargo publish --locked"
-before = ["test"]
+apply   = "cargo publish --locked"
+prepare = ["test"]

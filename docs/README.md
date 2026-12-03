@@ -8,22 +8,22 @@ Start with the tutorial to see tasks, keys, and the store in action, then read t
 
 ## Concepts
 
-- [Workspaces and projects](concepts/workspace.md): the canonical vocabulary, addresses, project discovery, and the graph cache.
-- [Tasks, keys, and the store](concepts/tasks.md): inferred and explicit tasks, `after`, key documents, early cutoff, local and S3 stores, and the canary.
-- [Tools, stacks, and images](concepts/tools-and-stacks.md): pinning Python, Node, uv, pnpm, and bun, `.urepo/urepo.lock`, the `./urepo` script, per-worktree Compose stacks, and images in keys.
-- [Releases and contracts](concepts/releases.md): environments, requests and approvals, the five gates, rollout waves, cross-project contracts, and repository checks.
-- [Extensions](concepts/extensions.md): built-in extensions (`cargo`, `uv`, `js`, `docker`, `compose`, `github`) and local `.urepo/extensions/` files.
+- [Workspaces and projects](concepts/workspace.md): the canonical vocabulary, addresses, project discovery, and dependency edges.
+- [Tasks, keys, and the store](concepts/tasks.md): inferred and explicit tasks, `after`, key documents, early cutoff, and local and S3 stores.
+- [Tools, stacks, and images](concepts/tools-and-stacks.md): pinning Python, Node, uv, pnpm, and bun, `.urepo/urepo.lock`, the pinned `urepo` version, per-worktree Compose stacks, and images in keys.
+- [Releases](concepts/releases.md): environments, requests, what is live, the two gates, release tables, and the release workflow.
+- [Extensions](concepts/extensions.md): what turns each extension on, the built-in extensions (`cargo`, `uv`, `js`, `docker`, `pulumi`), and local `.urepo/extensions/` files.
 
 ## Guides
 
-- [Continuous integration](guides/ci.md): `check.yml`, stale job matrices, remote store roles, PR comments, and scheduled canary runs.
+- [Continuous integration](guides/ci.md): `check.yml`, one job per runner label, keys per runner platform, store roles and keys, and the bucket's lifecycle rule.
 - [Moving from mise](guides/mise.md): one-way migration with `urepo-import mise`.
 
 ## Reference
 
-- [Commands](reference/cli.md): every command, global flag, exit status, JSON view, and the full-screen view.
+- [Commands](reference/cli.md): every command, global flag, exit status, and JSON view.
 - [Configuration and variables](reference/config.md): all five configuration file formats, every key, and every environment variable.
-- [Messages](reference/messages.md): JSON requests and answers for local extensions, plus the store record schema.
+- [Messages](reference/messages.md): the store record schema.
 - [Limits and requirements](reference/limits.md): platform coverage, operational limits, and what has not been verified against live services.
 
 ## Examples
@@ -31,7 +31,7 @@ Start with the tutorial to see tasks, keys, and the store in action, then read t
 Runnable workspaces checked against the real `urepo` binary in [`crates/cli/tests/suite/examples.rs`](../crates/cli/tests/suite/examples.rs):
 
 - [`examples/tally`](../examples/tally): three `sh`-only projects built in the tutorial.
-- [`examples/release`](../examples/release): three environments, rollout waves, a release window, and a contract.
+- [`examples/release`](../examples/release): three environments, an automatic first one, and a release that prepares, plans, and runs on its own runner.
 
 ## Internals
 

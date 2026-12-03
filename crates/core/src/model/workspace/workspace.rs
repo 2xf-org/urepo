@@ -6,11 +6,10 @@ use std::path::PathBuf;
 use serde::Serialize;
 
 use crate::model::names::name::{
-    ContractName, EnvironmentName, ExtensionName, ToolName, VariableName, WorkspaceName,
+    EnvironmentName, ExtensionName, ToolName, VariableName, WorkspaceName,
 };
 use crate::model::values::size::Size;
 use crate::model::values::version::Version;
-use crate::model::workspace::contract::Contract;
 use crate::model::workspace::environment::Environment;
 use crate::model::workspace::project::Project;
 
@@ -23,8 +22,8 @@ pub struct Workspace {
     pub folder: PathBuf,
     /// The exact version of `urepo` the workspace pins.
     pub urepo: Version,
-    /// The enabled extensions, in the order the root file names them.
-    pub extensions: Vec<ExtensionName>,
+    /// The extensions `[workspace] skip` names, which look for no projects.
+    pub skip: Vec<ExtensionName>,
     /// The path prefixes removed from project names, without a trailing `/`.
     pub roots: Vec<String>,
     /// The tool versions every project uses unless its file replaces one.
@@ -35,8 +34,6 @@ pub struct Workspace {
     pub store: StoreSettings,
     /// The environments in chain order, from the one with `source`.
     pub environments: Vec<Environment>,
-    /// The contracts, by name.
-    pub contracts: BTreeMap<ContractName, Contract>,
 }
 
 impl Workspace {

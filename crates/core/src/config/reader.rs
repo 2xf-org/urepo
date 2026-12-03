@@ -19,8 +19,6 @@ pub(crate) const BOOLEAN: &str = "a boolean";
 pub(crate) const INTEGER: &str = "an integer";
 pub(crate) const TABLE: &str = "a table";
 pub(crate) const RUN: &str = "a string or a list of strings";
-pub(crate) const WAVES: &str = "a list of lists of strings";
-pub(crate) const INSTANCES: &str = "a list of strings or a path";
 
 /// A table of the file, with where it is.
 pub(crate) struct Section<'document> {
@@ -382,31 +380,6 @@ impl<'source> Reader<'source> {
             return None;
         }
         Some(commands)
-    }
-
-    /// The list of lists of strings at `key`, such as `rollout`.
-    pub(crate) fn string_lists(
-        &mut self,
-        section: &Section<'_>,
-        key: &str,
-    ) -> Option<Vec<Vec<String>>> {
-        let item = section.table.get(key)?;
-        let lists = item.as_array().and_then(|outer| {
-            outer
-                .iter()
-                .map(|inner| {
-                    inner
-                        .as_array()?
-                        .iter()
-                        .map(|value| value.as_str().map(str::to_owned))
-                        .collect()
-                })
-                .collect::<Option<Vec<Vec<String>>>>()
-        });
-        if lists.is_none() {
-            self.wrong_type(section, key, WAVES);
-        }
-        lists
     }
 
     /// The item at `key`, for values of more than one type.

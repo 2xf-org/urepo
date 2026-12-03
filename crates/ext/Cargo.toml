@@ -11,7 +11,6 @@ categories.workspace = true
 description = "The extensions compiled into urepo, and the one that runs a repository's own"
 
 [dependencies]
-base64.workspace = true
 urepo-core.workspace = true
 urepo-sys.workspace = true
 futures.workspace = true
@@ -22,7 +21,6 @@ toml_edit.workspace = true
 
 [dev-dependencies]
 urepo-sys = { workspace = true, features = ["sim"] }
-tempfile.workspace = true
 
 [lints]
 workspace = true

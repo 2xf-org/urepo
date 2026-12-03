@@ -5,10 +5,7 @@
       "project": "a",
       "env": "staging",
       "id": "a@staging",
-      "group": "urepo-staging-a+c",
-      "projects": [
-        "a"
-      ],
+      "group": "urepo-staging-a",
       "runner": "ubuntu-latest"
     },
     {
@@ -16,21 +13,17 @@
       "env": "staging",
       "id": "b@staging",
       "group": "urepo-staging-b",
-      "projects": [
-        "b"
-      ],
       "runner": "ubuntu-latest"
     },
     {
       "project": "c",
       "env": "staging",
       "id": "c@staging",
-      "group": "urepo-staging-a+c",
-      "projects": [
-        "c"
-      ],
+      "group": "urepo-staging-c",
       "runner": "ubuntu-latest"
     }
   ],
-  "github_output": null
+  "held": [],
+  "github_output": null,
+  "step_summary": null
 }

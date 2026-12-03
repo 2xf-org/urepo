@@ -1,13 +1,12 @@
 //! What other folders call: the release's task runner, the keys of a
 //! project computed without running, and an extension's `inputs` answer.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
-use urepo_core::model::{ProjectName, TaskAddress};
+use urepo_core::model::TaskAddress;
 use urepo_core::release::{ReleaseTasks, TaskRunner, TasksOutcome};
-use urepo_core::run::{Confirmation, TaskKey, TaskRunRequest, TaskState, Unobserved};
-use urepo_core::{Error, ExitStatus, Fault, run};
+use urepo_core::run::{Confirmation, TaskRunRequest, TaskState, Unobserved};
+use urepo_core::{Error, ExitStatus, Fault};
 use urepo_sys::sim::World;
 
 use crate::support::cloud;
@@ -39,7 +38,7 @@ fn try_release_tasks(world: &mut World, tasks: &[&str]) -> Result<TasksOutcome, 
                 observer: &Unobserved,
                 confirmation: Confirmation::Ask,
             };
-            runner.run(sys, &addresses).await
+            runner.run(sys, Path::new(ROOT), &addresses).await
         })
         .finished()
         .expect("the run is not killed")
@@ -103,8 +102,8 @@ fn the_release_runner_prepares_in_the_root_it_is_given() {
                 observer: &Unobserved,
                 confirmation: Confirmation::Ask,
             };
-            let here = runner.prepare(sys, Path::new(ROOT), &build).await;
-            let there = runner.prepare(sys, &tree, &build).await;
+            let here = runner.run(sys, Path::new(ROOT), &build).await;
+            let there = runner.run(sys, &tree, &build).await;
             (
                 here.expect("the workspace runs"),
                 there.expect("the checkout runs"),
@@ -121,51 +120,6 @@ fn the_release_runner_prepares_in_the_root_it_is_given() {
         .map(|started| started.script.clone())
         .collect();
     assert_eq!(scripts, ["fake old fail", "fake new"]);
-}
-
-#[test]
-fn the_keys_of_a_project_are_known_without_running() {
-    let mut world = cloud::cloud(2);
-    cloud::run(&mut world, "build", &TaskRunRequest::default());
-    world::write(&mut world, &[("apps/hub/main.txt", "changed\n")]);
-    let project: ProjectName = "hub".parse().unwrap();
-    let keys: BTreeMap<TaskAddress, TaskKey> = world
-        .run(async |sys| {
-            let loaded = Loaded::new(sys, Vec::new()).await?;
-            let store = loaded.store(sys)?;
-            run::project_keys(
-                sys,
-                &loaded.graph,
-                &loaded.registry,
-                &loaded.tools,
-                store.local().records(),
-                &project,
-            )
-            .await
-        })
-        .finished()
-        .unwrap()
-        .unwrap();
-    let states: Vec<(String, &str)> = keys
-        .iter()
-        .map(|(task, key)| {
-            let state = match key {
-                TaskKey::Recorded { .. } => "recorded",
-                TaskKey::Unrecorded { .. } => "unrecorded",
-                TaskKey::Waiting { .. } => "waiting",
-                TaskKey::NotApplicable { .. } => "not applicable",
-            };
-            (task.to_string(), state)
-        })
-        .collect();
-    assert_eq!(
-        states,
-        [
-            ("hub:build".to_owned(), "unrecorded"),
-            ("hub:test".to_owned(), "waiting")
-        ]
-    );
-    assert_eq!(cloud::spawns(&world, 2), 0);
 }
 
 fn run_locking(world: &mut World) -> TaskState {
@@ -202,7 +156,7 @@ fn a_file_an_extension_adds_to_the_inputs_stales_its_task() {
         &[
             (
                 ".urepo/urepo.toml",
-                "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nextensions = [\"locking\"]\n",
+                "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\n",
             ),
             ("ext/source.txt", "source\n"),
             ("ext.lock", "one\n"),

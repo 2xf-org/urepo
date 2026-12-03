@@ -8,8 +8,8 @@
 use std::sync::{Arc, Mutex};
 
 use crate::support::store::{
-    BASE, LAPTOP, MAIN, PULL_REQUEST, SECRET, TOKEN, assert_readable, bucket, bucket_of, carry,
-    configure, key, keys, machine, open, open_at, settings, succeed,
+    BASE, Job, LAPTOP, MAIN, PULL_REQUEST, SECRET, TOKEN, assert_readable, bucket, bucket_of,
+    carry, configure, key, keys, machine, open, open_at, settings, succeed,
 };
 use futures::future;
 use urepo_core::Error;
@@ -23,7 +23,7 @@ use urepo_sys::{Method, Request, Response, Timestamp};
 /// A world of one machine of the main branch, which writes `trusted`.
 fn main_branch(world: &mut World) {
     world.serve(BASE, bucket());
-    configure(world, MAIN, Some("trusted"));
+    configure(world, MAIN, Some(Job::Main));
 }
 
 /// Looks `key(1)` up on a new laptop that reads the bucket of `world`.
@@ -64,7 +64,7 @@ fn two_jobs_writing_one_key_leave_one_record() {
 
 #[test]
 fn two_jobs_on_two_machines_leave_the_first_record() {
-    let mut first = machine(1, MAIN, Some("trusted"));
+    let mut first = machine(1, MAIN, Some(Job::Main));
     first
         .run(async |sys| succeed(&open(sys), 1, "first", Sharing::Shared).await)
         .finished()
@@ -76,7 +76,7 @@ fn two_jobs_on_two_machines_leave_the_first_record() {
         .expect("the record is there")
         .to_vec();
 
-    let mut second = machine(2, MAIN, Some("trusted"));
+    let mut second = machine(2, MAIN, Some(Job::Main));
     carry(&mut first, &mut second);
     second
         .run(async |sys| succeed(&open(sys), 1, "second", Sharing::Shared).await)
@@ -95,7 +95,7 @@ fn a_kill_at_every_step_of_a_remote_write_leaves_the_bucket_readable() {
         let store = WorkspaceStore::open(sys, &settings(), "main")?;
         Ok::<_, Error>(succeed(&store, 1, "a log", Sharing::Shared).await?)
     };
-    let mut complete = machine(7, MAIN, Some("trusted"));
+    let mut complete = machine(7, MAIN, Some(Job::Main));
     complete
         .run(write)
         .finished()
@@ -105,7 +105,7 @@ fn a_kill_at_every_step_of_a_remote_write_leaves_the_bucket_readable() {
     assert!(steps > 40, "a remote write takes many steps: {steps}");
 
     for step in 0..steps {
-        let mut world = machine(7, MAIN, Some("trusted"));
+        let mut world = machine(7, MAIN, Some(Job::Main));
         world.set_faults(Faults {
             kill: Kill::AtStep(step as u64),
             ..Faults::NONE
@@ -200,9 +200,6 @@ fn no_credential_appears_in_a_request_an_error_or_a_view() {
                     shown.push(serde_json::to_string(&view).expect("a view is JSON"));
                     shown.push(format!("{view:?}"));
                 }
-                if let Err(error) = store.remove(&key(1)).await {
-                    shown.push(format!("{error} {error:?}"));
-                }
                 shown.extend(store.remote_problems().iter().map(ToString::to_string));
                 shown
             })
@@ -238,7 +235,7 @@ fn a_request_is_signed_for_s3_with_the_callers_key() {
     let seen: Arc<Mutex<Vec<Request>>> = Arc::default();
     let capture = Arc::clone(&seen);
     let mut world = World::new(1);
-    configure(&mut world, MAIN, Some("trusted"));
+    configure(&mut world, MAIN, Some(Job::Main));
     world.serve(BASE, move |request: &Request, _: Timestamp| {
         capture
             .lock()
@@ -316,28 +313,23 @@ fn a_request_is_signed_for_s3_with_the_callers_key() {
 }
 
 #[test]
-fn the_status_names_the_remote_the_prefixes_and_whether_it_answered() {
-    let mut job = machine(1, PULL_REQUEST, Some("pr/1042"));
+fn the_status_names_the_remote_whether_it_writes_and_whether_it_answered() {
+    let mut job = machine(1, MAIN, Some(Job::Main));
     let view = job
         .run(async |sys| open(sys).status(settings_keep()).await.unwrap())
         .finished()
         .expect("the run is not killed");
     let remote = view.remote.expect("the workspace has a remote");
     assert_eq!(remote.address, "s3://bucket");
-    assert_eq!(remote.read, ["pr/1042", "trusted"]);
-    assert_eq!(remote.write.as_deref(), Some("pr/1042"));
+    assert!(remote.writes);
     assert!(remote.answered && remote.problem.is_none());
 
-    let mut laptop = machine(2, LAPTOP, None);
-    let view = laptop
+    let mut pull_request = machine(2, PULL_REQUEST, Some(Job::PullRequest));
+    let view = pull_request
         .run(async |sys| open(sys).status(settings_keep()).await.unwrap())
         .finished()
         .expect("the run is not killed");
-    let remote = view.remote.expect("the workspace has a remote");
-    assert_eq!(
-        (remote.read, remote.write),
-        (vec!["trusted".to_owned()], None)
-    );
+    assert!(!view.remote.expect("the workspace has a remote").writes);
 }
 
 #[test]
@@ -396,7 +388,6 @@ fn task(local: bool, secrets: &[&str]) -> Task {
         platform: PlatformScope::Host,
         runner: None,
         cpus: 1,
-        exclusive: false,
         supplier: Supplier::Explicit,
     }
 }

@@ -15,7 +15,8 @@ use thiserror::Error;
 use urepo_sys::{Created, Method, Request, Sys};
 use zip::ZipArchive;
 
-use crate::model::{ArchiveFormat, ToolName, Version};
+use crate::config::LockedArchive;
+use crate::model::{ArchiveFormat, Checksum, ToolName, Version};
 use crate::tool::tool_error::ToolError;
 
 /// What went wrong while unpacking.
@@ -66,6 +67,52 @@ pub(crate) async fn download(
         Err(urepo_sys::Error::Network { reason, .. }) => Err(failed(reason)),
         Err(error) => Err(error.into()),
     }
+}
+
+/// Downloads the archive `locked` records, checks it against its checksum,
+/// and unpacks it into `folder`, through a staging folder beside it that is
+/// renamed into place. A killed installation therefore leaves no tool or a
+/// whole one, and of two installations that race, one renames first and
+/// the other finds the folder there.
+///
+/// # Errors
+///
+/// When the archive cannot be downloaded, does not match, or cannot be
+/// unpacked; nothing is written then.
+pub(crate) async fn install(
+    sys: &dyn Sys,
+    locked: &LockedArchive,
+    folder: &Path,
+) -> Result<Created, ToolError> {
+    let (tool, version) = (&locked.tool, &locked.version);
+    let bytes = download(sys, tool, version, &locked.url).await?;
+    let actual = Checksum::of(&bytes);
+    if actual != locked.hash {
+        return Err(ToolError::HashMismatch {
+            tool: tool.clone(),
+            version: version.clone(),
+            expected: locked.hash.clone(),
+            actual,
+        });
+    }
+    let format = [ArchiveFormat::TarGz, ArchiveFormat::Zip]
+        .into_iter()
+        .find(|format| locked.url.ends_with(&format!(".{}", format.extension())))
+        .ok_or_else(|| ToolError::Unpack {
+            tool: tool.clone(),
+            version: version.clone(),
+            reason: format!("{} is neither a .tar.gz nor a .zip", locked.url),
+        })?;
+    urepo_sys::place_folder(sys, folder, |staging| {
+        unpack(sys, &bytes, format, staging).map_err(|error| match error {
+            UnpackError::Archive(reason) => ToolError::Unpack {
+                tool: tool.clone(),
+                version: version.clone(),
+                reason,
+            },
+            UnpackError::Sys(error) => ToolError::Sys(error),
+        })
+    })
 }
 
 /// Writes the contents of `bytes` under `into`, which exists.

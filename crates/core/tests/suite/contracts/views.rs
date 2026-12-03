@@ -10,10 +10,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde::Serialize;
-use urepo_core::check::Strictness;
 use urepo_core::init::{ConfigInitRequest, FileToWrite};
 use urepo_core::model::{DryRun, Project, Version};
-use urepo_core::run::{Confirmation, TaskRunRequest, Unobserved};
+use urepo_core::run::TaskRunRequest;
 use urepo_core::stack::{Stacks, Volumes};
 use urepo_core::store::{CleanScope, LocalStore};
 use urepo_core::tool;
@@ -106,13 +105,6 @@ fn the_views_of_the_graph_and_the_configuration() {
     let mut world = atlas();
     let loaded = world::finished(world.run(async |sys| atlas::load(sys).await));
     let graph = &loaded.graph;
-    let root = Path::new(ROOT);
-    golden(
-        "task-graph",
-        &graph
-            .task_graph(Some("hub"), root)
-            .expect("the scenario runs without faults"),
-    );
     golden("project-list", &graph.project_list());
     golden(
         "project-show",
@@ -120,7 +112,7 @@ fn the_views_of_the_graph_and_the_configuration() {
             .project_show("core")
             .expect("the scenario runs without faults"),
     );
-    golden("config-show", &graph.config_show(&loaded.configuration));
+    golden("config-show", &loaded.configuration.config_show());
 }
 
 #[test]
@@ -151,16 +143,14 @@ fn the_views_of_tools() {
         "tool-list",
         &tool::list(loaded.graph.workspace(), &projects),
     );
-    let install = world::finished(world.run(async |sys| {
-        tool::install(
-            sys,
-            loaded.graph.workspace(),
-            &projects,
-            Catalog::bundled(),
-            DryRun::On,
-        )
-        .await
-    }));
+    let py = loaded
+        .graph
+        .project(&"py".parse().expect("a name"))
+        .expect("the project py");
+    let install =
+        world::finished(world.run(async |sys| {
+            tool::install(sys, loaded.graph.workspace(), &[py], DryRun::On).await
+        }));
     golden("tool-install-dry-run", &install);
     let lock = world::finished(world.run(async |sys| {
         tool::lock(
@@ -173,29 +163,9 @@ fn the_views_of_tools() {
         .await
     }));
     golden("tool-lock-dry-run", &lock);
-    let shell = world::finished(world.run(async |sys| {
-        let project = loaded
-            .graph
-            .project(&"py".parse().expect("a name"))
-            .expect("the project py");
-        tool::shell(sys, &loaded.tools, project, Shell::Posix)
-    }));
+    let shell =
+        world::finished(world.run(async |sys| tool::shell(sys, &loaded.tools, py, Shell::Posix)));
     golden("tool-shell", &shell);
-}
-
-#[test]
-fn the_view_of_the_canary() {
-    let mut world = atlas();
-    atlas::run(&mut world, "build", &TaskRunRequest::default());
-    let canary = world::finished(world.run(async |sys| {
-        let loaded = atlas::load(sys).await?;
-        let store = loaded.store(sys)?;
-        loaded
-            .scheduler(&store)
-            .ci_canary(sys, Confirmation::Ask, &Unobserved)
-            .await
-    }));
-    golden("ci-canary", &canary);
 }
 
 fn finished<T>(outcome: Outcome<Result<T, Error>>) -> T {
@@ -221,27 +191,27 @@ fn the_views_of_stacks() {
     };
     let observer = stack::Collected::default();
     let dry = finished(world.run(async |sys| {
-        Stacks::new(sys, &graph, &fake)?
+        Stacks::new(sys, &graph, &fake)
             .up(Some("portal"), Path::new(STACKS), DryRun::On)
             .await
     }));
     golden("stack-up-dry-run", &dry);
     let up = finished(world.run(async |sys| {
-        Stacks::new(sys, &graph, &fake)?
+        Stacks::new(sys, &graph, &fake)
             .up(Some("hub/db"), Path::new(STACKS), DryRun::Off)
             .await
     }));
     golden("stack-up", &up);
-    let status = finished(world.run(async |sys| Stacks::new(sys, &graph, &fake)?.status().await));
+    let status = finished(world.run(async |sys| Stacks::new(sys, &graph, &fake).status().await));
     golden("stack-status", &status);
     let logs = finished(world.run(async |sys| {
-        Stacks::new(sys, &graph, &fake)?
-            .logs("hub/db", &observer, DryRun::Off)
+        Stacks::new(sys, &graph, &fake)
+            .logs("hub/db", &observer)
             .await
     }));
     golden("stack-logs", &logs);
     let down = finished(world.run(async |sys| {
-        Stacks::new(sys, &graph, &fake)?
+        Stacks::new(sys, &graph, &fake)
             .down(Some("hub/db"), Volumes::DeleteConfirmed, DryRun::Off)
             .await
     }));
@@ -251,21 +221,11 @@ fn the_views_of_stacks() {
 #[test]
 fn the_views_of_config_check() {
     let mut world = check::world();
-    let lenient = check::check(
-        &mut world,
-        &check::FakeConditions::compliant(),
-        check::VERSION,
-        Strictness::Lenient,
-    );
+    let lenient = check::check(&mut world);
     golden("config-check", &lenient);
     let mut world = check::world();
     world::write(&mut world, &[("hub/urepo.toml", "[project]\nname = 7\n")]);
-    let broken = check::check(
-        &mut world,
-        &check::FakeConditions::without_token(),
-        "0.2.0",
-        Strictness::Strict,
-    );
+    let broken = check::check(&mut world);
     golden("config-check-problems", &broken);
 }
 
@@ -277,9 +237,8 @@ fn the_views_of_init_and_import() {
         .write("/new/packages/core/src.txt", "fn core\n");
     let version: Version = "0.1.0".parse().expect("a version");
     let files = [FileToWrite {
-        path: "urepo".into(),
-        bytes: b"#!/bin/sh\n".to_vec(),
-        executable: true,
+        path: ".github/workflows/check.yml".into(),
+        bytes: b"name: check\n".to_vec(),
     }];
     let init = world
         .run(async |sys| {

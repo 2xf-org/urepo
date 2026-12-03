@@ -1,7 +1,7 @@
 //! `golden/errors.txt`: the sentence and the exit status of one instance of
 //! every error variant the core can return. The sentence is what the person
 //! reads, and the status (2 for a wrong command or configuration, 4 for a
-//! failure of urepo or the world) is a contract per variant (§11).
+//! failure of urepo or the world) is a contract per variant.
 
 use std::fmt::Debug;
 use std::fmt::Write as _;
@@ -106,51 +106,27 @@ fn every_error() -> Vec<(&'static str, Error)> {
             }
             .into(),
         ),
-        ("Ci::NoWritePrefix", CiError::NoWritePrefix.into()),
-        ("Ci::NoSharedStore", CiError::NoSharedStore.into()),
         (
-            "Ci::RunVariable",
-            CiError::RunVariable {
-                name: "GITHUB_RUN_ID".to_owned(),
-                value: Some("abc".to_owned()),
-            }
-            .into(),
-        ),
-        (
-            "Ci::RunVariable (unset)",
-            CiError::RunVariable {
-                name: "GITHUB_RUN_ID".to_owned(),
-                value: None,
-            }
-            .into(),
-        ),
-        (
-            "Ci::JobId",
-            CiError::JobId {
-                id: "hub".to_owned(),
-            }
-            .into(),
-        ),
-        (
-            "Ci::UnknownJob",
-            CiError::UnknownJob {
-                id: "nope+ubuntu-latest".to_owned(),
-            }
-            .into(),
-        ),
-        (
-            "Ci::Runner",
-            CiError::Runner {
+            "Ci::NoPlatform",
+            CiError::NoPlatform {
                 task: parse("hub:test"),
-                runner: "linux 8cpu".to_owned(),
+                runner: "linux-8cpu".to_owned(),
             }
             .into(),
         ),
         (
-            "Graph::CheckWithoutPeer",
-            GraphError::CheckWithoutPeer {
-                contract: parse("api"),
-                task: parse("a:compat"),
+            "Ci::UnknownRunner",
+            CiError::UnknownRunner {
+                runner: "macos-latest".to_owned(),
+            }
+            .into(),
+        ),
+        (
+            "Ci::WrongPlatform",
+            CiError::WrongPlatform {
+                task: parse("hub:test"),
+                expected: "macos-aarch64".to_owned(),
+                found: "linux-x86_64".to_owned(),
             }
             .into(),
         ),
@@ -187,13 +163,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Extension::Unavailable",
-            ExtensionError::Unavailable {
-                name: parse("rails"),
-            }
-            .into(),
-        ),
-        (
             "Extension::Failed",
             ExtensionError::Failed {
                 extension: parse("cargo"),
@@ -203,36 +172,9 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Extension::Unstartable",
-            ExtensionError::Unstartable {
-                extension: parse("rails"),
-                question: Question::Tasks,
-                command: ".urepo/extensions/rails/run".to_owned(),
-                reason: "permission denied".to_owned(),
-            }
-            .into(),
-        ),
-        (
-            "Extension::Malformed",
-            ExtensionError::Malformed {
-                extension: parse("rails"),
-                question: Question::Inputs,
-                reason: "missing field `v`".to_owned(),
-            }
-            .into(),
-        ),
-        (
             "Graph::Read",
             GraphError::Read {
-                path: path("/work/.urepo/local/graph.json"),
-                source: world(),
-            }
-            .into(),
-        ),
-        (
-            "Graph::Write",
-            GraphError::Write {
-                path: path("/work/.urepo/local/graph.json"),
+                path: path("/work/apps/web"),
                 source: world(),
             }
             .into(),
@@ -299,6 +241,16 @@ fn every_error() -> Vec<(&'static str, Error)> {
                 referrer: "hub:test".to_owned(),
                 key: "after".to_owned(),
                 reference: parse("core:bild"),
+            }
+            .into(),
+        ),
+        (
+            "Graph::SameTask",
+            GraphError::SameTask {
+                project: parse("web"),
+                task: parse("build"),
+                first: parse("cargo"),
+                second: parse("js"),
             }
             .into(),
         ),
@@ -478,24 +430,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Release::InstancesFile",
-            ReleaseError::InstancesFile {
-                address: parse("hub@prod"),
-                path: path(".urepo/instances/prod/hub.toml"),
-                reason: "not TOML".to_owned(),
-            }
-            .into(),
-        ),
-        (
-            "Release::Rollout",
-            ReleaseError::Rollout {
-                project: parse("hub"),
-                environment: parse("prod"),
-                reason: "`north` is not an instance".to_owned(),
-            }
-            .into(),
-        ),
-        (
             "Release::NoApply",
             ReleaseError::NoApply {
                 project: parse("hub"),
@@ -531,7 +465,7 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Release::Unwaivable",
             ReleaseError::Unwaivable {
-                gate: parse("approvals"),
+                gate: parse("checks"),
             }
             .into(),
         ),
@@ -550,18 +484,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
                 reason: "staging runs nothing yet".to_owned(),
             }
             .into(),
-        ),
-        (
-            "Release::UnknownInstance",
-            ReleaseError::UnknownInstance {
-                address: parse("hub@prod"),
-                instance: parse("north"),
-            }
-            .into(),
-        ),
-        (
-            "Stack::ComposeNotEnabled",
-            StackError::ComposeNotEnabled.into(),
         ),
         (
             "Stack::NoStack",
@@ -595,28 +517,17 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Stack::NoFreeBlock",
-            StackError::NoFreeBlock { stale: Vec::new() }.into(),
-        ),
-        (
-            "Stack::NoFreeBlock (stale)",
-            StackError::NoFreeBlock {
-                stale: vec![path("/old/worktree")],
-            }
-            .into(),
-        ),
-        (
-            "Stack::PortsFile",
-            StackError::PortsFile {
-                path: path("/work/.urepo/local/ports.toml"),
-                reason: "not TOML".to_owned(),
+            "Stack::PortInUse",
+            StackError::PortInUse {
+                port: 20_001,
+                name: "hub/db:db".to_owned(),
+                variable: "UREPO_PORT_HUB_DB_DB".to_owned(),
             }
             .into(),
         ),
         (
             "Stack::Driver (World)",
             StackError::Driver {
-                project: parse("hub/db"),
                 step: "start",
                 source: Box::new(DriverError::World(world())),
             }
@@ -625,7 +536,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Stack::Driver (Exited)",
             StackError::Driver {
-                project: parse("hub/db"),
                 step: "start",
                 source: Box::new(DriverError::Exited {
                     command: "docker compose up".to_owned(),
@@ -638,7 +548,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Stack::Driver (Exited, no status)",
             StackError::Driver {
-                project: parse("hub/db"),
                 step: "stop",
                 source: Box::new(DriverError::Exited {
                     command: "docker compose down".to_owned(),
@@ -651,8 +560,7 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Stack::Driver (Unreadable)",
             StackError::Driver {
-                project: parse("hub/db"),
-                step: "list its services",
+                step: "list their services",
                 source: Box::new(DriverError::Unreadable {
                     reason: "not JSON".to_owned(),
                 }),
@@ -726,13 +634,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Store::Event",
-            StoreError::Event {
-                reason: "GITHUB_EVENT_PATH is not set".to_owned(),
-            }
-            .into(),
-        ),
-        (
             "Store::Remote",
             StoreError::Remote {
                 address: "s3://bucket".to_owned(),
@@ -745,7 +646,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             "Store::RemoteRefused",
             StoreError::RemoteRefused {
                 address: "s3://bucket".to_owned(),
-                prefix: "trusted".to_owned(),
             }
             .into(),
         ),
@@ -753,7 +653,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             "Store::NoCredentials",
             StoreError::NoCredentials {
                 address: "s3://bucket".to_owned(),
-                prefix: "pr/7".to_owned(),
             }
             .into(),
         ),
@@ -767,11 +666,21 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Tool::UnknownVersion",
-            ToolError::UnknownVersion {
+            "Tool::NoTag",
+            ToolError::NoTag {
+                tool: parse("python"),
+                version: parse("3.99.0"),
+                repository: "astral-sh/python-build-standalone".to_owned(),
+            }
+            .into(),
+        ),
+        (
+            "Tool::NotListed",
+            ToolError::NotListed {
                 tool: parse("node"),
                 version: parse("99.0.0"),
-                known: vec!["22.4.0".to_owned(), "24.18.0".to_owned()],
+                file: "node-v99.0.0-linux-x64.tar.gz".to_owned(),
+                url: "https://nodejs.org/dist/v99.0.0/SHASUMS256.txt".to_owned(),
             }
             .into(),
         ),
@@ -781,15 +690,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
                 tool: parse("uv"),
                 version: parse("0.6.0"),
                 platform: "windows-aarch64".to_owned(),
-            }
-            .into(),
-        ),
-        (
-            "Tool::UnsupportedHash",
-            ToolError::UnsupportedHash {
-                tool: parse("python"),
-                version: parse("3.13.2"),
-                hash: parse(&format!("sha256:{}", "0".repeat(64))),
             }
             .into(),
         ),
@@ -808,8 +708,8 @@ fn every_error() -> Vec<(&'static str, Error)> {
             ToolError::HashMismatch {
                 tool: parse("node"),
                 version: parse("24.18.0"),
-                expected: parse(&hash("1")),
-                actual: parse(&hash("2")),
+                expected: parse(&format!("sha256:{}", "1".repeat(64))),
+                actual: parse(&format!("sha256:{}", "2".repeat(64))),
             }
             .into(),
         ),
@@ -856,12 +756,21 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Tool::UrepoChecksums",
-            ToolError::UrepoChecksums {
+            "Tool::NoUrepoArchive",
+            ToolError::NoUrepoArchive {
                 version: parse("0.1.0"),
-                url: "https://github.com/2xf-org/urepo/releases/download/v0.1.0/sha256sums.txt"
+                name: "urepo-v0.1.0-x86_64-apple-darwin.tar.gz".to_owned(),
+                platform: "macos-x86_64".to_owned(),
+            }
+            .into(),
+        ),
+        (
+            "Tool::UrepoDownload",
+            ToolError::UrepoDownload {
+                version: parse("0.1.0"),
+                url: "https://github.com/2xf-org/urepo/releases/download/v0.1.0/SHA256SUMS"
                     .to_owned(),
-                reason: "status 500".to_owned(),
+                reason: "the server answered 500".to_owned(),
             }
             .into(),
         ),

@@ -1,34 +1,18 @@
-//! `urepo config init` detects extensions and writes the root file and
-//! `.urepo`, refusing to overwrite a workspace.
+//! `urepo config init` writes the root file and `.urepo`, refusing to
+//! overwrite a workspace.
 
 use std::path::{Path, PathBuf};
 
-use crate::support::extension::FakeExtension;
 use crate::support::session;
 use urepo_core::config::Configuration;
 use urepo_core::extension::{Extension, ExtensionCatalog};
 use urepo_core::init::{
     ConfigInitRequest, ConfigInitView, FileAction, FileToWrite, InitError, StoreCredentials,
 };
-use urepo_core::model::{DryRun, ExtensionName, Version};
+use urepo_core::model::{DryRun, Version};
 use urepo_core::session::Session;
 use urepo_core::{Error, init};
 use urepo_sys::sim::World;
-
-fn name(text: &str) -> ExtensionName {
-    text.parse().expect("a valid extension name")
-}
-
-fn extensions() -> Vec<Box<dyn Extension>> {
-    vec![
-        FakeExtension::new("cargo")
-            .discovers(&["packages/core", "apps/cli"])
-            .boxed(),
-        FakeExtension::new("js").discovers_nothing().boxed(),
-        FakeExtension::new("uv").discovers(&["tools/py"]).boxed(),
-        FakeExtension::new("docker").boxed(),
-    ]
-}
 
 fn version() -> Version {
     "0.1.0".parse().expect("a valid version")
@@ -57,11 +41,9 @@ fn init_named(
         files,
         dry_run,
     };
-    let built_in = |_: &Path| extensions();
-    let available = |_: &Configuration| extensions();
+    let available = |_: &Configuration| Vec::<Box<dyn Extension>>::new();
     let catalog = ExtensionCatalog {
         built_in_names: &[],
-        built_in: &built_in,
         available: &available,
     };
     world
@@ -82,44 +64,26 @@ fn paths(world: &mut World) -> Vec<PathBuf> {
     world.files().paths().map(Path::to_path_buf).collect()
 }
 
-fn script() -> FileToWrite {
+fn workflow() -> FileToWrite {
     FileToWrite {
-        path: PathBuf::from("urepo"),
-        bytes: b"#!/bin/sh\nexec true\n".to_vec(),
-        executable: true,
+        path: PathBuf::from(".github/workflows/check.yml"),
+        bytes: b"name: check\n".to_vec(),
     }
 }
 
 #[test]
-fn the_root_file_names_the_extensions_that_found_a_project_and_loads() {
+fn the_root_file_names_the_workspace_and_loads() {
     let mut world = World::new(1);
     world.files_mut().create_folder("/work/cloud");
-    let view = init(&mut world, "/work/cloud", &[], DryRun::Off).expect("init succeeds");
+    init(&mut world, "/work/cloud", &[], DryRun::Off).expect("init succeeds");
 
     let root = text(&mut world, "/work/cloud/.urepo/urepo.toml");
-    assert!(root.contains("name       = \"cloud\""), "{root}");
-    assert!(root.contains("urepo      = \"0.1.0\""));
-    assert!(root.contains("extensions = [\"cargo\", \"uv\"]"));
-    assert!(root.contains("roots      = []"));
-    let enabled: Vec<(&str, bool)> = view
-        .detected
-        .iter()
-        .map(|found| (found.extension.as_str(), found.enabled))
-        .collect();
-    assert_eq!(
-        enabled,
-        [
-            ("cargo", true),
-            ("js", false),
-            ("uv", true),
-            ("docker", false)
-        ]
-    );
-    assert_eq!(view.detected[0].projects, ["packages/core", "apps/cli"]);
+    assert!(root.contains("name  = \"cloud\""), "{root}");
+    assert!(root.contains("urepo = \"0.1.0\""));
+    assert!(root.contains("roots = []"));
 
-    let builtins = [name("cargo"), name("uv")];
     let loaded = world
-        .run(async |sys| Configuration::load(sys, Path::new("/work/cloud"), &builtins))
+        .run(async |sys| Configuration::load(sys, Path::new("/work/cloud"), &[]))
         .finished()
         .expect("the run finishes")
         .expect("the written root file loads");
@@ -145,11 +109,11 @@ fn a_comment_above_the_table_says_what_it_is_for() {
 }
 
 #[test]
-fn the_urepo_folder_has_its_subfolders_and_a_gitignore_for_machine_state() {
+fn the_urepo_folder_has_a_gitignore_for_machine_state_and_no_subfolders() {
     let mut world = World::new(1);
     init(&mut world, "/work/cloud", &[], DryRun::Off).expect("init succeeds");
     let all = paths(&mut world);
-    assert!(all.contains(&PathBuf::from("/work/cloud/.urepo/extensions")));
+    assert!(!all.contains(&PathBuf::from("/work/cloud/.urepo/extensions")));
     assert!(!all.contains(&PathBuf::from("/work/cloud/.urepo/releases")));
     assert_eq!(
         text(&mut world, "/work/cloud/.urepo/.gitignore"),
@@ -157,32 +121,11 @@ fn the_urepo_folder_has_its_subfolders_and_a_gitignore_for_machine_state() {
     );
 }
 
+/// Both forms of the check workflow write `trusted` in the GitHub
+/// environment `urepo-trusted`, so init names it once.
 #[test]
-fn the_extra_files_are_written_with_their_executable_bit() {
-    let mut world = World::new(1);
-    let view = init(&mut world, "/work/cloud", &[script()], DryRun::Off).expect("init succeeds");
-    let metadata = world
-        .files()
-        .metadata("/work/cloud/urepo")
-        .expect("the script exists");
-    assert!(metadata.executable);
-    assert_eq!(
-        text(&mut world, "/work/cloud/urepo"),
-        "#!/bin/sh\nexec true\n"
-    );
-    assert!(
-        view.entries
-            .iter()
-            .any(|entry| entry.path == Path::new("urepo") && entry.action == FileAction::Create)
-    );
-}
-
-/// The check workflow with store keys fails until GitHub has the
-/// environments `urepo-trusted` and `urepo-pr`, so init names them; the one
-/// with roles needs neither.
-#[test]
-fn the_check_workflow_with_keys_names_the_environments_to_create() {
-    for (credentials, steps) in [(StoreCredentials::Keys, 2), (StoreCredentials::Roles, 0)] {
+fn the_check_workflow_names_the_environment_to_create() {
+    for credentials in [StoreCredentials::Keys, StoreCredentials::Roles] {
         let mut world = World::new(1);
         let view = init(
             &mut world,
@@ -191,18 +134,9 @@ fn the_check_workflow_with_keys_names_the_environments_to_create() {
             DryRun::Off,
         )
         .expect("init succeeds");
-        assert_eq!(view.github_setup.len(), steps, "{credentials:?}");
+        assert_eq!(view.github_setup.len(), 1, "{credentials:?}");
+        assert!(view.github_setup[0].contains("`urepo-trusted`"));
     }
-    let mut world = World::new(1);
-    let view = init(
-        &mut world,
-        "/work/cloud",
-        &init::default_files(StoreCredentials::Keys),
-        DryRun::Off,
-    )
-    .unwrap();
-    assert!(view.github_setup[0].contains("`urepo-trusted`"));
-    assert!(view.github_setup[1].contains("`urepo-pr`"));
 }
 
 #[test]
@@ -211,14 +145,14 @@ fn a_dry_run_writes_nothing_and_says_what_a_run_writes() {
     dry.files_mut().create_folder("/work/cloud");
     let before = paths(&mut dry);
     let planned =
-        init(&mut dry, "/work/cloud", &[script()], DryRun::On).expect("the dry run succeeds");
+        init(&mut dry, "/work/cloud", &[workflow()], DryRun::On).expect("the dry run succeeds");
     assert_eq!(paths(&mut dry), before);
 
     let mut real = World::new(1);
     real.files_mut().create_folder("/work/cloud");
-    let written = init(&mut real, "/work/cloud", &[script()], DryRun::Off).expect("init succeeds");
+    let written =
+        init(&mut real, "/work/cloud", &[workflow()], DryRun::Off).expect("init succeeds");
     assert_eq!(planned.entries, written.entries);
-    assert_eq!(planned.detected, written.detected);
     assert!(
         planned
             .entries

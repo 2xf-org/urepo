@@ -1,14 +1,13 @@
-//! The rules of §3 and §8 that a file, or a file against another, must keep,
+//! The rules that a file, or a file against another, must keep,
 //! one test each.
 
 use std::path::{Path, PathBuf};
 
 use crate::support::world::in_world;
 use urepo_core::config::{
-    Checksum, ConfigError, Configuration, LockFile, LockedArchive, LockedUrepo, PlatformChecksum,
-    ProjectFile, RootFile, TaskEntry,
+    ConfigError, Configuration, LockFile, LockedArchive, ProjectFile, RootFile, TaskEntry,
 };
-use urepo_core::model::ExtensionName;
+use urepo_core::model::{Checksum, ExtensionName};
 use urepo_core::{ExitStatus, Fault};
 
 const WORKSPACE: &str = "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\n";
@@ -46,7 +45,7 @@ fn builtins() -> Vec<ExtensionName> {
     ]
 }
 
-/// A root file with a chain dev, qa, prod, where prod needs one approval.
+/// A root file with a chain dev, qa, prod.
 const CHAIN: &str = r#"
 [environment.dev]
 source = "main"
@@ -57,14 +56,12 @@ after = "dev"
 
 [environment.prod]
 after = "qa"
-approvals = 1
-approvers = ["felipe"]
 "#;
 
 /// The messages of the problems of a project file checked against a root
 /// file with `CHAIN`.
 fn checked_project_problems(source: &str) -> Vec<String> {
-    let root = format!("{WORKSPACE}extensions = [\"cargo\"]\n{CHAIN}");
+    let root = format!("{WORKSPACE}{CHAIN}");
     in_world(&[("/w/.urepo/urepo.toml", root.as_str())], async |sys| {
         let configuration =
             Configuration::load(sys, Path::new("/w"), &builtins()).expect("the root file is valid");
@@ -81,7 +78,7 @@ fn checked_project_problems(source: &str) -> Vec<String> {
 /// The messages of the problems of a root file with `CHAIN` and `rest`, which
 /// may hold the tables of a project, each with its file and line.
 fn checked_root_problems(rest: &str) -> Vec<String> {
-    let root = format!("{WORKSPACE}extensions = [\"cargo\"]\n{CHAIN}{rest}");
+    let root = format!("{WORKSPACE}{CHAIN}{rest}");
     in_world(&[("/w/.urepo/urepo.toml", root.as_str())], async |sys| {
         let (files, _) = Configuration::check_and_load(sys, Path::new("/w"), &builtins())
             .expect("the workspace reads");
@@ -146,68 +143,6 @@ fn environments_that_follow_each_other_form_a_cycle() {
 }
 
 #[test]
-fn the_first_environment_has_nothing_to_soak_in() {
-    let problems = root_problems("[environment.dev]\nsource = \"main\"\nsoak = \"1d\"\n");
-    assert!(mentions(&problems, "environment.dev.soak"), "{problems:?}");
-}
-
-#[test]
-fn only_the_environment_with_a_source_says_its_branch_takes_pushes() {
-    let problems = root_problems(
-        "[environment.dev]\nsource = \"main\"\npushes = true\n[environment.qa]\nafter = \"dev\"\npushes = true\n",
-    );
-    assert_eq!(problems.len(), 1, "{problems:?}");
-    assert!(mentions(&problems, "environment.qa.pushes"), "{problems:?}");
-}
-
-#[test]
-fn an_environment_that_needs_approvals_names_its_approvers() {
-    let problems = root_problems("[environment.dev]\nsource = \"main\"\napprovals = 2\n");
-    assert!(
-        mentions(
-            &problems,
-            "`environment.dev.approvers`: approvals need approvers"
-        ),
-        "{problems:?}"
-    );
-}
-
-#[test]
-fn approvals_without_approvers_are_reported_once_where_they_are_set() {
-    let problems = checked_root_problems(
-        "[environment.stage]\nafter = \"prod\"\napprovals = 2\n[release.stage]\napply = \"x\"\n",
-    );
-    let approvers: Vec<&String> = problems
-        .iter()
-        .filter(|problem| problem.contains("approvals need approvers"))
-        .collect();
-    assert_eq!(approvers.len(), 1, "{problems:?}");
-    assert!(
-        approvers[0].contains("environment.stage.approvers"),
-        "{problems:?}"
-    );
-    let own = checked_root_problems("[release.prod]\napply = \"x\"\napprovers = []\n");
-    assert!(mentions(&own, "release.prod.approvers"), "{own:?}");
-}
-
-#[test]
-fn a_contract_binds_at_least_two_projects() {
-    let one = root_problems("[contract.api]\npaths = [\"api/**\"]\nbinds = [\"hub\"]\n");
-    assert!(mentions(&one, "binds at least two projects"), "{one:?}");
-    let repeated =
-        root_problems("[contract.api]\npaths = [\"api/**\"]\nbinds = [\"hub\", \"hub\"]\n");
-    assert!(
-        mentions(&repeated, "binds at least two projects"),
-        "{repeated:?}"
-    );
-    let required = root_problems("[contract.api]\npaths = [\"api/**\"]\n");
-    assert!(
-        mentions(&required, "`contract.api.binds` is required"),
-        "{required:?}"
-    );
-}
-
-#[test]
 fn rust_is_not_a_tool_of_the_tools_table() {
     let problems = root_problems("[tools]\nrust = \"1.94.0\"\n");
     assert!(mentions(&problems, "rust-toolchain.toml"), "{problems:?}");
@@ -226,50 +161,10 @@ fn a_root_is_a_relative_folder_path() {
 }
 
 #[test]
-fn an_extension_is_enabled_once() {
-    let problems = root_problems("extensions = [\"cargo\", \"cargo\"]\n");
+fn an_extension_is_skipped_once() {
+    let problems = root_problems("skip = [\"uv\", \"uv\"]\n");
     assert!(
         mentions(&problems, "each extension is named once"),
-        "{problems:?}"
-    );
-}
-
-#[test]
-fn a_window_closes_at_another_time_than_it_opens() {
-    let window = "[environment.dev]\nsource = \"main\"\nwindow = { days = [\"sat\"], from = \"01:00\", to = \"01:00\", zone = \"UTC\" }\n";
-    let problems = root_problems(window);
-    assert!(
-        mentions(&problems, "environment.dev.window.to"),
-        "{problems:?}"
-    );
-}
-
-#[test]
-fn a_window_names_each_day_once_and_a_real_time() {
-    let window = "[environment.dev]\nsource = \"main\"\nwindow = { days = [\"sat\", \"sat\", \"caturday\"], from = \"25:00\", to = \"01:00\", zone = \"New York\" }\n";
-    let problems = root_problems(window);
-    assert!(
-        mentions(&problems, "`caturday` is not a valid day"),
-        "{problems:?}"
-    );
-    assert!(
-        mentions(&problems, "`25:00` is not a valid time"),
-        "{problems:?}"
-    );
-    assert!(mentions(&problems, "IANA time zone"), "{problems:?}");
-}
-
-#[test]
-fn a_window_states_all_four_keys() {
-    let window =
-        "[environment.dev]\nsource = \"main\"\nwindow = { days = [\"sat\"], from = \"01:00\" }\n";
-    let problems = root_problems(window);
-    assert!(
-        mentions(&problems, "`environment.dev.window.to` is required"),
-        "{problems:?}"
-    );
-    assert!(
-        mentions(&problems, "`environment.dev.window.zone` is required"),
         "{problems:?}"
     );
 }
@@ -298,9 +193,14 @@ fn a_task_uses_at_least_one_processor() {
 }
 
 #[test]
-fn a_task_runs_on_host_or_any_platform() {
+fn a_task_runs_on_host_any_or_one_platform() {
     let problems = project_problems("[task.a]\nrun = \"make\"\nplatform = \"linux\"\n");
-    assert!(mentions(&problems, "\"host\" or \"any\""), "{problems:?}");
+    assert!(
+        mentions(&problems, "\"host\", \"any\", or a platform such as"),
+        "{problems:?}"
+    );
+    let one = "[task.a]\nrun = \"make\"\nrunner = \"mac-mini\"\nplatform = \"macos-aarch64\"\n";
+    assert!(project_problems(one).is_empty());
 }
 
 #[test]
@@ -313,31 +213,12 @@ fn false_removes_an_inferred_task_and_true_is_refused() {
 
 #[test]
 fn a_release_table_without_use_needs_apply() {
-    let problems = project_problems("[release.prod]\napprovals = 1\n");
+    let problems = project_problems("[release.prod]\nrunner = \"ubuntu-latest\"\n");
     assert!(
         mentions(&problems, "`release.prod.apply` is required"),
         "{problems:?}"
     );
     assert!(project_problems("[release.prod]\nuse = \"github\"\n").is_empty());
-}
-
-#[test]
-fn a_rollout_names_each_instance_once_among_the_instances() {
-    let unknown = project_problems(
-        "[release.prod]\napply = \"x\"\ninstances = [\"a\", \"b\"]\nrollout = [[\"a\"], [\"c\"]]\n",
-    );
-    assert!(
-        mentions(&unknown, "`c` is not one of `instances`"),
-        "{unknown:?}"
-    );
-    let twice = project_problems(
-        "[release.prod]\napply = \"x\"\ninstances = [\"a\"]\nrollout = [[\"a\"], [\"*\", \"a\"]]\n",
-    );
-    assert!(mentions(&twice, "more than one place"), "{twice:?}");
-    let unnamed = project_problems("[release.prod]\napply = \"x\"\nrollout = [[\"a\"]]\n");
-    assert!(mentions(&unnamed, "one unnamed instance"), "{unnamed:?}");
-    let empty = project_problems("[release.prod]\napply = \"x\"\nrollout = [[]]\n");
-    assert!(mentions(&empty, "every wave"), "{empty:?}");
 }
 
 #[test]
@@ -362,28 +243,6 @@ fn a_release_table_after_names_an_earlier_environment() {
 }
 
 #[test]
-fn a_release_table_uses_an_enabled_extension() {
-    let problems = checked_project_problems("[release.prod]\nuse = \"uv\"\n");
-    assert!(
-        mentions(&problems, "`uv` is not an enabled extension"),
-        "{problems:?}"
-    );
-}
-
-#[test]
-fn a_release_table_that_empties_the_approvers_needs_no_approvals() {
-    let problems = checked_project_problems("[release.prod]\napply = \"x\"\napprovers = []\n");
-    assert!(
-        mentions(&problems, "`release.prod.approvers`"),
-        "{problems:?}"
-    );
-    assert!(
-        checked_project_problems("[release.prod]\napply = \"x\"\napprovals = 0\napprovers = []\n")
-            .is_empty()
-    );
-}
-
-#[test]
 fn every_problem_of_a_file_is_reported_at_once() {
     let problems =
         root_problems("[store]\nkeep = \"lots\"\nremot = \"s3://x\"\n[tools]\nnode = 24\n");
@@ -392,12 +251,12 @@ fn every_problem_of_a_file_is_reported_at_once() {
 
 #[test]
 fn an_unknown_key_names_the_file_the_line_and_the_nearest_key() {
-    let source = "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nextension = [\"cargo\"]\n";
+    let source = "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nskips = [\"cargo\"]\n";
     in_world(&[("/w/.urepo/urepo.toml", source)], async |sys| {
         let error = Configuration::load(sys, Path::new("/w"), &builtins()).unwrap_err();
         assert_eq!(
             error.to_string(),
-            ".urepo/urepo.toml:4: unknown key `workspace.extension`; the nearest known key is `extensions`"
+            ".urepo/urepo.toml:4: unknown key `workspace.skips`; the nearest known key is `skip`"
         );
         assert_eq!(error.exit_status(), ExitStatus::Invalid);
     })
@@ -524,8 +383,8 @@ fn a_local_extension_is_named_as_its_file() {
 }
 
 #[test]
-fn an_enabled_extension_is_built_in_or_local() {
-    let root = format!("{WORKSPACE}extensions = [\"cargo\", \"cmake\", \"bazel\"]\n");
+fn a_skipped_extension_is_built_in_or_local() {
+    let root = format!("{WORKSPACE}skip = [\"cargo\", \"cmake\", \"bazel\"]\n");
     in_world(
         &[
             ("/w/.urepo/urepo.toml", root.as_str()),
@@ -538,40 +397,7 @@ fn an_enabled_extension_is_built_in_or_local() {
             let error = Configuration::load(sys, Path::new("/w"), &builtins()).unwrap_err();
             assert_eq!(
                 error.to_string(),
-                ".urepo/urepo.toml:1: `workspace.extensions`: `bazel` is neither built in nor a file in .urepo/extensions"
-            );
-        },
-    )
-}
-
-#[test]
-fn a_folder_of_release_files_is_retired() {
-    let root = format!("{WORKSPACE}{CHAIN}");
-    in_world(
-        &[
-            ("/w/.urepo/urepo.toml", root.as_str()),
-            (
-                "/w/.urepo/releases/prod/hub/api.toml",
-                "commit = \"7c1e0d4a9b1f\"\n",
-            ),
-        ],
-        async |sys| {
-            let (files, _) = Configuration::check_and_load(sys, Path::new("/w"), &builtins())
-                .expect("the workspace reads");
-            let messages: Vec<String> = files
-                .iter()
-                .flat_map(|file| {
-                    file.problems
-                        .iter()
-                        .map(move |problem| format!("{}: {}", file.path.display(), problem.message))
-                })
-                .collect();
-            assert_eq!(
-                messages,
-                [
-                    ".urepo/releases: urepo no longer reads this; delete it, and ask for a release \
-                  with `urepo release request`, which the release workflow records"
-                ]
+                ".urepo/urepo.toml:1: `workspace.skip`: `bazel` is neither built in nor a file in .urepo/extensions"
             );
         },
     )
@@ -622,7 +448,7 @@ fn an_unknown_key_of_a_root_task_names_the_file_and_the_line() {
 
 #[test]
 fn a_release_table_of_the_root_follows_the_rules_of_any_release_table() {
-    let required = root_problems("[release.prod]\napprovals = 1\n");
+    let required = root_problems("[release.prod]\nrunner = \"ubuntu-latest\"\n");
     assert!(
         mentions(&required, "`release.prod.apply` is required"),
         "{required:?}"
@@ -634,20 +460,16 @@ fn a_release_table_of_the_root_follows_the_rules_of_any_release_table() {
     let problems = checked_root_problems(
         "[release.staging]\napply = \"x\"\n[release.qa]\napply = \"x\"\nafter = \"prod\"\n[release.prod]\nuse = \"uv\"\n",
     );
-    assert_eq!(problems.len(), 3, "{problems:?}");
+    assert_eq!(problems.len(), 2, "{problems:?}");
     assert!(
         mentions(
             &problems,
-            ".urepo/urepo.toml:17: `release.staging`: `staging` names no environment"
+            ".urepo/urepo.toml:14: `release.staging`: `staging` names no environment"
         ),
         "{problems:?}"
     );
     assert!(
         mentions(&problems, "not an environment before `qa`"),
-        "{problems:?}"
-    );
-    assert!(
-        mentions(&problems, "`uv` is not an enabled extension"),
         "{problems:?}"
     );
 }
@@ -657,18 +479,12 @@ fn a_lock_file_reads_what_it_writes() {
     let checksum: Checksum = format!("sha256:{}", "a".repeat(64)).parse().unwrap();
     let platform = "linux-x86_64".parse::<urepo_sys::Platform>().unwrap();
     let lock = LockFile {
-        urepo: Some(LockedUrepo {
-            version: "0.1.0".parse().unwrap(),
-            checksums: vec![PlatformChecksum {
-                platform,
-                checksum: checksum.clone(),
-            }],
-        }),
         archives: vec![LockedArchive {
             tool: "node".parse().unwrap(),
             version: "24.18.0".parse().unwrap(),
             platform,
             url: "https://nodejs.org/dist/node.tar.xz".to_owned(),
+            tag: Some("20250212".to_owned()),
             hash: checksum,
         }],
     };
@@ -700,6 +516,11 @@ fn a_lock_file_names_known_platforms_and_hashes() {
     let source = "v = 1\n[tools.node.\"24.18.0\".beos-ppc]\nurl = \"u\"\nhash = \"md5:abc\"\n";
     let problems = LockFile::parse(source).unwrap_err();
     assert_eq!(problems.len(), 2, "{problems:?}");
+    let blake3 = format!(
+        "v = 1\n[tools.node.\"24.18.0\".linux-x86_64]\nurl = \"u\"\nhash = \"b3:{}\"\n",
+        "0".repeat(64)
+    );
+    assert_eq!(LockFile::parse(&blake3).unwrap_err().len(), 1);
 }
 
 #[test]
@@ -875,7 +696,7 @@ fn after_false_is_for_a_projects_release_table_only() {
     let file =
         ProjectFile::parse("[release.qa]\napply = \"deploy\"\nafter = false\n").expect("valid");
     let table = &file.releases[0];
-    assert!(table.gates.after.is_some());
+    assert!(table.after.is_some());
     assert!(mentions(
         &project_problems("[release.qa]\napply = \"deploy\"\nafter = true\n"),
         "`false`"

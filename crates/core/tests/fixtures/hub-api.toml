@@ -1,0 +1,31 @@
+[project]
+name     = "hub/api"
+depends  = ["core"]          # edges no manifest states
+requires = ["hub/db"]        # projects needed while it runs
+
+[tools]
+python = "3.13.2"            # replaces the root pin here only
+
+[env]
+HUB_ENVIRONMENT = "test"     # given to every task, and hashed
+
+[task.test]
+run    = "node tools/testing/python.mjs hub-api"
+after  = ["core:pyext"]
+inputs = [".", "^", "!docs/**"]
+images = ["hub-backend-test"]
+pass   = ["CI"]
+runner = "linux-8cpu"
+
+[task.seed]
+run     = "python tools/seed.py"
+cache   = false
+confirm = "Deletes and refills the local database"
+
+[stack]
+compose = "compose.yaml"
+ports   = ["api", "db"]
+
+[release.prod]
+apply   = "tools/release/deploy {project} {commit}"
+prepare = []

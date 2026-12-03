@@ -2,7 +2,9 @@
 //!
 //! The core decides the names, the order, and the ports; the driver, which
 //! `urepo-ext` implements for Docker Compose, turns each decision into
-//! processes. Each project's stack is one [`StackSpec`].
+//! processes. The stacks one command covers are one [`StackSpec`]: every
+//! stack of a worktree belongs to one compose project, and one call reads all
+//! their files.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -13,24 +15,23 @@ use urepo_sys::{BoxFuture, Chunk, Exit, Sys};
 
 use crate::model::ProjectName;
 
-/// One project's stack, with everything the core computed for it.
+/// The stacks of some projects, with everything the core computed for them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StackSpec {
-    /// The project that owns the stack.
-    pub project: ProjectName,
-    /// The name of the compose project, which keeps its containers and
+    /// The projects whose stacks these are, each after the projects it
+    /// requires.
+    pub projects: Vec<ProjectName>,
+    /// The worktree's compose project, which keeps its containers and
     /// volumes apart from every other worktree's.
     pub name: String,
-    /// The name of the network that every stack of the worktree joins.
-    pub network: String,
-    /// The absolute folder of the project, where compose starts.
+    /// The workspace root, where compose starts.
     pub folder: PathBuf,
-    /// The absolute paths of the compose files, in the order compose reads
-    /// them: the stack's own, then compose's override file beside the first.
+    /// The absolute paths of the compose files of every stack, each once, in
+    /// the order compose reads them.
     pub files: Vec<PathBuf>,
-    /// The profiles the project owns in a shared file.
+    /// The profiles of every stack, each once.
     pub profiles: Vec<String>,
-    /// Whether starting the stack builds its images first.
+    /// Whether starting the stacks builds their images first.
     pub build: bool,
     /// The `UREPO_PORT_` variables of the worktree, which the compose file
     /// publishes ports with.
@@ -48,13 +49,9 @@ pub enum Volumes {
     DeleteConfirmed,
 }
 
-/// A step of a stack that the driver can describe before it runs.
+/// A step of the stacks that the driver can describe before it runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StackAction {
-    /// Look for the worktree's network, which succeeds when it exists.
-    FindNetwork,
-    /// Create the worktree's network, which runs only when it is missing.
-    Network,
     /// Start the services and wait until they are healthy.
     Up,
     /// Stop the services.
@@ -102,11 +99,11 @@ pub struct StackService {
 
 /// Where the output of followed stacks goes. The command implements it.
 pub trait StackObserver: Send + Sync {
-    /// Some output of the stack of `project`.
-    fn output(&self, project: &ProjectName, chunk: Chunk);
+    /// Some output of the stacks, each line prefixed by its service.
+    fn output(&self, chunk: Chunk);
 }
 
-/// Drives the stacks of one machine, one compose project at a time.
+/// Drives the stacks of one machine.
 ///
 /// The core holds it as `&dyn StackDriver`. Every method that runs something
 /// uses the same command that [`StackDriver::command`] describes for it, so
@@ -116,21 +113,14 @@ pub trait StackDriver: Send + Sync {
     /// arguments.
     fn command(&self, stack: &StackSpec, action: StackAction) -> Vec<String>;
 
-    /// Creates the worktree's network unless it exists.
-    fn network<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        stack: &'call StackSpec,
-    ) -> BoxFuture<'call, Result<(), DriverError>>;
-
-    /// Starts the stack and returns once its services are healthy.
+    /// Starts the stacks and returns once their services are healthy.
     fn up<'call>(
         &'call self,
         sys: &'call dyn Sys,
         stack: &'call StackSpec,
     ) -> BoxFuture<'call, Result<(), DriverError>>;
 
-    /// Stops the stack.
+    /// Stops the stacks.
     fn down<'call>(
         &'call self,
         sys: &'call dyn Sys,
@@ -138,14 +128,14 @@ pub trait StackDriver: Send + Sync {
         volumes: Volumes,
     ) -> BoxFuture<'call, Result<(), DriverError>>;
 
-    /// The running services of the stack.
+    /// The running services of the stacks.
     fn services<'call>(
         &'call self,
         sys: &'call dyn Sys,
         stack: &'call StackSpec,
     ) -> BoxFuture<'call, Result<Vec<StackService>, DriverError>>;
 
-    /// Passes the output of the stack to `sink` until it ends, or until the
+    /// Passes the output of the stacks to `sink` until it ends, or until the
     /// caller drops the future.
     fn follow<'call>(
         &'call self,

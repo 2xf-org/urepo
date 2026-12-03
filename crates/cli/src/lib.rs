@@ -9,19 +9,15 @@
 //! - `context` is what every command receives, `capabilities` builds the shared
 //!   release capabilities, `view` is what a view implements, and `exit` maps
 //!   outcomes and errors to exit codes 0 through 4;
-//! - `panes` and `screen` are the full-screen view of `urepo` with no
-//!   arguments: `screen` draws the document that `panes` builds from the
-//!   core's views;
 //! - `table`, `names` and `progress` are the shared rendering and streaming
 //!   helpers.
 
 use std::io::{self, Write};
 
 use clap::{CommandFactory as _, Parser};
-use urepo_sys::Sys;
+use urepo_core::model::Version;
+use urepo_sys::{Input, Output, Sys, Variables};
 
-#[cfg(test)]
-mod acceptance;
 mod capabilities;
 mod ci;
 mod cli;
@@ -30,12 +26,10 @@ mod context;
 mod exit;
 mod flags;
 mod names;
-mod panes;
 mod progress;
 mod project;
 mod release;
 mod release_view;
-mod screen;
 mod stack;
 mod store;
 mod table;
@@ -60,16 +54,33 @@ use view::Report;
     reason = "the command writes its own standard streams, the one exception to the seam"
 )]
 pub async fn main(sys: &dyn Sys) -> u8 {
+    let arguments = sys.arguments();
+    match switch(sys, &arguments).await {
+        Ok(None) => {}
+        result => {
+            return finish(
+                result.map(|exit| Report {
+                    body: String::new(),
+                    exit: exit.unwrap_or(Exit::FAILED),
+                    silent: true,
+                }),
+                arguments.iter().any(|argument| argument == "--json"),
+                &mut io::stdout().lock(),
+                &mut io::stderr().lock(),
+            )
+            .code();
+        }
+    }
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(error) => return refuse(&error),
     };
     let json = cli.flags.json;
-    let result = match cli.command {
-        Some(command) => run(sys, cli.flags, command).await,
-        None if sys.terminal() => open_screen(sys, cli.flags).await,
-        None => return refuse(&missing_command()),
+    let Some(command) = cli.command else {
+        let _ = Cli::command().print_help();
+        return Exit::SUCCESS.code();
     };
+    let result = run(sys, cli.flags, command).await;
     finish(
         result,
         json,
@@ -77,6 +88,46 @@ pub async fn main(sys: &dyn Sys) -> u8 {
         &mut io::stderr().lock(),
     )
     .code()
+}
+
+/// Runs the `urepo` that the workspace pins in place of this one, with the
+/// same `arguments`, when the versions differ, and returns its exit status.
+/// `None` when this `urepo` is the one to run.
+async fn switch(sys: &dyn Sys, arguments: &[String]) -> anyhow::Result<Option<Exit>> {
+    let current = sys.current_folder()?;
+    let folder = match folder_argument(arguments) {
+        Some(folder) => current.join(folder),
+        None => current.clone(),
+    };
+    let Some(program) = urepo_core::tool::pinned_urepo(sys, &folder, &Version::urepo()).await?
+    else {
+        return Ok(None);
+    };
+    let command = urepo_sys::Command {
+        program: program.display().to_string(),
+        arguments: arguments.to_vec(),
+        folder: current,
+        variables: Variables::all(sys).into(),
+        input: Input::Inherited,
+        output: Output::Inherited,
+    };
+    let ended = sys.spawn(command)?.finish().await?;
+    Ok(Some(Exit::of_program(ended.exit)))
+}
+
+/// The folder `-C` names among `arguments`, read before clap parses them,
+/// since the pinned `urepo` may take arguments this one does not know.
+fn folder_argument(arguments: &[String]) -> Option<&str> {
+    let mut arguments = arguments.iter().take_while(|argument| *argument != "--");
+    while let Some(argument) = arguments.next() {
+        if argument == "-C" {
+            return arguments.next().map(String::as_str);
+        }
+        if let Some(folder) = argument.strip_prefix("-C") {
+            return Some(folder.strip_prefix('=').unwrap_or(folder));
+        }
+    }
+    None
 }
 
 /// Prints what clap says of arguments it rejects, or of `--help` and
@@ -116,20 +167,6 @@ fn asked_for_json() -> bool {
         )
         .get_matches()
         .get_flag("json")
-}
-
-/// What clap says of `urepo` run with no command where no person can answer: its
-/// help, and status 2.
-fn missing_command() -> clap::Error {
-    Cli::command()
-        .arg_required_else_help(true)
-        .try_get_matches_from(["urepo"])
-        .expect_err("a command that requires an argument refuses none")
-}
-
-/// Opens the full-screen view, which `urepo` with no command does on a terminal.
-async fn open_screen(sys: &dyn Sys, flags: Flags) -> anyhow::Result<Report> {
-    screen::run(&Context::new(sys, flags)?).await
 }
 
 /// Builds the context and runs the command.
@@ -179,6 +216,22 @@ fn finish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_folder_argument_is_read_in_each_form_and_not_after_two_dashes() {
+        let read = |arguments: &[&str]| {
+            let arguments: Vec<String> = arguments.iter().map(|&text| text.to_owned()).collect();
+            folder_argument(&arguments).map(str::to_owned)
+        };
+        assert_eq!(
+            read(&["-C", "apps", "task", "list"]),
+            Some("apps".to_owned())
+        );
+        assert_eq!(read(&["task", "list", "-Capps"]), Some("apps".to_owned()));
+        assert_eq!(read(&["-C=apps"]), Some("apps".to_owned()));
+        assert_eq!(read(&["tool", "run", "--", "tar", "-C", "x"]), None);
+        assert_eq!(read(&["task", "list"]), None);
+    }
 
     fn report(exit: Exit, silent: bool) -> Report {
         Report {

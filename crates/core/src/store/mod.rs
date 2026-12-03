@@ -1,7 +1,7 @@
 //! The store: records and blobs, the local store, restoring and cleaning.
 //!
 //! `records/` holds records, blobs, archives and failures and their rules over any place that keeps
-//! objects, `local/` the store on this machine and restoring, `remote/` the bucket, its prefixes,
+//! objects, `local/` the store on this machine and restoring, `remote/` the bucket,
 //! credentials and signed requests, and the folder itself the workspace's store, the `Objects`
 //! seam, transfers and the views of `urepo store status` and `urepo store clean`.
 
@@ -36,10 +36,5 @@ pub use records::record::Record;
 pub use records::records::Records;
 pub use records::sharing::Sharing;
 pub use remote::remote::Remote;
-pub use remote::remote_prefix::RemotePrefix;
 pub use store_error::StoreError;
 pub use workspace_store::WorkspaceStore;
-
-pub(crate) use remote::credentials::{
-    ACCESS_KEY_ID, Credentials, SECRET_ACCESS_KEY, SESSION_TOKEN,
-};

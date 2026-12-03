@@ -1,5 +1,5 @@
 //! The scheduler as the release reconciler reaches it: running the tasks
-//! of `prepare`, `before` and `finally`.
+//! of `prepare`.
 
 use std::path::Path;
 
@@ -64,21 +64,12 @@ impl ReleaseTasks<'_> {
 }
 
 impl TaskRunner for ReleaseTasks<'_> {
-    /// A task that fails is the outcome `failed`; a run that cannot happen,
-    /// such as one whose store does not answer, is the scheduler's error,
-    /// for the reconciler to name the release.
-    fn run<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        tasks: &'call [TaskAddress],
-    ) -> BoxFuture<'call, Result<TasksOutcome, Error>> {
-        Box::pin(async move { self.outcome(sys, &self.scheduler, tasks).await })
-    }
-
     /// The workspace's own scheduler runs them when `root` is the
     /// workspace; any other root is loaded as its own workspace, with its own
-    /// configuration, graph, tools and store.
-    fn prepare<'call>(
+    /// configuration, graph, tools and store. A task that fails is the
+    /// outcome `failed`; a run that cannot happen, such as one whose store
+    /// does not answer, is the scheduler's error.
+    fn run<'call>(
         &'call self,
         sys: &'call dyn Sys,
         root: &'call Path,

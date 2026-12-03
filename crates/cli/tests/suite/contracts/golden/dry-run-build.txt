@@ -1,4 +1,4 @@
-$ urepo --dry-run run build
+$ urepo run build --dry-run
 # exit 0
 --- stdout
 dry run: nothing ran and nothing was written

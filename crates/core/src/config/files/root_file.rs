@@ -9,33 +9,32 @@ use serde::Serialize;
 use crate::config::files::project_file::{self, ProjectFile};
 use crate::config::problem::{Problem, ProblemKind};
 use crate::config::reader::{Reader, Section};
-use crate::config::tables::gate_table::{After, GateTable};
+use crate::config::tables::after_key::{self, After};
 use crate::config::tables::shared_tables;
 use crate::model::relative_path;
 use crate::model::{
-    Contract, ContractName, Environment, EnvironmentName, ExtensionName, Gates, ProjectName, Size,
-    TaskAddress, ToolName, VariableName, Version, WorkspaceName,
+    Environment, EnvironmentName, ExtensionName, Size, ToolName, VariableName, Version,
+    WorkspaceName,
 };
 
 /// Top-level tables accepted in the root file: workspace-only tables plus
 /// [`project_file::PROJECT_TABLES`].
-const TOP_KEYS: [&str; 12] = [
+const TOP_KEYS: [&str; 11] = [
     "ambient",
     "workspace",
     "tools",
     "env",
     "store",
     "environment",
-    "contract",
     "project",
     "task",
     "image",
     "stack",
     "release",
 ];
-const WORKSPACE_KEYS: [&str; 4] = ["name", "urepo", "extensions", "roots"];
+const WORKSPACE_KEYS: [&str; 4] = ["name", "urepo", "skip", "roots"];
 const STORE_KEYS: [&str; 3] = ["remote", "images", "keep"];
-const CONTRACT_KEYS: [&str; 3] = ["paths", "binds", "check"];
+const ENVIRONMENT_KEYS: [&str; 3] = ["source", "auto", "after"];
 
 /// The root file of a workspace: `.urepo/urepo.toml` at the workspace
 /// root, which holds a `[workspace]` table.
@@ -54,8 +53,6 @@ pub struct RootFile {
     pub store: StoreTable,
     /// Each `[environment.N]`, in the order of the file.
     pub environments: Vec<EnvironmentTable>,
-    /// Each `[contract.N]`, in the order of the file.
-    pub contracts: Vec<ContractTable>,
     /// The `[project]`, `[task.N]`, `[image.N]`, `[stack]` and `[release.N]`
     /// tables, when the file has any of them, which make the workspace root a
     /// project. Its `tools` and `variables` are empty: the root's are the
@@ -70,8 +67,9 @@ pub struct WorkspaceTable {
     pub name: WorkspaceName,
     /// `urepo`: the exact version of `urepo`.
     pub urepo: Version,
-    /// `extensions`: the extensions to enable, in order.
-    pub extensions: Option<Vec<ExtensionName>>,
+    /// `skip`: the extensions that do not look for projects in this
+    /// workspace, such as `uv`.
+    pub skip: Option<Vec<ExtensionName>>,
     /// `roots`: path prefixes removed from project names.
     pub roots: Option<Vec<String>>,
     /// The line of the table, for problems found against other files.
@@ -97,13 +95,10 @@ pub struct EnvironmentTable {
     pub name: EnvironmentName,
     /// `source`: the branch that feeds the first environment.
     pub source: Option<String>,
-    /// `auto`: release every passing commit without a file.
+    /// `auto`: release every passing commit without a request.
     pub auto: Option<bool>,
-    /// `pushes`: people push to the source branch without a pull request.
-    pub pushes: Option<bool>,
-    /// `after`, `soak`, `window`, `approvals` and `approvers`.
-    #[serde(flatten)]
-    pub gates: GateTable,
+    /// `after`: the environment before it.
+    pub after: Option<EnvironmentName>,
     /// The line of the table.
     #[serde(skip)]
     pub line: Option<usize>,
@@ -117,35 +112,7 @@ impl EnvironmentTable {
             name: self.name.clone(),
             source: self.source.clone(),
             auto: self.auto.unwrap_or(false),
-            pushes: self.pushes.unwrap_or(false),
-            gates: self.gates.over(&Gates::default()),
-        }
-    }
-}
-
-/// `[contract.N]`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct ContractTable {
-    /// `N`.
-    pub name: ContractName,
-    /// `paths`: globs of the files that define the contract, relative to the
-    /// workspace root.
-    pub paths: Vec<String>,
-    /// `binds`: the projects that must agree on it.
-    pub binds: Vec<ProjectName>,
-    /// `check`: the task whose trusted record declares a change compatible.
-    pub check: Option<TaskAddress>,
-}
-
-impl ContractTable {
-    /// The contract.
-    #[must_use]
-    pub fn to_contract(&self) -> Contract {
-        Contract {
-            name: self.name.clone(),
-            paths: self.paths.clone(),
-            binds: self.binds.clone(),
-            check: self.check.clone(),
+            after: self.after.clone(),
         }
     }
 }
@@ -175,7 +142,6 @@ impl RootFile {
         let store = read_store(&mut reader, &top);
         let environments = read_environments(&mut reader, &top);
         check_chain(&mut reader, &environments);
-        let contracts = read_contracts(&mut reader, &top);
         let project = project_file::PROJECT_TABLES
             .iter()
             .any(|key| top.table.contains_key(key))
@@ -187,7 +153,6 @@ impl RootFile {
             ambient,
             store,
             environments,
-            contracts,
             project,
         }))
     }
@@ -206,7 +171,7 @@ impl RootFile {
             next = self
                 .environments
                 .iter()
-                .find(|candidate| candidate.gates.preceding() == Some(&environment.name));
+                .find(|candidate| candidate.after.as_ref() == Some(&environment.name));
         }
         chain
     }
@@ -227,11 +192,11 @@ fn read_workspace(reader: &mut Reader<'_>, section: &Section<'_>) -> Option<Work
     let name = reader.require(section, "name", name);
     let urepo = reader.parsed(section, "urepo");
     let urepo = reader.require(section, "urepo", urepo);
-    let extensions: Option<Vec<ExtensionName>> = reader.parsed_list(section, "extensions");
-    if let Some(extensions) = &extensions {
-        let unique: BTreeSet<&ExtensionName> = extensions.iter().collect();
-        if unique.len() != extensions.len() {
-            reader.invalid(section, "extensions", "each extension is named once");
+    let skip: Option<Vec<ExtensionName>> = reader.parsed_list(section, "skip");
+    if let Some(skip) = &skip {
+        let unique: BTreeSet<&ExtensionName> = skip.iter().collect();
+        if unique.len() != skip.len() {
+            reader.invalid(section, "skip", "each extension is named once");
         }
     }
     let roots = reader.strings(section, "roots");
@@ -247,7 +212,7 @@ fn read_workspace(reader: &mut Reader<'_>, section: &Section<'_>) -> Option<Work
     Some(WorkspaceTable {
         name: name?,
         urepo: urepo?,
-        extensions,
+        skip,
         roots,
         line: section.line,
     })
@@ -268,44 +233,30 @@ fn read_store(reader: &mut Reader<'_>, top: &Section<'_>) -> StoreTable {
 
 /// Reads each `[environment.N]`.
 fn read_environments(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<EnvironmentTable> {
-    let mut known: Vec<&str> = vec!["source", "auto", "pushes"];
-    known.extend(GateTable::KEYS);
     let mut environments = Vec::new();
     for (key, section) in reader.sections(top, "environment") {
-        reader.known_keys(&section, &known);
+        reader.known_keys(&section, &ENVIRONMENT_KEYS);
         let name: Option<EnvironmentName> = reader.parse_text(&section, key, key);
         let source = reader.string(&section, "source");
         let auto = reader.boolean(&section, "auto");
-        let pushes = reader.boolean(&section, "pushes");
-        if pushes.is_some() && source.is_none() {
-            reader.invalid(
-                &section,
-                "pushes",
-                "only the environment with `source` says how its branch takes changes",
-            );
-        }
-        let gates = GateTable::read(reader, &section);
-        if gates.after == Some(After::Nothing) {
-            reader.invalid(
-                &section,
-                "after",
-                "only a project's release table sets `after = false`",
-            );
-        }
-        if gates.approvals.unwrap_or(0) > 0 && gates.approvers.as_ref().is_none_or(Vec::is_empty) {
-            reader.invalid(
-                &section,
-                "approvers",
-                "approvals need approvers whose reviews count",
-            );
-        }
+        let after = match after_key::read(reader, &section) {
+            Some(After::Environment(name)) => Some(name),
+            Some(After::Nothing) => {
+                reader.invalid(
+                    &section,
+                    "after",
+                    "only a project's release table sets `after = false`",
+                );
+                None
+            }
+            None => None,
+        };
         if let Some(name) = name {
             environments.push(EnvironmentTable {
                 name,
                 source,
                 auto,
-                pushes,
-                gates,
+                after,
                 line: section.line,
             });
         }
@@ -356,16 +307,11 @@ fn chain_problems(
     }
     let mut followed: BTreeMap<&EnvironmentName, &EnvironmentName> = BTreeMap::new();
     for environment in environments {
-        match (&environment.source, environment.gates.preceding()) {
+        match (&environment.source, &environment.after) {
             (Some(_), Some(_)) => problems.push((
                 environment,
                 "after",
                 "the environment with `source` follows no other".to_owned(),
-            )),
-            (Some(_), None) if environment.gates.soak.is_some() => problems.push((
-                environment,
-                "soak",
-                "the first environment has no preceding environment to soak in".to_owned(),
             )),
             (Some(_), None) => {}
             (None, None) => problems.push((
@@ -409,47 +355,4 @@ fn chain_problems(
         }
     }
     problems
-}
-
-/// Reads each `[contract.N]`.
-fn read_contracts(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<ContractTable> {
-    let mut contracts = Vec::new();
-    for (key, section) in reader.sections(top, "contract") {
-        reader.known_keys(&section, &CONTRACT_KEYS);
-        let name: Option<ContractName> = reader.parse_text(&section, key, key);
-        let paths = reader.strings(&section, "paths");
-        let paths = reader.require(&section, "paths", paths);
-        let binds: Option<Vec<ProjectName>> = reader.parsed_list(&section, "binds");
-        let binds = reader.require(&section, "binds", binds);
-        let check = reader.parsed(&section, "check");
-        if paths.as_ref().is_some_and(Vec::is_empty) {
-            reader.invalid(
-                &section,
-                "paths",
-                "a contract names at least one file pattern",
-            );
-        }
-        for path in paths.iter().flatten() {
-            reader.check_path(&section, "paths", path, "the workspace");
-        }
-        if let Some(binds) = &binds {
-            let unique: BTreeSet<&ProjectName> = binds.iter().collect();
-            if unique.len() < 2 || unique.len() != binds.len() {
-                reader.invalid(
-                    &section,
-                    "binds",
-                    "a contract binds at least two projects, each named once",
-                );
-            }
-        }
-        if let (Some(name), Some(paths), Some(binds)) = (name, paths, binds) {
-            contracts.push(ContractTable {
-                name,
-                paths,
-                binds,
-                check,
-            });
-        }
-    }
-    contracts
 }

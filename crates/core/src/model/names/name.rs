@@ -125,16 +125,6 @@ segment_name!(
     "environment name"
 );
 segment_name!(
-    /// The name of one copy of a project in an environment, such as `clinic-a`.
-    InstanceName,
-    "instance name"
-);
-segment_name!(
-    /// The name of a contract, such as `hub-portal`.
-    ContractName,
-    "contract name"
-);
-segment_name!(
     /// The name of an extension, such as `cargo` or `cmake`.
     ExtensionName,
     "extension name"
@@ -269,7 +259,7 @@ mod tests {
 
     #[test]
     fn a_name_takes_letters_digits_and_three_marks() {
-        assert!("clinic-a".parse::<InstanceName>().is_ok());
+        assert!("clinic-a".parse::<EnvironmentName>().is_ok());
         assert!("v1.2_rc".parse::<TaskName>().is_ok());
         assert!("Build".parse::<TaskName>().is_ok());
     }

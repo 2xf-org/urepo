@@ -10,13 +10,6 @@ fn task_list() {
 }
 
 #[test]
-fn task_graph() {
-    let example = Example::new("tally");
-    example.freeze("task-graph", &["task", "graph"]);
-    example.freeze("task-graph-json", &["--json", "task", "graph"]);
-}
-
-#[test]
 fn config_show() {
     let example = Example::new("tally");
     example.freeze("config-show", &["config", "show"]);

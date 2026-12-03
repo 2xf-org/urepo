@@ -118,9 +118,13 @@ jobs:
         with:
           path: archives
           merge-multiple: true
-      - name: Write the checksums
+      # The installers sit beside the archives, so the latest release's
+      # address serves them, and SHA256SUMS lists only the archives.
+      - name: Write the checksums and add the installers
         working-directory: archives
-        run: sha256sum urepo-* > SHA256SUMS
+        run: |
+          sha256sum urepo-* > SHA256SUMS
+          cp ../install.sh ../install.ps1 .
       # The five crates publish in the order they depend on each other. A crate
       # whose version crates.io already holds is skipped, so a run that stopped
       # partway, such as on a server error of crates.io, can be run again.
@@ -147,15 +151,21 @@ jobs:
           cat > notes.md <<EOF
           ## Install
 
-          Build the command from crates.io:
+          On Linux and macOS:
 
           \`\`\`bash
-          cargo install --locked urepo-cli@$version
+          curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
           \`\`\`
 
-          Or install the prebuilt binary with \`cargo binstall urepo-cli@$version\`, or download the archive for your platform below and check it against \`SHA256SUMS\`.
+          On Windows:
 
-          A repository pins this version with \`urepo = "$version"\` in \`.urepo/urepo.toml\`, and its \`./urepo\` script downloads and verifies the archive.
+          \`\`\`powershell
+          irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex
+          \`\`\`
+
+          A repository pins this version with \`urepo = "$version"\` in \`.urepo/urepo.toml\`. Any installed urepo runs the pinned version, which it downloads once and checks against this release's \`SHA256SUMS\`.
+
+          You can also build the command from crates.io with \`cargo install --locked urepo-cli@$version\`.
 
           To translate a repository's \`mise.toml\` once, install the importer with \`cargo install --locked urepo-import@$version\`.
 

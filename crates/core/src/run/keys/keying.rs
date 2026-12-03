@@ -9,11 +9,11 @@ use serde::Serialize;
 use urepo_sys::{Platform, Sys};
 
 use crate::error::Error;
-use crate::extension::{InputsRequest, MessageVersion, Registry};
+use crate::extension::{InputsRequest, Registry};
 use crate::graph::Graph;
 use crate::key::{After, InputCache, InputFile, InputFiles, Key, KeyDocument, KeyPlatform};
 use crate::model::{Hash, ImageName, Project, Supplier, Task, TaskAddress, ToolName, Version};
-use crate::run::commands::task_state::{MissingTool, Reason};
+use crate::run::commands::task_state::Reason;
 use crate::tool::{Catalog, ToolError, Toolbox};
 
 /// What computing a key reads besides the workspace's files: the graph, the
@@ -89,16 +89,16 @@ fn unsupported(
     tools: BTreeMap<ToolName, Version>,
     platform: Platform,
 ) -> Option<Unsupported> {
-    tools.into_iter().find_map(
-        |(tool, version)| match catalog.source(&tool, &version, platform) {
+    tools.into_iter().find_map(|(tool, version)| {
+        match catalog.source(&tool, &version, None, platform) {
             Err(ToolError::UnsupportedPlatform { .. }) => Some(Unsupported {
                 tool,
                 version,
                 platform: platform.to_string(),
             }),
             _ => None,
-        },
-    )
+        }
+    })
 }
 
 /// What a task takes from the tasks it waits for: for each task of its
@@ -242,11 +242,9 @@ impl<'call> Keying<'call> {
     pub(crate) fn unlocked(&self, address: &TaskAddress) -> Option<Reason> {
         let (project, task) = self.task(address);
         match self.toolbox.pins(project, task.platform) {
-            Err(ToolError::NotLocked { tool, version }) => Some(Reason::ToolMissing {
-                tool,
-                version,
-                missing: MissingTool::NotLocked,
-            }),
+            Err(ToolError::NotLocked { tool, version }) => {
+                Some(Reason::ToolNotLocked { tool, version })
+            }
             Ok(_) | Err(_) => None,
         }
     }
@@ -264,7 +262,7 @@ impl<'call> Keying<'call> {
         address: &TaskAddress,
         earlier: Earlier,
     ) -> Result<TaskDocument, Error> {
-        let mut cache = pass(self.registry);
+        let mut cache = InputCache::default();
         self.document_cached(sys, address, earlier, &mut cache)
             .await
     }
@@ -316,7 +314,7 @@ impl<'call> Keying<'call> {
                 task,
                 &extra.files,
                 &extra.values,
-                &mut pass(self.registry),
+                &mut InputCache::default(),
             )?,
         };
         self.assemble(sys, address, earlier, files, extra.values, extra.present)
@@ -410,7 +408,6 @@ impl<'call> Keying<'call> {
         };
         let (project, _) = self.task(address);
         let request = InputsRequest {
-            v: MessageVersion,
             task: address.clone(),
             project: Graph::path_of(project),
         };
@@ -423,15 +420,6 @@ impl<'call> Keying<'call> {
             None => ExtraInputs::default(),
         })
     }
-}
-
-/// The cache of one pass over keys, which begins with every extension
-/// checking its cached answers again.
-pub(crate) fn pass(registry: &Registry) -> InputCache {
-    for extension in registry.iter() {
-        extension.recheck();
-    }
-    InputCache::default()
 }
 
 /// Extension-supplied input files, values, and required on-disk paths.

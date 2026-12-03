@@ -22,7 +22,7 @@ use urepo_sys::real::Real;
 fn run(real: &Real, root: &Path) -> TaskRunView {
     real.block_on(async {
         let configuration = Configuration::load(real, root, &[]).expect("the fixture is valid");
-        let registry = Registry::new(&[], Vec::new()).expect("the fixture is valid");
+        let registry = Registry::new(Vec::new());
         let graph = Graph::load(real, &configuration, &registry)
             .await
             .expect("the fixture is valid");

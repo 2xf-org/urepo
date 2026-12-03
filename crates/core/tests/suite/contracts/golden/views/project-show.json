@@ -38,7 +38,6 @@
         "platform": "host",
         "runner": null,
         "cpus": 1,
-        "exclusive": false,
         "supplier": {
           "id": "explicit",
           "schema": 1
@@ -65,7 +64,6 @@
         "platform": "any",
         "runner": null,
         "cpus": 1,
-        "exclusive": false,
         "supplier": {
           "id": "explicit",
           "schema": 1
@@ -100,7 +98,6 @@
         "platform": "host",
         "runner": null,
         "cpus": 1,
-        "exclusive": false,
         "supplier": {
           "id": "explicit",
           "schema": 1

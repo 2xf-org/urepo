@@ -20,7 +20,7 @@ use crate::{ci, config, project, release, stack, store, task, tool};
 pub(crate) struct Cli {
     #[command(flatten)]
     pub(crate) flags: Flags,
-    /// Without one, `urepo` opens the full-screen view on a terminal.
+    /// Without one, `urepo` prints its help.
     #[command(subcommand)]
     pub(crate) command: Option<Command>,
 }
@@ -40,6 +40,7 @@ pub(crate) enum Command {
 #[derive(Debug, Subcommand)]
 pub(crate) enum Group {
     /// Run the jobs of the check workflow and the release workflow.
+    #[command(hide = true)]
     Ci(ci::Arguments),
     /// Show and check the configuration.
     Config(config::Arguments),
@@ -51,7 +52,7 @@ pub(crate) enum Group {
     Stack(stack::Arguments),
     /// Print and clean the store.
     Store(store::Arguments),
-    /// Run tasks, say why one is stale, and list the tasks and the graph between them.
+    /// Run tasks, say why one is stale, and list the tasks with what each waits for.
     Task(task::Arguments),
     /// List, lock, install and run the tools of the workspace.
     Tool(tool::Arguments),

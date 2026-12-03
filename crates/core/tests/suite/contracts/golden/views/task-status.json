@@ -8,6 +8,7 @@
         "id": "explicit",
         "schema": 1
       },
+      "after": [],
       "state": "current",
       "reason": {
         "why": "recorded"
@@ -20,6 +21,9 @@
         "id": "explicit",
         "schema": 1
       },
+      "after": [
+        "api:image-api"
+      ],
       "state": "current",
       "reason": {
         "why": "recorded"
@@ -32,6 +36,7 @@
         "id": "explicit",
         "schema": 1
       },
+      "after": [],
       "state": "current",
       "reason": {
         "why": "recorded"
@@ -44,6 +49,7 @@
         "id": "explicit",
         "schema": 1
       },
+      "after": [],
       "state": "stale",
       "reason": {
         "why": "unrecorded"
@@ -56,6 +62,7 @@
         "id": "explicit",
         "schema": 1
       },
+      "after": [],
       "state": "stale",
       "reason": {
         "why": "unrecorded"
@@ -68,6 +75,9 @@
         "id": "explicit",
         "schema": 1
       },
+      "after": [
+        "core:build"
+      ],
       "state": "waiting",
       "reason": {
         "why": "waiting",
@@ -83,6 +93,7 @@
         "id": "explicit",
         "schema": 1
       },
+      "after": [],
       "state": "current",
       "reason": {
         "why": "recorded"
@@ -95,6 +106,9 @@
         "id": "explicit",
         "schema": 1
       },
+      "after": [
+        "core:build"
+      ],
       "state": "waiting",
       "reason": {
         "why": "waiting",
@@ -110,6 +124,7 @@
         "id": "explicit",
         "schema": 1
       },
+      "after": [],
       "state": "stale",
       "reason": {
         "why": "uncached"
@@ -122,6 +137,10 @@
         "id": "explicit",
         "schema": 1
       },
+      "after": [
+        "core:check",
+        "hub:notify"
+      ],
       "state": "stale",
       "reason": {
         "why": "unrecorded"
@@ -134,6 +153,7 @@
         "id": "explicit",
         "schema": 1
       },
+      "after": [],
       "state": "current",
       "reason": {
         "why": "recorded"
@@ -146,6 +166,7 @@
         "id": "explicit",
         "schema": 1
       },
+      "after": [],
       "state": "current",
       "reason": {
         "why": "recorded"
@@ -158,6 +179,7 @@
         "id": "schema",
         "schema": 2
       },
+      "after": [],
       "state": "current",
       "reason": {
         "why": "recorded"
@@ -170,12 +192,12 @@
         "id": "explicit",
         "schema": 1
       },
+      "after": [],
       "state": "key_unknown",
       "reason": {
-        "why": "tool_missing",
+        "why": "tool_not_locked",
         "tool": "node",
-        "version": "24.18.0",
-        "missing": "not_locked"
+        "version": "24.18.0"
       }
     }
   ]

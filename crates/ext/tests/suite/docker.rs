@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use urepo_core::config::TaskTable;
-use urepo_core::extension::{Extension, ExtensionError, MessageVersion, TasksAnswer, TasksRequest};
+use urepo_core::config::{ProjectFile, RootFile, TaskTable};
+use urepo_core::extension::{Extension, TasksAnswer, TasksRequest};
 use urepo_core::model::{ExtensionName, Pattern, PlatformScope};
 use urepo_ext::Docker;
 use urepo_sys::sim::World;
@@ -16,30 +16,48 @@ fn world() -> World {
     world
 }
 
-fn tasks(
-    world: &mut World,
-    extension: &dyn Extension,
-    project: &str,
-) -> Result<Option<TasksAnswer>, ExtensionError> {
-    let request = TasksRequest {
-        v: MessageVersion,
-        project: project.to_owned(),
+/// The text of `path` in `world`.
+fn text(world: &mut World, path: &str) -> String {
+    let bytes = world.files().read(path).expect("the test writes the file");
+    String::from_utf8(bytes.to_vec()).expect("the file is text")
+}
+
+/// The `tasks` answer of the extension for `project`, whose `[image.N]`
+/// tables the request carries as the graph parses them, with the registry
+/// of the root file's `[store] images`.
+fn tasks(world: &mut World, project: &str) -> Option<TasksAnswer> {
+    let root = RootFile::parse(&text(world, "/work/.urepo/urepo.toml")).expect("a valid root file");
+    let file = if project == "." {
+        root.project.clone().unwrap_or_default()
+    } else {
+        ProjectFile::parse(&text(world, &format!("/work/{project}/urepo.toml")))
+            .expect("a valid project file")
     };
+    let request = TasksRequest {
+        project: project.to_owned(),
+        images: file
+            .images
+            .iter()
+            .map(|(name, table)| table.to_image(name.clone()))
+            .collect(),
+    };
+    let docker = Docker::new(Path::new(ROOT), root.store.images.as_deref());
     world
-        .run(async |sys| extension.tasks(sys, &request).await)
+        .run(async |sys| docker.tasks(sys, &request).await)
         .finished()
         .expect("the run is not killed")
+        .expect("the extension answers without failing")
 }
 
 fn docker() -> Docker {
-    Docker::new(Path::new(ROOT))
+    Docker::new(Path::new(ROOT), None)
 }
 
 const WORKSPACE: &str = "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\n";
 const REGISTRY: &str = "[store]\nimages = \"registry.test/acme/\"\n";
 
 /// A workspace whose project `hub/backend` declares two images, one with the
-/// defaults of Table 11 and one with a Dockerfile, a target and a context.
+/// default keys and one with a Dockerfile, a target and a context.
 fn workspace(root_tail: &str) -> World {
     let mut world = world();
     let files = world.files_mut();
@@ -64,10 +82,9 @@ context    = ["src/**", "!src/**/*.md"]
 }
 
 fn supplied(world: &mut World, project: &str) -> Vec<(String, TaskTable)> {
-    tasks(world, &docker(), project)
-        .expect("the files are valid")
-        .expect("the extension answers")
-        .tasks
+    tasks(world, project)
+        .map(|answer| answer.tasks)
+        .unwrap_or_default()
         .into_iter()
         .map(|(name, table)| (name.to_string(), table))
         .collect()
@@ -243,39 +260,6 @@ fn a_project_without_image_tables_gets_no_tasks() {
 }
 
 #[test]
-fn a_folder_without_a_project_file_is_not_answered() {
-    let mut world = workspace("");
-    assert_eq!(
-        tasks(&mut world, &docker(), "hub/none").expect("the test files are valid"),
-        None
-    );
-}
-
-#[test]
-fn a_project_file_that_does_not_parse_is_an_error_naming_the_file() {
-    let mut world = workspace("");
-    world
-        .files_mut()
-        .write("/work/hub/api/urepo.toml", "[image.api\n");
-    let error = tasks(&mut world, &docker(), "hub/api").unwrap_err();
-    assert!(error.to_string().contains("hub/api/urepo.toml"), "{error}");
-}
-
-#[test]
-fn a_dockerfile_outside_the_project_folder_is_refused() {
-    let mut world = workspace("");
-    world.files_mut().write(
-        "/work/hub/api/urepo.toml",
-        "[image.api]\ndockerfile = \"../Dockerfile\"\n",
-    );
-    let error = tasks(&mut world, &docker(), "hub/api").unwrap_err();
-    assert!(
-        error.to_string().contains("`image.api.dockerfile`"),
-        "{error}"
-    );
-}
-
-#[test]
 fn the_extension_is_named_docker_and_has_a_schema() {
     let name: ExtensionName = "docker".parse().expect("the test files are valid");
     assert_eq!(docker().name(), &name);
@@ -284,7 +268,7 @@ fn the_extension_is_named_docker_and_has_a_schema() {
 
 /// The checks that `urepo config check` adds for images.
 mod check {
-    use urepo_core::check::ProjectChecks;
+    use urepo_core::check::{ProjectChecks, ProjectFindings};
     use urepo_core::config::Configuration;
     use urepo_core::extension::Registry;
     use urepo_core::graph::Graph;
@@ -292,20 +276,13 @@ mod check {
 
     use super::*;
 
-    /// A checked file: its path and the line and message of each problem.
-    type Checked = (String, Vec<(Option<usize>, String)>);
-
-    fn checked(world: &mut World, project: &str) -> Vec<Checked> {
+    fn checked(world: &mut World, project: &str) -> ProjectFindings {
         let name = project.parse().expect("valid project name");
         world
             .run(async |sys| {
                 let configuration = Configuration::load(sys, Path::new(ROOT), &built_in_names())
                     .expect("the test files are valid");
-                let registry = Registry::new(
-                    &configuration.workspace().extensions,
-                    available(&configuration),
-                )
-                .expect("the test registry is valid");
+                let registry = Registry::new(available(&configuration));
                 let graph = Graph::load(sys, &configuration, &registry)
                     .await
                     .expect("the test graph loads");
@@ -315,41 +292,37 @@ mod check {
             .finished()
             .expect("the test files are valid")
             .expect("the test files are valid")
-            .into_iter()
-            .map(|file| {
-                (
-                    file.path.display().to_string(),
-                    file.problems
-                        .into_iter()
-                        .map(|problem| (problem.line, problem.message))
-                        .collect(),
-                )
-            })
-            .collect()
+    }
+
+    /// Whether `found` has the problem that the digest folder of `project` is
+    /// not ignored.
+    fn digest_folder_unignored(found: &ProjectFindings, project: &str) -> bool {
+        let file = format!("{project}/urepo.toml: ");
+        found
+            .problems
+            .iter()
+            .any(|problem| problem.starts_with(&file) && problem.contains(".urepo/local"))
     }
 
     #[test]
-    fn a_floating_base_image_is_reported_with_its_file_and_line() {
+    fn a_floating_base_image_is_a_note_with_its_file_and_line() {
         let mut world = workspace("");
         world
             .files_mut()
             .write("/work/hub/backend/Dockerfile", "# build\nFROM rust:1.80\n");
-        let files = checked(&mut world, "hub/backend");
-        assert_eq!(files[0].0, "hub/backend/Dockerfile");
-        assert_eq!(files[0].1.len(), 1);
-        assert_eq!(files[0].1[0].0, Some(2));
-        assert!(files[0].1[0].1.contains("rust:1.80"));
+        let found = checked(&mut world, "hub/backend");
+        assert_eq!(found.notes.len(), 1, "{found:?}");
+        assert!(
+            found.notes[0].starts_with("hub/backend/Dockerfile:2: base image rust:1.80"),
+            "{found:?}"
+        );
     }
 
     #[test]
     fn a_digest_folder_that_git_does_not_ignore_is_reported_on_the_project_file() {
         let mut world = workspace("");
-        let files = checked(&mut world, "hub/backend");
-        let project_file = files
-            .iter()
-            .find(|(path, _)| path == "hub/backend/urepo.toml")
-            .expect("the project file is checked");
-        assert!(project_file.1[0].1.contains(".urepo/local"));
+        let found = checked(&mut world, "hub/backend");
+        assert!(digest_folder_unignored(&found, "hub/backend"), "{found:?}");
     }
 
     #[test]
@@ -358,12 +331,8 @@ mod check {
         world
             .files_mut()
             .write("/work/hub/backend/.gitignore", ".urepo/local/\n");
-        let files = checked(&mut world, "hub/backend");
-        assert!(
-            files
-                .iter()
-                .all(|(path, _)| path != "hub/backend/urepo.toml")
-        );
+        let found = checked(&mut world, "hub/backend");
+        assert!(!digest_folder_unignored(&found, "hub/backend"), "{found:?}");
     }
 
     #[test]
@@ -372,12 +341,8 @@ mod check {
         world
             .files_mut()
             .write("/work/.gitignore", ".urepo/\n!hub/backend/.urepo/local/\n");
-        let files = checked(&mut world, "hub/backend");
-        assert!(
-            files
-                .iter()
-                .all(|(path, _)| path != "hub/backend/urepo.toml")
-        );
+        let found = checked(&mut world, "hub/backend");
+        assert!(!digest_folder_unignored(&found, "hub/backend"), "{found:?}");
     }
 
     #[test]
@@ -386,21 +351,13 @@ mod check {
         world
             .files_mut()
             .write("/work/.git/info/exclude", "**/.urepo/local/\n");
-        let files = checked(&mut world, "hub/backend");
-        assert!(
-            files
-                .iter()
-                .all(|(path, _)| path != "hub/backend/urepo.toml")
-        );
+        let found = checked(&mut world, "hub/backend");
+        assert!(!digest_folder_unignored(&found, "hub/backend"), "{found:?}");
         world
             .files_mut()
             .write("/work/hub/.gitignore", "!backend/.urepo/local/\n");
-        let files = checked(&mut world, "hub/backend");
-        assert!(
-            files
-                .iter()
-                .any(|(path, _)| path == "hub/backend/urepo.toml")
-        );
+        let found = checked(&mut world, "hub/backend");
+        assert!(digest_folder_unignored(&found, "hub/backend"), "{found:?}");
     }
 
     #[test]
@@ -409,12 +366,8 @@ mod check {
         world
             .files_mut()
             .write("/work/.gitignore", "**/.urepo/local\n");
-        let files = checked(&mut world, "hub/backend");
-        assert!(
-            files
-                .iter()
-                .all(|(path, _)| path != "hub/backend/urepo.toml")
-        );
+        let found = checked(&mut world, "hub/backend");
+        assert!(!digest_folder_unignored(&found, "hub/backend"), "{found:?}");
     }
 }
 
@@ -434,11 +387,7 @@ mod graph {
             .run(async |sys| {
                 let configuration = Configuration::load(sys, Path::new(ROOT), &built_in_names())
                     .expect("test configuration is valid");
-                let registry = Registry::new(
-                    &configuration.workspace().extensions,
-                    available(&configuration),
-                )
-                .expect("test registry is valid");
+                let registry = Registry::new(available(&configuration));
                 Graph::load(sys, &configuration, &registry)
                     .await
                     .expect("test graph loads")
@@ -453,7 +402,7 @@ mod graph {
         let files = world.files_mut();
         files.write(
             "/work/.urepo/urepo.toml",
-            "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nextensions = [\"docker\"]\n",
+            "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\n",
         );
         files.write(
             "/work/hub/backend/urepo.toml",

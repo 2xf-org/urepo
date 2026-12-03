@@ -3,16 +3,15 @@
 //! release check verification all inspect the store this way.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::future;
-use std::task::Poll;
 
 use urepo_sys::Sys;
 
 use crate::error::Error;
+use crate::key::InputCache;
 use crate::key::Key;
 use crate::model::{Hash, Task, TaskAddress};
 use crate::run::commands::task_state::{Reason, TaskState};
-use crate::run::keys::keying::{self, Keying, TaskDocument};
+use crate::run::keys::keying::{Keying, TaskDocument};
 use crate::run::task_run_request::StoreUse;
 use crate::store::{Record, Records, StoreError};
 
@@ -140,9 +139,8 @@ pub(crate) async fn survey(
         .map(|(index, address)| (address, index))
         .collect();
     let mut surveyed: Vec<Surveyed> = Vec::with_capacity(plan.len());
-    let mut cache = keying::pass(keying.registry);
+    let mut cache = InputCache::default();
     for address in plan {
-        give_way().await;
         let found = |earlier: &TaskAddress| -> &Surveyed { &surveyed[positions[earlier]] };
         let predecessors = keying
             .graph
@@ -192,20 +190,4 @@ pub(crate) async fn survey(
         );
     }
     Ok(surveyed)
-}
-
-/// Lets whatever is polled with the survey, such as the keys of the
-/// full-screen view, go once before the next task.
-async fn give_way() {
-    let mut given = false;
-    future::poll_fn(|context| {
-        if given {
-            Poll::Ready(())
-        } else {
-            given = true;
-            context.waker().wake_by_ref();
-            Poll::Pending
-        }
-    })
-    .await;
 }

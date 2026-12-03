@@ -4,23 +4,24 @@ use crate::config::files::extension_file::ExtensionFile;
 use crate::config::files::project_file::ProjectFile;
 use crate::config::files::root_file::RootFile;
 use crate::config::problem::{Problem, ProblemKind};
+use crate::config::tables::after_key::After;
 use crate::model::{ExtensionName, Supplier};
 
 /// The problems of the root file against the extensions that exist: each
-/// enabled extension is built in or local.
-pub(crate) fn enabled_extensions(
+/// skipped extension is built in or local.
+pub(crate) fn skipped_extensions(
     root: &RootFile,
     locals: &[ExtensionFile],
     builtins: &[ExtensionName],
 ) -> Vec<Problem> {
-    let enabled = root.workspace.extensions.iter().flatten();
-    enabled
+    let skipped = root.workspace.skip.iter().flatten();
+    skipped
         .filter(|name| !builtins.contains(name) && locals.iter().all(|local| local.name != **name))
         .map(|name| {
             Problem::new(
                 root.workspace.line,
                 ProblemKind::Invalid {
-                    key: "workspace.extensions".to_owned(),
+                    key: "workspace.skip".to_owned(),
                     reason: format!("`{name}` is neither built in nor a file in .urepo/extensions"),
                 },
             )
@@ -67,8 +68,7 @@ pub(crate) fn extension_file(
 }
 
 /// The problems of a project file against the root file: each release table
-/// names an environment, an `after` that precedes it, an enabled `use`
-/// extension, and approvers when it needs approvals.
+/// names an environment and an `after` that precedes it.
 pub(crate) fn project_file(root: &RootFile, file: &ProjectFile) -> Vec<Problem> {
     let mut problems = Vec::new();
     let chain = root.chain();
@@ -99,7 +99,7 @@ pub(crate) fn project_file(root: &RootFile, file: &ProjectFile) -> Vec<Problem> 
             ));
             continue;
         };
-        if let Some(after) = table.gates.preceding()
+        if let Some(after) = table.after.as_ref().and_then(After::preceding)
             && !chain[..position]
                 .iter()
                 .any(|environment| environment.name == *after)
@@ -110,30 +110,6 @@ pub(crate) fn project_file(root: &RootFile, file: &ProjectFile) -> Vec<Problem> 
                     "`{after}` is not an environment before `{}`",
                     table.environment
                 ),
-            );
-        }
-        if let Some(extension) = &table.extension
-            && !root
-                .workspace
-                .extensions
-                .iter()
-                .flatten()
-                .any(|enabled| enabled == extension)
-        {
-            invalid("use", format!("`{extension}` is not an enabled extension"));
-        }
-        let gates = table.gates.over(&chain[position].to_environment().gates);
-        let sets_approvals = table.gates.approvals.is_some() || table.gates.approvers.is_some();
-        if sets_approvals && gates.approvals > 0 && gates.approvers.is_empty() {
-            invalid(
-                "approvers",
-                "approvals need approvers whose reviews count".to_owned(),
-            );
-        }
-        if gates.soak.is_some() && gates.after.is_none() {
-            invalid(
-                "soak",
-                "a release with no preceding environment has nothing to soak in".to_owned(),
             );
         }
     }

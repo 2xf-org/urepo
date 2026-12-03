@@ -1,39 +1,33 @@
-//! The objects of one prefix of the remote store.
+//! The objects of the remote store, under `trusted`.
 
 use urepo_sys::{BoxFuture, Created, Method};
 
 use crate::store::objects::{ObjectEntry, Objects};
 use crate::store::remote::list_page::ListPage;
 use crate::store::remote::remote::{Call, Condition, Remote};
-use crate::store::remote::remote_prefix::RemotePrefix;
 use crate::store::store_error::StoreError;
 
-/// The objects of the store under one prefix of a bucket, named as on a disk:
+/// The objects of the store under `trusted` in a bucket, named as on a disk:
 /// `v1/records/7d/7d19....json` is the key `trusted/v1/records/7d/7d19....json`.
 ///
 /// A write is conditional: the object is uploaded with `If-None-Match: *`, so
 /// the first writer of a name wins and a later writer changes nothing, and
 /// the answer `412` means that someone else wrote it. A write the bucket
-/// refuses is an error that names the prefix, never a skipped write.
+/// refuses is an error, never a skipped write.
 pub(crate) struct RemoteObjects<'remote> {
     remote: &'remote Remote<'remote>,
-    prefix: RemotePrefix,
     /// The key of the prefix, ending in `/`: `ci/trusted/` for the folder
     /// `ci`.
     base: String,
 }
 
 impl<'remote> RemoteObjects<'remote> {
-    pub(crate) fn new(remote: &'remote Remote<'remote>, prefix: RemotePrefix) -> Self {
+    pub(crate) fn new(remote: &'remote Remote<'remote>) -> Self {
         let base = match remote.folder() {
-            "" => format!("{prefix}/"),
-            folder => format!("{folder}/{prefix}/"),
+            "" => "trusted/".to_owned(),
+            folder => format!("{folder}/trusted/"),
         };
-        Self {
-            remote,
-            prefix,
-            base,
-        }
+        Self { remote, base }
     }
 
     /// Writes the object `name` in place of the one there, to repair a record
@@ -59,28 +53,6 @@ impl<'remote> RemoteObjects<'remote> {
         }
     }
 
-    /// Removes the object `name`, which is also done when there is none.
-    ///
-    /// # Errors
-    ///
-    /// When the call fails or the bucket refuses the delete.
-    pub(crate) async fn delete(&self, name: &str) -> Result<(), StoreError> {
-        let key = format!("{}{name}", self.base);
-        let call = Call {
-            method: Method::Delete,
-            key: &key,
-            query: &[],
-            body: &[],
-            condition: Condition::Unconditional,
-        };
-        let response = self.remote.send(&call).await?;
-        match response.status {
-            200 | 204 | 404 => Ok(()),
-            403 => Err(self.refused()),
-            status => Err(self.remote.failure(&call, &format!("answered {status}"))),
-        }
-    }
-
     /// Lists at most one object, which shows that the bucket answers and that
     /// these credentials may list here.
     pub(crate) async fn probe(&self) -> Result<(), StoreError> {
@@ -91,11 +63,10 @@ impl<'remote> RemoteObjects<'remote> {
     /// the credentials' when it did.
     fn refused(&self) -> StoreError {
         let address = self.remote.address();
-        let prefix = self.prefix.to_string();
         if self.remote.signs() {
-            StoreError::RemoteRefused { address, prefix }
+            StoreError::RemoteRefused { address }
         } else {
-            StoreError::NoCredentials { address, prefix }
+            StoreError::NoCredentials { address }
         }
     }
 

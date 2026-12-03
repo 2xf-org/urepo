@@ -1,64 +1,32 @@
-//! The built-in `compose` extension: stacks run with Docker Compose.
-//!
-//! It answers no [`Extension`] questions, since stacks are declared in project
-//! `[stack]` tables. What it supplies is the [`StackDriver`] that translates
-//! each core stack action into a `docker compose` process through the seam.
+//! Stacks run with Docker Compose: the [`StackDriver`] that translates each
+//! core stack action into one `docker compose` process through the seam,
+//! naming the worktree's compose project and every covered stack's files and
+//! profiles. A project's `[stack]` table is what turns it on.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
-use urepo_core::extension::Extension;
-use urepo_core::model::ExtensionName;
 use urepo_core::stack::{DriverError, StackAction, StackDriver, StackService, StackSpec, Volumes};
 use urepo_sys::{BoxFuture, Chunk, Command, Finished, Input, Output, Sys, Variables};
 
-use crate::asking;
-
-/// Formats the Compose override YAML passed on stdin to `up`, joining the
-/// stack to the worktree's external network as its default network.
-fn network_override(network: &str) -> String {
-    format!("networks:\n  default:\n    name: {network}\n    external: true\n")
-}
-
 /// Drives stacks with `docker compose`.
-pub struct Compose {
-    name: ExtensionName,
-}
+#[derive(Default)]
+pub struct Compose;
 
 impl Compose {
-    /// The extension.
+    /// The driver.
     #[must_use]
-    pub fn new() -> Self {
-        Self {
-            name: asking::name("compose"),
-        }
-    }
-}
-
-impl Default for Compose {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Extension for Compose {
-    fn name(&self) -> &ExtensionName {
-        &self.name
-    }
-
-    fn schema(&self) -> u32 {
-        1
+    pub const fn new() -> Self {
+        Self
     }
 }
 
 impl StackDriver for Compose {
     fn command(&self, stack: &StackSpec, action: StackAction) -> Vec<String> {
         match action {
-            StackAction::FindNetwork => words(&["docker", "network", "inspect", &stack.network]),
-            StackAction::Network => words(&["docker", "network", "create", &stack.network]),
             StackAction::Up => {
                 let mut command = compose(stack);
-                command.extend(words(&["--file", "-", "up", "--wait"]));
+                command.extend(words(&["up", "--wait"]));
                 if stack.build {
                     command.push("--build".to_owned());
                 }
@@ -80,48 +48,14 @@ impl StackDriver for Compose {
         }
     }
 
-    fn network<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        stack: &'call StackSpec,
-    ) -> BoxFuture<'call, Result<(), DriverError>> {
-        Box::pin(async move {
-            let inspect = self.command(stack, StackAction::FindNetwork);
-            if run(sys, stack, inspect.clone(), Input::Closed)
-                .await?
-                .success()
-            {
-                return Ok(());
-            }
-            let create = run(
-                sys,
-                stack,
-                self.command(stack, StackAction::Network),
-                Input::Closed,
-            )
-            .await?;
-            if create.success() || run(sys, stack, inspect, Input::Closed).await?.success() {
-                return Ok(());
-            }
-            Err(create.into_error())
-        })
-    }
-
     fn up<'call>(
         &'call self,
         sys: &'call dyn Sys,
         stack: &'call StackSpec,
     ) -> BoxFuture<'call, Result<(), DriverError>> {
         Box::pin(async move {
-            let override_file = network_override(&stack.network);
             let command = self.command(stack, StackAction::Up);
-            let finished = run(
-                sys,
-                stack,
-                command,
-                Input::Bytes(override_file.into_bytes()),
-            )
-            .await?;
+            let finished = run(sys, stack, command).await?;
             if finished.success() {
                 return Ok(());
             }
@@ -129,7 +63,7 @@ impl StackDriver for Compose {
             // migration, exits; the stack is up when every service runs or exited with status 0.
             let mut listing = compose(stack);
             listing.extend(words(&["ps", "--all", "--format", "json"]));
-            let listed = run(sys, stack, listing, Input::Closed).await?;
+            let listed = run(sys, stack, listing).await?;
             if let Ok(text) = listed.into_result_with_output()
                 && one_shots_finished(&text)
             {
@@ -147,7 +81,7 @@ impl StackDriver for Compose {
     ) -> BoxFuture<'call, Result<(), DriverError>> {
         Box::pin(async move {
             let command = self.command(stack, StackAction::Down(volumes));
-            run(sys, stack, command, Input::Closed).await?.into_result()
+            run(sys, stack, command).await?.into_result()
         })
     }
 
@@ -159,16 +93,16 @@ impl StackDriver for Compose {
         Box::pin(async move {
             let mut command = compose(stack);
             command.extend(words(&["ps", "--format", "json"]));
-            let finished = run(sys, stack, command, Input::Closed).await?;
+            let finished = run(sys, stack, command).await?;
             let listing = finished.into_result_with_output()?;
             let mut services = parse_services(&listing)?;
-            // `ps` lists every container of the compose project, whatever the
-            // profiles, and stacks that share a compose file share its project, so
-            // the stack keeps the services its own profiles turn on.
+            // `ps` lists every container of the worktree's compose project, so the
+            // listing keeps the services that the covered stacks' files and
+            // profiles turn on.
             if !stack.profiles.is_empty() {
                 let mut command = compose(stack);
                 command.extend(words(&["config", "--services"]));
-                let finished = run(sys, stack, command, Input::Closed).await?;
+                let finished = run(sys, stack, command).await?;
                 let enabled = finished.into_result_with_output()?;
                 let enabled: BTreeSet<&str> = enabled.lines().map(str::trim).collect();
                 services.retain(|service| enabled.contains(service.name.as_str()));
@@ -185,7 +119,7 @@ impl StackDriver for Compose {
     ) -> BoxFuture<'call, Result<(), DriverError>> {
         Box::pin(async move {
             let command = self.command(stack, StackAction::Follow);
-            let mut child = sys.spawn(process(sys, stack, &command, Input::Closed))?;
+            let mut child = sys.spawn(process(sys, stack, &command))?;
             let exit = child.follow(sink).await?;
             if exit.success() {
                 return Ok(());
@@ -199,8 +133,8 @@ impl StackDriver for Compose {
     }
 }
 
-/// The start of every `docker compose` command of a stack: the compose
-/// project, the files in order, and the profiles.
+/// The start of every `docker compose` command: the compose project, the
+/// files in order, and the profiles.
 fn compose(stack: &StackSpec) -> Vec<String> {
     let mut command = words(&["docker", "compose", "--project-name", &stack.name]);
     for file in &stack.files {
@@ -255,12 +189,12 @@ impl Ran {
     }
 }
 
-/// The process for `command` in the folder of the stack, which sees the
-/// caller's whole environment and the ports of the worktree. A stack is the
-/// caller's own, never stored under a key, and its compose file reads
-/// whatever variables it names, as Docker reads its daemon, context and
-/// credentials from them.
-fn process(sys: &dyn Sys, stack: &StackSpec, command: &[String], input: Input) -> Command {
+/// The process for `command` at the workspace root, which sees the caller's
+/// whole environment and the ports of the worktree. A stack is the caller's
+/// own, never stored under a key, and its compose file reads whatever
+/// variables it names, as Docker reads its daemon, context and credentials
+/// from them.
+fn process(sys: &dyn Sys, stack: &StackSpec, command: &[String]) -> Command {
     let mut variables: BTreeMap<String, String> = Variables::all(sys).into();
     variables.extend(
         stack
@@ -273,19 +207,14 @@ fn process(sys: &dyn Sys, stack: &StackSpec, command: &[String], input: Input) -
         arguments: command[1..].to_vec(),
         folder: stack.folder.clone(),
         variables,
-        input,
+        input: Input::Closed,
         output: Output::Captured,
     }
 }
 
 /// Runs `command` to its end, and keeps what it printed.
-async fn run(
-    sys: &dyn Sys,
-    stack: &StackSpec,
-    command: Vec<String>,
-    input: Input,
-) -> Result<Ran, DriverError> {
-    let mut child = sys.spawn(process(sys, stack, &command, input))?;
+async fn run(sys: &dyn Sys, stack: &StackSpec, command: Vec<String>) -> Result<Ran, DriverError> {
+    let mut child = sys.spawn(process(sys, stack, &command))?;
     let finished = child.finish().await?;
     Ok(Ran {
         command: command.join(" "),

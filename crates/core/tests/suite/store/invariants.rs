@@ -1,11 +1,11 @@
-//! The store's invariants of Table 9, over many seeds with kills and failed
+//! The store's invariants, over many seeds with kills and failed
 //! writes: a record is readable only when all its blobs are, concurrent
 //! writers of one key leave one valid record, cleaning never removes a blob
 //! that a readable record names, and a kill at any step leaves a store that
 //! the next run reads correctly.
 //!
 //! `UREPO_SEEDS=1000000 cargo test --release -p urepo-core --test suite store::invariants`
-//! runs the acceptance of W4.
+//! runs a million seeds.
 
 use std::path::Path;
 use std::time::Duration;

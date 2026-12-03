@@ -1,4 +1,4 @@
-//! Prefixed line-buffered streaming for running tasks and followed stacks.
+//! Prefixed line-buffered streaming for running tasks.
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -6,20 +6,14 @@ use std::io::{self, IsTerminal as _, Write as _};
 use std::sync::{Mutex, MutexGuard};
 
 use urepo_core::model::{TaskAddress, words};
-use urepo_core::run::{RunObserver, TaskReport, TaskState};
+use urepo_core::run::{RunObserver, TaskReport};
 use urepo_sys::{Lines, Stream};
-
-use crate::context::Context;
 
 /// Where prefixed output lines are written.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Destination {
-    /// Standard output.
-    Stdout,
     /// Standard error, leaving standard output for a JSON view.
     Stderr,
-    /// Discards every line without locking or buffering.
-    Silent,
 }
 
 /// Buffers incomplete lines per key and writes each complete line after
@@ -40,9 +34,6 @@ impl<K: Clone + Display + Ord> LineWriter<K> {
 
     /// Buffers `bytes` for `key` and writes every completed line.
     pub(crate) fn push(&self, key: &K, bytes: &[u8]) {
-        if self.destination == Destination::Silent {
-            return;
-        }
         let whole = self.lock().entry(key.clone()).or_default().push(bytes);
         let taken: Vec<&[u8]> = Lines::split(&whole).collect();
         self.write(key, &taken);
@@ -50,9 +41,6 @@ impl<K: Clone + Display + Ord> LineWriter<K> {
 
     /// Writes any trailing bytes each key ended without a line break.
     pub(crate) fn finish(&self) {
-        if self.destination == Destination::Silent {
-            return;
-        }
         let unfinished = std::mem::take(&mut *self.lock());
         for (key, mut lines) in unfinished {
             let rest = lines.rest();
@@ -73,7 +61,7 @@ impl<K: Clone + Display + Ord> LineWriter<K> {
         reason = "the command writes its own standard streams, the one exception to the seam"
     )]
     fn write(&self, key: &K, lines: &[&[u8]]) {
-        if self.destination == Destination::Silent || lines.is_empty() {
+        if lines.is_empty() {
             return;
         }
         let mut text = Vec::new();
@@ -83,9 +71,7 @@ impl<K: Clone + Display + Ord> LineWriter<K> {
             text.push(b'\n');
         }
         let _ = match self.destination {
-            Destination::Stdout => io::stdout().lock().write_all(&text),
             Destination::Stderr => io::stderr().lock().write_all(&text),
-            Destination::Silent => Ok(()),
         };
     }
 }
@@ -94,37 +80,28 @@ impl<K: Clone + Display + Ord> LineWriter<K> {
 /// and with `--json` holds only that document.
 ///
 /// Each line a task writes follows its address and ` | `, as the stack
-/// follower prefixes its project. With `--quiet` only failures are shown.
+/// follower prefixes its project.
 pub(crate) struct Progress {
-    quiet: bool,
     lines: LineWriter<TaskAddress>,
 }
 
 impl Progress {
-    /// A follower that honors the flags of `context`.
-    pub(crate) const fn new(context: &Context<'_>) -> Self {
-        let quiet = context.flags().quiet;
-        let destination = if quiet {
-            Destination::Silent
-        } else {
-            Destination::Stderr
-        };
+    /// A follower that writes on standard error.
+    pub(crate) const fn new() -> Self {
         Self {
-            quiet,
-            lines: LineWriter::new(destination),
+            lines: LineWriter::new(Destination::Stderr),
         }
     }
 
     /// Whether a person just read every settled line where the view will be
-    /// printed: the lines were not hidden by `--quiet`, and standard output
-    /// and standard error are both a terminal. In a log, which is not, the
-    /// view repeats everything.
+    /// printed: standard output and standard error are both a terminal. In a
+    /// log, which is not, the view repeats everything.
     #[expect(
         clippy::disallowed_methods,
         reason = "the command asks whether its streams are terminals, the one exception to the seam"
     )]
     pub(crate) fn shown_on_the_terminal(&self) -> bool {
-        !self.quiet && io::stdout().is_terminal() && io::stderr().is_terminal()
+        io::stdout().is_terminal() && io::stderr().is_terminal()
     }
 
     /// Writes the line each task ended without a line break.
@@ -151,10 +128,6 @@ impl RunObserver for Progress {
         reason = "the command writes its own standard streams, the one exception to the seam"
     )]
     fn settled(&self, report: &TaskReport) {
-        let failed = matches!(report.state, TaskState::Failed | TaskState::Blocked);
-        if self.quiet && !failed {
-            return;
-        }
         let mut line = format!("{}  {}", report.task, report.state);
         if let Some(milliseconds) = report.milliseconds {
             line.push_str("  ");

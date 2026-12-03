@@ -6,7 +6,6 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use urepo_core::extension::Extension;
 use urepo_core::stack::{DriverError, StackAction, StackDriver, StackSpec, Volumes};
 use urepo_ext::Compose;
 use urepo_sys::sim::{Behaviour, World};
@@ -34,10 +33,9 @@ const PS_ARRAY: &str = r#"[{"Name":"x-db-1","Service":"db","State":"running","He
 
 fn spec() -> StackSpec {
     StackSpec {
-        project: "hub/db".parse().expect("a valid project name"),
-        name: "urepo-cloud-ab12cd34-hub_2fdb".to_owned(),
-        network: "urepo-cloud-ab12cd34".to_owned(),
-        folder: PathBuf::from("/work/hub/db"),
+        projects: vec!["hub/db".parse().expect("a valid project name")],
+        name: "urepo-cloud-ab12cd34".to_owned(),
+        folder: PathBuf::from("/work"),
         files: vec![PathBuf::from("/work/hub/db/compose.yaml")],
         profiles: vec!["data".to_owned(), "debug".to_owned()],
         build: false,
@@ -86,31 +84,16 @@ fn lines(commands: &[Command]) -> Vec<String> {
 }
 
 #[test]
-fn the_extension_is_named_compose_and_answers_no_question() {
-    let compose = Compose::new();
-    assert_eq!(compose.name().as_str(), "compose");
-    assert_eq!(compose.schema(), 1);
-}
-
-#[test]
 fn each_action_has_its_exact_command() {
     let compose = Compose::new();
     let spec = spec();
-    let base = "docker compose --project-name urepo-cloud-ab12cd34-hub_2fdb \
+    let base = "docker compose --project-name urepo-cloud-ab12cd34 \
                 --file /work/hub/db/compose.yaml --profile data --profile debug";
     let words =
         |text: String| -> Vec<String> { text.split_whitespace().map(str::to_owned).collect() };
     assert_eq!(
-        compose.command(&spec, StackAction::FindNetwork),
-        words("docker network inspect urepo-cloud-ab12cd34".to_owned())
-    );
-    assert_eq!(
-        compose.command(&spec, StackAction::Network),
-        words("docker network create urepo-cloud-ab12cd34".to_owned())
-    );
-    assert_eq!(
         compose.command(&spec, StackAction::Up),
-        words(format!("{base} --file - up --wait"))
+        words(format!("{base} up --wait"))
     );
     assert_eq!(
         compose.command(&spec, StackAction::Down(Volumes::Keep)),
@@ -138,14 +121,14 @@ fn several_files_are_passed_in_order_and_build_builds_on_up() {
         build: true,
         ..spec()
     };
-    let base = "docker compose --project-name urepo-cloud-ab12cd34-hub_2fdb \
+    let base = "docker compose --project-name urepo-cloud-ab12cd34 \
                 --file /work/compose.yaml --file /work/hub/db/compose.dev.yaml \
                 --file /work/compose.override.yaml --profile data --profile debug";
     let words =
         |text: String| -> Vec<String> { text.split_whitespace().map(str::to_owned).collect() };
     assert_eq!(
         compose.command(&spec, StackAction::Up),
-        words(format!("{base} --file - up --wait --build"))
+        words(format!("{base} up --wait --build"))
     );
     assert_eq!(
         compose.command(&spec, StackAction::Down(Volumes::Keep)),
@@ -154,7 +137,7 @@ fn several_files_are_passed_in_order_and_build_builds_on_up() {
 }
 
 #[test]
-fn up_runs_in_the_project_folder_with_the_ports_and_the_network_on_its_input() {
+fn up_runs_at_the_workspace_root_with_the_ports_and_the_callers_environment() {
     let (mut world, started) = docker(|_| Some(Behaviour::exit(0)));
     run(&mut world, async |compose, sys| {
         compose.up(sys, &spec()).await
@@ -166,10 +149,10 @@ fn up_runs_in_the_project_folder_with_the_ports_and_the_network_on_its_input() {
     assert_eq!(
         lines(&started),
         [
-            "docker compose --project-name urepo-cloud-ab12cd34-hub_2fdb --file /work/hub/db/compose.yaml --profile data --profile debug --file - up --wait"
+            "docker compose --project-name urepo-cloud-ab12cd34 --file /work/hub/db/compose.yaml --profile data --profile debug up --wait"
         ]
     );
-    assert_eq!(command.folder, PathBuf::from("/work/hub/db"));
+    assert_eq!(command.folder, PathBuf::from("/work"));
     assert_eq!(command.variables["UREPO_PORT_HUB_DB_DB"], "20001");
     assert_eq!(command.variables["PATH"], "/usr/bin");
     assert_eq!(command.variables["DOCKER_HOST"], "unix:///run/docker.sock");
@@ -177,13 +160,7 @@ fn up_runs_in_the_project_folder_with_the_ports_and_the_network_on_its_input() {
         command.variables["REGISTRY_TOKEN"], "read by the compose file",
         "compose sees the caller's whole environment"
     );
-    let Input::Bytes(input) = &command.input else {
-        panic!("the network override is not on the input");
-    };
-    assert_eq!(
-        String::from_utf8_lossy(input),
-        "networks:\n  default:\n    name: urepo-cloud-ab12cd34\n    external: true\n"
-    );
+    assert_eq!(command.input, Input::Closed);
 }
 
 #[test]
@@ -212,53 +189,6 @@ fn a_failing_up_reports_the_command_the_status_and_what_compose_printed() {
     assert!(output.contains("container db is starting"));
     assert!(output.contains("dependency failed to start"));
     assert!(error.to_string().contains("exited with status 1: "));
-}
-
-#[test]
-fn a_network_that_exists_is_not_created_again() {
-    let (mut world, started) = docker(|_| Some(Behaviour::exit(0)));
-    run(&mut world, async |compose, sys| {
-        compose.network(sys, &spec()).await
-    })
-    .unwrap();
-    assert_eq!(
-        lines(&started.lock().unwrap()),
-        ["docker network inspect urepo-cloud-ab12cd34"]
-    );
-}
-
-#[test]
-fn a_network_that_is_missing_is_created() {
-    let (mut world, started) =
-        docker(|arguments| Some(Behaviour::exit(i32::from(arguments[1] == "inspect"))));
-    run(&mut world, async |compose, sys| {
-        compose.network(sys, &spec()).await
-    })
-    .unwrap();
-    assert_eq!(
-        lines(&started.lock().unwrap()),
-        [
-            "docker network inspect urepo-cloud-ab12cd34",
-            "docker network create urepo-cloud-ab12cd34"
-        ]
-    );
-}
-
-#[test]
-fn a_network_that_another_stack_created_first_is_not_an_error() {
-    let calls = Arc::new(Mutex::new(0));
-    let counted = Arc::clone(&calls);
-    let (mut world, _) = docker(move |arguments| {
-        let mut calls = counted.lock().unwrap();
-        *calls += 1;
-        let missing_at_first = arguments[1] == "inspect" && *calls == 1;
-        let refused = arguments[1] == "create";
-        Some(Behaviour::exit(i32::from(missing_at_first || refused)))
-    });
-    run(&mut world, async |compose, sys| {
-        compose.network(sys, &spec()).await
-    })
-    .unwrap();
 }
 
 #[test]

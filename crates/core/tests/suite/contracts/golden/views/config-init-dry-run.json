@@ -3,26 +3,17 @@
   "dry_run": true,
   "folder": "/new",
   "name": "fresh",
-  "detected": [],
   "entries": [
     {
-      "path": ".urepo/extensions",
-      "kind": "folder",
-      "action": "create"
-    },
-    {
       "path": ".urepo/urepo.toml",
-      "kind": "file",
       "action": "create"
     },
     {
       "path": ".urepo/.gitignore",
-      "kind": "file",
       "action": "create"
     },
     {
-      "path": "urepo",
-      "kind": "file",
+      "path": ".github/workflows/check.yml",
       "action": "create"
     }
   ],

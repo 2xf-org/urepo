@@ -1,4 +1,9 @@
 //! The two GitHub Actions workflows written into a new workspace by `urepo config init`.
+//!
+//! Both templates mark where each job reaches the store with the line
+//! `# urepo:store-credentials` among its steps and `# urepo:store-permissions`
+//! among its permissions; [`workflow_files`] fills both from one source, the
+//! roles or the static keys.
 
 /// How the generated workflows reach the store's bucket.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,142 +15,187 @@ pub enum StoreCredentials {
     Keys,
 }
 
-/// The check workflow: `urepo ci jobs`, a matrix of `urepo ci run`, and `urepo ci result`.
-pub(crate) const CHECK_WORKFLOW: &str = include_str!("check.yml");
+/// The check workflow: `urepo ci jobs`, a matrix of `urepo ci run`, and a
+/// result.
+const CHECK_WORKFLOW: &str = include_str!("check.yml");
 
-/// [`CHECK_WORKFLOW`] reaching the store with static keys from secrets.
-pub(crate) const CHECK_WORKFLOW_KEYS: &str = include_str!("check_keys.yml");
+/// The release workflow: `urepo ci apply --list` and a matrix of
+/// `urepo ci apply`.
+const RELEASE_WORKFLOW: &str = include_str!("release.yml");
 
-/// The release workflow: `urepo ci request`, `urepo ci apply --list`, and a matrix
-/// of `urepo ci apply`.
-pub(crate) const RELEASE_WORKFLOW: &str = include_str!("release.yml");
+/// The step that assumes a role.
+const STORE_ROLES: &str = include_str!("store_roles.yml");
 
-/// [`RELEASE_WORKFLOW`] reaching the store with static keys from secrets.
-pub(crate) const RELEASE_WORKFLOW_KEYS: &str = include_str!("release_keys.yml");
+/// The step that reads a static key from secrets.
+const STORE_KEYS: &str = include_str!("store_keys.yml");
+
+/// The line a template holds where a job's store step goes.
+const STEP_MARK: &str = "      # urepo:store-credentials\n";
+
+/// The line a template holds where a job's store permission goes.
+const PERMISSION_MARK: &str = "      # urepo:store-permissions\n";
 
 /// Where the check workflow lives, relative to the workspace root.
 pub(crate) const CHECK_WORKFLOW_PATH: &str = ".github/workflows/check.yml";
 
-/// The GitHub environment whose secrets hold the trusted key of
-/// [`CHECK_WORKFLOW_KEYS`], limited to runs of the main branch.
+/// Where the release workflow lives, relative to the workspace root.
+const RELEASE_WORKFLOW_PATH: &str = ".github/workflows/release.yml";
+
+/// The GitHub environment the check jobs of a push to main run in, whose
+/// secrets or role trust give them the key that writes `trusted`.
 pub(crate) const TRUSTED_ENVIRONMENT: &str = "urepo-trusted";
 
-/// The empty GitHub environment the check jobs of [`CHECK_WORKFLOW_KEYS`]
-/// run in on a pull request.
-pub(crate) const PULL_REQUEST_ENVIRONMENT: &str = "urepo-pr";
-
-/// What GitHub needs before `check_workflow` runs, one step each: for a check
-/// workflow with store keys, the environments `urepo-trusted` and
-/// `urepo-pr`, without which every job fails.
+/// What GitHub needs before `check_workflow` writes `trusted`: the
+/// environment `urepo-trusted`, limited to the main branch, which a check
+/// workflow other than urepo's may not name.
 pub(crate) fn github_setup(check_workflow: &str) -> Vec<String> {
     if !check_workflow.contains(TRUSTED_ENVIRONMENT) {
         return Vec::new();
     }
-    vec![
-        format!(
-            "create the GitHub environment `{TRUSTED_ENVIRONMENT}`, limit its deployment branches to the main branch, and give it the secrets UREPO_STORE_TRUSTED_ACCESS_KEY_ID and UREPO_STORE_TRUSTED_SECRET_ACCESS_KEY"
-        ),
-        format!("create the GitHub environment `{PULL_REQUEST_ENVIRONMENT}`, with no secrets"),
-    ]
+    let key = if check_workflow.contains("role-to-assume") {
+        "trust the role in UREPO_STORE_TRUSTED_ROLE only for this environment"
+    } else {
+        "give it the secrets UREPO_STORE_TRUSTED_ACCESS_KEY_ID and UREPO_STORE_TRUSTED_SECRET_ACCESS_KEY"
+    };
+    vec![format!(
+        "create the GitHub environment `{TRUSTED_ENVIRONMENT}`, limit its deployment branches to the main branch, and {key}"
+    )]
 }
 
 /// Both workflows, each as its path relative to the workspace root and its
 /// text: `.github/workflows/check.yml` and `.github/workflows/release.yml`,
-/// reaching the store the way `credentials` says. The `github` extension
-/// dispatches `release.yml` unless `UREPO_RELEASE_WORKFLOW` names another
-/// file.
+/// reaching the store the way `credentials` says.
 #[must_use]
-pub(crate) const fn workflow_files(
-    credentials: StoreCredentials,
-) -> [(&'static str, &'static str); 2] {
-    let (check, release) = match credentials {
-        StoreCredentials::Roles => (CHECK_WORKFLOW, RELEASE_WORKFLOW),
-        StoreCredentials::Keys => (CHECK_WORKFLOW_KEYS, RELEASE_WORKFLOW_KEYS),
-    };
+pub(crate) fn workflow_files(credentials: StoreCredentials) -> [(&'static str, String); 2] {
     [
-        (CHECK_WORKFLOW_PATH, check),
-        (".github/workflows/release.yml", release),
+        (CHECK_WORKFLOW_PATH, fill(CHECK_WORKFLOW, credentials)),
+        (RELEASE_WORKFLOW_PATH, fill(RELEASE_WORKFLOW, credentials)),
     ]
+}
+
+/// `template` with its marks replaced by the store step and permission of
+/// `credentials`.
+fn fill(template: &str, credentials: StoreCredentials) -> String {
+    let (step, permission) = match credentials {
+        StoreCredentials::Roles => (STORE_ROLES, "      id-token: write\n"),
+        StoreCredentials::Keys => (STORE_KEYS, ""),
+    };
+    template
+        .replace(STEP_MARK, step)
+        .replace(PERMISSION_MARK, permission)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The step outputs the workflows read are the names the commands write.
+    fn every_workflow() -> Vec<(StoreCredentials, String)> {
+        [StoreCredentials::Roles, StoreCredentials::Keys]
+            .into_iter()
+            .flat_map(|credentials| {
+                workflow_files(credentials)
+                    .into_iter()
+                    .map(move |(_, text)| (credentials, text))
+            })
+            .collect()
+    }
+
+    /// Every mark is filled, and every job that runs urepo reaches the store.
     #[test]
-    fn the_workflows_read_the_outputs_the_commands_write() {
-        for check in [CHECK_WORKFLOW, CHECK_WORKFLOW_KEYS] {
-            assert!(check.contains("list: ${{ steps.urepo.outputs.jobs }}"));
-        }
-        for release in [RELEASE_WORKFLOW, RELEASE_WORKFLOW_KEYS] {
-            assert!(release.contains("list: ${{ steps.urepo.outputs.releases }}"));
+    fn every_job_that_runs_urepo_gets_the_store_step() {
+        for (credentials, text) in every_workflow() {
+            assert!(!text.contains("urepo:"), "{text}");
+            let steps = match credentials {
+                StoreCredentials::Roles => text.matches("configure-aws-credentials@").count(),
+                StoreCredentials::Keys => text.matches(">> \"$GITHUB_ENV\"").count(),
+            };
+            assert_eq!(steps, 2, "{credentials:?}");
+            assert_eq!(
+                text.matches("id-token: write").count(),
+                if credentials == StoreCredentials::Roles {
+                    2
+                } else {
+                    0
+                }
+            );
         }
     }
 
-    /// The workflows with keys assume no role, and give every command that
-    /// reaches the store the key.
+    /// Every job that runs urepo installs it with the installer first, the
+    /// PowerShell one on a Windows runner, and calls it as `urepo`.
     #[test]
-    fn the_workflows_with_keys_assume_no_role() {
-        for (text, commands) in [
-            (
-                CHECK_WORKFLOW_KEYS,
-                ["ci jobs", "ci run", "ci result"].as_slice(),
-            ),
-            (
-                RELEASE_WORKFLOW_KEYS,
-                ["ci request", "ci apply --list", "ci apply \""].as_slice(),
-            ),
-        ] {
-            assert!(!text.contains("configure-aws-credentials"));
-            assert!(!text.contains("role-to-assume"));
-            assert!(!text.contains("id-token"));
-            for command in commands {
-                let at = text.find(&format!("./urepo {command}")).unwrap();
-                let step = &text[text[..at].rfind("- ").unwrap()..at];
-                assert!(step.contains("AWS_ACCESS_KEY_ID: ${{"), "{command}");
-                assert!(step.contains("AWS_ENDPOINT_URL: ${{ vars.UREPO_STORE_ENDPOINT }}"));
+    fn every_job_that_runs_urepo_installs_it() {
+        const SH: &str =
+            "curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh";
+        const PWSH: &str =
+            "irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex";
+        for (_, text) in every_workflow() {
+            let (_, jobs) = text.split_once("\njobs:\n").expect("a jobs table");
+            let mut each: Vec<String> = Vec::new();
+            for line in jobs.lines() {
+                if line.starts_with("  ") && !line.starts_with("   ") {
+                    each.push(String::new());
+                }
+                if let Some(job) = each.last_mut() {
+                    job.push_str(line);
+                    job.push('\n');
+                }
+            }
+            let running: Vec<&String> = each
+                .iter()
+                .filter(|job| job.contains("run: urepo "))
+                .collect();
+            assert_eq!(running.len(), 2, "{text}");
+            for job in running {
+                assert!(job.contains(SH), "{job}");
+                if job.contains("runs-on: ${{ matrix.") {
+                    assert!(job.contains(PWSH), "{job}");
+                }
+            }
+            assert!(!text.contains("./urepo"), "{text}");
+            assert!(!text.contains("tool install"), "{text}");
+        }
+    }
+
+    /// The step outputs the workflows read are the names the commands write.
+    #[test]
+    fn the_workflows_read_the_outputs_the_commands_write() {
+        let [(_, check), (_, release)] = workflow_files(StoreCredentials::Keys);
+        assert!(check.contains("runners: ${{ steps.urepo.outputs.runners }}"));
+        assert!(release.contains("releases: ${{ steps.urepo.outputs.releases }}"));
+    }
+
+    /// Every third-party action is pinned by its commit.
+    #[test]
+    fn every_action_is_pinned_by_commit() {
+        for (_, text) in every_workflow() {
+            for line in text.lines().filter(|line| line.contains("uses: ")) {
+                let (_, reference) = line.split_once('@').expect("an action names a version");
+                let commit = reference.split_whitespace().next().unwrap_or_default();
+                assert_eq!(commit.len(), 40, "{line}");
+                assert!(commit.chars().all(|c| c.is_ascii_hexdigit()), "{line}");
             }
         }
     }
 
-    /// The request job reaches the store, as the checks gate reads
-    /// `trusted`, and runs in no GitHub environment, so no deployment
-    /// credentials reach it.
+    /// Only a push to main runs in `urepo-trusted`; a pull request runs in
+    /// no GitHub environment.
     #[test]
-    fn a_request_reaches_the_store_without_deployment_credentials() {
-        for (text, store) in [
-            (
-                RELEASE_WORKFLOW,
-                "role-to-assume: ${{ vars.UREPO_RELEASE_ROLE }}",
-            ),
-            (
-                RELEASE_WORKFLOW_KEYS,
-                "AWS_ACCESS_KEY_ID: ${{ secrets.UREPO_STORE_ACCESS_KEY_ID }}",
-            ),
-        ] {
-            let request = &text[text.find("  request:").unwrap()..text.find("  pending:").unwrap()];
-            assert!(request.contains(store));
-            assert!(!request.contains("environment:"));
-        }
-    }
-
-    /// Only runs of the main branch, in the environment `urepo-trusted`, get
-    /// the trusted key.
-    #[test]
-    fn the_trusted_key_comes_from_the_environment_of_main() {
+    fn only_a_push_to_main_runs_in_the_trusted_environment() {
+        let [(_, check), (_, release)] = workflow_files(StoreCredentials::Keys);
         assert_eq!(
-            CHECK_WORKFLOW_KEYS
-                .matches("name: ${{ github.event_name == 'pull_request' && 'urepo-pr' || 'urepo-trusted' }}")
+            check
+                .matches("name: ${{ github.event_name == 'push' && 'urepo-trusted' || '' }}")
                 .count(),
-            3
+            2
         );
-        assert!(!RELEASE_WORKFLOW_KEYS.contains("TRUSTED"));
-        for name in [TRUSTED_ENVIRONMENT, PULL_REQUEST_ENVIRONMENT] {
-            assert!(CHECK_WORKFLOW_KEYS.contains(&format!("'{name}'")));
-            assert!(!CHECK_WORKFLOW.contains(name));
+        assert!(!release.contains("'urepo-trusted'"));
+        for credentials in [StoreCredentials::Roles, StoreCredentials::Keys] {
+            let [(_, check), _] = workflow_files(credentials);
+            let setup = github_setup(&check);
+            assert_eq!(setup.len(), 1);
+            assert!(setup[0].contains(TRUSTED_ENVIRONMENT));
         }
-        assert_eq!(github_setup(CHECK_WORKFLOW_KEYS).len(), 2);
-        assert!(github_setup(CHECK_WORKFLOW).is_empty());
+        assert!(github_setup("name: Check\n").is_empty());
     }
 }

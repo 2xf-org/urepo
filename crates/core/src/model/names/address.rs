@@ -44,26 +44,13 @@ impl Display for TaskAddress {
 }
 
 /// A project in an environment, written `project@environment`, such as
-/// `hub@prod`. An instance is chosen with `--instance`, not in the address.
+/// `hub@prod`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ReleaseAddress {
     /// The project released.
     pub project: ProjectName,
     /// The environment it is released to.
     pub environment: EnvironmentName,
-}
-
-impl ReleaseAddress {
-    /// The variable that names the project being released to the tasks of
-    /// `before` and `finally`.
-    pub const PROJECT: &'static str = "UREPO_RELEASE_PROJECT";
-    /// The variable that names the environment it is released to.
-    pub const ENVIRONMENT: &'static str = "UREPO_RELEASE_ENVIRONMENT";
-    /// The variable that holds the commit being released.
-    pub const COMMIT: &'static str = "UREPO_RELEASE_COMMIT";
-    /// The variable that holds the commit live before the release, empty
-    /// when none is.
-    pub const FROM: &'static str = "UREPO_RELEASE_FROM";
 }
 
 impl FromStr for ReleaseAddress {
@@ -94,7 +81,7 @@ impl Display for ReleaseAddress {
     }
 }
 
-/// A task named in `after`, `before` or `finally`.
+/// A task named in `after` or `prepare`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TaskReference {
     /// `build`: the task of that name in the same project.

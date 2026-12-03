@@ -1,11 +1,11 @@
-//! Every key of Appendix A, and of the files urepo designs beyond it, is
+//! Every key of every configuration file is
 //! refused with a value of the wrong type, and an unknown key beside it is
-//! refused with that key as the nearest known one (W2).
+//! refused with that key as the nearest known one.
 //!
-//! The table below is typed from Table 11, not taken from the parser, so a
+//! The table below is typed by hand, not taken from the parser, so a
 //! key the parser forgets or misspells fails here by name. Every key of a
 //! project file is checked twice: in a project file, and in a root file that
-//! makes the workspace root a project (§4.1).
+//! makes the workspace root a project.
 
 use toml_edit::{DocumentMut, Item, Table, Value};
 use urepo_core::config::{ExtensionFile, LockFile, Problem, ProblemKind, ProjectFile, RootFile};
@@ -21,7 +21,7 @@ enum File {
     Lock,
 }
 
-/// A type of Table 11, with a value of another type and the words a
+/// A type of a configuration key, with a value of another type and the words a
 /// problem uses for it.
 #[derive(Clone, Copy, Debug)]
 enum Type {
@@ -29,19 +29,15 @@ enum Type {
     List,
     Boolean,
     Integer,
-    Table,
     StringOrList,
-    ListOrPath,
-    ListOfLists,
 }
 
 impl Type {
     /// A value that is not of this type.
     const fn wrong(self) -> &'static str {
         match self {
-            Self::String | Self::Table | Self::StringOrList | Self::ListOrPath => "1",
+            Self::String | Self::StringOrList => "1",
             Self::List | Self::Boolean | Self::Integer => "\"1\"",
-            Self::ListOfLists => "[\"a\"]",
         }
     }
 
@@ -52,10 +48,7 @@ impl Type {
             Self::List => "a list of strings",
             Self::Boolean => "a boolean",
             Self::Integer => "an integer",
-            Self::Table => "a table",
             Self::StringOrList => "a string or a list of strings",
-            Self::ListOrPath => "a list of strings or a path",
-            Self::ListOfLists => "a list of lists of strings",
         }
     }
 }
@@ -97,11 +90,11 @@ const fn free(file: File, table: &'static str, key: &'static str) -> Key {
     }
 }
 
-/// Table 11, then the extension file, the release file and the lock file.
+/// The root and project files, then the extension file, the release file and the lock file.
 const KEYS: &[Key] = &[
     key(File::Root, "workspace", "name", Type::String),
     key(File::Root, "workspace", "urepo", Type::String),
-    key(File::Root, "workspace", "extensions", Type::List),
+    key(File::Root, "workspace", "skip", Type::List),
     key(File::Root, "workspace", "roots", Type::List),
     free(File::Root, "tools", "node"),
     free(File::Root, "env", "REGION"),
@@ -113,17 +106,6 @@ const KEYS: &[Key] = &[
     key(File::Root, "environment.dev", "source", Type::String),
     key(File::Root, "environment.prod", "after", Type::String),
     key(File::Root, "environment.dev", "auto", Type::Boolean),
-    key(File::Root, "environment.prod", "soak", Type::String),
-    key(File::Root, "environment.prod", "approvals", Type::Integer),
-    key(File::Root, "environment.prod", "approvers", Type::List),
-    key(File::Root, "environment.prod", "window", Type::Table),
-    key(File::Root, "environment.prod.window", "days", Type::List),
-    key(File::Root, "environment.prod.window", "from", Type::String),
-    key(File::Root, "environment.prod.window", "to", Type::String),
-    key(File::Root, "environment.prod.window", "zone", Type::String),
-    key(File::Root, "contract.api", "paths", Type::List),
-    key(File::Root, "contract.api", "binds", Type::List),
-    key(File::Root, "contract.api", "check", Type::String),
     key(File::Project, "project", "name", Type::String),
     key(File::Project, "project", "depends", Type::List),
     key(File::Project, "project", "requires", Type::List),
@@ -142,7 +124,6 @@ const KEYS: &[Key] = &[
     key(File::Project, "task.test", "platform", Type::String),
     key(File::Project, "task.test", "runner", Type::String),
     key(File::Project, "task.test", "cpus", Type::Integer),
-    key(File::Project, "task.test", "exclusive", Type::Boolean),
     key(File::Project, "image.api", "dockerfile", Type::String),
     key(File::Project, "image.api", "target", Type::String),
     key(File::Project, "image.api", "context", Type::List),
@@ -152,32 +133,15 @@ const KEYS: &[Key] = &[
     key(File::Project, "stack", "ports", Type::List),
     key(File::Project, "release.prod", "use", Type::String),
     key(File::Project, "release.prod", "apply", Type::String),
-    key(File::Project, "release.prod", "current", Type::String),
     key(File::Project, "release.prod", "plan", Type::String),
-    key(File::Project, "release.prod", "before", Type::List),
-    key(File::Project, "release.prod", "finally", Type::List),
-    key(File::Project, "release.prod", "instances", Type::ListOrPath),
-    key(File::Project, "release.prod", "rollout", Type::ListOfLists),
+    key(File::Project, "release.prod", "prepare", Type::List),
     key(File::Project, "release.prod", "runner", Type::String),
     key(File::Project, "release.prod", "after", Type::String),
-    key(File::Project, "release.prod", "soak", Type::String),
-    key(File::Project, "release.prod", "window", Type::Table),
-    key(File::Project, "release.prod", "approvals", Type::Integer),
-    key(File::Project, "release.prod", "approvers", Type::List),
     key(File::Extension, "extension", "name", Type::String),
     key(File::Extension, "extension", "schema", Type::Integer),
     key(File::Extension, "detect", "file", Type::String),
     key(File::Extension, "task.build", "run", Type::StringOrList),
-    key(File::Extension, "commands", "discover", Type::String),
-    key(File::Extension, "commands", "tasks", Type::String),
-    key(File::Extension, "commands", "inputs", Type::String),
-    key(File::Extension, "commands", "instances", Type::String),
-    key(File::Extension, "commands", "current", Type::String),
-    key(File::Extension, "commands", "plan", Type::String),
-    key(File::Extension, "commands", "apply", Type::String),
     key(File::Lock, "", "v", Type::Integer),
-    key(File::Lock, "urepo", "version", Type::String),
-    key(File::Lock, "urepo", "checksums", Type::Table),
     key(
         File::Lock,
         "tools.node.\"24.18.0\".linux-x86_64",
@@ -223,16 +187,6 @@ source = "main"
 
 [environment.prod]
 after = "dev"
-
-[environment.prod.window]
-days = ["sat"]
-from = "01:00"
-to = "06:00"
-zone = "UTC"
-
-[contract.api]
-paths = ["api/**"]
-binds = ["hub", "portal"]
 "#;
 
 /// The tables of a valid project file besides `[tools]` and `[env]`, each
@@ -269,21 +223,14 @@ file = "CMakeLists.txt"
 
 [task.build]
 run = "cmake --build build"
-
-[commands]
 "#
         .to_owned(),
         File::Lock => r#"
 v = 1
 
-[urepo]
-version = "0.1.0"
-
-[urepo.checksums]
-
 [tools.node."24.18.0".linux-x86_64]
 url = "https://nodejs.org/node.tar.xz"
-hash = "b3:0000000000000000000000000000000000000000000000000000000000000000"
+hash = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 "#
         .to_owned(),
     }

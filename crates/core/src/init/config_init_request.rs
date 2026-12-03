@@ -10,7 +10,7 @@ pub struct ConfigInitRequest<'call> {
     pub name: Option<&'call str>,
     /// The version of the running `urepo`, which the root file pins.
     pub version: &'call Version,
-    /// Other files to write, such as the `urepo` script. A file that exists is
+    /// Other files to write, such as the workflows. A file that exists is
     /// left alone.
     pub files: &'call [FileToWrite],
     /// Whether to write.

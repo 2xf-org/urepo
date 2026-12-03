@@ -8,8 +8,8 @@ use thiserror::Error;
 use crate::error::{ExitStatus, Fault};
 use crate::ignore::IgnoreFileError;
 use crate::model::{
-    ContractName, ExtensionName, ImageName, NameError, ProjectName, ReleaseAddress, TaskAddress,
-    TaskName, TaskReference,
+    ExtensionName, ImageName, NameError, ProjectName, ReleaseAddress, TaskAddress, TaskName,
+    TaskReference,
 };
 
 /// Why the graph cannot be resolved, or why a target selects nothing.
@@ -19,14 +19,6 @@ pub enum GraphError {
     #[error("{source}")]
     Read {
         /// The file or folder.
-        path: PathBuf,
-        /// What the world reported.
-        source: urepo_sys::Error,
-    },
-    /// The answers of the extensions cannot be saved under `.urepo/local`.
-    #[error("cannot write {}: {source}", path.display())]
-    Write {
-        /// The file.
         path: PathBuf,
         /// What the world reported.
         source: urepo_sys::Error,
@@ -71,10 +63,10 @@ pub enum GraphError {
         /// The folder it depends on, relative to the workspace root.
         folder: String,
     },
-    /// A project file's `[task.N]` without `run`, where no enabled extension
+    /// A project file's `[task.N]` without `run`, where no extension
     /// infers a task of that name to extend.
     #[error(
-        "`{project}` states [task.{task}] without `run`, and no enabled extension infers a `{task}` task for it to extend; add `run`"
+        "`{project}` states [task.{task}] without `run`, and no extension infers a `{task}` task for it to extend; add `run`"
     )]
     NothingToExtend {
         /// The project.
@@ -85,7 +77,7 @@ pub enum GraphError {
     /// A project file without a `[project]` table in a folder no extension
     /// detects, so nothing would read it.
     #[error(
-        "`{}` has no [project] table, and no enabled extension detects its folder",
+        "`{}` has no [project] table, and no extension detects its folder",
         path.display()
     )]
     StrayProjectFile {
@@ -114,6 +106,21 @@ pub enum GraphError {
         key: String,
         /// The reference as written.
         reference: TaskReference,
+    },
+    /// Two extensions infer one task name for a project, and its file does
+    /// not define the task.
+    #[error(
+        "`{first}` and `{second}` both infer the task `{task}` of `{project}`; define [task.{task}] in its project file, or name one of them in `[workspace] skip`"
+    )]
+    SameTask {
+        /// The project.
+        project: ProjectName,
+        /// The task's name.
+        task: TaskName,
+        /// The extension that inferred it first.
+        first: ExtensionName,
+        /// The other.
+        second: ExtensionName,
     },
     /// Two projects declare one image name.
     #[error("`{first}` and `{second}` both declare the image `{image}`; image names are unique")]
@@ -191,23 +198,12 @@ pub enum GraphError {
         /// The address as given.
         address: ReleaseAddress,
     },
-    /// A contract's `check` task does not pass `UREPO_PEER_COMMIT`, so its key
-    /// cannot tell one peer commit from another.
-    #[error(
-        "the check {task} of contract `{contract}` does not name UREPO_PEER_COMMIT in `pass`, so its record cannot say which peer commit it checked"
-    )]
-    CheckWithoutPeer {
-        /// The contract.
-        contract: ContractName,
-        /// Its check task.
-        task: TaskAddress,
-    },
 }
 
 impl Fault for GraphError {
     fn exit_status(&self) -> ExitStatus {
         match self {
-            Self::Read { .. } | Self::Write { .. } => ExitStatus::Failed,
+            Self::Read { .. } => ExitStatus::Failed,
             Self::FolderName { .. }
             | Self::DuplicateProject { .. }
             | Self::UnknownProject { .. }
@@ -217,6 +213,7 @@ impl Fault for GraphError {
             | Self::ProjectCycle { .. }
             | Self::TaskCycle { .. }
             | Self::UnknownTask { .. }
+            | Self::SameTask { .. }
             | Self::DuplicateImage { .. }
             | Self::UnknownImage { .. }
             | Self::NoImageTask { .. }
@@ -226,8 +223,7 @@ impl Fault for GraphError {
             | Self::UnknownAddress { .. }
             | Self::NoOwner { .. }
             | Self::OutsideWorkspace { .. }
-            | Self::NoRelease { .. }
-            | Self::CheckWithoutPeer { .. } => ExitStatus::Invalid,
+            | Self::NoRelease { .. } => ExitStatus::Invalid,
         }
     }
 }

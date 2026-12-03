@@ -4,14 +4,14 @@ Every command follows `urepo <group> <action> [target] [flags] [-- arguments]`. 
 
 | Group | Actions |
 | --- | --- |
-| [`task`](#task) | `run`, `list`, `why`, `graph` |
+| [`task`](#task) | `run`, `list`, `why` |
 | [`stack`](#stack) | `up`, `down`, `status`, `logs` |
 | [`project`](#project) | `list`, `show` |
 | [`tool`](#tool) | `list`, `install`, `lock`, `run`, `shell` |
-| [`release`](#release) | `status`, `plan`, `request`, `approve`, `list` |
+| [`release`](#release) | `status`, `plan`, `request`, `list` |
 | [`store`](#store) | `status`, `clean` |
 | [`config`](#config) | `init`, `show`, `check` |
-| [`ci`](#ci) | `jobs`, `run`, `result`, `request`, `apply`, `canary` |
+| [`ci`](#ci) | `jobs`, `run`, `apply` |
 
 ## Global flags, output, and exit statuses
 
@@ -20,10 +20,16 @@ Global flags work before or after any subcommand:
 | Flag | Effect |
 | --- | --- |
 | `--json` | Prints one JSON view (`"v": 1` first) on stdout and progress on stderr; errors also emit `{"v": 1, "error": "..."}` on stdout |
-| `--dry-run` | Previews actions without changing files, stores, or remote state |
 | `-C <folder>` | Runs as if invoked in `<folder>` |
-| `--quiet` | Prints only failures |
-| `--yes` | Answers every confirmation prompt with `yes` |
+
+Two more flags go after the command that takes them:
+
+| Flag | Effect | Commands |
+| --- | --- | --- |
+| `--dry-run` | Previews actions without changing files, stores, or remote state | Every command that changes something: `task run`, `stack up`, `stack down`, `tool install`, `tool lock`, `store clean`, `config init`, `release request`, `ci apply` |
+| `--yes` | Answers every confirmation prompt with `yes` | Every command that may ask: `task run`, `stack down`, `release plan`, `ci apply` |
+
+`urepo` with no command prints its help and exits 0.
 
 Standard output receives the command view (text or JSON); standard error receives live task progress and prefixed output.
 
@@ -32,7 +38,7 @@ Standard output receives the command view (text or JSON); standard error receive
 | 0 | Succeeded |
 | 1 | A task failed or was blocked |
 | 2 | Invalid arguments or configuration |
-| 3 | A release is held by a gate |
+| 3 | `urepo release plan` found a gate that holds the release |
 | 4 | Internal, subprocess, or network failure |
 
 `urepo tool run` exits with the invoked program's own exit status.
@@ -49,7 +55,7 @@ Flags: `--all` ignores the store and reruns every task (still recording successe
 
 ### `urepo task list [target]`
 
-Lists tasks with their description, supplier, and local state (`current`, `stale`, `waiting`, `failed`, or `not applicable`). Reads only the local store.
+Lists tasks with their description, supplier, the tasks each waits for (`after`), and local state (`current`, `stale`, `waiting`, `failed`, or `not applicable`). Reads only the local store.
 
 `--json`: `v`, `tasks`.
 
@@ -59,39 +65,33 @@ Compares a task's current key document against its last local run and lists chan
 
 `--json`: `v`, `task`, `state`, `reason`, `key`, `record`, `failure`, `previous`, `changes`, `files`.
 
-### `urepo task graph [target]`
-
-Lists tasks in topological order with `selected` and `after` columns.
-
-`--json`: `v`, `nodes`, `edges`.
-
 ## stack
 
-Stack commands require the `compose` extension and Docker Compose.
+Stack commands require Docker Compose.
 
 ### `urepo stack up [project]` and `urepo up [project]`
 
-Starts `<project>` and all projects it `requires` in dependency order using `docker compose up --wait`, then follows their logs.
+Starts the stacks of `<project>` and of every project it `requires` with one `docker compose up --wait` in the worktree's Compose project, then follows their logs. It first checks that no other program holds one of their ports.
 
-`--json`: `v`, `dry_run`, `worktree`, `block`, `ports`, `network`, `stacks`, `started`, `failure`, `follow`.
+`--json`: `v`, `dry_run`, `worktree`, `block`, `ports`, `projects`, `command`, `failure`, `follow`.
 
 ### `urepo stack down [project]`
 
-Stops one stack or every stack of the current worktree. Pass `--volumes` to remove volumes after confirmation.
+Stops the stacks of a project and the projects it requires, or every stack of the current worktree, with one `docker compose down`. Pass `--volumes` to remove volumes after confirmation.
 
-`--json`: `v`, `dry_run`, `worktree`, `volumes`, `stacks`.
+`--json`: `v`, `dry_run`, `worktree`, `volumes`, `projects`, `command`.
 
 ### `urepo stack status`
 
-Shows running Compose services (`project`, `service`, `state`, `health`, `address`).
+Shows the running services of the worktree's Compose project (`service`, `state`, `health`, `address`).
 
-`--json`: `v`, `worktree`, `stacks`.
+`--json`: `v`, `worktree`, `services`.
 
 ### `urepo stack logs <project>`
 
-Follows the log stream of one project's stack.
+Follows the log stream of a project's stack and the stacks it requires.
 
-`--json`: `v`, `dry_run`, `project`, `compose_project`, `command`, `ending`.
+`--json`: `v`, `project`, `command`, `ending`.
 
 ## project
 
@@ -117,15 +117,15 @@ Displays workspace tool pins and each project's resolved versions, marking proje
 
 ### `urepo tool install`
 
-Downloads, BLAKE3-verifies, and unpacks every tool for the host platform. A tool the lock has no entry for on this platform is recorded in `.urepo/urepo.lock` for this platform only; `urepo tool lock` records the others. Also pins `urepo` checksums under `[urepo]` when the `./urepo` script is present.
+Downloads, checks against `.urepo/urepo.lock`, and unpacks every tool for the host platform. It never writes the lock: a tool the lock lacks is an error that says to run `urepo tool lock`. Each row is `installed`, `already installed`, or `would install`. `urepo task run`, `urepo tool run`, and `urepo tool shell` install a locked tool they need the same way, so you rarely run this yourself.
 
-`--json`: `v`, `platform`, `dry_run`, `urepo`, `tools`, `empty`.
+`--json`: `v`, `platform`, `dry_run`, `tools` (each `tool`, `version`, `outcome`, `url`, `hash`, `folder`), `empty`.
 
 ### `urepo tool lock`
 
-Downloads and BLAKE3-hashes the archive of every pinned tool (the root's and each project's `[tools]`) for every platform its catalog entry or tool file defines, and records each URL and `b3:` hash in `.urepo/urepo.lock` without unpacking anything. An entry already locked at the same URL is kept without a download, and an entry no pin resolves is dropped. Also pins `urepo` checksums under `[urepo]` when the `./urepo` script is present. Each row is `locked`, `already locked`, `would lock`, `dropped`, or `would drop`. When a download fails, the archives already hashed are still recorded and the command exits 4.
+Records the archive of every pinned tool (the root's and each project's `[tools]`) for every platform its catalog entry or tool file defines in `.urepo/urepo.lock`, with its URL and SHA-256 checksum. The checksum comes from the vendor's published checksum file; a tool without one is downloaded and hashed. For Python, it first finds the newest python-build-standalone release that holds the version and records its tag. Nothing is unpacked. An entry already locked at the same URL is kept without a download, and an entry no pin resolves is dropped. Each row is `locked`, `already locked`, `would lock`, `dropped`, or `would drop`. When a download fails, the archives already read are still recorded and the command exits 4. This is the only command that writes the lock.
 
-`--json`: `v`, `dry_run`, `urepo`, `tools` (each `tool`, `version`, `platform`, `outcome`, `url`, `hash`), `empty`.
+`--json`: `v`, `dry_run`, `tools` (each `tool`, `version`, `platform`, `outcome`, `url`, `hash`), `empty`.
 
 ### `urepo tool run -- <command>`
 
@@ -143,31 +143,25 @@ Release commands read GitHub and require `GITHUB_TOKEN` or `GH_TOKEN`.
 
 ### `urepo release status [project]`
 
-Displays live commits, desired commits, holding gates, and any contract disagreements across environments.
+Prints, for each project and environment, the live commit, the desired commit, the account that requested it, and the gate that holds it.
 
-`--json`: `v`, `rows`, `groups`, `disagreements`.
+`--json`: `v`, `rows`.
 
-### `urepo release plan <project@environment> [--commit <commit>] [--instance <name>]`
+### `urepo release plan <project@environment> [--commit <commit>]`
 
-Computes the target commit, intermediate commits, rollout steps, joint-release partners, unaffected projects, and gate verdicts. Exits 3 when held by a gate.
+Prints the target commit, the live commit, the commits between them, the steps of the `plan` command after running `prepare` in a checkout of the target, and each gate. The target defaults to the commit live in the preceding environment. Exits 3 when a gate holds the release.
 
-`--json`: `v`, `project`, `environment`, `target`, `instances`, `commits`, `unaffected`, `gates`, `joint`, `held`.
+`--json`: `v`, `project`, `environment`, `target`, `live`, `steps`, `commits`, `gates`, `held`.
 
-### `urepo release request <project@environment> [--with <project>]... [--commit <commit>] [--override <gate>]... [--reason <text>]`
+### `urepo release request <project@environment> [--commit <commit>] [--override after --reason <text>]`
 
-Dispatches the release workflow to record a request. `--with` names a partner to release at the same commit, such as one a contract binds. `--override` waives `after`, `window`, or `contract` (requiring `--reason`).
+Dispatches the release workflow on the main branch with the inputs `project`, `environment` and `commit`; that run is the request. `--commit` defaults to the commit live in the preceding environment and must be a commit of the main branch. `--override after` waives the gate `after` and needs `--reason`. `--dry-run` prints the inputs and the run's name without dispatching.
 
-`--json`: `v`, `dry_run`, `inputs`.
+`--json`: `v`, `dry_run`, `inputs`, `run_name`.
 
-### `urepo release approve <project@environment> [--with <project>]...`
+### `urepo release list <project@environment>`
 
-Dispatches the release workflow to record your approval of the newest request, and of each partner's newest request, which must be for the same commit.
-
-`--json`: `v`, `dry_run`, `inputs`.
-
-### `urepo release list <project@environment> [--instance <name>]`
-
-Lists past GitHub deployment records (`id`, `instance`, `commit`, `state`, `updated`).
+Lists the GitHub deployments that recorded releases of the project in the environment, newest first (`id`, `commit`, `created`).
 
 `--json`: `v`, `project`, `environment`, `releases`.
 
@@ -189,71 +183,47 @@ Evicts least-recently-used local entries down to `[store] keep`, or removes all 
 
 ### `urepo config init [--name <name>] [--store-keys]`
 
-Detects built-in extensions and creates `.urepo/urepo.toml`, `.urepo/extensions/`, `.urepo/.gitignore`, `./urepo`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [Static keys instead of roles](../guides/ci.md#static-keys-instead-of-roles)), and the command lists the GitHub environments to create before the check workflow runs.
+Creates `.urepo/urepo.toml`, `.urepo/.gitignore`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [With static keys](../guides/ci.md#with-static-keys)). The command names the GitHub environment `urepo-trusted` to create before the check workflow writes the store.
 
-`--json`: `v`, `dry_run`, `folder`, `name`, `detected`, `entries`, `github_setup`.
+`--json`: `v`, `dry_run`, `folder`, `name`, `entries`, `github_setup`.
 
 ### `urepo config show`
 
-Displays the resolved workspace, environments, extensions, and projects.
+Displays the workspace header: its name, the pinned `urepo`, the store, and the environments. `urepo project list`, `urepo project show`, and `urepo task list` show the rest.
 
-`--json`: `v`, `workspace`, `extensions`, `releases`, `projects`.
+`--json`: `v`, `name`, `urepo`, `store`, `environments`.
 
-### `urepo config check [--strict]`
+### `urepo config check`
 
-Validates configuration files, graph, tools, lock file, Dockerfiles, store configuration, and, in a workspace with environments or the `github` extension, GitHub release conditions. Exits 2 on any problem; `--strict` counts unchecked items as problems.
+Validates configuration files, graph, tools, lock file, and Dockerfiles. It reads only the workspace and never the network; `urepo store status` asks the remote store. Each check passes or fails, and exits 2 on any problem.
 
-`--json`: `v`, `problems`, `unchecked`, `strictness`, `files`, `checks`.
+`--json`: `v`, `problems`, `files`, `checks`.
 
 ## ci
 
-Commands invoked by the generated GitHub Actions workflows (see [Continuous integration](../guides/ci.md)).
+Commands invoked by the generated GitHub Actions workflows (see [Continuous integration](../guides/ci.md)). `urepo --help` does not list the group; `urepo ci --help` does.
 
 ### `urepo ci jobs`
 
-Plans the matrix of stale `<project>+<runner>` jobs, a `<project>:<task>+<runner>` job for each stale task with `exclusive = true`, and contract compatibility jobs on `main`, appends `jobs=<json>` to `GITHUB_OUTPUT` when set, and writes the plan to the trail: the job's prefix of the remote store, or `.urepo/local/trail` under the workspace root when no remote store is in use. Under GitHub Actions it refuses to run with a remote store in use and an event that gives the job no prefix to write to.
+Lists each runner label with a stale task, keying each task for the platform of its runner, and appends `runners=<json>` to `GITHUB_OUTPUT` when set. Exits 2 when a task's runner names no platform and the task sets no `platform`.
 
-`--json`: `v`, `jobs`, `github_output`.
+`--json`: `v`, `jobs` (each with `runner` and `stale`), `github_output`.
 
-### `urepo ci run <job>`
+### `urepo ci run <runner>`
 
-Re-evaluates staleness for the job (`<project>+<runner>`, `<project>:<task>+<runner>`, or a contract check), runs remaining stale tasks, and writes a job summary to the trail, as `urepo ci jobs` does with its plan.
+Checks staleness again and runs every stale task on the runner label, with the tasks it waits for. Appends a table of the run's tasks to `GITHUB_STEP_SUMMARY` when set. Exits 1 when a task fails, and 2 when no task runs on the label or, in GitHub Actions, when the machine is not the platform its tasks are keyed for.
 
-`--json`: `v`, `id`, `project`, `runner`, `run`.
-
-### `urepo ci result`
-
-Aggregates the plan and job summaries from the trail (the job's prefix of the remote store, which then needs an event that gives one, or `.urepo/local/trail` when no remote store is in use), updates the pull request comment when the event is a pull request that writes to `pr/<number>`, and exits 1 if any task failed or any planned job left no summary.
-
-`--json`: `v`, `outcome`, `ran`, `current`, `failures`, `environments`, `pull_request`, `comment`.
-
-### `urepo ci request`
-
-In the release workflow, records the request or the approval that the `workflow_dispatch` event at `GITHUB_EVENT_PATH` asks for: one GitHub deployment per project it names, once the run (`GITHUB_RUN_ID`) vouches for it. A request's plan runs neither `prepare` nor the `plan` command, so it runs no code of the commit; an approval is refused from an account `approvers` does not name.
-
-`--json`: `v`, `dry_run`, `records`, `written`, `plan`.
+`--json`: `v`, `runner`, `run`, `step_summary`.
 
 ### `urepo ci apply [project@environment] [--list]`
 
-Reconciles one pending release (exiting 0 if live or applied, 1 on failure, 3 if held). With `--list`, outputs pending releases with their concurrency groups and runner labels, and appends `releases=<json>` to `GITHUB_OUTPUT`; each entry holds `project`, `env`, `id`, `group`, `projects`, and `runner`.
+Applies one release: reads its desired and live commits and its gates again, runs `prepare` and `apply` in a checkout of the desired commit, and writes a GitHub deployment when `apply` succeeds. Exits 0 when the release is applied, live, held by a gate, or has nothing desired, and 1 when `prepare` or `apply` fails. With `--list`, prints the releases whose desired commit is not live and whose gates pass, and appends `releases=<json>` to `GITHUB_OUTPUT`; each entry holds `project`, `env`, `id`, `group` (`urepo-<env>-<project>`), and `runner`. With `GITHUB_STEP_SUMMARY` set, it appends a table of the held releases and their gates.
 
-`--json`: `v`, `dry_run`, `release` (or `v`, `releases`, `github_output` with `--list`).
-
-### `urepo ci canary`
-
-Reruns every cached task ignoring the store, deletes any record whose outputs or exit status disagree, and exits 1 on disagreement.
-
-`--json`: `v`, `tasks`, `outcome`, `remote_problems`.
-
-## The full-screen view
-
-Running `urepo` without arguments on a terminal opens a three-pane view showing tasks, live task output, and release status. The view draws at once and fills in the state of each task once it has read them. An address too long for the tasks pane loses its start to `…`, and the release pane is only as tall as its lines, up to two fifths of the screen. Without a terminal, `urepo` prints help and exits 2.
-
-Keys: `up`/`down`/`k`/`j` move selection or scroll, `enter`/`r` runs the selected task, `a` runs every listed stale task without `confirm`, `tab` switches panes, and `q`/`esc`/`Ctrl-C` exits. `/` starts a filter: the tasks pane then lists only tasks whose address contains what you type, `enter` keeps the filter, and `esc` clears it. With no filter, `esc` exits. Keys work while the states are being read.
+`--json`: `v`, `dry_run`, `release` (or `v`, `releases`, `held`, `github_output`, `step_summary` with `--list`).
 
 ## `urepo-import`
 
-`urepo-import` is a command of its own, installed with `cargo install --locked urepo-import` and not part of the `urepo` binary or its release archives. It takes `--json`, `--dry-run`, `-C <folder>`, and `--quiet` as `urepo` does, and ends with the same exit statuses.
+`urepo-import` is a command of its own, installed with `cargo install --locked urepo-import` and not part of the `urepo` binary or its release archives. It takes `--json`, `--dry-run`, and `-C <folder>`, and ends with the same exit statuses as `urepo`.
 
 ### `urepo-import mise`
 

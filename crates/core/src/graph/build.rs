@@ -21,9 +21,9 @@ use crate::model::{
 };
 
 impl Graph {
-    /// Resolves the graph of `configuration`: walks the workspace for project
-    /// files, asks the extensions of `registry` for projects, edges and tasks
-    /// (or reuses their cached answers), and merges and checks the result.
+    /// Resolves the graph of `configuration`: walks the workspace once, asks
+    /// the extensions of `registry` for projects, edges and tasks, and merges
+    /// and checks the result.
     ///
     /// # Errors
     ///
@@ -35,27 +35,9 @@ impl Graph {
         configuration: &Configuration,
         registry: &Registry,
     ) -> Result<Self, Error> {
-        let detect: BTreeMap<ExtensionName, String> = configuration
-            .extensions
-            .iter()
-            .filter(|file| registry.get(&file.name).is_some() && file.commands.discover.is_none())
-            .filter_map(|file| Some((file.name.clone(), file.detect.as_ref()?.file.clone())))
-            .collect();
-        let watch: BTreeMap<ExtensionName, Vec<String>> = registry
-            .iter()
-            .filter_map(|extension| {
-                let files = extension.detect_files();
-                (!files.is_empty()).then(|| {
-                    (
-                        extension.name().clone(),
-                        files.iter().map(|file| (*file).to_owned()).collect(),
-                    )
-                })
-            })
-            .collect();
-        let walk = walk::walk(sys, &configuration.folder, &detect, &watch)?;
+        let walk = walk::walk(sys, &configuration.folder)?;
         let files = read_project_files(sys, configuration, &walk.project_files)?;
-        let inferences = discovery::discover(sys, configuration, registry, &walk, &files).await?;
+        let inferences = discovery::discover(sys, registry, &walk, &files).await?;
         Ok(Self::build(
             configuration.workspace(),
             &configuration.root.ambient,
@@ -196,21 +178,14 @@ impl Graph {
                 predecessors.insert(address, before);
             }
             for release in project.releases.values() {
-                let keys = [
-                    ("prepare", &release.prepare),
-                    ("before", &release.before),
-                    ("finally", &release.finally),
-                ];
-                for (key, references) in keys {
-                    for reference in references {
-                        self.resolve(&project.name, reference).map_err(|_| {
-                            GraphError::UnknownTask {
-                                referrer: project.name.to_string(),
-                                key: format!("release.{}.{key}", release.environment),
-                                reference: reference.clone(),
-                            }
-                        })?;
-                    }
+                for reference in &release.prepare {
+                    self.resolve(&project.name, reference).map_err(|_| {
+                        GraphError::UnknownTask {
+                            referrer: project.name.to_string(),
+                            key: format!("release.{}.prepare", release.environment),
+                            reference: reference.clone(),
+                        }
+                    })?;
                 }
             }
         }
@@ -289,6 +264,15 @@ fn resolve_project(
     check_names(name, "project.requires", &requires, names)?;
     depends.extend(stated);
 
+    // Two extensions that infer one task name are an error, unless the
+    // project file defines the task whole.
+    let defined: BTreeSet<TaskName> = file
+        .tasks
+        .iter()
+        .filter(|(_, entry)| matches!(entry, TaskEntry::Defined(_)))
+        .map(|(task_name, _)| task_name.clone())
+        .collect();
+    let mut suppliers: BTreeMap<TaskName, ExtensionName> = BTreeMap::new();
     let mut tasks: BTreeMap<TaskName, Task> = BTreeMap::new();
     for inference in inferred {
         let mut prerequisites: Vec<TaskReference> = Vec::with_capacity(inference.after.len());
@@ -306,7 +290,19 @@ fn resolve_project(
             }));
         }
         for (task_name, task) in &inference.tasks {
-            tasks.entry(task_name.clone()).or_insert_with(|| {
+            if let Some(first) = suppliers.get(task_name) {
+                if defined.contains(task_name) {
+                    continue;
+                }
+                return Err(GraphError::SameTask {
+                    project: name.clone(),
+                    task: task_name.clone(),
+                    first: first.clone(),
+                    second: inference.extension.clone(),
+                });
+            }
+            suppliers.insert(task_name.clone(), inference.extension.clone());
+            tasks.insert(task_name.clone(), {
                 let mut task = task.clone();
                 if !prerequisites.is_empty() {
                     let mut after = Vec::with_capacity(prerequisites.len() + task.after.len());

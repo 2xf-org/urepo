@@ -1,12 +1,13 @@
 //! The `release` group: the releases of a project in each environment.
 
 use clap::{Args, Subcommand};
-use urepo_core::model::{Commit, Gate, InstanceName, ProjectName};
+use urepo_core::model::{Commit, Gate};
 use urepo_core::release::{self, ReleaseTasks, Waiver};
 use urepo_ext::Github;
 
 use crate::capabilities::ReleaseCapabilities;
 use crate::context::Context;
+use crate::flags::{DryRunFlag, YesFlag};
 use crate::progress::Progress;
 use crate::view::Report;
 
@@ -32,42 +33,29 @@ enum Action {
         /// The commit to release; by default the commit live in the preceding environment.
         #[arg(long)]
         commit: Option<Commit>,
-        /// Plan only this instance.
-        #[arg(long)]
-        instance: Option<InstanceName>,
+        #[command(flatten)]
+        yes: YesFlag,
     },
-    /// Ask the release workflow to record a request; `--with` names partners, `--override` and `--reason` waive a gate.
+    /// Request a release: dispatch the release workflow for it; `--override after` with `--reason` waives the gate after.
     Request {
         /// The release, `project@environment`, such as `hub/api@prod`.
         target: String,
-        /// A partner to release at the same commit, such as one a contract binds. Repeat it for each.
-        #[arg(long = "with", value_name = "PROJECT")]
-        with: Vec<ProjectName>,
         /// The commit to release; by default the commit live in the preceding environment.
         #[arg(long)]
         commit: Option<Commit>,
-        /// A gate to waive: after, window or contract. Repeat it for each gate.
-        #[arg(long = "override", value_name = "GATE")]
-        overrides: Vec<Gate>,
-        /// Why the gates are waived, which a waiver requires.
-        #[arg(long)]
+        /// The gate to waive, `after`.
+        #[arg(long = "override", value_name = "GATE", requires = "reason")]
+        waive: Option<Gate>,
+        /// Why the gate is waived, which a waiver requires.
+        #[arg(long, requires = "waive")]
         reason: Option<String>,
+        #[command(flatten)]
+        dry_run: DryRunFlag,
     },
-    /// Ask the release workflow to record your approval of the newest request.
-    Approve {
-        /// The release, `project@environment`, such as `hub/api@prod`.
-        target: String,
-        /// A partner whose newest request, for the same commit, you approve too. Repeat it for each.
-        #[arg(long = "with", value_name = "PROJECT")]
-        with: Vec<ProjectName>,
-    },
-    /// Print past releases from the deployment records.
+    /// Print past releases from the deployments.
     List {
         /// The release, `project@environment`, such as `hub/api@prod`.
         target: String,
-        /// List the records of this instance only.
-        #[arg(long)]
-        instance: Option<InstanceName>,
     },
 }
 
@@ -75,11 +63,11 @@ enum Action {
 pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::Result<Report> {
     let session = context.session();
     match arguments.action {
-        Action::List { target, instance } => {
+        Action::List { target } => {
             let graph = context.graph().await?;
             let address = graph.release_address(&target)?;
             let github = Github::new(&graph.workspace().folder);
-            let view = release::list(session, &github, &address, instance.as_ref()).await?;
+            let view = release::list(session, &github, &address).await?;
             context.report(&view)
         }
         Action::Status { project } => {
@@ -92,26 +80,25 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
         Action::Plan {
             target,
             commit,
-            instance,
+            yes,
         } => {
             let capabilities = ReleaseCapabilities::open(session).await?;
             let graph = context.graph().await?;
             let address = graph.release_address(&target)?;
-            let progress = Progress::new(context);
+            let progress = Progress::new();
             let tasks = ReleaseTasks {
                 scheduler: context.scheduler().await?,
                 catalog: session.catalog(),
                 outside: session.outside(),
                 observer: &progress,
-                confirmation: context.confirmation(),
+                confirmation: yes.confirmation(),
             };
             let view = release::plan(
                 session,
                 capabilities.borrow(),
-                Some(&tasks),
+                &tasks,
                 &address,
                 commit.as_ref(),
-                instance.as_ref(),
             )
             .await;
             progress.finish();
@@ -119,40 +106,25 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
         }
         Action::Request {
             target,
-            with,
             commit,
-            overrides,
+            waive,
             reason,
+            dry_run,
         } => {
             let capabilities = ReleaseCapabilities::open(session).await?;
             let graph = context.graph().await?;
             let address = graph.release_address(&target)?;
-            let waiver = Waiver {
-                gates: overrides,
-                reason,
-            };
+            let waiver = waive.map(|gate| Waiver {
+                gate,
+                reason: reason.unwrap_or_default(),
+            });
             let view = release::request(
                 session,
                 capabilities.borrow(),
                 &address,
-                &with,
                 commit.as_ref(),
-                &waiver,
-                context.dry_run(),
-            )
-            .await?;
-            context.report(&view)
-        }
-        Action::Approve { target, with } => {
-            let capabilities = ReleaseCapabilities::open(session).await?;
-            let graph = context.graph().await?;
-            let address = graph.release_address(&target)?;
-            let view = release::approve(
-                session,
-                capabilities.borrow(),
-                &address,
-                &with,
-                context.dry_run(),
+                waiver,
+                dry_run.get(),
             )
             .await?;
             context.report(&view)

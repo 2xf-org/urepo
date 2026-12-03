@@ -5,6 +5,7 @@
 //! problems, the reader and the checks between files.
 
 mod config_error;
+mod config_show_view;
 mod configuration;
 mod cross_check;
 mod files;
@@ -13,6 +14,7 @@ mod reader;
 mod tables;
 
 // Views.
+pub use config_show_view::ConfigShowView;
 pub use problem::ProblemView;
 
 // The types the views and the requests carry.
@@ -26,6 +28,6 @@ pub use problem::{FileCheck, Problem, ProblemKind};
 pub use tables::task_table::TaskTable;
 
 // Exported for the suite, which tests these below the commands.
-pub use files::lock_file::{Checksum, LockFile, LockedArchive, LockedUrepo, PlatformChecksum};
+pub use files::lock_file::{LockFile, LockedArchive};
 pub use files::project_file::TaskEntry;
 pub use problem::FileProblems;

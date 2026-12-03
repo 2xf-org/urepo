@@ -69,11 +69,7 @@ fn the_variables_each_scenario_reads() {
     section(&mut text, "`urepo run test` on pull request 1042", &shared);
 
     let (check, _) = github::check_scenario();
-    section(
-        &mut text,
-        "`urepo ci jobs`, `urepo ci run` and `urepo ci result`",
-        &check,
-    );
+    section(&mut text, "`urepo ci jobs` and `urepo ci run`", &check);
 
     let (release, _) = github::release_scenario();
     section(&mut text, "the release scenario", &release);

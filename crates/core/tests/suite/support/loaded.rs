@@ -44,7 +44,7 @@ impl Loaded {
             .map(|extension| extension.name().clone())
             .collect();
         let configuration = Configuration::load(sys, root, &names)?;
-        let registry = Registry::new(&configuration.workspace().extensions, available)?;
+        let registry = Registry::new(available);
         let graph = Graph::load(sys, &configuration, &registry).await?;
         let tools = Toolbox::load(
             sys,

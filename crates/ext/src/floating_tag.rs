@@ -9,8 +9,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display};
 
-use urepo_core::config::{ProblemKind, ProblemView};
-
 /// A base image that a Dockerfile does not pin by digest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FloatingTag {
@@ -66,19 +64,14 @@ impl Display for FloatingReason {
     }
 }
 
-impl From<&FloatingTag> for ProblemView {
-    fn from(tag: &FloatingTag) -> Self {
-        Self {
-            line: Some(tag.line),
-            message: format!(
-                "base image {} is not pinned by digest: {}",
-                tag.image, tag.reason
-            ),
-            kind: ProblemKind::Invalid {
-                key: "FROM".to_owned(),
-                reason: tag.reason.to_string(),
-            },
-        }
+/// Writes `path:line: base image ... is not pinned by digest: reason`.
+impl Display for FloatingTag {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{}:{}: base image {} is not pinned by digest: {}",
+            self.path, self.line, self.image, self.reason
+        )
     }
 }
 
@@ -505,10 +498,14 @@ mod tests {
     }
 
     #[test]
-    fn a_floating_tag_becomes_a_problem_view_with_its_line() {
+    fn a_floating_tag_is_written_with_its_path_and_line() {
         let tags = floating_tags("Dockerfile", "FROM ubuntu:22.04\n");
-        let view = ProblemView::from(&tags[0]);
-        assert_eq!(view.line, Some(1));
-        assert!(view.message.contains("ubuntu:22.04"), "{}", view.message);
+        assert!(
+            tags[0]
+                .to_string()
+                .starts_with("Dockerfile:1: base image ubuntu:22.04"),
+            "{}",
+            tags[0]
+        );
     }
 }
