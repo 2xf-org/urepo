@@ -181,9 +181,7 @@ source = "main"
 auto   = true
 
 [environment.prod]
-after     = "dev"
-approvals = 1
-approvers = ["mara"]
+after = "dev"
 ```
 
 ```toml
@@ -192,11 +190,10 @@ approvers = ["mara"]
 apply = "sh deploy.sh {environment} {commit}"
 
 [release.prod]
-apply  = "sh deploy.sh {environment} {commit}"
-window = { days = ["mon", "tue", "wed", "thu"], from = "09:00", to = "16:00", zone = "America/New_York" }
+apply = "sh deploy.sh {environment} {commit}"
 ```
 
-Each passing commit on `main` that touches `api` goes to `dev` on its own. `urepo release request api@prod` records a request for the commit live in `dev`. Once `mara` runs `urepo release approve api@prod`, urepo runs `apply` inside the window. GitHub deployments record what is live, so there is no release server to run. [Releases and contracts](docs/concepts/releases.md)
+Each passing commit on `main` that touches `api` goes to `dev` on its own. `urepo release request api@prod` dispatches the release workflow for the commit live in `dev`, and that run applies it to `prod`. The run is the request and GitHub deployments record what is live, so there is no release server to run. [Releases](docs/concepts/releases.md)
 
 ### Extensions and views
 
@@ -216,4 +213,4 @@ Every command prints text, or one JSON document with `--json`. `urepo` alone ope
 | Example | Shows |
 | --- | --- |
 | [`tally`](examples/tally) | Three projects with `inputs`, `outputs`, `after`, `cache = false`, early cutoff, and a root task |
-| [`release`](examples/release) | Three environments, rollout waves, a release window, `before`/`finally` tasks, and a contract |
+| [`release`](examples/release) | Three environments, and a release that prepares its checkout, plans, and runs on its own runner |

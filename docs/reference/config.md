@@ -49,15 +49,7 @@ auto   = true
 after = "dev"
 
 [environment.prod]
-after     = "qa"
-approvals = 1
-approvers = ["felipe"]
-
-[contract.hub-portal]
-paths = ["packages/core/src/platform/hub/**",
-         "packages/core/src/platform/portal/**"]
-binds = ["hub", "portal"]
-check = "hub/api:compatibility"
+after = "qa"
 ```
 
 | Table | Key | Type | Default | Meaning |
@@ -73,16 +65,9 @@ check = "hub/api:compatibility"
 | | `images` | string | none | Container registry for `[image.N]` pushes |
 | | `keep` | string | `"20GB"` | Local store size cap |
 | `[environment.N]` | `source` | string | none | Source branch of the first environment (exactly one environment sets it) |
-| | `after` | string | none | Preceding environment in the chain |
+| | `after` | string | none | Preceding environment in the chain, whose live commit the gate `after` compares with |
 | | `auto` | bool | `false` | Release passing commits automatically, without a request |
 | | `pushes` | bool | `false` | The `source` branch takes pushes without a pull request, so `urepo config check` asks for no rule on it (only on the environment with `source`) |
-| | `soak` | string | none | Minimum soak period in the preceding environment |
-| | `approvals` | int | `0` | Required approving reviews (needs `approvers`) |
-| | `approvers` | list | `[]` | GitHub usernames or `org/team` entries |
-| | `window` | table | none | `{ days, from, to, zone }` (`days` from `mon`..`sun`, `zone` IANA TZ) |
-| `[contract.N]` | `paths` | list | required | Workspace-root globs defining the contract |
-| | `binds` | list | required | At least two bound projects |
-| | `check` | string | none | Task address declaring compatible contract changes |
 
 The root file may also contain any project-file table (`[project]`, `[task.N]`, `[image.N]`, `[stack]`, `[release.N]`), making the workspace root a project.
 
@@ -119,11 +104,8 @@ compose = "compose.yaml"
 ports   = ["api", "db"]
 
 [release.prod]
-apply     = "tools/release/deploy {project} {commit}"
-prepare   = []
-before    = []
-finally   = []
-approvals = 1
+apply   = "tools/release/deploy {project} {commit}"
+prepare = []
 ```
 
 Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` extends the task an extension infers under that name: the keys it states replace the inferred task's, and the rest stay, so `[task.build] outputs = ["build"]` caches a `build` task whose outputs the extension cannot infer: stating `outputs` without `cache` caches the task. Without an inferred task of that name, the table is refused.
@@ -157,13 +139,10 @@ A project file has no top-level `ambient`: urepo refuses one and asks to move it
 | `[stack]` | `compose` | string or list | `"compose.yaml"` | Compose files, passed to Compose in order |
 | | `profiles`, `ports` | list | `[]` | Compose profiles, published port names |
 | | `build` | bool | `false` | `true` builds the images on `up` |
-| `[release.N]` | `use`, `apply`, `current`, `plan` | string | none | Extension name or inline commands (`apply` required without `use`) |
+| `[release.N]` | `use`, `apply`, `plan` | string | none | Extension name or inline commands (`apply` required without `use`) |
 | | `prepare` | list | `[]` | Tasks run in the release's checkout before `plan` and `apply` |
-| | `before`, `finally` | list | `[]` | Tasks bracketing the rollout |
-| | `instances`, `rollout` | | unnamed, one wave | Instance names (or JSON file path) and rollout waves (`*` for rest) |
 | | `runner` | string | `"ubuntu-latest"` | CI runner label of the job that applies the release |
 | | `after` | string or `false` | from environment | An earlier environment this release follows, or `false` to follow none |
-| | `soak`, `window`, `approvals`, `approvers` | | from environment | Project-specific gate overrides |
 
 ## Lock file
 
@@ -233,11 +212,10 @@ bin    = ["example-tool-v{version}-{target}"]
 
 | Variable | Role |
 | --- | --- |
-| `UREPO_CPUS`, `UREPO_ROOT`, `UREPO_PORT_<PROJECT>_<PORT>`, `UREPO_STACK_<PROJECT>`, `UREPO_PEER_COMMIT` | Set by `urepo` for tasks (granted CPUs, absolute workspace root, leased stack ports, stack Compose project names, live peer commit for contract checks) |
-| `UREPO_RELEASE_PROJECT`, `UREPO_RELEASE_ENVIRONMENT`, `UREPO_RELEASE_COMMIT`, `UREPO_RELEASE_FROM` | Set by `urepo` for a release's `before` and `finally` tasks (project, environment, target commit, and the commit live before, empty when none) |
+| `UREPO_CPUS`, `UREPO_ROOT`, `UREPO_PORT_<PROJECT>_<PORT>`, `UREPO_STACK_<PROJECT>` | Set by `urepo` for tasks (granted CPUs, absolute workspace root, leased stack ports, stack Compose project names) |
 | `UREPO_STORE_REMOTE` | `off` makes this process ignore `[store] remote`: no reads and no writes, as if none were configured, while the local store works as usual and the check workflow keeps its trail (`v1/ci/<run>/<attempt>/jobs.json` and `jobs/<job>.json`) in `.urepo/local/trail` under the workspace root. Unset or empty leaves the remote on; any other value is an error |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_ENDPOINT_URL` | S3-compatible remote store credentials, region (`us-east-1` default), and custom endpoint |
 | `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` | GitHub REST API authentication, `owner/name` (falls back to `origin`), and endpoint |
-| `GITHUB_ACTIONS`, `GITHUB_EVENT_NAME`, `GITHUB_EVENT_PATH`, `GITHUB_REF`, `GITHUB_ACTOR`, `GITHUB_OUTPUT`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` | GitHub Actions runner detection; the event, its payload, ref and actor, which give a job its remote store prefix (`trusted` or `pr/<number>`, see [Continuous integration](../guides/ci.md#repository-variables-and-store-roles)) and the dispatch inputs; matrix outputs; and CI summary namespace |
-| `UREPO_RELEASE_WORKFLOW`, `UREPO_RELEASES` | Overrides for release workflow name (`release.yml`) and `./urepo` release download URL |
+| `GITHUB_ACTIONS`, `GITHUB_EVENT_NAME`, `GITHUB_EVENT_PATH`, `GITHUB_REF`, `GITHUB_ACTOR`, `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` | GitHub Actions runner detection; the event, its payload, ref and actor, which give a job its remote store prefix (`trusted` or `pr/<number>`, see [Continuous integration](../guides/ci.md#repository-variables-and-store-roles)); matrix outputs; the step summary that `urepo ci apply --list` writes held releases to; and CI summary namespace |
+| `UREPO_RELEASES` | Override for the `./urepo` release download URL |
 | `UREPO_SEEDS`, `UREPO_SEED`, `UREPO_BLESS` | Test controls for simulation seed count, single-seed trace replay, and snapshot/golden blessing |

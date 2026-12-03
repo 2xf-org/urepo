@@ -51,9 +51,7 @@ pub(crate) fn github_setup(check_workflow: &str) -> Vec<String> {
 
 /// Both workflows, each as its path relative to the workspace root and its
 /// text: `.github/workflows/check.yml` and `.github/workflows/release.yml`,
-/// reaching the store the way `credentials` says. The `github` extension
-/// dispatches `release.yml` unless `UREPO_RELEASE_WORKFLOW` names another
-/// file.
+/// reaching the store the way `credentials` says.
 #[must_use]
 pub(crate) const fn workflow_files(
     credentials: StoreCredentials,

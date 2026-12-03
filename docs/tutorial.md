@@ -191,5 +191,5 @@ urepo run test lib --json
 - [Workspaces and projects](concepts/workspace.md) for project discovery and addresses.
 - [Tasks, keys, and the store](concepts/tasks.md) for variables, secrets, and shared S3 stores.
 - [Tools, stacks, and images](concepts/tools-and-stacks.md) for locked toolchains and Compose stacks.
-- [Releases and contracts](concepts/releases.md) for gated GitHub releases.
+- [Releases](concepts/releases.md) for gated GitHub releases.
 - [Commands](reference/cli.md) for every subcommand and flag.

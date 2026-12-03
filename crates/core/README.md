@@ -22,10 +22,10 @@
 | `stack/` | 4 | `Stacks`, `StackDriver`, worktree port leases (`ports/`), and `stack up` / `down` / `status` / `logs` views |
 | `run/` | 5 | `Scheduler` (`Scheduler::new`, `graph()`), concurrent `walk.rs`, `survey.rs`, `keys/`, `execution/`, and `task run` / `why` / `list` / `ci canary` views |
 | `session/` | 6 | `Session`: opens a workspace once and builds `configuration`, `registry`, `graph`, `toolbox`, `store`, `scheduler`, and `stacks` lazily |
-| `release/` | 7 | `capabilities/`, `gates/`, `reconciler/`, `contracts/` (including caching `JointPlanner`), and `release status` / `plan` / `request` / `list` / `ci request` / `ci apply` views |
+| `release/` | 7 | `capabilities/` (the `GitHub`, `History`, `Trusted` and `TaskRunner` seams), `reconciler/` (desired and live commits, the two gates, the release table's commands, the apply loop), the request's run name, and `release status` / `plan` / `request` / `list` / `ci apply` views |
 | `check/` | 7 | `config check`: `configuration/`, `conditions/` (GitHub release conditions), and `github/` (`Conditions`, `ProjectChecks`) |
 | `init/` | 7 | `config init` (`init::workspace`, `init::default_files`) |
-| `ci/` | 8 | `jobs/` (`ci jobs`, `ci run`, contract jobs), `result/` (`ci result`), `CiStore`, and `TrustedRecords` |
+| `ci/` | 8 | `jobs/` (`ci jobs`, `ci run`), `result/` (`ci result`), `CiStore`, and `TrustedRecords` |
 
 `config` holds files as written (absent keys remain `None`); `graph` merges defaults and extension inferences into `model`.
 

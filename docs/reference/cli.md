@@ -8,7 +8,7 @@ Every command follows `urepo <group> <action> [target] [flags] [-- arguments]`. 
 | [`stack`](#stack) | `up`, `down`, `status`, `logs` |
 | [`project`](#project) | `list`, `show` |
 | [`tool`](#tool) | `list`, `install`, `lock`, `run`, `shell` |
-| [`release`](#release) | `status`, `plan`, `request`, `approve`, `list` |
+| [`release`](#release) | `status`, `plan`, `request`, `list` |
 | [`store`](#store) | `status`, `clean` |
 | [`config`](#config) | `init`, `show`, `check` |
 | [`ci`](#ci) | `jobs`, `run`, `result`, `request`, `apply`, `canary` |
@@ -32,7 +32,7 @@ Standard output receives the command view (text or JSON); standard error receive
 | 0 | Succeeded |
 | 1 | A task failed or was blocked |
 | 2 | Invalid arguments or configuration |
-| 3 | A release is held by a gate |
+| 3 | `urepo release plan` found a gate that holds the release |
 | 4 | Internal, subprocess, or network failure |
 
 `urepo tool run` exits with the invoked program's own exit status.
@@ -143,31 +143,25 @@ Release commands read GitHub and require `GITHUB_TOKEN` or `GH_TOKEN`.
 
 ### `urepo release status [project]`
 
-Displays live commits, desired commits, holding gates, and any contract disagreements across environments.
+Prints, for each project and environment, the live commit, the desired commit, the account that requested it, and the gate that holds it.
 
-`--json`: `v`, `rows`, `groups`, `disagreements`.
+`--json`: `v`, `rows`.
 
-### `urepo release plan <project@environment> [--commit <commit>] [--instance <name>]`
+### `urepo release plan <project@environment> [--commit <commit>]`
 
-Computes the target commit, intermediate commits, rollout steps, joint-release partners, unaffected projects, and gate verdicts. Exits 3 when held by a gate.
+Prints the target commit, the live commit, the commits between them, the steps of the `plan` command after running `prepare` in a checkout of the target, and each gate. The target defaults to the commit live in the preceding environment. Exits 3 when a gate holds the release.
 
-`--json`: `v`, `project`, `environment`, `target`, `instances`, `commits`, `unaffected`, `gates`, `joint`, `held`.
+`--json`: `v`, `project`, `environment`, `target`, `live`, `steps`, `commits`, `gates`, `held`.
 
-### `urepo release request <project@environment> [--with <project>]... [--commit <commit>] [--override <gate>]... [--reason <text>]`
+### `urepo release request <project@environment> [--commit <commit>] [--override after --reason <text>]`
 
-Dispatches the release workflow to record a request. `--with` names a partner to release at the same commit, such as one a contract binds. `--override` waives `after`, `window`, or `contract` (requiring `--reason`).
+Dispatches the release workflow on the main branch with the inputs `project`, `environment` and `commit`; that run is the request. `--commit` defaults to the commit live in the preceding environment and must be a commit of the main branch. `--override after` waives the gate `after` and needs `--reason`. `--dry-run` prints the inputs and the run's name without dispatching.
 
-`--json`: `v`, `dry_run`, `inputs`.
+`--json`: `v`, `dry_run`, `inputs`, `run_name`.
 
-### `urepo release approve <project@environment> [--with <project>]...`
+### `urepo release list <project@environment>`
 
-Dispatches the release workflow to record your approval of the newest request, and of each partner's newest request, which must be for the same commit.
-
-`--json`: `v`, `dry_run`, `inputs`.
-
-### `urepo release list <project@environment> [--instance <name>]`
-
-Lists past GitHub deployment records (`id`, `instance`, `commit`, `state`, `updated`).
+Lists the GitHub deployments that recorded releases of the project in the environment, newest first (`id`, `commit`, `created`).
 
 `--json`: `v`, `project`, `environment`, `releases`.
 
@@ -227,17 +221,11 @@ Aggregates the plan and job summaries from the trail (the job's prefix of the re
 
 `--json`: `v`, `outcome`, `ran`, `current`, `failures`, `environments`, `pull_request`, `comment`.
 
-### `urepo ci request`
-
-In the release workflow, records the request or the approval that the `workflow_dispatch` event at `GITHUB_EVENT_PATH` asks for: one GitHub deployment per project it names, once the run (`GITHUB_RUN_ID`) vouches for it. A request's plan runs neither `prepare` nor the `plan` command, so it runs no code of the commit; an approval is refused from an account `approvers` does not name.
-
-`--json`: `v`, `dry_run`, `records`, `written`, `plan`.
-
 ### `urepo ci apply [project@environment] [--list]`
 
-Reconciles one pending release (exiting 0 if live or applied, 1 on failure, 3 if held). With `--list`, outputs pending releases with their concurrency groups and runner labels, and appends `releases=<json>` to `GITHUB_OUTPUT`; each entry holds `project`, `env`, `id`, `group`, `projects`, and `runner`.
+Applies one release: reads its desired and live commits and its gates again, runs `prepare` and `apply` in a checkout of the desired commit, and writes a GitHub deployment when `apply` succeeds. Exits 0 when the release is applied, live, held by a gate, or has nothing desired, and 1 when `prepare` or `apply` fails. With `--list`, prints the releases whose desired commit is not live and whose gates pass, and appends `releases=<json>` to `GITHUB_OUTPUT`; each entry holds `project`, `env`, `id`, `group` (`urepo-<env>-<project>`), and `runner`. With `GITHUB_STEP_SUMMARY` set, it appends a table of the held releases and their gates.
 
-`--json`: `v`, `dry_run`, `release` (or `v`, `releases`, `github_output` with `--list`).
+`--json`: `v`, `dry_run`, `release` (or `v`, `releases`, `held`, `github_output`, `step_summary` with `--list`).
 
 ### `urepo ci canary`
 

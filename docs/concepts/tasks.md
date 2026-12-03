@@ -42,8 +42,6 @@ Tasks start from an empty environment so undeclared shell state cannot poison ca
 
 `ambient` is for variables that change how a task runs but not what it produces, such as a build cache's endpoint and token (`ACTIONS_CACHE_URL`, `ACTIONS_RESULTS_URL`, `ACTIONS_RUNTIME_TOKEN`), `CI`, `DOCKER_HOST`, or a worker-count hint. A task lists them in `[task.N] ambient`, and a top-level `ambient = [...]` list in the root file, written before the first table, adds names to every task of the workspace. A project file has no top-level `ambient`: urepo refuses one and asks to move its names to the tasks that need them. Since no key holds them, a record made with one value is reused under another, so a variable that does change the outputs belongs in `pass`.
 
-A release's `before` and `finally` tasks can read which release runs them by naming these in `pass`: `UREPO_RELEASE_PROJECT`, `UREPO_RELEASE_ENVIRONMENT`, `UREPO_RELEASE_COMMIT` (the target commit), and `UREPO_RELEASE_FROM` (the commit live before the release, empty when none is). See [Releases](releases.md#project-release-tables-instances-and-waves).
-
 ## Keys and caching
 
 Before running a cached task, `urepo` builds a canonical JSON key document and hashes it with BLAKE3 into a `b3:<hex>` key. The document records:
