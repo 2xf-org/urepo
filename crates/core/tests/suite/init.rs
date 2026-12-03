@@ -149,12 +149,8 @@ fn the_urepo_folder_has_its_subfolders_and_a_gitignore_for_machine_state() {
     let mut world = World::new(1);
     init(&mut world, "/work/cloud", &[], DryRun::Off).expect("init succeeds");
     let all = paths(&mut world);
-    for folder in [
-        "/work/cloud/.urepo/extensions",
-        "/work/cloud/.urepo/releases",
-    ] {
-        assert!(all.contains(&PathBuf::from(folder)), "{folder}");
-    }
+    assert!(all.contains(&PathBuf::from("/work/cloud/.urepo/extensions")));
+    assert!(!all.contains(&PathBuf::from("/work/cloud/.urepo/releases")));
     assert_eq!(
         text(&mut world, "/work/cloud/.urepo/.gitignore"),
         "local/\n"
@@ -248,7 +244,7 @@ fn a_folder_with_a_workspace_is_refused_and_left_as_it_is() {
         "/work/cloud already has a .urepo/urepo.toml with a [workspace] table; init does not overwrite it"
     );
     assert_eq!(text(&mut world, "/work/cloud/.urepo/urepo.toml"), existing);
-    assert!(!paths(&mut world).contains(&PathBuf::from("/work/cloud/.urepo/releases")));
+    assert!(!paths(&mut world).contains(&PathBuf::from("/work/cloud/.urepo/extensions")));
 }
 
 #[test]

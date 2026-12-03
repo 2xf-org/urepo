@@ -3,8 +3,8 @@
 //! returns is what the recorded response means.
 
 use urepo_core::release::{
-    Approval, DeploymentId, DeploymentRecord, DeploymentState, FileChange, GitHub, PullRequest,
-    ReleaseInputs,
+    ACTIONS_ACCOUNT, Action, DeploymentId, DeploymentRecord, DeploymentState, GitHub,
+    ReleaseInputs, ReleaseRun,
 };
 use urepo_sys::Timestamp;
 
@@ -107,60 +107,6 @@ fn the_head_of_a_branch_is_its_commit_and_a_slash_in_the_name_stays() {
 }
 
 #[test]
-fn the_pull_request_has_its_authors_and_the_approvals_that_still_stand() {
-    let mut world = replaying(fixture!("pull_request"));
-    let github = github();
-    let merged = commit(&sha('c'));
-    let pull = world
-        .run(async |sys| github.pull_request(sys, &merged).await)
-        .finished()
-        .expect("the run is not killed")
-        .expect("the recordings answer");
-    // ann approved twice and her latest review counts; bob's approval was
-    // dismissed; cy approved and then only commented, which changes nothing;
-    // dee asked for changes.
-    assert_eq!(
-        pull,
-        Some(PullRequest {
-            number: 17,
-            author: "carol".to_owned(),
-            head: commit(&sha('a')),
-            head_author: "dave".to_owned(),
-            approvals: vec![
-                Approval {
-                    reviewer: "ann".to_owned(),
-                    commit: commit(&sha('a')),
-                },
-                Approval {
-                    reviewer: "cy".to_owned(),
-                    commit: commit(&sha('b')),
-                },
-            ],
-        })
-    );
-    assert_complete(&mut world);
-}
-
-#[test]
-fn a_commit_that_came_from_no_merged_pull_request_has_none() {
-    let mut world = replaying(fixture!("pull_request_absent"));
-    let github = github();
-    let (direct, unmerged) = (commit(&sha('1')), commit(&sha('2')));
-    let answers = world
-        .run(async |sys| {
-            (
-                github.pull_request(sys, &direct).await,
-                github.pull_request(sys, &unmerged).await,
-            )
-        })
-        .finished()
-        .expect("the run is not killed");
-    assert_eq!(answers.0.expect("answers"), None);
-    assert_eq!(answers.1.expect("answers"), None);
-    assert_complete(&mut world);
-}
-
-#[test]
 fn only_an_active_member_is_a_member_of_the_team() {
     let mut world = replaying(fixture!("team_member"));
     let github = github();
@@ -198,7 +144,9 @@ fn a_team_without_an_organization_is_refused_before_any_request() {
 
 fn inputs(commit_digit: char, waiving: bool) -> ReleaseInputs {
     ReleaseInputs {
+        action: Action::Request,
         project: "hub".parse().expect("a project"),
+        with: Vec::new(),
         environment: "prod".parse().expect("an environment"),
         commit: commit(&sha(commit_digit)),
         overrides: if waiving {
@@ -229,42 +177,85 @@ fn the_release_workflow_runs_on_the_default_branch_and_a_waiver_adds_two_inputs(
     assert_complete(&mut world);
 }
 
-fn change() -> FileChange {
-    FileChange {
-        branch: "urepo/release-hub-prod-3333333".to_owned(),
-        base: "main".to_owned(),
-        path: ".urepo/releases/prod/hub.toml".into(),
-        content: format!("commit = \"{}\"\n", "3".repeat(4)),
-        title: "Release hub to prod".to_owned(),
-        body: "Sets hub in prod to 3333333.".to_owned(),
-    }
-}
-
 #[test]
-fn a_release_pull_request_changes_one_file_on_a_new_branch_and_returns_its_number() {
-    let mut world = replaying(fixture!("open_pull_request"));
+fn release_records_come_back_with_their_creator_and_a_payload_that_is_no_record_reads_as_none() {
+    let mut world = replaying(fixture!("release_records"));
     let github = github();
-    let change = change();
-    let number = world
-        .run(async |sys| github.open_pull_request(sys, &change).await)
+    let mut records = world
+        .run(async |sys| github.release_records(sys, "prod:hub").await)
         .finished()
         .expect("the run is not killed")
         .expect("the recordings answer");
-    assert_eq!(number, 42);
+    records.sort_by_key(|record| record.id);
+    assert_eq!(records.len(), 3);
+    assert_eq!(records[0].creator, "mallory");
+    assert_eq!(records[0].record, None);
+    let request = records[1].record.as_ref().expect("a request");
+    assert_eq!(records[1].creator, ACTIONS_ACCOUNT);
+    assert_eq!(records[1].created, at("2026-12-01T08:00:05Z"));
+    assert_eq!(request.action, Action::Request);
+    assert_eq!((request.run, request.actor.as_str()), (77, "mara"));
+    let approval = records[2].record.as_ref().expect("an approval");
+    assert_eq!(approval.action, Action::Approve);
+    assert_eq!(approval.request, Some(77));
     assert_complete(&mut world);
 }
 
 #[test]
-fn a_file_that_the_branch_lacks_is_created_without_a_blob_to_replace() {
-    let mut world = replaying(fixture!("open_pull_request_new_file"));
+fn a_release_record_is_a_deployment_with_its_action_as_the_task_and_itself_as_the_payload() {
+    let mut world = replaying(fixture!("create_release_record"));
     let github = github();
-    let change = change();
-    let number = world
-        .run(async |sys| github.open_pull_request(sys, &change).await)
+    let record = urepo_core::release::Record {
+        action: Action::Request,
+        project: "hub".parse().expect("a project"),
+        with: Vec::new(),
+        member: "hub".parse().expect("a project"),
+        environment: "prod".parse().expect("an environment"),
+        commit: commit(&sha('5')),
+        overrides: vec!["window".parse().expect("a gate")],
+        reason: Some("incident 42".to_owned()),
+        actor: "mara".to_owned(),
+        run: 77,
+        request: None,
+    };
+    let id = world
+        .run(async |sys| github.create_release_record(sys, "prod:hub", &record).await)
         .finished()
         .expect("the run is not killed")
         .expect("the recordings answer");
-    assert_eq!(number, 42);
+    assert_eq!(id, DeploymentId(2001));
+    assert_complete(&mut world);
+}
+
+#[test]
+fn a_run_of_the_release_workflow_comes_back_and_any_other_run_is_none() {
+    let mut world = replaying(fixture!("release_run"));
+    let github = github();
+    let (release, other, missing) = world
+        .run(async |sys| {
+            (
+                github.release_run(sys, 77).await,
+                github.release_run(sys, 80).await,
+                github.release_run(sys, 81).await,
+            )
+        })
+        .finished()
+        .expect("the run is not killed");
+    assert_eq!(
+        release.expect("the recordings answer"),
+        Some(ReleaseRun {
+            id: 77,
+            branch: "main".to_owned(),
+            event: "workflow_dispatch".to_owned(),
+            actor: "mara".to_owned(),
+            name: format!("request hub@prod {} override window", sha('5')),
+            created: at("2026-12-01T08:00:00Z"),
+            updated: at("2026-12-01T08:03:10Z"),
+            completed: true,
+        })
+    );
+    assert_eq!(other.expect("the recordings answer"), None);
+    assert_eq!(missing.expect("the recordings answer"), None);
     assert_complete(&mut world);
 }
 

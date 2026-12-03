@@ -1,5 +1,5 @@
-//! The built-in `github` extension: deployment records, release pull requests
-//! and reviews, workflow dispatch, pull request comments, and read-only
+//! The built-in `github` extension: deployment records, release records,
+//! workflow dispatch and runs, pull request comments, and read-only
 //! repository security checks over GitHub's REST API.
 
 mod accounts;
@@ -8,8 +8,8 @@ mod branches;
 mod client;
 mod comments;
 mod deployments;
-mod pulls;
 mod rulesets;
+mod runs;
 mod settings;
 mod wire;
 

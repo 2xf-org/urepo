@@ -226,14 +226,13 @@ fn every_fixture_says_it_was_not_recorded_from_the_real_system() {
         fixture!("comment_created"),
         fixture!("comment_updated"),
         fixture!("create_deployment"),
+        fixture!("create_release_record"),
         fixture!("deployment_records"),
         fixture!("deployment_records_empty"),
         fixture!("dispatch_release"),
         fixture!("failures"),
-        fixture!("open_pull_request"),
-        fixture!("open_pull_request_new_file"),
-        fixture!("pull_request"),
-        fixture!("pull_request_absent"),
+        fixture!("release_records"),
+        fixture!("release_run"),
         fixture!("team_member"),
     ] {
         Replay::parse(text);

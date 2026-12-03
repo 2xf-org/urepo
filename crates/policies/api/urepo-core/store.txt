@@ -93,8 +93,6 @@ fn urepo_core::store::Remote::objects(&self, prefix: RemotePrefix) -> impl Objec
 enum urepo_core::store::RemotePrefix #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 variant urepo_core::store::RemotePrefix::Trusted
 variant urepo_core::store::RemotePrefix::PullRequest(u64)
-const urepo_core::store::RemotePrefix::VARIABLE: &'static str = "UREPO_STORE_WRITE"
-fn urepo_core::store::RemotePrefix::parse(text: &str) -> Option<Self>
 impl Display for urepo_core::store::RemotePrefix
 struct urepo_core::store::Restored #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 field urepo_core::store::Restored.written: Vec<String>
@@ -122,6 +120,7 @@ variant urepo_core::store::StoreError::Restore { path: PathBuf, reason: String }
 variant urepo_core::store::StoreError::Git { folder: PathBuf, reason: String }
 variant urepo_core::store::StoreError::NoGit { folder: PathBuf, reason: String }
 variant urepo_core::store::StoreError::RemoteSetting { name: String, value: String, reason: String }
+variant urepo_core::store::StoreError::Event { reason: String }
 variant urepo_core::store::StoreError::Remote { address: String, action: String, reason: String }
 variant urepo_core::store::StoreError::RemoteRefused { address: String, prefix: String }
 variant urepo_core::store::StoreError::NoCredentials { address: String, prefix: String }
@@ -133,8 +132,8 @@ field urepo_core::store::StoreStatusView.local: LocalStatus
 field urepo_core::store::StoreStatusView.remote: Option<RemoteStatus>
 impl Exits for urepo_core::store::StoreStatusView
 struct urepo_core::store::WorkspaceStore<'sys> (private fields)
-fn urepo_core::store::WorkspaceStore::open(sys: &'sys dyn Sys, settings: &StoreSettings) -> Result<Self, Error>
-fn urepo_core::store::WorkspaceStore::new(sys: &'sys dyn Sys, local: LocalStore<'sys>, settings: &StoreSettings) -> Result<Self, StoreError>
+fn urepo_core::store::WorkspaceStore::open(sys: &'sys dyn Sys, settings: &StoreSettings, main_branch: &str) -> Result<Self, Error>
+fn urepo_core::store::WorkspaceStore::new(sys: &'sys dyn Sys, local: LocalStore<'sys>, settings: &StoreSettings, main_branch: &str) -> Result<Self, StoreError>
 const fn urepo_core::store::WorkspaceStore::local(&self) -> &LocalStore<'sys>
 async fn urepo_core::store::WorkspaceStore::lookup(&self, key: &Key) -> Result<Option<Record>, StoreError>
 async fn urepo_core::store::WorkspaceStore::record_success(&self, finished: &Finished<'_>, outputs: &Archive, sharing: Sharing) -> Result<Record, StoreError>

@@ -4,24 +4,26 @@
 //! names only what the release rules ask of it.
 
 use std::fmt::{self, Display};
-use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use urepo_sys::{BoxFuture, Sys, Timestamp};
 
 use crate::model::{Commit, EnvironmentName, Gate, NameError, ProjectName};
 use crate::release::release_error::ReleaseError;
+use crate::release::requests::record::{Action, Record};
 
 /// What a capability of a release returns: the answer, or why it failed.
 pub type Answer<'call, T> = BoxFuture<'call, Result<T, ReleaseError>>;
 
 /// GitHub, as the release protocol uses it: deployment records, the release
-/// pull request and its reviews, and the release workflow.
+/// records that requests and approvals write, and the release workflow and its
+/// runs.
 ///
 /// A method that fails returns [`ReleaseError::GitHub`].
 pub trait GitHub: Send + Sync {
     /// Every deployment record whose environment name is `environment`, such
-    /// as `prod:hub` or `prod:portal:clinic-a`, in any order.
+    /// as `prod:hub` or `prod:portal:clinic-a`, in any order. Release records,
+    /// which carry another task, are not among them.
     fn deployment_records<'call>(
         &'call self,
         sys: &'call dyn Sys,
@@ -52,14 +54,6 @@ pub trait GitHub: Send + Sync {
         branch: &'call str,
     ) -> Answer<'call, Commit>;
 
-    /// The pull request that was merged as `merged`, a commit of the main
-    /// branch, or `None` when the commit came from no pull request.
-    fn pull_request<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        merged: &'call Commit,
-    ) -> Answer<'call, Option<PullRequest>>;
-
     /// Whether `account` is a member of `team`, written `organization/team`.
     fn team_member<'call>(
         &'call self,
@@ -75,13 +69,31 @@ pub trait GitHub: Send + Sync {
         inputs: &'call ReleaseInputs,
     ) -> Answer<'call, ()>;
 
-    /// Creates `change.branch` from `change.base` with one file changed, and
-    /// opens a pull request from it. Returns the pull request's number.
-    fn open_pull_request<'call>(
+    /// Every release record whose environment name is `environment`, such as
+    /// `prod:hub`, in any order: the deployments whose task is a request or an
+    /// approval.
+    fn release_records<'call>(
         &'call self,
         sys: &'call dyn Sys,
-        change: &'call FileChange,
-    ) -> Answer<'call, u64>;
+        environment: &'call str,
+    ) -> Answer<'call, Vec<ReleaseRecord>>;
+
+    /// Writes `record` as a deployment of its commit under the environment
+    /// name `environment`, with the task of its action.
+    fn create_release_record<'call>(
+        &'call self,
+        sys: &'call dyn Sys,
+        environment: &'call str,
+        record: &'call Record,
+    ) -> Answer<'call, DeploymentId>;
+
+    /// The run `run` of the release workflow, or `None` when no run of that
+    /// workflow has the number.
+    fn release_run<'call>(
+        &'call self,
+        sys: &'call dyn Sys,
+        run: u64,
+    ) -> Answer<'call, Option<ReleaseRun>>;
 }
 
 /// The identifier GitHub gives a deployment record. Later records have
@@ -133,36 +145,51 @@ pub struct DeploymentRecord {
     pub updated: Timestamp,
 }
 
-/// A pull request, as the gate *approvals* reads it.
+/// A release record as GitHub holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PullRequest {
+pub struct ReleaseRecord {
+    /// The deployment's identifier.
+    pub id: DeploymentId,
+    /// The account that created the deployment.
+    pub creator: String,
+    /// When it was created.
+    pub created: Timestamp,
+    /// What its payload says, or `None` when the payload is not a record.
+    pub record: Option<Record>,
+}
+
+/// A run of the release workflow, as GitHub reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReleaseRun {
     /// Its number.
-    pub number: u64,
-    /// The account that opened it.
-    pub author: String,
-    /// Its final commit.
-    pub head: Commit,
-    /// The account that wrote its final commit.
-    pub head_author: String,
-    /// Every review whose latest state is an approval.
-    pub approvals: Vec<Approval>,
+    pub id: u64,
+    /// The branch it ran on.
+    pub branch: String,
+    /// The event that started it, such as `workflow_dispatch`.
+    pub event: String,
+    /// The account that started it.
+    pub actor: String,
+    /// Its name, which the workflow's `run-name` writes from the inputs.
+    pub name: String,
+    /// When it started.
+    pub created: Timestamp,
+    /// When it last changed.
+    pub updated: Timestamp,
+    /// Whether it has finished.
+    pub completed: bool,
 }
 
-/// An approving review.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Approval {
-    /// The account that approved.
-    pub reviewer: String,
-    /// The commit the review approved.
-    pub commit: Commit,
-}
-
-/// Release request inputs passed to the release workflow: `project`,
-/// `environment`, `commit`, and any gate waivers from `--override`.
+/// The inputs of a dispatch of the release workflow: a request for, or an
+/// approval of, `project` at `commit` in `environment`, with the partners that
+/// move with it and any gate waivers from `--override`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ReleaseInputs {
+    /// A request or an approval.
+    pub action: Action,
     /// The project.
     pub project: ProjectName,
+    /// The partners that move with it.
+    pub with: Vec<ProjectName>,
     /// The environment.
     pub environment: EnvironmentName,
     /// The commit to release.
@@ -182,8 +209,11 @@ impl ReleaseInputs {
     pub fn to_dispatch(&self) -> DispatchInputs {
         let waives = !self.overrides.is_empty();
         let gates: Vec<String> = self.overrides.iter().map(ToString::to_string).collect();
+        let partners: Vec<String> = self.with.iter().map(ToString::to_string).collect();
         DispatchInputs {
+            action: Some(self.action.to_string()),
             project: Some(self.project.to_string()),
+            with: (!partners.is_empty()).then(|| partners.join(",")),
             environment: Some(self.environment.to_string()),
             commit: Some(self.commit.to_string()),
             overrides: waives.then(|| gates.join(",")),
@@ -199,7 +229,11 @@ impl ReleaseInputs {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DispatchInputs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    action: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    with: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     environment: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -211,6 +245,27 @@ pub struct DispatchInputs {
 }
 
 impl DispatchInputs {
+    /// `action`, unless it is missing or blank.
+    #[must_use]
+    pub(crate) fn action(&self) -> Option<&str> {
+        given(self.action.as_deref())
+    }
+
+    /// The projects of `with`, none when it is missing or blank.
+    ///
+    /// # Errors
+    ///
+    /// When a word between the commas is not a project name.
+    pub(crate) fn with(&self) -> Result<Vec<ProjectName>, NameError> {
+        given(self.with.as_deref())
+            .into_iter()
+            .flat_map(|projects| projects.split(','))
+            .map(str::trim)
+            .filter(|project| !project.is_empty())
+            .map(str::parse)
+            .collect()
+    }
+
     /// `project`, unless it is missing or blank.
     #[must_use]
     pub(crate) fn project(&self) -> Option<&str> {
@@ -256,23 +311,6 @@ fn given(input: Option<&str>) -> Option<&str> {
     input.filter(|text| !text.trim().is_empty())
 }
 
-/// A branch with one file changed, and the pull request that proposes it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct FileChange {
-    /// The new branch.
-    pub branch: String,
-    /// The branch it starts from and merges into.
-    pub base: String,
-    /// The file, relative to the workspace root.
-    pub path: PathBuf,
-    /// The file's whole new text.
-    pub content: String,
-    /// The pull request's title.
-    pub title: String,
-    /// The pull request's body, in Markdown.
-    pub body: String,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,7 +326,9 @@ mod tests {
 
     fn inputs(overrides: Vec<Gate>, reason: Option<&str>) -> ReleaseInputs {
         ReleaseInputs {
+            action: Action::Request,
             project: "hub/api".parse().unwrap(),
+            with: Vec::new(),
             environment: "prod".parse().unwrap(),
             commit: "c0ffee01".parse().unwrap(),
             overrides,
@@ -303,6 +343,7 @@ mod tests {
         assert_eq!(
             sent,
             serde_json::json!({
+                "action": "request",
                 "project": "hub/api",
                 "environment": "prod",
                 "commit": "c0ffee01",

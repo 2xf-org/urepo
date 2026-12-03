@@ -18,10 +18,9 @@ Requests match on method, path, exact query string, and parsed JSON body. `Autho
 | `deployment_records_empty.json` | `GitHub::deployment_records` when empty |
 | `dispatch_release.json` | `GitHub::dispatch_release` |
 | `failures.json` | Status handling: 401 unauthorized, 404 not found, 403/429 rate limited, 500 server error |
-| `open_pull_request.json` | `GitHub::open_pull_request` updating an existing release file |
-| `open_pull_request_new_file.json` | `GitHub::open_pull_request` creating a new release file |
-| `pull_request.json` | `GitHub::pull_request` and its reviews |
-| `pull_request_absent.json` | `GitHub::pull_request` for a commit with no pull request |
+| `create_release_record.json` | `GitHub::create_release_record` |
+| `release_records.json` | `GitHub::release_records`, with a record no run wrote |
+| `release_run.json` | `GitHub::release_run` for the release workflow, another workflow, and no run |
 | `team_member.json` | `GitHub::team_member` |
 
 ## Condition check exchanges (`tests/suite/github/conditions_recorded.rs`)
@@ -29,14 +28,13 @@ Requests match on method, path, exact query string, and parsed JSON body. `Autho
 | File | Operation |
 | --- | --- |
 | `conditions_accounts.json` | `Conditions::account` and `Conditions::team_exists` |
-| `conditions_denied.json` | `Conditions::rulesets` and `Conditions::installation` refused with 403 |
+| `conditions_denied.json` | `Conditions::rulesets` refused with 403 and `Conditions::environments` with 401 |
 | `conditions_environments.json` | `Conditions::environments` |
 | `conditions_file.json` | `Conditions::file` (`CODEOWNERS`) |
-| `conditions_installations.json` | `Conditions::installation` |
 | `conditions_no_rules.json` | `Conditions::rulesets` with neither ruleset nor branch protection |
 | `conditions_repository.json` | `Conditions::repository` |
 | `conditions_rulesets.json` | `Conditions::rulesets` with rulesets and branch protection |
 
 ## Refreshing from live GitHub
 
-Replacing these files with live recordings requires a test repository with a GitHub App or token holding deployments, contents, pull requests, and actions write plus organization members read (and repository/organization administration read for conditions), a team and two accounts for reviews, and the generated `release.yml` workflow. Strip authorization tokens and record the date and API version in `provenance`.
+Replacing these files with live recordings requires a test repository with a token holding deployments, contents, pull requests (for comments), and actions write plus organization members read (and repository administration read for conditions), a team and two accounts, and the generated `release.yml` workflow and a run of it. Strip authorization tokens and record the date and API version in `provenance`.

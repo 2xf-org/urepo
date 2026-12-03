@@ -2,8 +2,7 @@
 
 use clap::{Args, Subcommand};
 use urepo_core::ci::{self, CiJobsView, CiResultView, CiRunView};
-use urepo_core::model::{Commit, EnvironmentName, Gate, ProjectName};
-use urepo_core::release::{self, ReleaseRequest, ReleaseTasks, RequestOverrides};
+use urepo_core::release::{self, ReleaseRequest, ReleaseTasks};
 use urepo_core::run::{CanaryVerdict, CiCanaryView};
 use urepo_ext::Github;
 
@@ -37,8 +36,8 @@ enum Action {
     },
     /// Summarize all jobs, update the pull request comment, and exit 1 if any task failed.
     Result,
-    /// Write a release file on a branch and open its pull request; a flag wins over the workflow_dispatch event at GITHUB_EVENT_PATH.
-    Request(RequestArguments),
+    /// In the release workflow, record the request or approval of the workflow_dispatch event at GITHUB_EVENT_PATH.
+    Request,
     /// Run the reconciler for one pending release, or with --list print the pending ones.
     Apply {
         /// The release, `project@environment`, such as `hub/api@prod`.
@@ -50,30 +49,6 @@ enum Action {
     },
     /// Run the canary: every task again, ignoring the store, compared with its record.
     Canary,
-}
-
-/// The arguments of `urepo ci request`, each of which stands for an input of the
-/// workflow's event.
-#[derive(Args, Debug)]
-struct RequestArguments {
-    /// The project to release; the event's `project` input by default.
-    #[arg(long)]
-    project: Option<ProjectName>,
-    /// The environment to release it to; the event's `environment` input by default.
-    #[arg(long)]
-    environment: Option<EnvironmentName>,
-    /// The commit to release; the event's `commit` input by default.
-    #[arg(long)]
-    commit: Option<Commit>,
-    /// A gate to waive, separated by commas; the event's `override` input by default.
-    #[arg(long = "override", value_name = "GATES", value_delimiter = ',')]
-    overrides: Vec<Gate>,
-    /// Why the gates are waived; the event's `reason` input by default.
-    #[arg(long)]
-    reason: Option<String>,
-    /// The account that asked; the event's sender by default.
-    #[arg(long)]
-    requested_by: Option<String>,
 }
 
 /// Runs the action of `arguments` and reports its view.
@@ -98,16 +73,8 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let view = ci::result(session, &github).await?;
             context.report(&view)
         }
-        Action::Request(arguments) => {
-            let overrides = RequestOverrides {
-                project: arguments.project,
-                environment: arguments.environment,
-                commit: arguments.commit,
-                overrides: arguments.overrides,
-                reason: arguments.reason,
-                requested_by: arguments.requested_by,
-            };
-            let request = ReleaseRequest::from_event(context.sys(), overrides)?;
+        Action::Request => {
+            let request = ReleaseRequest::from_event(context.sys())?;
             let capabilities = ReleaseCapabilities::open(session).await?;
             let view =
                 release::ci_request(session, capabilities.borrow(), &request, context.dry_run())

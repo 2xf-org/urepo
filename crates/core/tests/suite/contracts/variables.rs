@@ -66,11 +66,7 @@ fn the_variables_each_scenario_reads() {
 
     let mut shared = store::shared_world(1);
     atlas::run(&mut shared, "test", &TaskRunRequest::default());
-    section(
-        &mut text,
-        "`urepo run test` with UREPO_STORE_WRITE=pr/1042",
-        &shared,
-    );
+    section(&mut text, "`urepo run test` on pull request 1042", &shared);
 
     let (check, _) = github::check_scenario();
     section(

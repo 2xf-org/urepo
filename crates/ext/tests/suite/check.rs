@@ -14,7 +14,7 @@ fn when_every_condition_holds_each_is_passed_and_the_status_is_zero() {
     let mut world = world();
     serve(&mut world, compliant_repository());
     let view = check(&mut world, Strictness::Strict);
-    for name in CONDITIONS.into_iter().chain([CheckName::UrepoApp]) {
+    for name in CONDITIONS {
         assert_eq!(status(&view, name), CheckStatus::Passed, "{name:?}");
     }
     assert_eq!(view.problems, 0, "{:#?}", view.checks);

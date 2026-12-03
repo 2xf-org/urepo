@@ -13,6 +13,23 @@ pub(crate) struct Deployment {
     pub(crate) sha: String,
     pub(crate) environment: String,
     pub(crate) created_at: String,
+    #[serde(default)]
+    pub(crate) payload: serde_json::Value,
+    pub(crate) creator: Option<Account>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Run {
+    pub(crate) id: u64,
+    pub(crate) path: String,
+    pub(crate) head_branch: Option<String>,
+    pub(crate) event: String,
+    pub(crate) display_title: String,
+    pub(crate) status: Option<String>,
+    pub(crate) actor: Option<Account>,
+    pub(crate) triggering_actor: Option<Account>,
+    pub(crate) created_at: String,
+    pub(crate) updated_at: String,
 }
 
 #[derive(Deserialize)]
@@ -28,11 +45,6 @@ pub(crate) struct Created {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct Numbered {
-    pub(crate) number: u64,
-}
-
-#[derive(Deserialize)]
 pub(crate) struct Account {
     pub(crate) login: String,
 }
@@ -43,46 +55,8 @@ pub(crate) struct Branch {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct Reference {
-    pub(crate) object: Object,
-}
-
-#[derive(Deserialize)]
 pub(crate) struct Object {
     pub(crate) sha: String,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Pull {
-    pub(crate) number: u64,
-    pub(crate) user: Account,
-    pub(crate) head: Object,
-    pub(crate) merge_commit_sha: Option<String>,
-    pub(crate) merged_at: Option<String>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Review {
-    pub(crate) id: u64,
-    pub(crate) user: Option<Account>,
-    pub(crate) state: String,
-    pub(crate) commit_id: Option<String>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct CommitDetail {
-    pub(crate) author: Option<Account>,
-    pub(crate) commit: GitCommit,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct GitCommit {
-    pub(crate) author: GitAuthor,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct GitAuthor {
-    pub(crate) name: String,
 }
 
 #[derive(Deserialize)]
@@ -92,8 +66,6 @@ pub(crate) struct Membership {
 
 #[derive(Deserialize)]
 pub(crate) struct Content {
-    #[serde(default)]
-    pub(crate) sha: String,
     #[serde(default)]
     pub(crate) encoding: String,
     #[serde(default)]

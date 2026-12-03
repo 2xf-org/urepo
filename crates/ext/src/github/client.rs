@@ -5,16 +5,15 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use urepo_core::check::{
-    Account, Asked, Conditions, DeploymentEnvironment, Installation, RepositoryFacts, Ruleset,
-    Unanswered,
+    Account, Asked, Conditions, DeploymentEnvironment, RepositoryFacts, Ruleset, Unanswered,
 };
 use urepo_core::ci::PullRequestComment;
 use urepo_core::extension::Extension;
 use urepo_core::git::Repository;
 use urepo_core::model::{Commit, ExtensionName};
 use urepo_core::release::{
-    Answer, DeploymentId, DeploymentRecord, DeploymentState, FileChange, GitHub, PullRequest,
-    ReleaseError, ReleaseInputs,
+    Answer, DeploymentId, DeploymentRecord, DeploymentState, GitHub, Record, ReleaseError,
+    ReleaseInputs, ReleaseRecord, ReleaseRun,
 };
 use urepo_sys::Sys;
 
@@ -22,7 +21,7 @@ use crate::asking;
 use crate::github::api::Api;
 use crate::github::comments;
 use crate::github::settings::Settings;
-use crate::github::{accounts, branches, deployments, pulls, rulesets};
+use crate::github::{accounts, branches, deployments, rulesets, runs};
 
 /// GitHub as releases, CI, and `urepo config check` use it, over the REST API.
 ///
@@ -132,14 +131,6 @@ impl GitHub for Github {
         Box::pin(async move { branches::head(&self.api(sys).await?, branch).await })
     }
 
-    fn pull_request<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        merged: &'call Commit,
-    ) -> Answer<'call, Option<PullRequest>> {
-        Box::pin(async move { pulls::merged_as(&self.api(sys).await?, merged).await })
-    }
-
     fn team_member<'call>(
         &'call self,
         sys: &'call dyn Sys,
@@ -157,12 +148,33 @@ impl GitHub for Github {
         Box::pin(async move { branches::dispatch_workflow(&self.api(sys).await?, inputs).await })
     }
 
-    fn open_pull_request<'call>(
+    fn release_records<'call>(
         &'call self,
         sys: &'call dyn Sys,
-        change: &'call FileChange,
-    ) -> Answer<'call, u64> {
-        Box::pin(async move { pulls::open(&self.api(sys).await?, change).await })
+        environment: &'call str,
+    ) -> Answer<'call, Vec<ReleaseRecord>> {
+        Box::pin(
+            async move { deployments::release_records(&self.api(sys).await?, environment).await },
+        )
+    }
+
+    fn create_release_record<'call>(
+        &'call self,
+        sys: &'call dyn Sys,
+        environment: &'call str,
+        record: &'call Record,
+    ) -> Answer<'call, DeploymentId> {
+        Box::pin(async move {
+            deployments::create_release_record(&self.api(sys).await?, environment, record).await
+        })
+    }
+
+    fn release_run<'call>(
+        &'call self,
+        sys: &'call dyn Sys,
+        run: u64,
+    ) -> Answer<'call, Option<ReleaseRun>> {
+        Box::pin(async move { runs::release_run(&self.api(sys).await?, run).await })
     }
 }
 
@@ -212,13 +224,5 @@ impl Conditions for Github {
         sys: &'call dyn Sys,
     ) -> Asked<'call, Vec<DeploymentEnvironment>> {
         Box::pin(async move { deployments::environments(&self.asking(sys).await?).await })
-    }
-
-    fn installation<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        app: &'call str,
-    ) -> Asked<'call, Option<Installation>> {
-        Box::pin(async move { accounts::installation(&self.asking(sys).await?, app).await })
     }
 }

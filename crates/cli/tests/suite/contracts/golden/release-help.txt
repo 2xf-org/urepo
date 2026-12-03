@@ -8,7 +8,8 @@ Usage: urepo release [OPTIONS] <COMMAND>
 Commands:
   status   Print per project and environment the live commit, the desired commit and the gate that holds it
   plan     Print what a release would do and the state of each gate; exit 3 when a gate holds it
-  request  Open the release pull request through the release workflow; `--override` and `--reason` waive a gate
+  request  Ask the release workflow to record a request; `--with` names partners, `--override` and `--reason` waive a gate
+  approve  Ask the release workflow to record your approval of the newest request
   list     Print past releases from the deployment records
   help     Print this message or the help of the given subcommand(s)
 

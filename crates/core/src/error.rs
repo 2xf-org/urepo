@@ -15,7 +15,6 @@ use crate::ci::CiError;
 use crate::config::ConfigError;
 use crate::extension::ExtensionError;
 use crate::graph::GraphError;
-use crate::import::ImportError;
 use crate::init::InitError;
 use crate::key::KeyError;
 use crate::release::ReleaseError;
@@ -109,8 +108,6 @@ errors! {
     Extension(ExtensionError),
     /// The graph cannot be resolved, or a target names nothing in it.
     Graph(GraphError),
-    /// `urepo config import mise` refused or failed.
-    Import(ImportError),
     /// `urepo config init` refused or failed.
     Init(InitError),
     /// The inputs of a key cannot be read.

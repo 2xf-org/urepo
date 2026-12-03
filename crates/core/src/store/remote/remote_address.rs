@@ -61,15 +61,15 @@ mod tests {
 
     #[test]
     fn an_address_has_a_bucket_and_an_optional_folder() {
-        let plain = RemoteAddress::parse("s3://nv-urepo").unwrap();
+        let plain = RemoteAddress::parse("s3://acme-urepo").unwrap();
         assert_eq!(
             (plain.bucket.as_str(), plain.folder.as_str()),
-            ("nv-urepo", "")
+            ("acme-urepo", "")
         );
-        let nested = RemoteAddress::parse("s3://nv-urepo/ci/store/").unwrap();
+        let nested = RemoteAddress::parse("s3://acme-urepo/ci/store/").unwrap();
         assert_eq!(nested.folder, "ci/store");
-        assert_eq!(nested.to_string(), "s3://nv-urepo/ci/store");
-        assert_eq!(plain.to_string(), "s3://nv-urepo");
+        assert_eq!(nested.to_string(), "s3://acme-urepo/ci/store");
+        assert_eq!(plain.to_string(), "s3://acme-urepo");
     }
 
     #[test]

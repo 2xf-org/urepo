@@ -1,6 +1,6 @@
-//! Releases: environments, the release file, the gates, the reconciler,
-//! instances and rollout, and the commands that plan, request and apply
-//! them.
+//! Releases: environments, the release records, the gates, the reconciler,
+//! instances and rollout, and the commands that plan, request, approve and
+//! apply them.
 //!
 //! The core reaches GitHub, the repository's history, the store's trusted
 //! records and the scheduler through the traits of this folder. Each public
@@ -9,15 +9,18 @@
 //!
 //! Release reconciliation rules:
 //!
-//! - The main branch is the `source` of the first environment. Release
-//!   files, and `approvals`, `approvers` and `window`, are read at its head.
+//! - The main branch is the `source` of the first environment. `approvals`,
+//!   `approvers` and `window` are read at its head.
+//! - A non-automatic environment takes the newest request of a release: a
+//!   release record whose run of the release workflow, dispatched on the main
+//!   branch by the account it names, asked for exactly what it says.
 //! - An automatic environment takes the newest commit of that branch that
 //!   changes the project or a project it depends on and passes its checks,
 //!   looking no further back than a commit live on every instance.
 //! - *After* passes when the target is live on every instance of the
 //!   preceding environment; `soak` counts from the latest of their records.
-//! - An approver with a `/` is a team, `organization/team`. Neither the pull
-//!   request's author nor the author of its final commit counts.
+//! - An approver with a `/` is a team, `organization/team`. The account that
+//!   asked for a request counts as an approval of it when it is an approver.
 //! - An `{image:NAME}` without a trusted digest holds the gate *checks*.
 //! - A drift that `current` reports holds the release, as a gate does.
 //! - When a release fails, the records of instances it did not reach are
@@ -28,8 +31,9 @@
 //! trusted records, and the task runner) and the value types they carry, `gates/` evaluates the
 //! release gates and reads main-branch settings, `reconciler/` runs the eight-step reconciliation
 //! loop with desired commits, live records, rollouts, and table commands, `contracts/` handles
-//! contract hashes, joint releases, and peer checks, and `commands/` implements the `urepo release`
-//! and `urepo ci request`/`apply` entry functions and views.
+//! contract hashes, joint releases, and peer checks, `requests/` writes and traces the release
+//! records, and `commands/` implements the `urepo release` and `urepo ci request`/`apply` entry
+//! functions and views.
 
 mod capabilities;
 mod commands;
@@ -37,6 +41,7 @@ mod contracts;
 mod gates;
 mod reconciler;
 mod release_error;
+mod requests;
 mod subject;
 
 // Entry functions.
@@ -45,7 +50,7 @@ pub use commands::ci_apply_view::ci_apply;
 pub use commands::ci_request_view::ci_request;
 pub use commands::release_list_view::list;
 pub use commands::release_plan_view::plan;
-pub use commands::release_request_view::request;
+pub use commands::release_request_view::{approve, request};
 pub use commands::release_status_view::status;
 
 // Views.
@@ -60,13 +65,13 @@ pub use commands::release_status_view::ReleaseStatusView;
 // The types the views and the requests carry.
 pub use capabilities::capabilities::Capabilities;
 pub use capabilities::github::{
-    Answer, Approval, DeploymentId, DeploymentRecord, DeploymentState, DispatchInputs, FileChange,
-    PullRequest, ReleaseInputs,
+    Answer, DeploymentId, DeploymentRecord, DeploymentState, DispatchInputs, ReleaseInputs,
+    ReleaseRecord, ReleaseRun,
 };
 pub use capabilities::release_tasks::ReleaseTasks;
 pub use capabilities::task_runner::TasksOutcome;
 pub use commands::ci_apply_view::{InstanceOutcome, ReleaseReport};
-pub use commands::ci_request_view::{ReleaseRequest, RequestOverrides};
+pub use commands::ci_request_view::ReleaseRequest;
 pub use commands::release_plan_view::{InstancePlan, JointMember, JointRelease};
 pub use commands::release_request_view::Waiver;
 pub use commands::release_status_view::{
@@ -76,6 +81,8 @@ pub use contracts::joint_plan::JointPartner;
 pub use gates::gate_report::{GateReport, GateState};
 pub use reconciler::table_commands::PlanOutput;
 pub use release_error::ReleaseError;
+pub use requests::read::ACTIONS_ACCOUNT;
+pub use requests::record::{APPROVE_TASK, Action, REQUEST_TASK, Record, run_name};
 
 // Capability traits.
 pub use capabilities::github::GitHub;

@@ -2,7 +2,9 @@
   "v": 1,
   "dry_run": false,
   "inputs": {
+    "action": "request",
     "project": "a",
+    "with": [],
     "environment": "prod",
     "commit": "10000001",
     "override": [],

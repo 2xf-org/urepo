@@ -1,17 +1,15 @@
 //! One task of the tasks pane.
 
-use serde::Serialize;
 use urepo_core::model::TaskAddress;
 use urepo_core::run::{TaskState, TaskStatusEntry};
 
 /// A task with its state from the core's `urepo task list` view, and what the
 /// views add: whether it asks a person, whether it is running, and the lines
 /// it wrote.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TaskRow {
     /// The address, description, supplier and state, as `urepo --json task list`
     /// prints them.
-    #[serde(flatten)]
     pub(crate) status: TaskStatusEntry,
     /// Whether the task has `confirm`, so that a view never starts it.
     pub(crate) confirm: bool,
@@ -23,7 +21,6 @@ pub(crate) struct TaskRow {
     /// Whether this row's `failed` or `blocked` state came from an in-process
     /// run, so a post-run reload preserves it when the store reports `stale`
     /// (for instance a blocked task or an uncached failure).
-    #[serde(skip)]
     pub(crate) keep_failure: bool,
 }
 

@@ -14,7 +14,7 @@ pub enum Sharing {
     /// The result stays in the local store.
     #[default]
     Private,
-    /// The result is written to the remote prefix `UREPO_STORE_WRITE` names, when
+    /// The result is written to the remote prefix this machine writes to, when
     /// there is one.
     Shared,
 }

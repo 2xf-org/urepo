@@ -20,17 +20,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::str::FromStr;
 
 use serde::de::DeserializeOwned;
-use urepo_core::config::{
-    ExtensionFile, LockFile, Problem, ProjectFile, ReleaseFile, RootFile, ToolFile,
-};
+use urepo_core::config::{ExtensionFile, LockFile, Problem, ProjectFile, RootFile, ToolFile};
 use urepo_core::extension::{
     ApplyAnswer, CurrentAnswer, DiscoverAnswer, InputsAnswer, InstancesAnswer, PlanAnswer,
     Question, Request, TasksAnswer,
 };
-use urepo_core::model::{EnvironmentName, ProjectName};
 use urepo_core::store::Record;
 
 /// The page whose `json` blocks are messages.
@@ -52,16 +48,8 @@ enum Kind {
     Root,
     Project,
     Lock,
-    Release {
-        environment: String,
-        project: String,
-    },
-    Extension {
-        name: String,
-    },
-    Tool {
-        name: String,
-    },
+    Extension { name: String },
+    Tool { name: String },
 }
 
 fn docs_folder() -> PathBuf {
@@ -138,16 +126,6 @@ fn kind(path: &str) -> Result<Kind, String> {
     if path.ends_with("/urepo.toml") {
         return Ok(Kind::Project);
     }
-    if let Some(rest) = path.strip_prefix(".urepo/releases/") {
-        let rest = rest.trim_end_matches(".toml");
-        return rest
-            .split_once('/')
-            .map(|(environment, project)| Kind::Release {
-                environment: environment.to_owned(),
-                project: project.to_owned(),
-            })
-            .ok_or_else(|| format!("`{path}` names no environment and project"));
-    }
     if let Some(name) = path
         .strip_prefix(".urepo/extensions/")
         .and_then(|rest| rest.strip_suffix(".toml"))
@@ -195,19 +173,6 @@ fn toml_problems(page: &str, block: &Block<'_>) -> Vec<String> {
             ProjectFile::parse(&text).map_or_else(|p| located(page, block, &p), |_| vec![])
         }
         Kind::Lock => LockFile::parse(&text).map_or_else(|p| located(page, block, &p), |_| vec![]),
-        Kind::Release {
-            environment,
-            project,
-        } => {
-            let Ok(environment) = EnvironmentName::from_str(&environment) else {
-                return at(format!("`{environment}` is not an environment name"));
-            };
-            let Ok(project) = ProjectName::from_str(&project) else {
-                return at(format!("`{project}` is not a project name"));
-            };
-            ReleaseFile::parse(&text, environment, project)
-                .map_or_else(|p| located(page, block, &p), |_| vec![])
-        }
         Kind::Extension { name } => match ExtensionFile::parse(&text) {
             Err(problems) => located(page, block, &problems),
             Ok(file) if file.name.as_str() == name => Vec::new(),
@@ -334,7 +299,7 @@ fn help_subcommands(help: &str) -> Vec<String> {
 }
 
 /// Walks `urepo --help` recursively and returns every leaf command path (such as `urepo task run`
-/// or `urepo config import mise`).
+/// or `urepo store clean`).
 fn cli_leaf_commands(prefix: &[&str]) -> Vec<String> {
     let output = Command::new(env!("CARGO_BIN_EXE_urepo"))
         .args(prefix)
@@ -391,13 +356,12 @@ fn the_docs_hold_a_sample_of_each_kind_of_file() {
                 Kind::Root => "root",
                 Kind::Project => "project",
                 Kind::Lock => "lock",
-                Kind::Release { .. } => "release",
                 Kind::Extension { .. } => "extension",
                 Kind::Tool { .. } => "tool",
             }));
         }
     }
-    for wanted in ["root", "project", "lock", "release", "extension", "tool"] {
+    for wanted in ["root", "project", "lock", "extension", "tool"] {
         assert!(kinds.contains(&wanted), "no sample of a {wanted} file");
     }
 }
@@ -478,14 +442,6 @@ fn a_marker_that_names_no_kind_of_file_is_reported() {
     let problems = toml_problems("page.md", &block_of(text));
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].starts_with("page.md:2: "), "{problems:?}");
-}
-
-#[test]
-fn a_release_file_takes_its_environment_and_project_from_its_marker() {
-    let text = "```toml\n# .urepo/releases/prod/hub/api.toml\ncommit = \"7c1e0d4a9b1f\"\n```\n";
-    assert!(toml_problems("page.md", &block_of(text)).is_empty());
-    let text = "```toml\n# .urepo/releases/prod/hub.toml\nreason = \"x\"\n```\n";
-    assert_eq!(toml_problems("page.md", &block_of(text)).len(), 1);
 }
 
 #[test]

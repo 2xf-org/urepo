@@ -321,7 +321,7 @@ fn a_record_whose_blob_is_missing_is_a_miss_on_this_machine() {
     let mut laptop = World::new(1);
     laptop
         .run(async |sys| {
-            let store = WorkspaceStore::open(sys, &StoreSettings::default()).unwrap();
+            let store = WorkspaceStore::open(sys, &StoreSettings::default(), "main").unwrap();
             succeed(&store, 1, "a log", Sharing::Private).await.unwrap();
         })
         .finished()
@@ -330,7 +330,7 @@ fn a_record_whose_blob_is_missing_is_a_miss_on_this_machine() {
     laptop.files_mut().remove(&blob);
     let found = laptop
         .run(async |sys| {
-            WorkspaceStore::open(sys, &StoreSettings::default())
+            WorkspaceStore::open(sys, &StoreSettings::default(), "main")
                 .unwrap()
                 .lookup(&key(1))
                 .await
@@ -440,7 +440,7 @@ fn a_folder_after_the_bucket_holds_both_prefixes() {
             remote: Some("s3://bucket/ci/store/".to_owned()),
             ..StoreSettings::default()
         };
-        let store = WorkspaceStore::open(sys, &settings).unwrap();
+        let store = WorkspaceStore::open(sys, &settings, "main").unwrap();
         succeed(&store, 1, "nested", Sharing::Shared).await.unwrap();
     })
     .finished()
@@ -512,28 +512,61 @@ fn the_remote_is_one_prefix_apart_from_the_other() {
 }
 
 #[test]
-fn the_variable_that_names_where_to_write_is_checked() {
-    let mut world = machine(1, MAIN, Some("main"));
+fn a_pull_request_whose_event_cannot_be_read_is_refused() {
+    let mut world = machine(1, PULL_REQUEST, Some("pr/1042"));
+    world.set_variable("GITHUB_EVENT_PATH", "");
     let error = world
-        .run(async |sys| WorkspaceStore::open(sys, &settings()).err())
+        .run(async |sys| WorkspaceStore::open(sys, &settings(), "main").err())
         .finished()
         .expect("the run is not killed")
-        .expect("the value is not a prefix");
-    let message = error.to_string();
-    assert!(
-        message.contains("UREPO_STORE_WRITE") && message.contains("`main`"),
-        "{message}"
+        .expect("the event names no pull request");
+    assert_eq!(error.exit_status(), ExitStatus::Invalid);
+    assert_eq!(
+        error.to_string(),
+        "the GitHub event of this pull request's run cannot be read: GITHUB_EVENT_PATH is not set"
     );
+}
 
-    let mut without = machine(2, MAIN, Some("trusted"));
-    let error = without
-        .run(async |sys| WorkspaceStore::open(sys, &StoreSettings::default()).err())
+#[test]
+fn a_run_of_a_workspace_without_a_remote_store_keeps_its_prefix_and_writes_nothing() {
+    let mut world = machine(1, MAIN, Some("trusted"));
+    world
+        .run(async |sys| {
+            let store = WorkspaceStore::open(sys, &StoreSettings::default(), "main").unwrap();
+            succeed(&store, 1, "local", Sharing::Shared).await.unwrap();
+        })
         .finished()
-        .expect("the run is not killed")
-        .expect("there is no remote to write to");
+        .expect("the run is not killed");
+    assert_eq!(bucket_of(&mut world).keys().count(), 0);
+}
+
+#[test]
+fn a_pull_request_from_a_fork_reads_trusted_and_writes_nothing() {
+    let mut main = machine(1, MAIN, Some("trusted"));
+    main.run(async |sys| {
+        succeed(&open(sys), 1, "main", Sharing::Shared)
+            .await
+            .unwrap()
+    })
+    .finished()
+    .expect("the run is not killed");
+    let mut fork = machine(2, PULL_REQUEST, None);
+    store::from_fork(&mut fork);
+    carry(&mut main, &mut fork);
+    let found = fork
+        .run(async |sys| {
+            let store = open(sys);
+            succeed(&store, 2, "fork", Sharing::Shared).await.unwrap();
+            store.lookup(&key(1)).await.unwrap()
+        })
+        .finished()
+        .expect("the run is not killed");
+    assert!(found.is_some(), "a fork reads trusted");
     assert!(
-        error.to_string().contains("no `remote` in [store]"),
-        "{error}"
+        bucket_of(&mut fork)
+            .keys()
+            .all(|key| key.starts_with("trusted/")),
+        "a fork writes nothing"
     );
 }
 

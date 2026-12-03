@@ -12,7 +12,6 @@ use urepo_core::ci::CiError;
 use urepo_core::config::{ConfigError, FileProblems, Problem, ProblemKind};
 use urepo_core::extension::{ExtensionError, Question};
 use urepo_core::graph::GraphError;
-use urepo_core::import::ImportError;
 use urepo_core::init::InitError;
 use urepo_core::key::KeyError;
 use urepo_core::model::NameError;
@@ -107,7 +106,7 @@ fn every_error() -> Vec<(&'static str, Error)> {
             }
             .into(),
         ),
-        ("Ci::StoreWriteUnset", CiError::StoreWriteUnset.into()),
+        ("Ci::NoWritePrefix", CiError::NoWritePrefix.into()),
         ("Ci::NoSharedStore", CiError::NoSharedStore.into()),
         (
             "Ci::RunVariable",
@@ -376,37 +375,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             "Graph::NoRelease",
             GraphError::NoRelease {
                 address: parse("hub@prod"),
-            }
-            .into(),
-        ),
-        (
-            "Import::NoMise",
-            ImportError::NoMise {
-                path: path("/w/mise.toml"),
-            }
-            .into(),
-        ),
-        (
-            "Import::NotToml",
-            ImportError::NotToml {
-                path: path("/w/mise.toml"),
-                reason: "expected `=` at line 2".to_owned(),
-            }
-            .into(),
-        ),
-        (
-            "Import::Invalid",
-            ImportError::Invalid {
-                path: path("/w/.urepo/urepo.toml"),
-                problems: problems(),
-            }
-            .into(),
-        ),
-        (
-            "Import::Io",
-            ImportError::Io {
-                path: path("/w/.urepo/urepo.toml"),
-                source: world(),
             }
             .into(),
         ),
@@ -751,9 +719,16 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Store::RemoteSetting",
             StoreError::RemoteSetting {
-                name: "UREPO_STORE_WRITE".to_owned(),
-                value: "main".to_owned(),
-                reason: "it is `trusted` or `pr/<number>`".to_owned(),
+                name: "UREPO_STORE_REMOTE".to_owned(),
+                value: "on".to_owned(),
+                reason: "it is `off`, or unset".to_owned(),
+            }
+            .into(),
+        ),
+        (
+            "Store::Event",
+            StoreError::Event {
+                reason: "GITHUB_EVENT_PATH is not set".to_owned(),
             }
             .into(),
         ),

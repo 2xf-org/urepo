@@ -3,8 +3,8 @@
 //!
 //! Because no configuration key enumerates coding agents, this check verifies
 //! that no `approvers` entry is a bot or app and that each entry resolves to a
-//! user account or a team in the repository's organization. The urepo app's
-//! own account (`<app>[bot]`) is caught the same way.
+//! user account or a team in the repository's organization. A workflow's
+//! own account (`github-actions[bot]`) is caught the same way.
 
 use std::collections::BTreeSet;
 

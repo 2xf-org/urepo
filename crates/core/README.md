@@ -1,10 +1,10 @@
 # urepo-core
 
-`urepo-core` holds every domain rule of urepo: configuration, project and task graphs, key hashing, local and remote stores, scheduling, tools, stacks, releases, CI workflows, checks, workspace initialization, and mise import. It depends only on `urepo-sys` and never names Tokio.
+`urepo-core` holds every domain rule of urepo: configuration, project and task graphs, key hashing, local and remote stores, scheduling, tools, stacks, releases, CI workflows, checks, and workspace initialization. It depends only on `urepo-sys` and never names Tokio.
 
 ## Layers and modules
 
-[`modules.toml`](modules.toml) defines 9 layers across all 19 top-level modules, enforced by `crates/policies/tests/modules.rs`. `lib.rs` declares the modules and exports `Error`, `ExitStatus`, `Exits`, and `Fault`. Every folder's `mod.rs` contains only `mod` declarations and re-exports, and folders past ten files split into private sub-folders.
+[`modules.toml`](modules.toml) defines 9 layers across all 18 top-level modules, enforced by `crates/policies/tests/modules.rs`. `lib.rs` declares the modules and exports `Error`, `ExitStatus`, `Exits`, and `Fault`. Every folder's `mod.rs` contains only `mod` declarations and re-exports, and folders past ten files split into private sub-folders.
 
 | Module | Layer | Holds |
 | --- | --- | --- |
@@ -25,14 +25,13 @@
 | `release/` | 7 | `capabilities/`, `gates/`, `reconciler/`, `contracts/` (including caching `JointPlanner`), and `release status` / `plan` / `request` / `list` / `ci request` / `ci apply` views |
 | `check/` | 7 | `config check`: `configuration/`, `conditions/` (GitHub release conditions), and `github/` (`Conditions`, `ProjectChecks`) |
 | `init/` | 7 | `config init` (`init::workspace`, `init::default_files`) |
-| `import/` | 7 | `config import mise` (`import::mise`, `import::mise_workspace`) |
 | `ci/` | 8 | `jobs/` (`ci jobs`, `ci run`, contract jobs), `result/` (`ci result`), `CiStore`, and `TrustedRecords` |
 
 `config` holds files as written (absent keys remain `None`); `graph` merges defaults and extension inferences into `model`.
 
 ## Conventions
 
-- Import types unqualified and call entry functions through their module (`release::plan(...)`, `ci::jobs(...)`, `check::workspace(...)`, `init::workspace(...)`, `import::mise(...)`, `tool::install(...)`).
+- Import types unqualified and call entry functions through their module (`release::plan(...)`, `ci::jobs(...)`, `check::workspace(...)`, `init::workspace(...)`, `tool::install(...)`).
 - `Session::open(sys, folder, catalog, outside)` owns lazy workspace stages. Entry functions in layers 7 and 8 accept `&Session` plus any capability traits defined above `session`.
 - Functions touching the world take `&dyn Sys` (or `&Session`). Parsers are pure. Async work polls futures together without spawning.
 - Every command returns a `<Group><Action>View` struct with `Serialize`, `pub v: u32` first, public fields, and `Exits`. Mutations take `DryRun` and expose `pub dry_run: DryRun` (serialized as a boolean).

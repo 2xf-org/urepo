@@ -10,11 +10,9 @@ check check::ConfigCheckRequest: cli
 check check::ConfigCheckView: cli
 check check::DeploymentEnvironment: ext
 check check::Enforcement: ext
-check check::Installation: ext
 check check::ProjectChecks: ext
 check check::PullRequestRule: ext
 check check::RefPatterns: ext
-check check::RepositoryAccess: ext
 check check::RepositoryFacts: ext
 check check::Ruleset: ext
 check check::RulesetOrigin: ext
@@ -32,29 +30,28 @@ ci ci::jobs: cli
 ci ci::result: cli
 ci ci::run: cli
 config config::Checksum: tests
-config config::ConfigError: tests
-config config::Configuration: ext cli
+config config::ConfigError: import
+config config::Configuration: ext cli import
 config config::ExtensionFile: ext
 config config::FileCheck: ext
-config config::FileProblems: tests
+config config::FileProblems: import
 config config::LockFile: tests
 config config::LockedArchive: tests
 config config::LockedUrepo: tests
 config config::PlatformChecksum: tests
-config config::Problem: ext
+config config::Problem: ext import
 config config::ProblemKind: ext
 config config::ProblemView: ext
-config config::ProjectFile: ext
-config config::ReleaseFile: tests
-config config::RootFile: ext
+config config::ProjectFile: ext import
+config config::RootFile: ext import
 config config::TaskEntry: tests
-config config::TaskTable: ext
+config config::TaskTable: ext import
 config config::ToolFile: tests
 config config::ToolPlatform: nothing
-error Error: cli
-error ExitStatus: cli
-error Exits: cli
-error Fault: cli
+error Error: cli import
+error ExitStatus: cli import
+error Exits: cli import
+error Fault: cli import
 extension extension::ApplyAnswer: ext
 extension extension::ApplyRequest: ext
 extension extension::CurrentAnswer: ext
@@ -63,7 +60,7 @@ extension extension::DiscoverAnswer: ext
 extension extension::DiscoverRequest: ext
 extension extension::DiscoveredProject: ext
 extension extension::Extension: ext
-extension extension::ExtensionCatalog: cli
+extension extension::ExtensionCatalog: cli import
 extension extension::ExtensionError: ext
 extension extension::InputsAnswer: ext
 extension extension::InputsRequest: ext
@@ -94,13 +91,6 @@ graph graph::TaskListEntry: tests
 ignore ignore::EntryKind: ext
 ignore ignore::IgnoreFileError: nothing
 ignore ignore::IgnoreRules: ext
-import import::ChangeAction: cli
-import import::ConfigImportRequest: tests
-import import::ConfigImportView: cli
-import import::ImportError: tests
-import import::Outcome: cli
-import import::mise: tests
-import import::mise_workspace: cli
 init init::ConfigInitRequest: cli
 init init::ConfigInitView: cli
 init init::FileAction: cli
@@ -117,39 +107,41 @@ key key::KeyPlatform: tests
 key key::ToolPin: tests
 model model::ArchiveFormat: nothing
 model model::Commit: ext cli
-model model::DryRun: cli
-model model::EnvironmentName: cli
-model model::ExtensionName: ext cli
+model model::DryRun: cli import
+model model::EnvironmentName: nothing
+model model::ExtensionName: ext cli import
 model model::Gate: cli
 model model::Hash: ext
 model model::Image: ext
 model model::ImageName: tests
 model model::InstanceName: cli
 model model::Instances: cli
-model model::NameError: tests
+model model::NameError: import
 model model::Origin: tests
-model model::Pattern: ext
+model model::Pattern: ext import
 model model::PlatformScope: ext
 model model::Project: ext cli
-model model::ProjectName: cli
+model model::ProjectName: cli import
 model model::ReleaseAddress: tests
 model model::RolloutEntry: tests
 model model::Size: tests
 model model::StoreSettings: tests
 model model::Supplier: tests
 model model::Task: tests
-model model::TaskAddress: cli
-model model::TaskName: ext
-model model::TaskReference: ext
-model model::ToolName: tests
-model model::VariableName: tests
-model model::Version: cli
+model model::TaskAddress: cli import
+model model::TaskName: ext import
+model model::TaskReference: ext import
+model model::ToolName: import
+model model::VariableName: import
+model model::Version: cli import
 model model::Weekday: tests
 model model::Workspace: tests
-model model::relative_path: ext cli
+model model::relative_path: ext cli import
 model model::words: cli
+release release::ACTIONS_ACCOUNT: tests
+release release::APPROVE_TASK: ext
+release release::Action: tests
 release release::Answer: ext
-release release::Approval: ext
 release release::Capabilities: cli
 release release::CiApplyListView: cli
 release release::CiApplyView: cli
@@ -160,7 +152,6 @@ release release::DeploymentState: ext
 release release::DisagreeingProject: tests
 release release::Disagreement: cli
 release release::DispatchInputs: nothing
-release release::FileChange: ext
 release release::GateReport: cli
 release release::GateState: tests
 release release::GitHub: ext
@@ -172,24 +163,27 @@ release release::JointPartner: tests
 release release::JointRelease: tests
 release release::PlanFormat: cli
 release release::PlanOutput: tests
-release release::PullRequest: ext
+release release::REQUEST_TASK: ext
+release release::Record: ext
 release release::ReleaseError: ext
 release release::ReleaseInputs: ext
 release release::ReleaseListView: cli
 release release::ReleaseOutcome: tests
 release release::ReleasePlanView: cli
+release release::ReleaseRecord: ext
 release release::ReleaseReport: cli
 release release::ReleaseRequest: cli
 release release::ReleaseRequestView: cli
+release release::ReleaseRun: ext
 release release::ReleaseStatusRow: tests
 release release::ReleaseStatusView: cli
 release release::ReleaseTasks: cli
-release release::RequestOverrides: cli
 release release::StatusGroup: tests
 release release::TaskRunner: tests
 release release::TasksOutcome: cli
 release release::Trusted: tests
 release release::Waiver: cli
+release release::approve: cli
 release release::ci_apply: cli
 release release::ci_apply_list: cli
 release release::ci_request: cli
@@ -198,6 +192,7 @@ release release::list: cli
 release release::live_commit: tests
 release release::plan: cli
 release release::request: cli
+release release::run_name: tests
 release release::status: cli
 run run::CanaryVerdict: cli
 run run::CiCanaryView: cli
@@ -222,8 +217,8 @@ run run::TaskWhyView: cli
 run run::Unobserved: tests
 run run::project_keys: tests
 run run::system_path: ext
-session session::Outside: cli
-session session::Session: cli
+session session::Outside: cli import
+session session::Session: cli import
 stack stack::DriverError: ext
 stack stack::FollowEnding: cli
 stack stack::StackAction: ext
@@ -278,4 +273,4 @@ tool tool::install: cli
 tool tool::list: cli
 tool tool::lock: cli
 tool tool::shell: cli
-# 280 names: cli 113, ext 71, ext cli 8, nothing 5, tests 83
+# 275 names: cli 97, cli import 11, ext 64, ext cli 5, ext cli import 3, ext import 7, import 5, nothing 6, tests 77

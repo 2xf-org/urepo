@@ -5,8 +5,8 @@
 //! point `GITHUB_API_URL` there. It answers like GitHub does where urepo
 //! depends on it: newest first, pages announced by a `Link` header, a
 //! success status that marks the environment's earlier successes *inactive*
-//! unless the request turns that off, a branch or a pull request that
-//! already exists refused with 422, and a missing or wrong token with 401.
+//! unless the request turns that off, a dispatch with an undeclared input
+//! refused with 422, and a missing or wrong token with 401.
 //! It is a model of the documented endpoints, not a recording of the real
 //! service.
 
@@ -31,6 +31,13 @@ pub(crate) struct GitHubDeployment {
     pub(crate) commit: String,
     /// When it was created.
     pub(crate) created: Timestamp,
+    /// Its task: `deploy`, GitHub's default, or the task of a release
+    /// record.
+    pub(crate) task: String,
+    /// Its payload.
+    pub(crate) payload: Value,
+    /// The account whose token created it.
+    pub(crate) creator: String,
     /// The statuses set on it, oldest first.
     pub(crate) statuses: Vec<GitHubStatus>,
 }
@@ -47,40 +54,34 @@ pub(crate) struct GitHubStatus {
     pub(crate) at: Timestamp,
 }
 
-/// A pull request with its reviews.
+/// A pull request, which comments are written on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GitHubPullRequest {
     /// Its number.
     pub(crate) number: u64,
-    /// The account that opened it.
-    pub(crate) author: String,
-    /// Its title.
-    pub(crate) title: String,
-    /// Its body.
-    pub(crate) body: String,
-    /// The branch it merges into.
-    pub(crate) base: String,
-    /// The branch it comes from.
-    pub(crate) branch: String,
-    /// Its final commit.
-    pub(crate) head: String,
-    /// The commit it was merged as, and when, or `None` while it is open.
-    pub(crate) merged: Option<(String, Timestamp)>,
-    /// Its reviews, oldest first.
-    pub(crate) reviews: Vec<GitHubReview>,
 }
 
-/// A review of a pull request.
+/// A run of a workflow.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct GitHubReview {
-    /// Its identifier.
+pub(crate) struct GitHubRun {
+    /// Its number.
     pub(crate) id: u64,
-    /// The account that reviewed.
-    pub(crate) reviewer: String,
-    /// `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED` or `DISMISSED`.
-    pub(crate) state: String,
-    /// The commit it reviewed.
-    pub(crate) commit: String,
+    /// Its workflow file, such as `.github/workflows/release.yml`.
+    pub(crate) path: String,
+    /// The branch it ran on.
+    pub(crate) branch: String,
+    /// The event that started it.
+    pub(crate) event: String,
+    /// The account that started it.
+    pub(crate) actor: String,
+    /// Its name.
+    pub(crate) name: String,
+    /// When it started and when it last changed.
+    pub(crate) created: Timestamp,
+    /// When it last changed.
+    pub(crate) updated: Timestamp,
+    /// Whether it has finished.
+    pub(crate) completed: bool,
 }
 
 /// A comment on a pull request.
@@ -125,6 +126,7 @@ pub(crate) struct GitHub {
     branches: BTreeMap<String, String>,
     files: BTreeMap<(String, String), File>,
     pulls: Vec<GitHubPullRequest>,
+    runs: Vec<GitHubRun>,
     pub(super) teams: BTreeSet<(String, String)>,
     deployments: Vec<GitHubDeployment>,
     comments: Vec<GitHubComment>,
@@ -151,6 +153,7 @@ impl GitHub {
             branches: BTreeMap::new(),
             files: BTreeMap::new(),
             pulls: Vec::new(),
+            runs: Vec::new(),
             teams: BTreeSet::new(),
             deployments: Vec::new(),
             comments: Vec::new(),
@@ -159,8 +162,7 @@ impl GitHub {
         }
     }
 
-    /// Makes the token act as `login`, who opens pull requests and writes
-    /// comments.
+    /// Makes the token act as `login`, who writes deployments and comments.
     #[must_use]
     pub(crate) fn acting_as(mut self, login: impl Into<String>) -> Self {
         self.login = login.into();
@@ -215,55 +217,36 @@ impl GitHub {
             .insert((branch.into(), path.into()), File { content, sha });
     }
 
-    /// Opens a pull request from `branch` into `base`, whose final commit is
-    /// `head`.
-    pub(crate) fn open_pull_request(
-        &mut self,
-        number: u64,
-        author: impl Into<String>,
-        branch: impl Into<String>,
-        head: impl Into<String>,
-    ) {
-        self.pulls.push(GitHubPullRequest {
-            number,
-            author: author.into(),
-            title: String::new(),
-            body: String::new(),
-            base: self.default_branch.clone(),
-            branch: branch.into(),
-            head: head.into(),
-            merged: None,
-            reviews: Vec::new(),
-        });
+    /// Opens pull request `number`, which comments can then be written on.
+    pub(crate) fn open_pull_request(&mut self, number: u64) {
+        self.pulls.push(GitHubPullRequest { number });
     }
 
-    /// Merges pull request `number` as `commit` at `at`.
-    ///
-    /// # Panics
-    ///
-    /// When the pull request does not exist, which is a mistake of the test.
-    pub(crate) fn merge(&mut self, number: u64, commit: impl Into<String>, at: Timestamp) {
-        self.pull_mut(number).merged = Some((commit.into(), at));
+    /// Adds a run of a workflow.
+    pub(crate) fn run(&mut self, run: GitHubRun) {
+        self.runs.push(run);
     }
 
-    /// Adds a review with `state` by `reviewer` of `commit`.
-    ///
-    /// # Panics
-    ///
-    /// When the pull request does not exist, which is a mistake of the test.
-    pub(crate) fn review(
+    /// Writes a deployment as `creator` would, at `at`.
+    pub(crate) fn deployment_by(
         &mut self,
-        number: u64,
-        reviewer: impl Into<String>,
-        state: impl Into<String>,
-        commit: impl Into<String>,
+        creator: &str,
+        environment: &str,
+        commit: &str,
+        task: &str,
+        payload: Value,
+        at: Timestamp,
     ) {
         let id = self.take_id();
-        self.pull_mut(number).reviews.push(GitHubReview {
+        self.deployments.push(GitHubDeployment {
             id,
-            reviewer: reviewer.into(),
-            state: state.into(),
-            commit: commit.into(),
+            environment: environment.to_owned(),
+            commit: commit.to_owned(),
+            created: at,
+            task: task.to_owned(),
+            payload,
+            creator: creator.to_owned(),
+            statuses: Vec::new(),
         });
     }
 
@@ -276,12 +259,6 @@ impl GitHub {
     #[must_use]
     pub(crate) fn deployments(&self) -> &[GitHubDeployment] {
         &self.deployments
-    }
-
-    /// Every pull request, oldest first.
-    #[must_use]
-    pub(crate) fn pull_requests(&self) -> &[GitHubPullRequest] {
-        &self.pulls
     }
 
     /// Every comment on a pull request, oldest first.
@@ -300,21 +277,6 @@ impl GitHub {
     #[must_use]
     pub(crate) fn branch_head(&self, branch: &str) -> Option<&str> {
         self.branches.get(branch).map(String::as_str)
-    }
-
-    /// The text of the file at `path` on `branch`.
-    #[must_use]
-    pub(crate) fn read_file(&self, branch: &str, path: &str) -> Option<&str> {
-        self.files
-            .get(&(branch.to_owned(), path.to_owned()))
-            .map(|file| file.content.as_str())
-    }
-
-    fn pull_mut(&mut self, number: u64) -> &mut GitHubPullRequest {
-        self.pulls
-            .iter_mut()
-            .find(|pull| pull.number == number)
-            .expect("the test names a pull request it opened")
     }
 
     fn take_id(&mut self) -> u64 {
@@ -362,7 +324,7 @@ impl Service for GitHub {
         let owned_segments: Vec<String> = target.segments();
         let segments: Vec<&str> = owned_segments.iter().map(String::as_str).collect();
         if method == Method::Get
-            && let Some(response) = self.conditions_route(&segments, &target)
+            && let Some(response) = self.conditions_route(&segments)
         {
             return response;
         }
@@ -411,16 +373,8 @@ impl GitHub {
             (Method::Get, ["deployments", id, "statuses"]) => self.list_statuses(id, target),
             (Method::Post, ["deployments", id, "statuses"]) => self.create_status(id, body, at),
             (Method::Get, ["branches", branch @ ..]) => self.show_branch(&branch.join("/")),
-            (Method::Get, ["commits", reference]) => self.show_commit(reference),
-            (Method::Get, ["commits", reference, "pulls"]) => self.pulls_of(reference, target),
-            (Method::Get, ["pulls", number, "reviews"]) => self.list_reviews(number, target),
-            (Method::Post, ["pulls"]) => self.create_pull_request(body),
-            (Method::Get, ["git", "ref", "heads", branch @ ..]) => {
-                self.show_reference(&branch.join("/"))
-            }
-            (Method::Post, ["git", "refs"]) => self.create_reference(body),
             (Method::Get, ["contents", path @ ..]) => self.show_file(&path.join("/"), target),
-            (Method::Put, ["contents", path @ ..]) => self.write_file(&path.join("/"), body),
+            (Method::Get, ["actions", "runs", id]) => self.show_run(id),
             (Method::Post, ["actions", "workflows", file, "dispatches"]) => {
                 self.dispatch(file, body)
             }
@@ -433,17 +387,22 @@ impl GitHub {
 
     fn list_deployments(&self, target: &Target) -> Response {
         let environment = target.query("environment");
+        let task = target.query("task");
         let items = self
             .deployments
             .iter()
             .rev()
             .filter(|deployment| environment.is_none_or(|name| deployment.environment == name))
+            .filter(|deployment| task.is_none_or(|task| deployment.task == task))
             .map(|deployment| {
                 json!({
                     "id": deployment.id,
                     "sha": deployment.commit,
                     "ref": deployment.commit,
+                    "task": deployment.task,
+                    "payload": deployment.payload,
                     "environment": deployment.environment,
+                    "creator": {"login": deployment.creator},
                     "created_at": deployment.created.to_string(),
                 })
             })
@@ -462,16 +421,22 @@ impl GitHub {
             return failure(422, &format!("No ref found for: {reference}"));
         };
         let id = self.take_id();
+        let task = body["task"].as_str().unwrap_or("deploy").to_owned();
+        let payload = body.get("payload").cloned().unwrap_or_else(|| json!({}));
         self.deployments.push(GitHubDeployment {
             id,
             environment: environment.to_owned(),
             commit: commit.clone(),
             created: at,
+            task: task.clone(),
+            payload: payload.clone(),
+            creator: self.login.clone(),
             statuses: Vec::new(),
         });
         reply(
             201,
             &json!({"id": id, "sha": commit, "ref": reference, "environment": environment,
+                    "task": task, "payload": payload, "creator": {"login": self.login},
                     "created_at": at.to_string()}),
         )
     }
@@ -567,134 +532,9 @@ impl GitHub {
         )
     }
 
-    fn show_reference(&self, branch: &str) -> Response {
-        self.branches.get(branch).map_or_else(
-            || failure(404, "Not Found"),
-            |commit| {
-                reply(
-                    200,
-                    &json!({"ref": format!("refs/heads/{branch}"), "object": {"sha": commit}}),
-                )
-            },
-        )
-    }
-
-    fn create_reference(&mut self, body: &Value) -> Response {
-        let (Some(reference), Some(sha)) = (body["ref"].as_str(), body["sha"].as_str()) else {
-            return invalid("Validation Failed", "Reference", "ref and sha");
-        };
-        let Some(branch) = reference.strip_prefix("refs/heads/") else {
-            return invalid("Validation Failed", "Reference", "ref");
-        };
-        if self.branches.contains_key(branch) {
-            return failure(422, "Reference already exists");
-        }
-        if !self.commits.contains_key(sha) {
-            return failure(422, "Object does not exist");
-        }
-        self.branches.insert(branch.to_owned(), sha.to_owned());
-        let inherited: Vec<_> = self
-            .files
-            .iter()
-            .filter(|((from, _), _)| {
-                self.branches.get(from) == Some(&sha.to_owned()) && from != branch
-            })
-            .map(|((_, path), file)| (path.clone(), file.clone()))
-            .collect();
-        for (path, file) in inherited {
-            self.files.insert((branch.to_owned(), path), file);
-        }
-        reply(201, &json!({"ref": reference, "object": {"sha": sha}}))
-    }
-
-    fn show_commit(&self, reference: &str) -> Response {
-        let Some(commit) = self.resolve(reference) else {
-            return failure(404, "No commit found for SHA");
-        };
-        let author = &self.commits[&commit];
-        reply(
-            200,
-            &json!({"sha": commit, "author": {"login": author},
-                    "commit": {"author": {"name": author}}}),
-        )
-    }
-
-    fn pulls_of(&self, reference: &str, target: &Target) -> Response {
-        let Some(commit) = self.resolve(reference) else {
-            return failure(404, "No commit found for SHA");
-        };
-        let items = self
-            .pulls
-            .iter()
-            .filter(|pull| {
-                pull.head == commit
-                    || pull
-                        .merged
-                        .as_ref()
-                        .is_some_and(|(merged, _)| *merged == commit)
-            })
-            .map(pull_json)
-            .collect();
-        self.page(items, target)
-    }
-
-    fn list_reviews(&self, number: &str, target: &Target) -> Response {
-        let Some(pull) = self.pull(number) else {
-            return failure(404, "Not Found");
-        };
-        let items = pull
-            .reviews
-            .iter()
-            .map(|review| {
-                json!({"id": review.id, "user": {"login": review.reviewer},
-                       "state": review.state, "commit_id": review.commit})
-            })
-            .collect();
-        self.page(items, target)
-    }
-
     fn pull(&self, number: &str) -> Option<&GitHubPullRequest> {
         let number: u64 = number.parse().ok()?;
         self.pulls.iter().find(|pull| pull.number == number)
-    }
-
-    fn create_pull_request(&mut self, body: &Value) -> Response {
-        let (Some(title), Some(branch), Some(base)) = (
-            body["title"].as_str(),
-            body["head"].as_str(),
-            body["base"].as_str(),
-        ) else {
-            return invalid("Validation Failed", "PullRequest", "title, head and base");
-        };
-        let (Some(head), Some(base_head)) = (self.branches.get(branch), self.branches.get(base))
-        else {
-            return invalid("Validation Failed", "PullRequest", "head or base");
-        };
-        if head == base_head {
-            return failure(422, &format!("No commits between {base} and {branch}"));
-        }
-        if self
-            .pulls
-            .iter()
-            .any(|pull| pull.branch == branch && pull.merged.is_none())
-        {
-            return failure(422, &format!("A pull request already exists for {branch}"));
-        }
-        let number = self.pulls.iter().map(|pull| pull.number).max().unwrap_or(0) + 1;
-        let pull = GitHubPullRequest {
-            number,
-            author: self.login.clone(),
-            title: title.to_owned(),
-            body: body["body"].as_str().unwrap_or_default().to_owned(),
-            base: base.to_owned(),
-            branch: branch.to_owned(),
-            head: head.clone(),
-            merged: None,
-            reviews: Vec::new(),
-        };
-        let shown = pull_json(&pull);
-        self.pulls.push(pull);
-        reply(201, &shown)
     }
 
     fn show_file(&self, path: &str, target: &Target) -> Response {
@@ -709,48 +549,28 @@ impl GitHub {
         }
     }
 
-    fn write_file(&mut self, path: &str, body: &Value) -> Response {
-        let (Some(branch), Some(encoded), Some(_message)) = (
-            body["branch"].as_str(),
-            body["content"].as_str(),
-            body["message"].as_str(),
-        ) else {
-            return invalid(
-                "Validation Failed",
-                "contents",
-                "message, content and branch",
-            );
-        };
-        if !self.branches.contains_key(branch) {
-            return failure(404, "Branch not found");
-        }
-        let Some(content) = STANDARD
-            .decode(encoded)
+    fn show_run(&self, id: &str) -> Response {
+        let Some(run) = id
+            .parse::<u64>()
             .ok()
-            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .and_then(|id| self.runs.iter().find(|run| run.id == id))
         else {
-            return invalid("Validation Failed", "contents", "content");
+            return failure(404, "Not Found");
         };
-        let key = (branch.to_owned(), path.to_owned());
-        let existing = self.files.get(&key).map(|file| file.sha.clone());
-        if existing.is_some() && body["sha"].as_str() != existing.as_deref() {
-            return failure(409, &format!("{path} does not match the sha of the file"));
-        }
-        let commit = format!("{:040x}", self.take_id());
-        self.commits.insert(commit.clone(), self.login.clone());
-        self.branches.insert(branch.to_owned(), commit.clone());
-        let sha = blob_sha(&content);
-        self.files.insert(
-            key,
-            File {
-                content,
-                sha: sha.clone(),
-            },
-        );
-        let status = if existing.is_some() { 200 } else { 201 };
         reply(
-            status,
-            &json!({"content": {"path": path, "sha": sha}, "commit": {"sha": commit}}),
+            200,
+            &json!({
+                "id": run.id,
+                "path": run.path,
+                "head_branch": run.branch,
+                "event": run.event,
+                "display_title": run.name,
+                "status": if run.completed { "completed" } else { "in_progress" },
+                "actor": {"login": run.actor},
+                "triggering_actor": {"login": run.actor},
+                "created_at": run.created.to_string(),
+                "updated_at": run.updated.to_string(),
+            }),
         )
     }
 
@@ -943,20 +763,6 @@ fn blob_sha(content: &str) -> String {
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
     format!("{hash:016x}{hash:016x}{:08x}", hash >> 32)
-}
-
-fn pull_json(pull: &GitHubPullRequest) -> Value {
-    json!({
-        "number": pull.number,
-        "state": if pull.merged.is_some() { "closed" } else { "open" },
-        "title": pull.title,
-        "body": pull.body,
-        "user": {"login": pull.author},
-        "head": {"sha": pull.head, "ref": pull.branch},
-        "base": {"ref": pull.base},
-        "merge_commit_sha": pull.merged.as_ref().map(|(commit, _)| commit),
-        "merged_at": pull.merged.as_ref().map(|(_, at)| at.to_string()),
-    })
 }
 
 pub(super) fn reply(status: u16, body: &Value) -> Response {

@@ -4,9 +4,9 @@
 //! against the bucket of `support/workflow.rs`.
 //!
 //! What GitHub holds afterwards is a contract with every repository's
-//! history: deployment record names and states, the release pull request's
-//! branch, title, body and file, the workflow's inputs, the comment, and
-//! the `GITHUB_OUTPUT` lines.
+//! history: deployment record names and states, the release records and the
+//! runs that wrote them, the workflow's inputs, the comment, and the
+//! `GITHUB_OUTPUT` lines.
 
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -80,6 +80,7 @@ pub(crate) fn release_scenario() -> (World, String) {
             session,
             capabilities,
             &address("a@prod"),
+            &[],
             Some(&change),
             &waiver,
             DryRun::Off,
@@ -90,14 +91,16 @@ pub(crate) fn release_scenario() -> (World, String) {
         "release-request",
         &requested.expect("the scenario runs without faults"),
     );
-    let pull = lab
+    let recorded = lab
         .request(&mut world, "a", &change, &[], "felipe")
         .finished()
         .expect("the scenario runs without faults")
         .expect("the scenario runs without faults");
-    views::golden("ci-request", &pull);
-    lab.ledger().approve(1, "alice");
-    lab.ledger().merge(1);
+    views::golden("ci-request", &recorded);
+    lab.approve(&mut world, "a", "alice")
+        .finished()
+        .expect("the scenario runs without faults")
+        .expect("alice approves");
     let prod = lab
         .apply(&mut world, "a@prod", DryRun::Off)
         .finished()
@@ -143,39 +146,24 @@ pub(crate) fn release_scenario() -> (World, String) {
     for inputs in &ledger.dispatches {
         writeln!(text, "{}", serde_json::to_string(inputs).expect("JSON")).expect("a string");
     }
-    text.push_str("\n# the release pull request as `urepo ci request` asked for it\n");
-    writeln!(text, "branch  {}", pull.change.branch).expect("a string");
-    writeln!(text, "base    {}", pull.change.base).expect("a string");
-    writeln!(text, "title   {}", pull.change.title).expect("a string");
-    writeln!(text, "path    {}", pull.change.path.display()).expect("a string");
-    writeln!(
-        text,
-        "--- content\n{}--- body\n{}",
-        pull.change.content, pull.change.body
-    )
-    .expect("a string");
-    text.push_str("\n# pull requests as GitHub keeps them\n");
-    for kept in &ledger.pulls {
-        let approvals: Vec<String> = kept
-            .request
-            .approvals
-            .iter()
-            .map(|approval| format!("{}@{}", approval.reviewer, approval.commit))
-            .collect();
-        let merged = kept
-            .merged
-            .as_ref()
-            .map_or_else(|| "open".to_owned(), ToString::to_string);
+    text.push_str("\n# runs of the release workflow: id branch event actor name\n");
+    for run in &ledger.runs {
         writeln!(
             text,
-            "#{} by {} head {} by {} approvals [{}] merged {} file {}",
-            kept.request.number,
-            kept.request.author,
-            kept.request.head,
-            kept.request.head_author,
-            approvals.join(", "),
-            merged,
-            kept.path.display()
+            "{} {} {} {} {}",
+            run.id, run.branch, run.event, run.actor, run.name
+        )
+        .expect("a string");
+    }
+    text.push_str("\n# release records: id environment creator payload\n");
+    for (environment, found) in &ledger.release_records {
+        writeln!(
+            text,
+            "{} {} {} {}",
+            found.id,
+            environment,
+            found.creator,
+            serde_json::to_string(&found.record).expect("JSON")
         )
         .expect("a string");
     }

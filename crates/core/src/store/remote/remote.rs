@@ -92,8 +92,8 @@ impl<'sys> Remote<'sys> {
         }
     }
 
-    /// The bucket at `address`, such as `s3://nv-urepo` or
-    /// `s3://nv-urepo/ci`, with the settings in the caller's variables.
+    /// The bucket at `address`, such as `s3://acme-urepo` or
+    /// `s3://acme-urepo/ci`, with the settings in the caller's variables.
     ///
     /// # Errors
     ///

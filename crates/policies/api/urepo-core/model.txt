@@ -256,6 +256,7 @@ field urepo_core::model::Workspace.variables: BTreeMap<VariableName, String>
 field urepo_core::model::Workspace.store: StoreSettings
 field urepo_core::model::Workspace.environments: Vec<Environment>
 field urepo_core::model::Workspace.contracts: BTreeMap<ContractName, Contract>
+fn urepo_core::model::Workspace::main_branch(&self) -> &str
 fn urepo_core::model::Workspace::environment(&self, name: &EnvironmentName) -> Option<&Environment>
 fn urepo_core::model::Workspace::variables_of(&self, project: &Project) -> BTreeMap<VariableName, String>
 fn urepo_core::model::Workspace::tools_of(&self, project: &Project) -> BTreeMap<ToolName, Version>
@@ -264,6 +265,7 @@ fn urepo_core::model::relative_path::check(text: &str) -> Result<(), &'static st
 fn urepo_core::model::relative_path::inside(path: &str, folder: &str) -> bool
 fn urepo_core::model::relative_path::is_root(folder: &str) -> bool
 fn urepo_core::model::relative_path::join(folder: &str, name: &str) -> String
+fn urepo_core::model::relative_path::serialize<S: Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error>
 fn urepo_core::model::relative_path::shown(folder: &str) -> &str
 fn urepo_core::model::relative_path::slashed(path: &Path) -> String
 fn urepo_core::model::relative_path::unshown(folder: &str) -> &str

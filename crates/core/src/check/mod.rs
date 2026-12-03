@@ -11,7 +11,6 @@
 //!   repository's default branch when none names one.
 //! - Because no key lists coding agents, the identity check flags bot accounts
 //!   in `approvers` and verifies that every entry resolves.
-//! - The urepo app is the one whose slug is in `UREPO_APP`, or `urepo`.
 //!
 //! `configuration/` holds checks of the workspace configuration beyond file
 //! parsing (graph, tools and lock, images, store), `conditions/` holds the
@@ -36,7 +35,6 @@ pub use config_check_view::ConfigCheckRequest;
 pub use github::account::{Account, AccountKind};
 pub use github::conditions::Asked;
 pub use github::deployment_environment::DeploymentEnvironment;
-pub use github::installation::{Installation, RepositoryAccess};
 pub use github::repository_facts::RepositoryFacts;
 pub use github::ruleset::{Enforcement, PullRequestRule, RefPatterns, Ruleset, RulesetOrigin};
 pub use github::unanswered::Unanswered;

@@ -1,6 +1,6 @@
 //! What a simulated GitHub holds for the conditions of §9: accounts, teams,
-//! rulesets, branch protection, deployment environments and app
-//! installations, and the read-only endpoints that report them.
+//! rulesets, branch protection and deployment environments, and the
+//! read-only endpoints that report them.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -230,48 +230,6 @@ impl GitHubEnvironment {
     }
 }
 
-/// An installation of a GitHub App on the repository's organization.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct GitHubInstallation {
-    slug: String,
-    repositories: Option<Vec<String>>,
-    permissions: BTreeMap<String, String>,
-}
-
-impl GitHubInstallation {
-    /// An installation of the app `slug` on every repository, which holds no
-    /// permission yet.
-    #[must_use]
-    pub(crate) fn new(slug: impl Into<String>) -> Self {
-        Self {
-            slug: slug.into(),
-            repositories: None,
-            permissions: BTreeMap::new(),
-        }
-    }
-
-    /// Limits it to the repositories `names`, each `owner/name`.
-    #[must_use]
-    pub(crate) fn on_repositories<'name>(
-        mut self,
-        names: impl IntoIterator<Item = &'name str>,
-    ) -> Self {
-        self.repositories = Some(names.into_iter().map(str::to_owned).collect());
-        self
-    }
-
-    /// Grants `permission` at `level`, such as `deployments` at `write`.
-    #[must_use]
-    pub(crate) fn granting(
-        mut self,
-        permission: impl Into<String>,
-        level: impl Into<String>,
-    ) -> Self {
-        self.permissions.insert(permission.into(), level.into());
-        self
-    }
-}
-
 /// Everything of this file that a repository holds.
 #[derive(Debug, Default)]
 pub(crate) struct Conditions {
@@ -280,10 +238,9 @@ pub(crate) struct Conditions {
     rulesets: Vec<GitHubRuleset>,
     protections: BTreeMap<String, GitHubProtection>,
     environments: Vec<GitHubEnvironment>,
-    installations: Vec<GitHubInstallation>,
 }
 
-/// The identifier of the nth ruleset or installation.
+/// The identifier of the nth ruleset.
 const fn id_of(index: usize) -> u64 {
     index as u64 + 1
 }
@@ -317,20 +274,14 @@ impl GitHub {
         self.conditions.environments.push(environment);
     }
 
-    /// Installs an app on the organization.
-    pub(crate) fn install(&mut self, installation: GitHubInstallation) {
-        self.conditions.installations.push(installation);
-    }
-
     /// Whether `team` exists, from the teams added and the teams that have
     /// members.
     pub(crate) fn knows_team(&self, team: &str) -> bool {
         self.conditions.teams.contains(team) || self.teams.iter().any(|(known, _)| known == team)
     }
 
-    /// The routes outside the repository: accounts, teams and installations.
-    pub(super) fn conditions_route(&self, segments: &[&str], target: &Target) -> Option<Response> {
-        let owner = self.repository.split('/').next().unwrap_or_default();
+    /// The routes outside the repository: accounts and teams.
+    pub(super) fn conditions_route(&self, segments: &[&str]) -> Option<Response> {
         match segments {
             ["users", login] => Some(self.conditions.accounts.get(*login).map_or_else(
                 || service::failure(404, "Not Found"),
@@ -343,37 +294,6 @@ impl GitHub {
                 } else {
                     service::failure(404, "Not Found")
                 })
-            }
-            ["orgs", organization, "installations"] if *organization == owner => {
-                let items = self
-                    .conditions
-                    .installations
-                    .iter()
-                    .enumerate()
-                    .map(|(index, installation)| {
-                        json!({"id": id_of(index), "app_slug": installation.slug,
-                               "repository_selection": if installation.repositories.is_some() { "selected" } else { "all" },
-                               "permissions": installation.permissions})
-                    })
-                    .collect();
-                Some(self.wrapped(items, target, "installations"))
-            }
-            ["user", "installations", id, "repositories"] => {
-                let found = id
-                    .parse::<usize>()
-                    .ok()
-                    .and_then(|id| self.conditions.installations.get(id.checked_sub(1)?))
-                    .and_then(|installation| installation.repositories.as_ref());
-                Some(found.map_or_else(
-                    || service::failure(404, "Not Found"),
-                    |names| {
-                        let items = names
-                            .iter()
-                            .map(|name| json!({"full_name": name}))
-                            .collect();
-                        self.wrapped(items, target, "repositories")
-                    },
-                ))
             }
             _ => None,
         }

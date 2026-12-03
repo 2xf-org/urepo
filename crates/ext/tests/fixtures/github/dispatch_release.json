@@ -41,6 +41,7 @@
         "body": {
           "ref": "main",
           "inputs": {
+            "action": "request",
             "project": "hub",
             "environment": "prod",
             "commit": "3333333333333333333333333333333333333333"
@@ -58,6 +59,7 @@
         "body": {
           "ref": "main",
           "inputs": {
+            "action": "request",
             "project": "hub",
             "environment": "prod",
             "commit": "2222222222222222222222222222222222222222",

@@ -1,11 +1,7 @@
-//! Repository metadata, accounts, teams, and GitHub App installations.
-
-use std::collections::BTreeMap;
+//! Repository metadata, accounts, and teams.
 
 use serde::Deserialize;
-use urepo_core::check::{
-    Account, AccountKind, Installation, RepositoryAccess, RepositoryFacts, Unanswered,
-};
+use urepo_core::check::{Account, AccountKind, RepositoryFacts, Unanswered};
 use urepo_core::release::ReleaseError;
 use urepo_sys::Method;
 
@@ -17,20 +13,6 @@ struct User {
     login: String,
     #[serde(rename = "type")]
     kind: String,
-}
-
-#[derive(Deserialize)]
-struct Installed {
-    id: u64,
-    app_slug: String,
-    repository_selection: String,
-    #[serde(default)]
-    permissions: BTreeMap<String, String>,
-}
-
-#[derive(Deserialize)]
-struct Listed {
-    full_name: String,
 }
 
 /// Who owns the repository and which branch it opens on.
@@ -121,46 +103,4 @@ pub(crate) async fn is_member(
     }
     let membership: Membership = api.decode(&read, &response)?;
     Ok(membership.state == "active")
-}
-
-/// The installation of the app `app` on the organization that owns the
-/// repository. An installation on selected repositories needs one more
-/// request, for the list of them.
-pub(crate) async fn installation(
-    api: &Api<'_>,
-    app: &str,
-) -> Result<Option<Installation>, Unanswered> {
-    let list = Call::new(
-        Method::Get,
-        format!("/orgs/{}/installations", api.owner()),
-        "organization_administration: read",
-    )
-    .query("per_page", "100");
-    let installed: Vec<Installed> = api.pages_under(&list, "installations").await?;
-    let Some(found) = installed
-        .into_iter()
-        .find(|installed| installed.app_slug.eq_ignore_ascii_case(app))
-    else {
-        return Ok(None);
-    };
-    let access = if found.repository_selection == "all" {
-        RepositoryAccess::All
-    } else {
-        let list = Call::new(
-            Method::Get,
-            format!("/user/installations/{}/repositories", found.id),
-            "a token of a user who can see the installation",
-        )
-        .query("per_page", "100");
-        let repositories: Vec<Listed> = api.pages_under(&list, "repositories").await?;
-        RepositoryAccess::Selected {
-            includes_repository: repositories
-                .iter()
-                .any(|repository| repository.full_name.eq_ignore_ascii_case(api.full_name())),
-        }
-    };
-    Ok(Some(Installation {
-        access,
-        permissions: found.permissions,
-    }))
 }

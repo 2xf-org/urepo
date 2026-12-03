@@ -4,16 +4,16 @@
 //! The gate *contract* of a release passes when the target's contract hash
 //! equals the hash of the commit live for every other bound project in every
 //! instance, or a `check` task declared the pair compatible. Otherwise the
-//! release is joint: it waits until the release file of each such peer
-//! targets a commit with the same contract hash, and then the reconciler
+//! release is joint: it waits until the newest request of each such peer
+//! targets a commit with the same contract hash, as one request that names
+//! the peers with `--with` makes them, and then the reconciler
 //! applies all of them under the gates of all of them, inside the `before`
 //! and `finally` tasks of all of them.
 //!
-//! A limit of the protocol, which the TLA+ model found (`docs/model/README.md`,
-//! "The group and the gates"): a joint release that fails on one project
+//! A limit of the protocol: a joint release that fails on one project
 //! leaves the projects on different contract hashes. The failure record shows
 //! it, and the gate *contract* holds the next release of either until the
-//! failed one is released again or its release file is moved. `urepo release
+//! failed one is released again or a new request moves it. `urepo release
 //! status` lists the disagreement; nothing repairs it on its own.
 
 use std::collections::BTreeMap;
@@ -69,9 +69,9 @@ pub struct JointPartner {
     pub project: ProjectName,
     /// The contract.
     pub contract: ContractName,
-    /// The contract hash its release file must target.
+    /// The contract hash its request must target.
     pub needs: Hash,
-    /// The commit its release file targets now, if any.
+    /// The commit its newest request targets now, if any.
     pub desired: Option<Commit>,
     /// Whether that commit has the needed hash, so both can move now.
     pub ready: bool,
@@ -309,8 +309,8 @@ impl<'call, 'graph> JointPlanner<'call, 'graph> {
                 GateState::Held,
                 format!(
                     "{} is live{place} at {} with contract hash {} of `{}`, and {} has {}: \
-                     the release is joint and waits until the release file of {} targets a \
-                     commit with that hash, such as {}",
+                     the release is joint and waits until a request for {} targets a \
+                     commit with that hash, such as {}: request them together with `--with`",
                     first.peer,
                     first.live,
                     first.live_hash,

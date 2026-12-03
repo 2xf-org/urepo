@@ -183,9 +183,12 @@ impl View for ReleaseRequestView {
             "asked"
         };
         let mut text = format!(
-            "{verb} the release workflow to release {}@{} at {}",
-            inputs.project, inputs.environment, inputs.commit
+            "{verb} the release workflow to {} {}@{} at {}",
+            inputs.action, inputs.project, inputs.environment, inputs.commit
         );
+        if !inputs.with.is_empty() {
+            let _ = write!(text, "\nwith     {}", names::list(&inputs.with));
+        }
         if !inputs.overrides.is_empty() {
             let _ = write!(text, "\nwaiving  {}", names::list(&inputs.overrides));
         }
@@ -198,17 +201,25 @@ impl View for ReleaseRequestView {
 
 impl View for CiRequestView {
     fn text(&self) -> String {
-        let opened = match (self.dry_run, self.pull_request) {
-            (DryRun::On, _) => "dry run: would open a pull request".to_owned(),
-            (DryRun::Off, Some(number)) => format!("opened pull request {number}"),
-            (DryRun::Off, None) => "opened a pull request".to_owned(),
+        let verb = match self.dry_run {
+            DryRun::On => "dry run: would record",
+            DryRun::Off => "recorded",
         };
-        let change = table::fields([
-            ("title", self.change.title.clone()),
-            ("branch", self.change.branch.clone()),
-            ("file", self.change.path.display().to_string()),
-        ]);
-        format!("{opened}\n{change}\n\n{}", plan_text(&self.plan))
+        let mut table = Table::new(["record", "release", "commit", "by", "run"]);
+        for record in &self.records {
+            table.push([
+                record.action.to_string(),
+                record.address().to_string(),
+                record.commit.to_string(),
+                record.actor.clone(),
+                record.run.to_string(),
+            ]);
+        }
+        let mut text = format!("{verb}\n{}", table.render());
+        if let Some(plan) = &self.plan {
+            let _ = write!(text, "\n\n{}", plan_text(plan));
+        }
+        text
     }
 }
 

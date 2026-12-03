@@ -22,11 +22,13 @@ fn race(world: &mut World) {
             sys,
             LocalStore::new(Disk::new(sys, PathBuf::from("/machine-a/store"))),
             &settings,
+            "main",
         )?;
         let second = WorkspaceStore::new(
             sys,
             LocalStore::new(Disk::new(sys, PathBuf::from("/machine-b/store"))),
             &settings,
+            "main",
         )?;
         let first = session::empty(sys).with_store(first);
         let second = session::empty(sys).with_store(second);

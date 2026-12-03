@@ -20,7 +20,6 @@ $ urepo --json config show
     "contracts": {}
   },
   "extensions": [],
-  "releases": [],
   "projects": [
     {
       "name": "app",

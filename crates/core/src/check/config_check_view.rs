@@ -5,7 +5,7 @@ use futures::future;
 use serde::Serialize;
 
 use crate::check::check::{Check, CheckName, Findings, Strictness};
-use crate::check::conditions::{agent_check, app_check, credentials_check, protection_check};
+use crate::check::conditions::{agent_check, credentials_check, protection_check};
 use crate::check::configuration::graph_check::Resolved;
 use crate::check::configuration::lock_check::{LockCheck, UrepoScript};
 use crate::check::configuration::project_checks::ProjectChecks;
@@ -56,7 +56,7 @@ pub struct ConfigCheckRequest<'call> {
     pub running: &'call Version,
     /// What the items that were not checked count for.
     pub strictness: Strictness,
-    /// Read-only GitHub queries for release conditions and the urepo app.
+    /// Read-only GitHub queries for release conditions.
     pub conditions: &'call dyn Conditions,
     /// The extension that checks images, which the core cannot name.
     pub images: &'call dyn ProjectChecks,
@@ -64,7 +64,7 @@ pub struct ConfigCheckRequest<'call> {
 
 /// Runs every check of `urepo config check`: files, graph, tools and lock,
 /// images, store, and, for a workspace with environments or the `github`
-/// extension, GitHub release conditions including the urepo app.
+/// extension, GitHub release conditions.
 /// Every problem is in the view, and so is every check that could not run. A
 /// problem makes the view's `problems` greater than zero, which exits with
 /// status 2; with [`Strictness::Strict`] so does a check that was not run.
@@ -159,14 +159,13 @@ async fn checks(
         )
         .await
     };
-    let (store, credentials, (agents, protection), app) = future::join4(
+    let (store, credentials, (agents, protection)) = future::join3(
         store_check::run(sys, &workspace.store),
         credentials_check::run(sys, &workspace, graph, conditions),
         repository_checks,
-        app_check::run(sys, conditions),
     )
     .await;
     checks.extend(store);
-    checks.extend([credentials, agents, protection, app]);
+    checks.extend([credentials, agents, protection]);
     checks
 }

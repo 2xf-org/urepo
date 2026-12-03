@@ -140,7 +140,6 @@ fn the_planner_on_linux_plans_no_job_for_a_task_recorded_on_macos() {
 #[test]
 fn a_laptop_on_linux_still_runs_a_task_recorded_on_macos() {
     let mut world = linux_after_macos(3);
-    world.set_variable("UREPO_STORE_WRITE", "");
     world.set_variable("GITHUB_ACTIONS", "");
     let view = world::finished(world.run(async |sys| {
         let loaded = Loaded::new(sys, Vec::new()).await?;

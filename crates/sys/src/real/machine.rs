@@ -15,8 +15,7 @@ use crate::file::{Created, Entry, Metadata};
 use crate::host::{Architecture, OperatingSystem, Platform};
 use crate::http::{Request, Response};
 use crate::process::{Child, Command};
-use crate::real::{child, files, listener, network};
-use crate::serve::{Handler, Serving};
+use crate::real::{child, files, network};
 use crate::sys::{BoxFuture, Sys};
 
 /// The real world, as a [`Sys`].
@@ -134,15 +133,6 @@ impl Sys for Real {
 
     fn http(&self, request: Request) -> BoxFuture<'_, Result<Response>> {
         Box::pin(network::send(&self.client, request))
-    }
-
-    fn serve(&self, port: u16, handler: Handler) -> Result<Serving<'_>> {
-        let _context = self.runtime.enter();
-        let bound = listener::bind(port)?;
-        Ok(Serving {
-            port: listener::port(&bound)?,
-            until_dropped: Box::pin(listener::serve(bound, handler)),
-        })
     }
 
     fn variable(&self, name: &str) -> Option<String> {

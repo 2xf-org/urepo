@@ -317,7 +317,7 @@ fn the_urepo_folder_of_the_root_is_in_no_tree() {
         ("urepo", "#!/bin/sh\n"),
         (".urepo/urepo.toml", "[workspace]\nname = \"w\"\n"),
         (".urepo/urepo.lock", "v = 1\n"),
-        (".urepo/releases/prod/core.toml", "commit = \"a\"\n"),
+        (".urepo/extensions/cmake.toml", "name = \"cmake\"\n"),
         ("core/.urepo/notes.txt", "notes"),
     ]);
     let patterns: Vec<Pattern> = vec![Pattern::Project];

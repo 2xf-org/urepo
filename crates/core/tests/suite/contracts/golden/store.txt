@@ -57,7 +57,7 @@
 # the bytes of /home/user/.urepo/store/v1/records/00/00335a69f5cb8d7434e0557668e2464251bc460962b1f2cc6a12ec16e56715a4.json
 {"v":1,"key":"b3:00335a69f5cb8d7434e0557668e2464251bc460962b1f2cc6a12ec16e56715a4","task":"core:check","outputs":"b3:d6fd9de5bccf223f523b316c9cd1cf9a9d87ea42473d68e011dad13f09bf8917","log":"b3:ed27a98a6229c7f8c10082133cd58eaf7652269673ed107b6423f629b4158caf","seconds":0.05,"urepo":"<version>","runner":"linux-x86_64-4cpu","finished":"2026-01-01T00:00:01Z"}
 
-# the bucket's objects after `urepo run build` and `urepo run test` with UREPO_STORE_WRITE=pr/1042
+# the bucket's objects after `urepo run build` and `urepo run test` on pull request 1042
 pr/1042/v1/blobs/20/20784520a8572dda1dc152a058e145bbacb38200326246fd0e93e0d749b53e88
 pr/1042/v1/blobs/45/45d49cbb4ec87256073c19e344e491b463f0de528cd3d74ca476e7418c170f7b
 pr/1042/v1/blobs/54/545d6a356c50c7470f27bb3168bcdd810c157be2a5075c3c1324294c62b38827

@@ -5,18 +5,15 @@
 use std::path::{Path, PathBuf};
 
 use crate::support::world::in_world;
-use urepo_core::config::{
-    Configuration, ExtensionFile, ProjectFile, ReleaseFile, RootFile, TaskEntry,
-};
+use urepo_core::config::{Configuration, ExtensionFile, ProjectFile, RootFile, TaskEntry};
 use urepo_core::model::{
-    ExtensionName, Gate, Instances, Pattern, PlatformScope, RolloutEntry, Size, Supplier,
-    TaskReference, Weekday,
+    ExtensionName, Instances, Pattern, PlatformScope, RolloutEntry, Size, Supplier, TaskReference,
+    Weekday,
 };
 use urepo_sys::Sys;
 
 const LISTING_2: &str = include_str!("../../fixtures/listing-2.toml");
 const LISTING_3: &str = include_str!("../../fixtures/listing-3.toml");
-const LISTING_6: &str = include_str!("../../fixtures/listing-6.toml");
 const LISTING_7: &str = include_str!("../../fixtures/listing-7.toml");
 const LISTING_8: &str = include_str!("../../fixtures/listing-8.toml");
 const LISTING_9: &str = include_str!("../../fixtures/listing-9.toml");
@@ -40,7 +37,6 @@ fn cloud<T>(program: impl AsyncFnOnce(&dyn Sys) -> T) -> T {
     let root = root_source();
     let files = [
         ("/work/cloud/.urepo/urepo.toml", root.as_str()),
-        ("/work/cloud/.urepo/releases/prod/hub.toml", LISTING_6),
         ("/work/cloud/.urepo/extensions/cmake.toml", LISTING_9),
         ("/work/cloud/apps/service/hub/api/urepo.toml", LISTING_3),
         ("/work/cloud/apps/service/portal/urepo.toml", LISTING_7),
@@ -127,15 +123,6 @@ fn the_root_folder_loads_the_root_files_project_tables() {
 }
 
 #[test]
-fn listing_6_is_a_release_file() {
-    let file =
-        ReleaseFile::parse(LISTING_6, "prod".parse().unwrap(), "hub".parse().unwrap()).unwrap();
-    assert_eq!(file.commit.as_str(), "7c1e0d4a9b1f");
-    assert_eq!(file.requested_by.as_deref(), Some("felipe"));
-    assert_eq!(file.overrides, Some(Vec::<Gate>::new()));
-}
-
-#[test]
 fn listing_7_is_a_release_table() {
     let file = ProjectFile::parse(LISTING_7).unwrap();
     let table = &file.releases[0];
@@ -186,7 +173,6 @@ fn a_workspace_with_every_listing_loads_from_a_project_folder() {
         let start = Path::new("/work/cloud/apps/service/hub/api");
         let configuration = Configuration::load(sys, start, &builtins()).unwrap();
         assert_eq!(configuration.folder, PathBuf::from("/work/cloud"));
-        assert_eq!(configuration.releases[0].project.as_str(), "hub");
         assert_eq!(configuration.extensions[0].name.as_str(), "cmake");
         let project = configuration
             .load_project(sys, Path::new("apps/service/hub/api"))
@@ -250,7 +236,6 @@ fn every_file_of_the_workspace_passes_its_check() {
         paths,
         [
             Path::new(".urepo/extensions/cmake.toml"),
-            Path::new(".urepo/releases/prod/hub.toml"),
             Path::new(".urepo/urepo.toml"),
         ]
     );

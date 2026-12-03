@@ -8,5 +8,4 @@ mod overlay;
 mod process;
 mod real;
 mod replace;
-mod serve;
 mod simulation;

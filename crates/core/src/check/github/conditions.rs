@@ -4,7 +4,6 @@ use urepo_sys::{BoxFuture, Sys};
 
 use crate::check::github::account::Account;
 use crate::check::github::deployment_environment::DeploymentEnvironment;
-use crate::check::github::installation::Installation;
 use crate::check::github::repository_facts::RepositoryFacts;
 use crate::check::github::ruleset::Ruleset;
 use crate::check::github::unanswered::Unanswered;
@@ -13,7 +12,7 @@ use crate::check::github::unanswered::Unanswered;
 pub type Asked<'call, T> = BoxFuture<'call, Result<T, Unanswered>>;
 
 /// Read-only GitHub interface queried by `urepo config check` for release
-/// conditions and the urepo app. Every method only reads.
+/// conditions. Every method only reads.
 ///
 /// The `github` extension implements it over GitHub's REST API. A question
 /// the token cannot ask returns [`Unanswered`], and the check reports *not
@@ -59,12 +58,4 @@ pub trait Conditions: Send + Sync {
         &'call self,
         sys: &'call dyn Sys,
     ) -> Asked<'call, Vec<DeploymentEnvironment>>;
-
-    /// The installation of the app whose slug is `app` on the repository's
-    /// organization, or `None` when the app is not installed there.
-    fn installation<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        app: &'call str,
-    ) -> Asked<'call, Option<Installation>>;
 }

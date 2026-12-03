@@ -3,7 +3,8 @@
 //!
 //! The world is the TLA+ model's configuration: three projects, two
 //! environments, two instances each. People push, pass checks, request,
-//! approve, retarget and merge between runs; the reconciler's jobs run
+//! approve and request again between runs, and someone with write access
+//! forges release records the runs do not vouch for; the reconciler's jobs run
 //! together, each in its concurrency group, and are killed at seed-chosen
 //! steps. `a` and `c` are bound by the contract `api`, whose file some
 //! commits change and whose check some records declare compatible. The fakes
@@ -18,11 +19,12 @@ use std::time::Duration;
 
 use urepo_core::graph::Graph;
 use urepo_core::model::{Commit, DryRun, ReleaseAddress};
-use urepo_core::{ExitStatus, Exits};
+use urepo_core::release::{ACTIONS_ACCOUNT, Action, ReleaseError};
+use urepo_core::{Error, ExitStatus, Exits};
 use urepo_sys::Timestamp;
 use urepo_sys::sim::{self, Chance, Faults, Kill, Outcome, World};
 
-use crate::support::release::{self, Lab, Ledger};
+use crate::support::release::{self, Lab};
 
 /// The standard world's graph, loaded once for every seed.
 fn graph() -> Graph {
@@ -37,8 +39,9 @@ fn lab(world: &World) -> Lab {
 }
 
 const PROJECTS: [&str; 3] = ["a", "b", "c"];
-/// Who approves: `alice` and `bob` count, `agent` and the app never do.
-const PEOPLE: [&str; 5] = ["alice", "bob", "agent", release::APP, "alice"];
+/// Who requests and approves: `alice` and `bob`, through the team
+/// `org/owners`, are approvers; `agent` and `felipe` never are.
+const PEOPLE: [&str; 5] = ["alice", "bob", "agent", "felipe", "alice"];
 
 /// One thing a person or continuous integration does between runs.
 fn act(lab: &Lab, world: &mut World) {
@@ -63,25 +66,9 @@ fn act(lab: &Lab, world: &mut World) {
             ledger.pass(project, &target);
         }
         1 | 3 | 4 => request(lab, world),
-        5 | 6 => {
-            let mut ledger = lab.ledger();
-            if let Some(number) = open_pull(&mut ledger) {
-                let person = PEOPLE[(ledger.next() % 5) as usize];
-                ledger.approve(number, person);
-            }
-        }
-        7 | 8 | 11 => {
-            let mut ledger = lab.ledger();
-            if let Some(number) = open_pull(&mut ledger) {
-                if ledger.next().is_multiple_of(4) {
-                    let person = PEOPLE[(ledger.next() % 3) as usize];
-                    let target = ledger.head();
-                    ledger.edit(number, person, &target);
-                } else {
-                    ledger.merge(number);
-                }
-            }
-        }
+        5 | 6 => approve(lab, world),
+        7 | 8 => request(lab, world),
+        11 | 12 => forge(lab),
         9 | 10 => {
             let minutes = lab.ledger().next() % 360 + 10;
             world.advance(Duration::from_secs(minutes * 60));
@@ -115,20 +102,42 @@ fn act(lab: &Lab, world: &mut World) {
     }
 }
 
-/// A pull request not merged yet, most often the newest.
-fn open_pull(ledger: &mut Ledger) -> Option<u64> {
-    let open: Vec<u64> = ledger
-        .pulls
-        .iter()
-        .filter(|pull| pull.merged.is_none())
-        .map(|pull| pull.request.number)
-        .collect();
-    let newest = *open.last()?;
-    if ledger.next().is_multiple_of(3) {
-        Some(open[(ledger.next() % open.len() as u64) as usize])
-    } else {
-        Some(newest)
+/// A person approves the newest request of a project in `prod`; the
+/// release workflow refuses anyone `approvers` does not name.
+fn approve(lab: &Lab, world: &mut World) {
+    let (project, person) = {
+        let mut ledger = lab.ledger();
+        let project = PROJECTS[(ledger.next() % 3) as usize];
+        if ledger.newest_request(project, "prod").is_none() {
+            return;
+        }
+        (project, PEOPLE[(ledger.next() % 5) as usize])
+    };
+    if let Outcome::Finished(result) = lab.approve(world, project, person) {
+        match result {
+            Ok(_) | Err(Error::Release(ReleaseError::Refused { .. })) => {}
+            Err(error) => panic!("an approval fails with {error}"),
+        }
     }
+}
+
+/// Someone with write access writes a request of the head that no run
+/// vouches for: under their own account, or as a workflow on another branch.
+fn forge(lab: &Lab) {
+    let mut ledger = lab.ledger();
+    let project = PROJECTS[(ledger.next() % 3) as usize];
+    let target = ledger.head();
+    let inputs = release::inputs(Action::Request, project, "prod", &target, &[], &[]);
+    let (run, creator) = if ledger.next().is_multiple_of(2) {
+        (ledger.dispatch(&inputs, "agent", "main"), "agent")
+    } else {
+        (
+            ledger.dispatch(&inputs, "agent", "feature"),
+            ACTIONS_ACCOUNT,
+        )
+    };
+    let record = release::record_of(&inputs, project, "agent", run, None);
+    ledger.write_record(&format!("prod:{project}"), record, creator);
 }
 
 /// Requests a release to `prod` of the commit live on both instances in
@@ -156,8 +165,27 @@ fn request(lab: &Lab, world: &mut World) {
         let person = PEOPLE[(ledger.next() % 3) as usize];
         (project, target, waived, person)
     };
-    if let Outcome::Finished(result) = lab.request(world, project, &target, waived, person) {
-        result.expect("a request of a commit of main is accepted");
+    let partner = match project {
+        "a" => Some("c"),
+        "c" => Some("a"),
+        _ => None,
+    };
+    match lab.request(world, project, &target, waived, person) {
+        Outcome::Finished(Err(Error::Release(ReleaseError::Refused { reason })))
+            if partner.is_some() =>
+        {
+            assert!(reason.contains("--with"), "{reason}");
+            let with = [partner.unwrap_or_default()];
+            if let Outcome::Finished(result) =
+                lab.request_with(world, project, &with, &target, waived, person)
+            {
+                result.expect("a joint request of a commit of main is accepted");
+            }
+        }
+        Outcome::Finished(result) => {
+            result.expect("a request of a commit of main is accepted");
+        }
+        Outcome::Killed => {}
     }
 }
 
@@ -300,10 +328,11 @@ fn ready_release(world: &mut World) -> (Lab, Commit) {
     lab.request(world, "a", &change, &[], "felipe")
         .finished()
         .expect("no faults")
-        .expect("the request opens a pull request");
-    let number = lab.ledger().pulls.len() as u64;
-    lab.ledger().approve(number, "alice");
-    lab.ledger().merge(number);
+        .expect("the request is recorded");
+    lab.approve(world, "a", "alice")
+        .finished()
+        .expect("no faults")
+        .expect("alice approves");
     (lab, change)
 }
 

@@ -3,12 +3,12 @@
 use base64::engine::general_purpose::STANDARD;
 use serde_json::json;
 use urepo_core::check::Unanswered;
-use urepo_core::model::{Commit, relative_path};
-use urepo_core::release::{FileChange, ReleaseError, ReleaseInputs};
+use urepo_core::model::Commit;
+use urepo_core::release::{ReleaseError, ReleaseInputs};
 use urepo_sys::Method;
 
 use crate::github::api::{Api, Call};
-use crate::github::wire::{self, Branch, Content, Reference, Repository};
+use crate::github::wire::{self, Branch, Content, Repository};
 
 /// The head commit of `branch`.
 pub(crate) async fn head(api: &Api<'_>, branch: &str) -> Result<Commit, ReleaseError> {
@@ -29,47 +29,6 @@ pub(crate) async fn default_branch(api: &Api<'_>) -> Result<String, ReleaseError
     let read = Call::new(Method::Get, api.repository(""), "metadata: read");
     let found: Repository = api.json(&read).await?;
     Ok(found.default_branch)
-}
-
-/// Creates `change.branch` at the head of `change.base` and commits the
-/// new text of the file to it, in place of the file's text there.
-pub(crate) async fn change_file(api: &Api<'_>, change: &FileChange) -> Result<(), ReleaseError> {
-    use base64::Engine as _;
-
-    let base = Call::new(
-        Method::Get,
-        api.repository(&format!(
-            "/git/ref/heads/{}",
-            urepo_sys::percent_encode_path(&change.base)
-        )),
-        "contents: read",
-    );
-    let start: Reference = api.json(&base).await?;
-    let branch = Call::new(Method::Post, api.repository("/git/refs"), "contents: write")
-        .body(json!({"ref": format!("refs/heads/{}", change.branch), "sha": start.object.sha}));
-    api.send(&branch).await?;
-
-    let path = relative_path::slashed(&change.path);
-    let location = api.repository(&format!(
-        "/contents/{}",
-        urepo_sys::percent_encode_path(&path)
-    ));
-    let existing = Call::new(Method::Get, location.clone(), "contents: read")
-        .query("ref", &change.branch)
-        .tolerating(404);
-    let response = api.send(&existing).await?;
-    let mut body = json!({
-        "message": change.title,
-        "content": STANDARD.encode(&change.content),
-        "branch": change.branch,
-    });
-    if response.status != 404 {
-        let file: Content = api.decode(&existing, &response)?;
-        body["sha"] = json!(file.sha);
-    }
-    let write = Call::new(Method::Put, location, "contents: write").body(body);
-    api.send(&write).await?;
-    Ok(())
 }
 
 /// The text of `path` on `branch`, or `None` when the branch has no such file.
@@ -109,8 +68,8 @@ pub(crate) async fn file_text(
     Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
 }
 
-/// Dispatches the release workflow on the default branch with the given
-/// release request inputs.
+/// Dispatches the release workflow on the default branch with the inputs of
+/// a request or an approval.
 pub(crate) async fn dispatch_workflow(
     api: &Api<'_>,
     inputs: &ReleaseInputs,

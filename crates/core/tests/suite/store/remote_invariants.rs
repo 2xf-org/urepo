@@ -92,7 +92,7 @@ fn two_jobs_on_two_machines_leave_the_first_record() {
 #[test]
 fn a_kill_at_every_step_of_a_remote_write_leaves_the_bucket_readable() {
     let write = async |sys: &dyn urepo_sys::Sys| {
-        let store = WorkspaceStore::open(sys, &settings())?;
+        let store = WorkspaceStore::open(sys, &settings(), "main")?;
         Ok::<_, Error>(succeed(&store, 1, "a log", Sharing::Shared).await?)
     };
     let mut complete = machine(7, MAIN, Some("trusted"));
@@ -169,7 +169,7 @@ fn every_fault_at_once_never_breaks_the_bucket() {
         world.set_faults(Faults::all());
         for number in 1..=3 {
             let _outcome = world.run(async |sys| {
-                if let Ok(store) = WorkspaceStore::open(sys, &settings()) {
+                if let Ok(store) = WorkspaceStore::open(sys, &settings(), "main") {
                     succeed(&store, number, "a log", Sharing::Shared).await.ok();
                     store.lookup(&key(number)).await.ok();
                 }
@@ -364,7 +364,7 @@ fn the_status_of_a_workspace_with_no_remote_has_none() {
     let mut world = World::new(1);
     let view = world
         .run(async |sys| {
-            WorkspaceStore::open(sys, &StoreSettings::default())
+            WorkspaceStore::open(sys, &StoreSettings::default(), "main")
                 .unwrap()
                 .status(settings_keep())
                 .await

@@ -1,4 +1,4 @@
-//! Enforces `modules.toml` for `urepo-core`, `urepo-ext`, and `urepo-cli`: each folder
+//! Enforces `modules.toml` for `urepo-core`, `urepo-ext`, `urepo-cli`, and `urepo-import`: each folder
 //! names only the folders of lower layers, apart from the listed exceptions, which may only shrink.
 
 use urepo_policies::{Crate, Metadata, Modules};
@@ -107,6 +107,19 @@ fn cli_modules_follow_their_layers() {
     assert!(
         violations.is_empty(),
         "module violations (see crates/cli/modules.toml):\n  {}",
+        violations.join("\n  ")
+    );
+}
+
+#[test]
+fn import_modules_follow_their_layers() {
+    let root = Metadata::read().workspace_root;
+    let import = Crate::read("urepo_import", &root.join("crates/import/src"));
+    let policy = Modules::parse(include_str!("../../../crates/import/modules.toml"));
+    let violations = policy.violations(&import);
+    assert!(
+        violations.is_empty(),
+        "module violations (see crates/import/modules.toml):\n  {}",
         violations.join("\n  ")
     );
 }
@@ -317,6 +330,10 @@ fn shipped_exceptions_name_known_folders() {
         ("core", include_str!("../../../crates/core/modules.toml")),
         ("ext", include_str!("../../../crates/ext/modules.toml")),
         ("cli", include_str!("../../../crates/cli/modules.toml")),
+        (
+            "import",
+            include_str!("../../../crates/import/modules.toml"),
+        ),
     ];
     for (label, text) in files {
         let modules = Modules::parse(text);

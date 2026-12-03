@@ -6,9 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use urepo_core::check;
 use urepo_core::check::{
     Account, AccountKind, Asked, Check, CheckName, CheckStatus, Conditions, ConfigCheckRequest,
-    ConfigCheckView, DeploymentEnvironment, Enforcement, Installation, ProjectChecks,
-    PullRequestRule, RefPatterns, RepositoryAccess, RepositoryFacts, Ruleset, RulesetOrigin,
-    Strictness, Unanswered,
+    ConfigCheckView, DeploymentEnvironment, Enforcement, ProjectChecks, PullRequestRule,
+    RefPatterns, RepositoryFacts, Ruleset, RulesetOrigin, Strictness, Unanswered,
 };
 use urepo_core::config::{FileCheck, LockFile};
 use urepo_core::extension::ExtensionError;
@@ -108,7 +107,6 @@ pub(crate) struct FakeConditions {
     pub(crate) rulesets: Result<Vec<Ruleset>, Unanswered>,
     pub(crate) files: BTreeMap<String, String>,
     pub(crate) environments: Result<Vec<DeploymentEnvironment>, Unanswered>,
-    pub(crate) installation: Result<Option<Installation>, Unanswered>,
 }
 
 impl FakeConditions {
@@ -132,14 +130,6 @@ impl FakeConditions {
                 branch_policy: true,
                 reviewers: false,
             }]),
-            installation: Ok(Some(Installation {
-                access: RepositoryAccess::All,
-                permissions: BTreeMap::from([
-                    ("pull_requests".to_owned(), "write".to_owned()),
-                    ("issues".to_owned(), "write".to_owned()),
-                    ("deployments".to_owned(), "write".to_owned()),
-                ]),
-            })),
         }
     }
 
@@ -152,7 +142,6 @@ impl FakeConditions {
             rulesets: Err(Unanswered::NoToken),
             files: BTreeMap::new(),
             environments: Err(Unanswered::NoToken),
-            installation: Err(Unanswered::NoToken),
         }
     }
 }
@@ -224,14 +213,6 @@ impl Conditions for FakeConditions {
         _sys: &'call dyn Sys,
     ) -> Asked<'call, Vec<DeploymentEnvironment>> {
         Box::pin(async move { self.environments.clone() })
-    }
-
-    fn installation<'call>(
-        &'call self,
-        _sys: &'call dyn Sys,
-        _app: &'call str,
-    ) -> Asked<'call, Option<Installation>> {
-        Box::pin(async move { self.installation.clone() })
     }
 }
 

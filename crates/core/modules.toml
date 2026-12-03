@@ -31,7 +31,7 @@ may_use = []
 [[module]]
 name = "actions"
 layer = 0
-responsibility = "The GitHub Actions runner's environment: whether `urepo` runs in continuous integration, the step outputs, and the run's identity."
+responsibility = "The GitHub Actions runner's environment: whether `urepo` runs in continuous integration, its role in the remote store, the step outputs, and the run's identity."
 may_use = []
 
 [[module]]
@@ -74,7 +74,7 @@ may_use = ["config", "key", "machine_state", "model"]
 name = "store"
 layer = 3
 responsibility = "Records and blobs, the local and the remote store, restoring and cleaning."
-may_use = ["git", "key", "machine_state", "model"]
+may_use = ["actions", "git", "key", "machine_state", "model"]
 
 [[module]]
 name = "stack"
@@ -151,12 +151,6 @@ responsibility = "`urepo config init`: detecting extensions and writing the root
 may_use = ["actions", "config", "extension", "model", "session", "tool"]
 
 [[module]]
-name = "import"
-layer = 7
-responsibility = "`urepo config import mise`: translating a `mise.toml` into tools, variables and tasks, once."
-may_use = ["config", "model", "session"]
-
-[[module]]
 name = "ci"
 layer = 8
 responsibility = "The check workflow: `ci jobs`, `ci run` and `ci result`, and the trusted records a release reads."
@@ -165,6 +159,7 @@ may_use = [
     "extension",
     "git",
     "graph",
+    "machine_state",
     "model",
     "release",
     "run",

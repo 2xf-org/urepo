@@ -6,7 +6,7 @@
       "request": {
         "method": "GET",
         "path": "/repos/acme/shop/deployments",
-        "query": "environment=prod%3Aportal%3Aclinic-a&per_page=100"
+        "query": "environment=prod%3Aportal%3Aclinic-a&task=deploy&per_page=100"
       },
       "response": {
         "status": 200,

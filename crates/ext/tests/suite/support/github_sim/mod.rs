@@ -6,7 +6,5 @@
 mod conditions;
 mod service;
 
-pub(crate) use conditions::{
-    GitHubEnvironment, GitHubInstallation, GitHubProtection, GitHubRuleset,
-};
-pub(crate) use service::GitHub;
+pub(crate) use conditions::{GitHubEnvironment, GitHubProtection, GitHubRuleset};
+pub(crate) use service::{GitHub, GitHubRun};

@@ -6,7 +6,7 @@ The seam between urepo and the world. Only this crate reads a clock, opens a fil
 
 | Type | Module | Role |
 | --- | --- | --- |
-| `Real` | `urepo_sys::real` | Production OS seam: `std::fs` for files, Tokio for processes, timers, and listeners, reqwest on rustls for HTTP |
+| `Real` | `urepo_sys::real` | Production OS seam: `std::fs` for files, Tokio for processes and timers, reqwest on rustls for HTTP |
 | `World` | `urepo_sys::sim` | Deterministic simulator driven by one `u64` seed (behind the `sim` feature, enabled only in dev-dependencies) |
 | `Overlay` | `urepo_sys` | Wraps any `&dyn Sys` to override caller variables (`with_variable`) or mark a session non-interactive (`unattended`) |
 
@@ -45,13 +45,9 @@ Utilities used by higher crates live here once:
 - `Timestamp` parses (`FromStr`) and formats (`Display`, serde) RFC 3339 timestamps with calendar leap-year validation.
 - `percent_encode`, `percent_encode_path`, `percent_decode`, and case-insensitive `Request::header` / `Response::header`.
 
-## Loopback HTTP listener
-
-`Sys::serve(port, handler)` binds only `127.0.0.1` and returns `Serving { port, until_dropped }`. `Real` runs a strict HTTP/1.1 listener without spawning tasks (one request per connection, 16 KiB header limit, 10-second header timeout, 400 on malformed requests, 405 on unknown methods, `connection: close`). In `World`, `serve` mounts `handler` at `http://127.0.0.1:<port>/` through the simulated network (port 0 allocates from 49152).
-
 ## The simulated world
 
-`src/sim/` splits simulation state into `files.rs`, `timers.rs`, `network.rs`, `processes.rs`, `state.rs`, `machine.rs`, `world.rs`, `bucket.rs`, `listener.rs`, `behaviour.rs`, `faults.rs`, `trace.rs`, `check.rs`, and `split_mix.rs`.
+`src/sim/` splits simulation state into `files.rs`, `timers.rs`, `network.rs`, `processes.rs`, `state.rs`, `machine.rs`, `world.rs`, `bucket.rs`, `behaviour.rs`, `faults.rs`, `trace.rs`, `check.rs`, and `split_mix.rs`.
 
 A `World` persists files, clocks, environment variables, process handlers, and mounted HTTP services across runs so a test can kill one run and restart another on the same state.
 

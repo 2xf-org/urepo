@@ -3,7 +3,6 @@ struct urepo_core::graph::ConfigShowView #[derive(Clone, Debug, PartialEq, Eq, S
 field urepo_core::graph::ConfigShowView.v: u32
 field urepo_core::graph::ConfigShowView.workspace: Workspace
 field urepo_core::graph::ConfigShowView.extensions: Vec<ExtensionFile>
-field urepo_core::graph::ConfigShowView.releases: Vec<ReleaseFile>
 field urepo_core::graph::ConfigShowView.projects: Vec<Project>
 impl Exits for urepo_core::graph::ConfigShowView
 struct urepo_core::graph::Graph (private fields) #[derive(Clone, Debug, PartialEq, Eq)]

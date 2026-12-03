@@ -38,8 +38,7 @@ async fn check(sys: &dyn Sys) -> Result<CiResultView, Error> {
 fn a_second_result_edits_the_comment_of_the_first() {
     let mut world = ci::runner(3, "AKIAPR", "pr/7");
     let mut service = GitHub::new("acme/shop", TOKEN);
-    service.commit("d".repeat(40), "dave");
-    service.open_pull_request(7, "carol", "feature", "d".repeat(40));
+    service.open_pull_request(7);
     github::serve(&mut world, service);
     let files = [
         (

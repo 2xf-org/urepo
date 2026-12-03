@@ -117,7 +117,7 @@ impl ApiError {
                 message,
             } => format!(
                 "{endpoint} returned 403: the token lacks the permission `{permission}`; grant it to the \
-                 urepo app or the token ({message})"
+                 token ({message})"
             ),
             Self::Http {
                 endpoint,
@@ -195,11 +195,6 @@ impl<'call> Api<'call> {
     /// The workflow file of the release workflow.
     pub(crate) fn release_workflow(&self) -> &str {
         &self.settings.release_workflow
-    }
-
-    /// The repository as `owner/name`.
-    pub(crate) fn full_name(&self) -> &str {
-        &self.settings.repository
     }
 
     /// The login of the account or organization that owns the repository.

@@ -281,7 +281,7 @@ async fn default_target(
     let newest = desired::automatic(sys, graph, capabilities, subject, main, &survey.lives).await?;
     match newest {
         Desired::Auto { commit } => Ok(commit),
-        Desired::File { .. } | Desired::Nothing { .. } => Err(ReleaseError::NoTarget {
+        Desired::Requested(_) | Desired::Nothing { .. } => Err(ReleaseError::NoTarget {
             address: subject.address(),
             reason: "no commit of the project passes its checks".to_owned(),
         }

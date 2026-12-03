@@ -30,6 +30,12 @@ pub(crate) fn port_assignments(root: &Path) -> PathBuf {
     local(root).join("ports.toml")
 }
 
+/// The check workflow's trail when no remote store is in use, which a
+/// workflow carries between its jobs as an artifact.
+pub(crate) fn trail(root: &Path) -> PathBuf {
+    local(root).join("trail")
+}
+
 /// The trees of other commits, checked out beside the workspace.
 pub(crate) fn commit_trees(root: &Path) -> PathBuf {
     local(root).join("trees")
@@ -89,7 +95,7 @@ mod tests {
     fn machine_state_is_local_at_any_depth_and_nowhere_else() {
         assert!(is_local(".urepo/local/graph.json"));
         assert!(is_local("apps/hub/.urepo/local/image-hub.digest"));
-        assert!(!is_local(".urepo/releases/prod/hub.toml"));
+        assert!(!is_local(".urepo/extensions/cmake.toml"));
         assert!(!is_local("local/.urepo"));
         assert!(!is_local("x.urepo/local/a"));
         assert!(!is_local(".urepo/locale/a"));
