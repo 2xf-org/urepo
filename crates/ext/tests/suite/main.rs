@@ -10,5 +10,6 @@ mod docker;
 mod github;
 mod js;
 mod local;
+mod pulumi;
 mod support;
 mod uv;

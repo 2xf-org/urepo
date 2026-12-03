@@ -1,10 +1,13 @@
 //! The commands of a release table, `apply`, `current` and `plan`, or the
 //! answers of the extension `use` names in their place.
 //!
-//! An inline command runs as `sh -c` in the workspace root, after urepo
-//! replaces `{project}`, `{environment}`, `{instance}`, `{commit}` and
-//! `{image:NAME}`. Any other text in braces, such as `${HOME}`, is left to
-//! the shell.
+//! An inline command runs as `sh -c` in the workspace root of the checkout the
+//! release runs in, after urepo replaces `{project}`, `{environment}`,
+//! `{instance}`, `{commit}` and `{image:NAME}`. Any other text in braces, such
+//! as `${HOME}`, is left to the shell. `plan` and `apply` run in a
+//! [`Checkout`] of the target commit, so what they deploy is that commit's
+//! files; `current` runs in the workspace. An extension gets the same root and
+//! the project's folder in its request.
 //!
 //! It sees the caller's whole environment, unlike a cached task which starts
 //! from an empty environment so its key captures every variable it reads.
@@ -13,6 +16,7 @@
 //! credentials the repository's deploy tooling reads must reach it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use urepo_sys::{Command, Sys, Variables};
@@ -22,8 +26,9 @@ use crate::extension::{
     ApplyRequest, CurrentRequest, Extension, MessageVersion, PlanRequest, Registry, Step,
 };
 use crate::graph::Graph;
-use crate::model::{Commit, ImageName, InstanceName};
+use crate::model::{Commit, ImageName, InstanceName, relative_path};
 use crate::release::capabilities::capabilities::Reach;
+use crate::release::capabilities::history::History;
 use crate::release::release_error::ReleaseError;
 use crate::release::subject::Subject;
 
@@ -34,6 +39,55 @@ pub(crate) enum Applied {
     Succeeded,
     /// It failed; this is what it wrote, or why it did not run.
     Failed(String),
+}
+
+/// Where the steps of a release at one commit run: the workspace itself when
+/// its checkout is that commit, otherwise the commit's tree that the history
+/// checks out beside it until [`close`](Self::close).
+pub(crate) struct Checkout {
+    /// The workspace root the steps run in.
+    pub(crate) root: PathBuf,
+    /// Whether `root` is a tree to remove.
+    tree: bool,
+}
+
+impl Checkout {
+    /// The checkout of `commit` for the workspace of `graph`.
+    ///
+    /// # Errors
+    ///
+    /// When git fails, such as for a commit a shallow clone lacks.
+    pub(crate) async fn of(
+        sys: &dyn Sys,
+        graph: &Graph,
+        history: &dyn History,
+        commit: &Commit,
+    ) -> Result<Self, Error> {
+        Ok(match history.checkout(sys, commit).await? {
+            Some(root) => Self { root, tree: true },
+            None => Self {
+                root: graph.workspace().folder.clone(),
+                tree: false,
+            },
+        })
+    }
+
+    /// Removes the commit's tree, if one was checked out.
+    ///
+    /// # Errors
+    ///
+    /// When the tree cannot be removed.
+    pub(crate) async fn close(self, sys: &dyn Sys, history: &dyn History) -> Result<(), Error> {
+        if self.tree {
+            history.close(sys, &self.root).await?;
+        }
+        Ok(())
+    }
+}
+
+/// The project's folder of `subject` as a request writes it.
+fn path(subject: &Subject<'_>) -> String {
+    relative_path::shown(&relative_path::slashed(&subject.project.folder)).to_owned()
 }
 
 /// What `plan` printed for one instance.
@@ -149,15 +203,17 @@ pub(crate) async fn digests(
 /// Applies one instance.
 pub(crate) async fn apply(
     sys: &dyn Sys,
-    graph: &Graph,
     registry: &Registry,
     placeholders: &Placeholders<'_>,
+    root: &Path,
 ) -> Result<Applied, ReleaseError> {
     let subject = placeholders.subject;
     if let Some(extension) = extension(registry, subject)? {
         let request = ApplyRequest {
             v: MessageVersion,
             project: subject.project.name.clone(),
+            root: root.to_string_lossy().into_owned(),
+            path: path(subject),
             environment: subject.environment.name.clone(),
             instance: placeholders.instance.cloned(),
             commit: placeholders
@@ -185,7 +241,7 @@ pub(crate) async fn apply(
         });
     };
     let script = placeholders.fill(template);
-    match run(sys, graph, &script).await {
+    match run(sys, root, &script).await {
         Ok(ran) if ran.success => Ok(Applied::Succeeded),
         Ok(ran) => Ok(Applied::Failed(ran.output)),
         Err(error) => Ok(Applied::Failed(error.to_string())),
@@ -206,6 +262,8 @@ pub(crate) async fn current(
         let request = CurrentRequest {
             v: MessageVersion,
             project: subject.project.name.clone(),
+            root: graph.workspace().folder.to_string_lossy().into_owned(),
+            path: path(subject),
             environment: subject.environment.name.clone(),
             instance: instance.cloned(),
         };
@@ -229,7 +287,7 @@ pub(crate) async fn current(
         images: &no_images,
     }
     .fill(template);
-    let ran = run(sys, graph, &script)
+    let ran = run(sys, &graph.workspace().folder, &script)
         .await
         .map_err(|error| fail(error.to_string()))?;
     if !ran.success {
@@ -245,21 +303,24 @@ pub(crate) async fn current(
     Ok(Some(Some(commit)))
 }
 
-/// What a release of one instance from `from` to `to` would do, or `None`
-/// when the table has no `plan` command and its extension does not answer.
+/// What a release of one instance from `from` to `to` would do, run in the
+/// checkout at `root`, or `None` when the table has no `plan` command and its
+/// extension does not answer.
 pub(crate) async fn plan(
     sys: &dyn Sys,
-    graph: &Graph,
     registry: &Registry,
     subject: &Subject<'_>,
     instance: Option<&InstanceName>,
     from: Option<&Commit>,
     to: &Commit,
+    root: &Path,
 ) -> Result<Option<PlanOutput>, Error> {
     if let Some(extension) = extension(registry, subject)? {
         let request = PlanRequest {
             v: MessageVersion,
             project: subject.project.name.clone(),
+            root: root.to_string_lossy().into_owned(),
+            path: path(subject),
             environment: subject.environment.name.clone(),
             instance: instance.cloned(),
             from: from.cloned(),
@@ -285,7 +346,7 @@ pub(crate) async fn plan(
         images: &no_images,
     }
     .fill(template);
-    let ran = run(sys, graph, &script)
+    let ran = run(sys, root, &script)
         .await
         .map_err(|error| fail(error.to_string()))?;
     if !ran.success {
@@ -320,12 +381,12 @@ struct Ran {
     output: String,
 }
 
-/// Runs `script` with `sh -c` in the workspace root, with the caller's
-/// whole environment, and waits for it.
-async fn run(sys: &dyn Sys, graph: &Graph, script: &str) -> urepo_sys::Result<Ran> {
+/// Runs `script` with `sh -c` in the workspace root `root`, with the
+/// caller's whole environment, and waits for it.
+async fn run(sys: &dyn Sys, root: &Path, script: &str) -> urepo_sys::Result<Ran> {
     let command = Command {
         variables: Variables::all(sys).into(),
-        ..Command::shell(script, graph.workspace().folder.clone())
+        ..Command::shell(script, root.to_path_buf())
     };
     let finished = sys.spawn(command)?.finish().await?;
     let mut output = String::from_utf8_lossy(&finished.interleaved())

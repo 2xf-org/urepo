@@ -132,6 +132,7 @@ pub async fn plan(
     let folders = subject.folders(graph);
     let mut commits: Vec<Commit> = Vec::new();
     let mut instances = Vec::with_capacity(chosen.len());
+    let mut checkout: Option<table_commands::Checkout> = None;
     for (name, live) in chosen {
         let steps = if live.commit.as_ref() == Some(&target) {
             None
@@ -145,14 +146,21 @@ pub async fn plan(
                     commits.push(commit);
                 }
             }
+            let root = match &checkout {
+                Some(open) => open,
+                None => checkout.insert(
+                    table_commands::Checkout::of(sys, graph, capabilities.history, &target).await?,
+                ),
+            };
+            let root = &root.root;
             table_commands::plan(
                 sys,
-                graph,
                 capabilities.registry,
                 &subject,
                 name.as_ref(),
                 live.commit.as_ref(),
                 &target,
+                root,
             )
             .await?
         };
@@ -161,6 +169,9 @@ pub async fn plan(
             live: live.commit,
             steps,
         });
+    }
+    if let Some(checkout) = checkout {
+        checkout.close(sys, capabilities.history).await?;
     }
     let hashes = ContractHashes::default();
     let mut planner = JointPlanner::new(sys, graph, capabilities, &hashes, &main);

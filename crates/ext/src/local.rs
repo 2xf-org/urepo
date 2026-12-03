@@ -20,8 +20,9 @@ use crate::asking::{self, Asking};
 /// It detects the folders that hold the file `[detect] file` names, supplies
 /// the `[task.N]` tables to every project it detects, and answers each
 /// question for which `[commands]` names a command. The command runs via
-/// `sh -c` in the workspace root, reads the JSON request on standard input,
-/// and prints the JSON answer on standard output.
+/// `sh -c` in the workspace root, or for `current`, `plan` and `apply` in the
+/// `root` of the request, the checkout the release runs in; it reads the JSON
+/// request on standard input, and prints the JSON answer on standard output.
 ///
 /// A command for `discover` replaces the detection, and a command for `tasks`
 /// adds to the tables, replacing a table of the same name.
@@ -63,12 +64,18 @@ impl Local {
         };
         let question = request.question();
         let asking = self.asking(sys, question);
+        let folder = match &request {
+            Request::Current(release) => PathBuf::from(&release.root),
+            Request::Plan(release) => PathBuf::from(&release.root),
+            Request::Apply(release) => PathBuf::from(&release.root),
+            _ => self.root.clone(),
+        };
         let document = serde_json::to_vec(&request)
             .expect("a request is a JSON document, which always serializes");
         let command_line = Command {
             variables: variables(sys).into(),
             input: Input::Bytes(document),
-            ..Command::shell(command, self.root.clone())
+            ..Command::shell(command, folder)
         };
         let finished = asking.run(command_line).await?;
         if let Some(failure) = finished.failure {

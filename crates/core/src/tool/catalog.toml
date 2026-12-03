@@ -204,3 +204,72 @@ bin = ["."]
 target = "win32-arm64"
 format = "zip"
 bin = ["."]
+
+# The Pulumi CLI, for infrastructure as code. Its archive holds the CLI and its language hosts.
+[pulumi]
+url = "https://get.pulumi.com/releases/sdk/pulumi-v{version}-{target}.{format}"
+
+[pulumi.platform.linux-x86_64]
+target = "linux-x64"
+format = "tar.gz"
+bin = ["pulumi"]
+
+[pulumi.platform.linux-aarch64]
+target = "linux-arm64"
+format = "tar.gz"
+bin = ["pulumi"]
+
+[pulumi.platform.macos-x86_64]
+target = "darwin-x64"
+format = "tar.gz"
+bin = ["pulumi"]
+
+[pulumi.platform.macos-aarch64]
+target = "darwin-arm64"
+format = "tar.gz"
+bin = ["pulumi"]
+
+[pulumi.platform.windows-x86_64]
+target = "windows-x64"
+format = "zip"
+bin = ["pulumi/bin"]
+
+[pulumi.platform.windows-aarch64]
+target = "windows-arm64"
+format = "zip"
+bin = ["pulumi/bin"]
+
+# The Railway CLI, which deploys to Railway and applies its config as code. Linux takes the
+# static musl build.
+[railway]
+url = "https://github.com/railwayapp/cli/releases/download/v{version}/railway-v{version}-{target}.{format}"
+
+[railway.platform.linux-x86_64]
+target = "x86_64-unknown-linux-musl"
+format = "tar.gz"
+bin = ["."]
+
+[railway.platform.linux-aarch64]
+target = "aarch64-unknown-linux-musl"
+format = "tar.gz"
+bin = ["."]
+
+[railway.platform.macos-x86_64]
+target = "x86_64-apple-darwin"
+format = "tar.gz"
+bin = ["."]
+
+[railway.platform.macos-aarch64]
+target = "aarch64-apple-darwin"
+format = "tar.gz"
+bin = ["."]
+
+[railway.platform.windows-x86_64]
+target = "x86_64-pc-windows-msvc"
+format = "zip"
+bin = ["."]
+
+[railway.platform.windows-aarch64]
+target = "aarch64-pc-windows-msvc"
+format = "zip"
+bin = ["."]

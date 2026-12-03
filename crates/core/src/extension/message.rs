@@ -265,6 +265,12 @@ pub struct CurrentRequest {
     pub v: MessageVersion,
     /// The project.
     pub project: ProjectName,
+    /// The workspace root of the checkout the release runs in, as an absolute
+    /// path: the target commit's tree for `plan` and `apply`, and the
+    /// workspace itself for `current`.
+    pub root: String,
+    /// The project's folder, relative to `root`, `.` for the root.
+    pub path: String,
     /// The environment.
     pub environment: EnvironmentName,
     /// The instance, `None` for the unnamed one.
@@ -290,6 +296,12 @@ pub struct PlanRequest {
     pub v: MessageVersion,
     /// The project.
     pub project: ProjectName,
+    /// The workspace root of the checkout the release runs in, as an absolute
+    /// path: the target commit's tree for `plan` and `apply`, and the
+    /// workspace itself for `current`.
+    pub root: String,
+    /// The project's folder, relative to `root`, `.` for the root.
+    pub path: String,
     /// The environment.
     pub environment: EnvironmentName,
     /// The instance, `None` for the unnamed one.
@@ -334,6 +346,12 @@ pub struct ApplyRequest {
     pub v: MessageVersion,
     /// The project.
     pub project: ProjectName,
+    /// The workspace root of the checkout the release runs in, as an absolute
+    /// path: the target commit's tree for `plan` and `apply`, and the
+    /// workspace itself for `current`.
+    pub root: String,
+    /// The project's folder, relative to `root`, `.` for the root.
+    pub path: String,
     /// The environment.
     pub environment: EnvironmentName,
     /// The instance, `None` for the unnamed one.
@@ -450,13 +468,17 @@ mod tests {
     #[test]
     fn current_reads_listing_13() {
         let request: Request = round_trip(
-            r#"{"v":1,"ask":"current","project":"hub",
-                "environment":"prod","instance":""}"#,
+            r#"{"v":1,"ask":"current","project":"hub","root":"/work/cloud",
+                "path":"apps/hub","environment":"prod","instance":""}"#,
         );
         let Request::Current(current) = request else {
             panic!("a current request reads as {request:?}");
         };
         assert_eq!(current.instance, None);
+        assert_eq!(
+            (current.root.as_str(), current.path.as_str()),
+            ("/work/cloud", "apps/hub")
+        );
         let answer: CurrentAnswer = round_trip(r#"{"v":1,"commit":"5b02a91c77e0"}"#);
         assert_eq!(answer.commit.unwrap().as_str(), "5b02a91c77e0");
     }
@@ -464,7 +486,8 @@ mod tests {
     #[test]
     fn plan_reads_listing_13() {
         let request: Request = round_trip(
-            r#"{"v":1,"ask":"plan","project":"hub","environment":"prod",
+            r#"{"v":1,"ask":"plan","project":"hub","root":"/tmp/release/cloud",
+                "path":"apps/hub","environment":"prod",
                 "instance":"","from":"5b02a91c77e0","to":"7c1e0d4a9b1f"}"#,
         );
         assert_eq!(request.question(), Question::Plan);
@@ -480,7 +503,8 @@ mod tests {
     #[test]
     fn apply_reads_listing_13() {
         let request: Request = round_trip(
-            r#"{"v":1,"ask":"apply","project":"hub","environment":"prod",
+            r#"{"v":1,"ask":"apply","project":"hub","root":"/tmp/release/cloud",
+                "path":"apps/hub","environment":"prod",
                 "instance":"","commit":"7c1e0d4a9b1f",
                 "images":{"api":"sha256:41d7..."}}"#,
         );
@@ -514,6 +538,8 @@ mod tests {
         let request = Request::Current(CurrentRequest {
             v: MessageVersion,
             project: "portal".parse().unwrap(),
+            root: "/work".to_owned(),
+            path: "portal".to_owned(),
             environment: "prod".parse().unwrap(),
             instance: Some("clinic-a".parse().unwrap()),
         });

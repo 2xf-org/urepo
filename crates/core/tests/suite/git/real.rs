@@ -197,3 +197,49 @@ fn files_lists_the_tree_of_a_commit_under_folders() {
         assert_eq!(listed.len(), 2, "{listed:?}");
     });
 }
+
+/// A checkout of another commit holds that commit's files, with the workspace
+/// root where it is in the repository, and `close` removes it; a checkout of
+/// the commit the workspace has is the workspace itself.
+#[test]
+fn a_checkout_holds_the_commits_tree_until_it_is_closed() {
+    let real = Real::new().expect("the runtime starts");
+    let root = tempfile::tempdir().expect("a temporary folder");
+    let home = tempfile::tempdir().expect("a temporary home");
+    let repository = root.path();
+    if git(&real, repository, home.path(), &["--version"]).is_none() {
+        eprintln!("skipped: git is not on the PATH");
+        return;
+    }
+    let run = |arguments: &[&str]| git(&real, repository, home.path(), arguments);
+    run(&["init", "--quiet", "-b", "main"]).expect("git init");
+    write(&repository.join("apps/hub/a.txt"), "one\n");
+    run(&["add", "."]).expect("add");
+    run(&["commit", "--quiet", "-m", "one"]).expect("commit");
+    let first = commit(&run(&["rev-parse", "HEAD"]).expect("rev-parse"));
+    write(&repository.join("apps/hub/a.txt"), "two\n");
+    run(&["add", "."]).expect("add");
+    run(&["commit", "--quiet", "-m", "two"]).expect("commit");
+    let second = commit(&run(&["rev-parse", "HEAD"]).expect("rev-parse"));
+
+    let history = Repository::new(&repository.join("apps"));
+    real.block_on(async {
+        let head = history.checkout(&real, &second).await.expect("checkout");
+        assert_eq!(head, None, "the workspace is at the second commit");
+
+        let tree = history
+            .checkout(&real, &first)
+            .await
+            .expect("checkout")
+            .expect("the first commit is checked out beside the workspace");
+        assert!(tree.ends_with("apps"), "{}", tree.display());
+        // Git on Windows may check the file out with CRLF line endings.
+        let text = std::fs::read_to_string(tree.join("hub/a.txt")).expect("the tree's file");
+        assert_eq!(text.trim_end(), "one");
+
+        history.close(&real, &tree).await.expect("close");
+        assert!(!tree.exists(), "the tree is removed");
+        let workspace = std::fs::read_to_string(repository.join("apps/hub/a.txt")).expect("file");
+        assert_eq!(workspace, "two\n");
+    });
+}

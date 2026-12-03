@@ -12,7 +12,7 @@ urepo uses nine canonical words across commands, configuration keys, and output:
 | project | A folder that owns files, tasks, tools, stacks, or release rules |
 | task | One named command or list of commands belonging to a project |
 | store | Content-addressed cache of task records and output blobs, locally and in S3 |
-| tool | A pinned runtime or CLI (`python`, `node`, `uv`, `pnpm`, `bun`) locked in `.urepo/urepo.lock` |
+| tool | A pinned runtime or CLI (`python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`) locked in `.urepo/urepo.lock` |
 | stack | A project's local Docker Compose services with isolated worktree ports |
 | environment | One stage in a release chain (`dev`, `qa`, `prod`) |
 | release | Moving a project in an environment to a target commit (across one or more instances) |

@@ -37,6 +37,12 @@ pub enum ReleaseError {
         /// What failed.
         reason: String,
     },
+    /// The target commit could not be checked out for the release's steps.
+    #[error("the checkout of the commit to release: {reason}")]
+    Checkout {
+        /// What failed.
+        reason: String,
+    },
     /// The trusted records could not be looked up.
     #[error("the trusted records: {reason}")]
     Trusted {
@@ -151,6 +157,16 @@ impl ReleaseError {
         }
     }
 
+    /// Converts a git failure while checking out the commit to release.
+    pub(crate) fn from_git_checkout(error: GitError) -> Self {
+        match error {
+            GitError::NotStarted { .. } => Self::Setup {
+                reason: error.to_string(),
+            },
+            GitError::Failed { reason } => Self::Checkout { reason },
+        }
+    }
+
     /// Converts a git failure while reading trusted records.
     pub(crate) fn from_git_trusted(error: GitError) -> Self {
         match error {
@@ -180,6 +196,7 @@ impl Fault for ReleaseError {
             Self::GitHub { .. }
             | Self::History { .. }
             | Self::Trusted { .. }
+            | Self::Checkout { .. }
             | Self::Command { .. } => ExitStatus::Failed,
         }
     }

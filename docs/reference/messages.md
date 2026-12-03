@@ -1,6 +1,6 @@
 # Messages
 
-A local extension answers questions via commands listed in `[commands]`. `urepo` executes each command with `sh -c` in the workspace root, writes one JSON request to standard input, and reads one JSON answer from standard output. Non-zero exit codes fail with standard error as the message.
+A local extension answers questions via commands listed in `[commands]`. `urepo` executes each command with `sh -c` in the workspace root, the release's checkout for `plan` and `apply`, writes one JSON request to standard input, and reads one JSON answer from standard output. Non-zero exit codes fail with standard error as the message.
 
 ## Rules
 
@@ -67,11 +67,14 @@ A local extension answers questions via commands listed in `[commands]`. `urepo`
 {"v": 1, "instances": ["demo", "clinic-a", "clinic-b"]}
 ```
 
+`current`, `plan` and `apply` name the project's folder, `path`, and `root`, the absolute workspace root of the checkout the release runs in: for `plan` and `apply`, a checkout of the target commit, so what they deploy is that commit's files; for `current`, the workspace itself. A local extension's command for them runs in `root`.
+
 ## current
 
 <!-- message: current request -->
 ```json
-{"v": 1, "ask": "current", "project": "hub", "environment": "prod", "instance": ""}
+{"v": 1, "ask": "current", "project": "hub", "root": "/work/cloud", "path": "apps/hub",
+ "environment": "prod", "instance": ""}
 ```
 
 <!-- message: current answer -->
@@ -83,8 +86,8 @@ A local extension answers questions via commands listed in `[commands]`. `urepo`
 
 <!-- message: plan request -->
 ```json
-{"v": 1, "ask": "plan", "project": "hub", "environment": "prod", "instance": "",
- "from": "5b02a91c77e0", "to": "7c1e0d4a9b1f"}
+{"v": 1, "ask": "plan", "project": "hub", "root": "/tmp/release/cloud", "path": "apps/hub",
+ "environment": "prod", "instance": "", "from": "5b02a91c77e0", "to": "7c1e0d4a9b1f"}
 ```
 
 <!-- message: plan answer -->
@@ -98,8 +101,9 @@ A local extension answers questions via commands listed in `[commands]`. `urepo`
 
 <!-- message: apply request -->
 ```json
-{"v": 1, "ask": "apply", "project": "hub", "environment": "prod", "instance": "",
- "commit": "7c1e0d4a9b1f", "images": {"api": "sha256:41d7c3f9a2b6"}}
+{"v": 1, "ask": "apply", "project": "hub", "root": "/tmp/release/cloud", "path": "apps/hub",
+ "environment": "prod", "instance": "", "commit": "7c1e0d4a9b1f",
+ "images": {"api": "sha256:41d7c3f9a2b6"}}
 ```
 
 <!-- message: apply answer -->
