@@ -134,6 +134,7 @@ variant urepo_core::release::ReleaseError::GitHub { reason: String, status: Opti
 variant urepo_core::release::ReleaseError::History { reason: String }
 variant urepo_core::release::ReleaseError::Checkout { reason: String }
 variant urepo_core::release::ReleaseError::Trusted { reason: String }
+variant urepo_core::release::ReleaseError::Prepare { address: ReleaseAddress, output: String }
 variant urepo_core::release::ReleaseError::Tasks { address: ReleaseAddress, source: Box<Error> }
 variant urepo_core::release::ReleaseError::InstancesFile { address: ReleaseAddress, path: PathBuf, reason: String }
 variant urepo_core::release::ReleaseError::Rollout { project: ProjectName, environment: EnvironmentName, reason: String }
@@ -190,6 +191,7 @@ field urepo_core::release::ReleaseReport.outcome: ReleaseOutcome
 field urepo_core::release::ReleaseReport.reason: Option<String>
 field urepo_core::release::ReleaseReport.gates: Vec<GateReport>
 field urepo_core::release::ReleaseReport.instances: Vec<InstanceReport>
+field urepo_core::release::ReleaseReport.prepare: Option<TasksOutcome>
 field urepo_core::release::ReleaseReport.before: Option<TasksOutcome>
 field urepo_core::release::ReleaseReport.finally: Option<TasksOutcome>
 field urepo_core::release::ReleaseReport.partners: Vec<ReleaseReport>
@@ -219,6 +221,8 @@ field urepo_core::release::ReleaseStatusView.disagreements: Vec<Disagreement>
 impl Exits for urepo_core::release::ReleaseStatusView
 struct urepo_core::release::ReleaseTasks<'call> #[derive(Clone, Copy)]
 field urepo_core::release::ReleaseTasks.scheduler: Scheduler<'call>
+field urepo_core::release::ReleaseTasks.catalog: ExtensionCatalog<'call>
+field urepo_core::release::ReleaseTasks.outside: Outside<'call>
 field urepo_core::release::ReleaseTasks.observer: &'call dyn RunObserver
 field urepo_core::release::ReleaseTasks.confirmation: Confirmation
 impl TaskRunner for urepo_core::release::ReleaseTasks
@@ -237,6 +241,7 @@ field urepo_core::release::StatusGroup.instances: usize
 field urepo_core::release::StatusGroup.uniform: bool
 trait urepo_core::release::TaskRunner: Send + Sync
 fn urepo_core::release::TaskRunner::run<'call>(&'call self, sys: &'call dyn Sys, tasks: &'call[TaskAddress]) -> BoxFuture<'call, Result<TasksOutcome, Error>>
+fn urepo_core::release::TaskRunner::prepare<'call>(&'call self, sys: &'call dyn Sys, root: &'call Path, tasks: &'call[TaskAddress]) -> BoxFuture<'call, Result<TasksOutcome, Error>>
 enum urepo_core::release::TasksOutcome #[derive(Clone, Debug, PartialEq, Eq, Serialize)] #[serde(tag = "state", rename_all = "snake_case")]
 variant urepo_core::release::TasksOutcome::Succeeded
 variant urepo_core::release::TasksOutcome::Failed { output: String }
@@ -250,10 +255,10 @@ field urepo_core::release::Waiver.gates: Vec<Gate>
 field urepo_core::release::Waiver.reason: Option<String>
 async fn urepo_core::release::ci_apply(session: &Session<'_>, capabilities: Capabilities<'_>, tasks: &dyn TaskRunner, address: &ReleaseAddress, dry_run: DryRun) -> Result<CiApplyView, Error>
 async fn urepo_core::release::ci_apply_list(session: &Session<'_>, capabilities: Capabilities<'_>) -> Result<CiApplyListView, Error>
-async fn urepo_core::release::ci_request(session: &Session<'_>, capabilities: Capabilities<'_>, request: &ReleaseRequest, dry_run: DryRun) -> Result<CiRequestView, Error>
+async fn urepo_core::release::ci_request(session: &Session<'_>, capabilities: Capabilities<'_>, tasks: &dyn TaskRunner, request: &ReleaseRequest, dry_run: DryRun) -> Result<CiRequestView, Error>
 fn urepo_core::release::concurrency_group(graph: &Graph, address: &ReleaseAddress) -> String
 async fn urepo_core::release::list(session: &Session<'_>, github: &dyn GitHub, address: &ReleaseAddress, instance: Option<&InstanceName>) -> Result<ReleaseListView, Error>
 fn urepo_core::release::live_commit(records: &[DeploymentRecord]) -> Option<&Commit>
-async fn urepo_core::release::plan(session: &Session<'_>, capabilities: Capabilities<'_>, address: &ReleaseAddress, commit: Option<&Commit>, instance: Option<&InstanceName>) -> Result<ReleasePlanView, Error>
+async fn urepo_core::release::plan(session: &Session<'_>, capabilities: Capabilities<'_>, tasks: &dyn TaskRunner, address: &ReleaseAddress, commit: Option<&Commit>, instance: Option<&InstanceName>) -> Result<ReleasePlanView, Error>
 async fn urepo_core::release::request(session: &Session<'_>, capabilities: Capabilities<'_>, address: &ReleaseAddress, commit: Option<&Commit>, waiver: &Waiver, dry_run: DryRun) -> Result<ReleaseRequestView, Error>
 async fn urepo_core::release::status(session: &Session<'_>, capabilities: Capabilities<'_>, projects: &[&Project]) -> Result<ReleaseStatusView, Error>

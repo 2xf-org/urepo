@@ -43,6 +43,9 @@ pub struct ReleaseReport {
     pub gates: Vec<GateReport>,
     /// Each instance, in the order of the rollout.
     pub instances: Vec<InstanceReport>,
+    /// How the tasks of `prepare` ended, when they ran in the project's
+    /// checkout.
+    pub prepare: Option<TasksOutcome>,
     /// How the tasks of `before` ended, when they ran.
     pub before: Option<TasksOutcome>,
     /// How the tasks of `finally` ended, when they ran. In a joint release
@@ -69,7 +72,7 @@ pub enum ReleaseOutcome {
     WouldApply,
     /// Every pending instance was applied.
     Applied,
-    /// An instance or `before` failed, which ended the release.
+    /// An instance, `prepare` or `before` failed, which ended the release.
     Failed,
 }
 

@@ -109,7 +109,8 @@ pub enum GraphError {
     UnknownTask {
         /// The task, or the project of the release table, whose key names it.
         referrer: String,
-        /// The key: `after`, or `release.N.before` or `release.N.finally`.
+        /// The key: `after`, or `release.N.prepare`, `release.N.before` or
+        /// `release.N.finally`.
         key: String,
         /// The reference as written.
         reference: TaskReference,

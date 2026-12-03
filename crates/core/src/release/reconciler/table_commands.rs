@@ -7,8 +7,9 @@
 //! `{image:NAME}`. Any other text in braces, such
 //! as `${HOME}`, is left to the shell. `plan` and `apply` run in a
 //! [`Checkout`] of the target commit, so what they deploy is that commit's
-//! files; `current` runs in the workspace. An extension gets the same root and
-//! the project's folder in its request.
+//! files; `current` runs in the workspace. The tasks of the table's `prepare`
+//! run in that checkout first. An extension gets the same root and the
+//! project's folder in its request.
 //!
 //! It sees the caller's whole environment with the tools the lock pins for
 //! the project first on `PATH`, as `urepo tool run` gives them, unlike a
@@ -480,6 +481,7 @@ mod tests {
             apply: Some(template.to_owned()),
             current: None,
             plan: None,
+            prepare: Vec::new(),
             before: Vec::new(),
             finally: Vec::new(),
             instances: Instances::Unnamed,

@@ -49,7 +49,15 @@ pub enum ReleaseError {
         /// What failed.
         reason: String,
     },
-    /// The tasks of `before` or `finally` could not be run at all.
+    /// The tasks of `prepare` failed in the checkout a plan runs in.
+    #[error("the tasks of `prepare` of {address} failed:\n{output}")]
+    Prepare {
+        /// The release.
+        address: ReleaseAddress,
+        /// What the failing tasks wrote.
+        output: String,
+    },
+    /// The tasks of `prepare`, `before` or `finally` could not be run at all.
     #[error("the tasks of {address}: {source}")]
     Tasks {
         /// The release whose tasks they are.
@@ -197,6 +205,7 @@ impl Fault for ReleaseError {
             | Self::History { .. }
             | Self::Trusted { .. }
             | Self::Checkout { .. }
+            | Self::Prepare { .. }
             | Self::Command { .. } => ExitStatus::Failed,
         }
     }

@@ -14,6 +14,7 @@ use crate::support::cloud;
 use crate::support::extension::FakeExtension;
 use crate::support::loaded::Loaded;
 use crate::support::process;
+use crate::support::session;
 use crate::support::world::{self, ROOT};
 
 fn release_tasks(world: &mut World, tasks: &[&str]) -> TasksOutcome {
@@ -33,6 +34,8 @@ fn try_release_tasks(world: &mut World, tasks: &[&str]) -> Result<TasksOutcome, 
             let store = loaded.store(sys).expect("the fixture is valid");
             let runner = ReleaseTasks {
                 scheduler: loaded.scheduler(&store),
+                catalog: session::no_extensions(),
+                outside: session::outside(),
                 observer: &Unobserved,
                 confirmation: Confirmation::Ask,
             };
@@ -67,6 +70,57 @@ fn the_release_runner_says_whether_its_tasks_succeeded() {
         panic!("a failing task fails the release's tasks");
     };
     assert_eq!(output, "app:bad:\nran bad");
+}
+
+/// `prepare` runs in the workspace at the root it is given, with that
+/// workspace's own tasks: a checkout of another commit defines `build` its
+/// own way, and its root, not the workspace's, decides which runs.
+#[test]
+fn the_release_runner_prepares_in_the_root_it_is_given() {
+    let (mut world, started) = cloud::app(3, "[task.build]\nrun = \"fake old fail\"\n");
+    let tree = Path::new(ROOT).join(".urepo/local/trees/commit");
+    for (path, text) in [
+        (".urepo/urepo.toml", cloud::ROOT_FILE),
+        (".gitignore", "out/\n"),
+        (
+            "app/urepo.toml",
+            "[project]\nname = \"app\"\n\n[task.build]\nrun = \"fake new\"\n",
+        ),
+    ] {
+        world.files_mut().write(tree.join(path), text);
+    }
+    let build: Vec<TaskAddress> = vec!["app:build".parse().unwrap()];
+    let (here, there) = world
+        .run(async |sys| {
+            let loaded = Loaded::new(sys, Vec::new())
+                .await
+                .expect("the fixture is valid");
+            let store = loaded.store(sys).expect("the fixture is valid");
+            let runner = ReleaseTasks {
+                scheduler: loaded.scheduler(&store),
+                catalog: session::no_extensions(),
+                outside: session::outside(),
+                observer: &Unobserved,
+                confirmation: Confirmation::Ask,
+            };
+            let here = runner.prepare(sys, Path::new(ROOT), &build).await;
+            let there = runner.prepare(sys, &tree, &build).await;
+            (
+                here.expect("the workspace runs"),
+                there.expect("the checkout runs"),
+            )
+        })
+        .finished()
+        .expect("the run is not killed");
+    assert!(matches!(here, TasksOutcome::Failed { .. }), "{here:?}");
+    assert_eq!(there, TasksOutcome::Succeeded);
+    let scripts: Vec<String> = started
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|started| started.script.clone())
+        .collect();
+    assert_eq!(scripts, ["fake old fail", "fake new"]);
 }
 
 #[test]

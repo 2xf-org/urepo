@@ -39,8 +39,9 @@ use crate::release::subject::{self, Subject};
 ///
 /// A joint release moves the bound partners with `subject`: each partner's
 /// gates must pass too, the records of every member are created before any
-/// `before` task, the `before` tasks of all of them run first, then each
-/// member's waves in turn, and the `finally` tasks of all of them last.
+/// task, each member's `prepare` tasks run in its checkout, then the
+/// `before` tasks of all of them, then each member's waves in turn, and the
+/// `finally` tasks of all of them last.
 ///
 /// `finally` runs whenever `before` started. When the tasks of `before`
 /// cannot be run at all (a configuration error, a store that does not
@@ -127,9 +128,15 @@ pub(crate) async fn reconcile(
         return Ok(assemble(reports));
     }
     let context = release_context(sys, &reports[0], subject, &plan.members[0].target);
+    let mut prepares = Vec::with_capacity(plan.members.len());
     let mut before = Vec::new();
     let mut finally = Vec::new();
     for member in &plan.members {
+        prepares.push(addresses(
+            graph,
+            &member.subject,
+            &member.subject.table.prepare,
+        )?);
         before.extend(addresses(
             graph,
             &member.subject,
@@ -187,23 +194,43 @@ pub(crate) async fn reconcile(
         .collect();
     let address = subject.address();
     let bracketed = async {
-        let started = match tasks.run(&context, &before).await {
-            Ok(started) => started,
-            Err(error) => {
-                // Nothing was applied, so no record may stay in progress; the
-                // error, not a failed release, is what the run reports.
-                for ((run, ids), report) in runs.iter().zip(&records).zip(reports.iter_mut()) {
-                    run.close(ids, &mut report.instances).await?;
-                }
-                return Err(tasks_error(&address, error).into());
-            }
-        };
-        let failed_before = matches!(started, TasksOutcome::Failed { .. });
-        reports[0].before = Some(started);
         let mut outcome = ReleaseOutcome::Applied;
-        if failed_before {
-            outcome = ReleaseOutcome::Failed;
-            reports[0].reason = Some("a task of `before` failed".to_owned());
+        // Each member's `prepare` runs in its own checkout, then the `before` of all of them.
+        for (index, prepare) in prepares.iter().enumerate() {
+            if prepare.is_empty() {
+                continue;
+            }
+            let prepared = match tasks.prepare(&context, runs[index].root, prepare).await {
+                Ok(prepared) => prepared,
+                Err(error) => {
+                    close_all(&runs, &records, &mut reports).await?;
+                    return Err(tasks_error(&address, error).into());
+                }
+            };
+            let failed = matches!(prepared, TasksOutcome::Failed { .. });
+            reports[index].prepare = Some(prepared);
+            if failed {
+                outcome = ReleaseOutcome::Failed;
+                reports[index].reason = Some("a task of `prepare` failed".to_owned());
+                break;
+            }
+        }
+        if outcome == ReleaseOutcome::Applied {
+            let started = match tasks.run(&context, &before).await {
+                Ok(started) => started,
+                Err(error) => {
+                    // Nothing was applied, so no record may stay in progress; the
+                    // error, not a failed release, is what the run reports.
+                    close_all(&runs, &records, &mut reports).await?;
+                    return Err(tasks_error(&address, error).into());
+                }
+            };
+            let failed = matches!(started, TasksOutcome::Failed { .. });
+            reports[0].before = Some(started);
+            if failed {
+                outcome = ReleaseOutcome::Failed;
+                reports[0].reason = Some("a task of `before` failed".to_owned());
+            }
         }
         for ((run, member), (ids, report)) in runs
             .iter()
@@ -265,6 +292,19 @@ fn release_context<'sys>(
 
 /// The error of tasks of `address` that could not be run, with the exit
 /// status of what stopped them.
+/// Closes the records of every run, as *failure* where an instance was
+/// pending, when the tasks around the release cannot run at all.
+async fn close_all(
+    runs: &[Run<'_>],
+    records: &[Vec<Option<DeploymentId>>],
+    reports: &mut [ReleaseReport],
+) -> Result<(), Error> {
+    for ((run, ids), report) in runs.iter().zip(records).zip(reports.iter_mut()) {
+        run.close(ids, &mut report.instances).await?;
+    }
+    Ok(())
+}
+
 fn tasks_error(address: &ReleaseAddress, error: Error) -> ReleaseError {
     ReleaseError::Tasks {
         address: address.clone(),
@@ -293,6 +333,7 @@ fn report_of(subject: &Subject<'_>, survey: &Survey) -> ReleaseReport {
                 outcome: InstanceOutcome::Live,
             })
             .collect(),
+        prepare: None,
         before: None,
         finally: None,
         partners: Vec::new(),

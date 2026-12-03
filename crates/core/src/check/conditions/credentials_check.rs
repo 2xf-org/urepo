@@ -70,7 +70,11 @@ fn variables(sys: &dyn Sys, workspace: &Workspace, graph: Option<&Graph>, findin
     let mut named: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for project in graph.projects() {
         for table in project.releases.values() {
-            let keys = [("before", &table.before), ("finally", &table.finally)];
+            let keys = [
+                ("prepare", &table.prepare),
+                ("before", &table.before),
+                ("finally", &table.finally),
+            ];
             for (key, references) in keys {
                 for reference in references {
                     let Ok(addresses) = graph.resolve(&project.name, reference) else {

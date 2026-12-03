@@ -2,11 +2,12 @@
 
 use clap::{Args, Subcommand};
 use urepo_core::model::{Commit, Gate, InstanceName};
-use urepo_core::release::{self, Waiver};
+use urepo_core::release::{self, ReleaseTasks, Waiver};
 use urepo_ext::Github;
 
 use crate::capabilities::ReleaseCapabilities;
 use crate::context::Context;
+use crate::progress::Progress;
 use crate::view::Report;
 
 /// The arguments of `urepo release`.
@@ -85,15 +86,25 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let capabilities = ReleaseCapabilities::open(session).await?;
             let graph = context.graph().await?;
             let address = graph.release_address(&target)?;
+            let progress = Progress::new(context);
+            let tasks = ReleaseTasks {
+                scheduler: context.scheduler().await?,
+                catalog: session.catalog(),
+                outside: session.outside(),
+                observer: &progress,
+                confirmation: context.confirmation(),
+            };
             let view = release::plan(
                 session,
                 capabilities.borrow(),
+                &tasks,
                 &address,
                 commit.as_ref(),
                 instance.as_ref(),
             )
-            .await?;
-            context.report(&view)
+            .await;
+            progress.finish();
+            context.report(&view?)
         }
         Action::Request {
             target,

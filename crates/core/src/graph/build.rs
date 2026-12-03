@@ -196,7 +196,11 @@ impl Graph {
                 predecessors.insert(address, before);
             }
             for release in project.releases.values() {
-                let keys = [("before", &release.before), ("finally", &release.finally)];
+                let keys = [
+                    ("prepare", &release.prepare),
+                    ("before", &release.before),
+                    ("finally", &release.finally),
+                ];
                 for (key, references) in keys {
                     for reference in references {
                         self.resolve(&project.name, reference).map_err(|_| {

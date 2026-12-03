@@ -261,7 +261,12 @@ fn apply_text(report: &ReleaseReport) -> String {
     if !report.gates.is_empty() {
         sections.push(gates(&report.gates));
     }
-    for (label, tasks) in [("before", &report.before), ("finally", &report.finally)] {
+    let tasks = [
+        ("prepare", &report.prepare),
+        ("before", &report.before),
+        ("finally", &report.finally),
+    ];
+    for (label, tasks) in tasks {
         match tasks {
             Some(TasksOutcome::Failed { output }) => {
                 sections.push(format!("{label}  failed\n{}", indented(output)));

@@ -8,7 +8,7 @@ use urepo_core::config::ReleaseFile;
 use urepo_core::model::{Commit, DryRun, Gate, ReleaseAddress};
 use urepo_core::release::{
     CiApplyView, DeploymentState, GateReport, GateState, InstanceOutcome, PlanOutput, ReleaseError,
-    ReleaseOutcome, Waiver,
+    ReleaseOutcome, TasksOutcome, Waiver,
 };
 use urepo_core::{Error, ExitStatus, Exits, Fault};
 use urepo_sys::sim::{Behaviour, World};
@@ -543,6 +543,90 @@ fn a_release_stopped_halfway_is_continued_from_what_is_live() {
     assert_eq!(east, 1, "east is not applied again");
 }
 
+/// The standard world, where the release of `a` to prod also prepares
+/// `a:compat` in its checkout.
+fn preparing() -> (World, Lab) {
+    let mut files = release::standard_files();
+    let a = files
+        .iter_mut()
+        .find(|(path, _)| path.ends_with("/a/urepo.toml"))
+        .expect("the standard world has a");
+    a.1 = a.1.replace(
+        "before    = [\"pause\"]",
+        "prepare   = [\"compat\"]\nbefore    = [\"pause\"]",
+    );
+    let mut world = World::new(5);
+    let graph = release::load_graph(&files);
+    let lab = Lab::with_graph(files, graph, &[("a", &[]), ("b", &["a"]), ("c", &[])], 5);
+    lab.ledger().bound = vec!["a".to_owned(), "c".to_owned()];
+    lab.install(&mut world);
+    world.set_wall(release::inside_window());
+    (world, lab)
+}
+
+/// `prepare` runs in the checkout the release deploys from, before `before`
+/// and before any instance is applied.
+#[test]
+fn a_release_prepares_its_checkout_before_it_applies() {
+    let (mut world, lab) = preparing();
+    ready_for_prod(&lab, &mut world);
+    // The request's plan prepared once already.
+    lab.ledger().prepared.clear();
+    let view = apply(&lab, &mut world, "a@prod");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
+    assert_eq!(view.release.prepare, Some(TasksOutcome::Succeeded));
+    let ledger = lab.ledger();
+    assert_eq!(
+        ledger.prepared,
+        [(Path::new(ROOT).to_path_buf(), vec!["a:compat".to_owned()])]
+    );
+}
+
+/// A failing `prepare` fails the release: neither `before` nor any instance
+/// runs, and `finally` still does.
+#[test]
+fn a_failing_prepare_fails_the_release_before_anything_runs() {
+    let (mut world, lab) = preparing();
+    ready_for_prod(&lab, &mut world);
+    lab.ledger().fail_prepare = true;
+    let view = apply(&lab, &mut world, "a@prod");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Failed);
+    assert_eq!(
+        view.release.reason.as_deref(),
+        Some("a task of `prepare` failed")
+    );
+    assert_eq!(view.release.before, None);
+    assert!(view.release.finally.is_some());
+    assert!(
+        lab.ledger()
+            .applies
+            .iter()
+            .all(|line| !line.contains(" prod "))
+    );
+}
+
+/// A plan prepares the checkout before its `plan` command, and a failing
+/// `prepare` is the plan's error.
+#[test]
+fn a_plan_prepares_its_checkout_first() {
+    let (mut world, lab) = preparing();
+    let change = ready_for_prod(&lab, &mut world);
+    let address: ReleaseAddress = "a@prod".parse().unwrap();
+    lab.ledger().prepared.clear();
+    lab.plan(&mut world, &address, Some(&change), None)
+        .expect("the plan is made");
+    assert_eq!(lab.ledger().prepared.len(), 1);
+
+    lab.ledger().fail_prepare = true;
+    let error = lab
+        .plan(&mut world, &address, Some(&change), None)
+        .expect_err("the tasks of prepare fail");
+    assert!(
+        matches!(error, Error::Release(ReleaseError::Prepare { .. })),
+        "{error}"
+    );
+}
+
 #[test]
 fn a_failing_before_fails_the_release_and_finally_still_runs() {
     let (mut world, lab) = standard();
@@ -771,11 +855,7 @@ fn a_plan_shows_the_target_the_commits_the_steps_and_what_it_leaves_alone() {
     let genesis = lab.ledger().head();
     let change = in_staging(&lab, &mut world, "a");
     let address: ReleaseAddress = "a@prod".parse().unwrap();
-    let plan = lab
-        .call(&mut world, async |session, capabilities| {
-            urepo_core::release::plan(session, capabilities, &address, None, None).await
-        })
-        .unwrap();
+    let plan = lab.plan(&mut world, &address, None, None).unwrap();
     assert_eq!(plan.target, change);
     assert_eq!(
         plan.commits,
@@ -959,13 +1039,12 @@ fn an_instance_limits_the_list_and_the_plan_to_itself() {
     in_staging(&lab, &mut world, "a");
     let address: ReleaseAddress = "a@staging".parse().unwrap();
     let west = "west".parse().unwrap();
-    let (list, plan) = lab.call(&mut world, async |session, capabilities| {
-        let list =
-            urepo_core::release::list(session, capabilities.github, &address, Some(&west)).await;
-        let plan =
-            urepo_core::release::plan(session, capabilities, &address, None, Some(&west)).await;
-        (list.unwrap(), plan.unwrap())
-    });
+    let list = lab
+        .call(&mut world, async |session, capabilities| {
+            urepo_core::release::list(session, capabilities.github, &address, Some(&west)).await
+        })
+        .unwrap();
+    let plan = lab.plan(&mut world, &address, None, Some(&west)).unwrap();
     assert_eq!(list.releases.len(), 1);
     assert_eq!(list.releases[0].instance.as_ref(), Some(&west));
     let planned: Vec<_> = plan.instances.iter().map(|entry| &entry.instance).collect();
@@ -1064,11 +1143,7 @@ fn a_release_that_leaves_the_contract_files_alone_passes_the_contract_gate() {
     assert_eq!(gate(&view, Gate::Contract).state, GateState::Passed);
     assert!(view.release.partners.is_empty());
     let address: ReleaseAddress = "b@prod".parse().unwrap();
-    let plan = lab
-        .call(&mut world, async |session, capabilities| {
-            urepo_core::release::plan(session, capabilities, &address, Some(&change), None).await
-        })
-        .unwrap();
+    let plan = lab.plan(&mut world, &address, Some(&change), None).unwrap();
     let contract = plan
         .gates
         .iter()
@@ -1093,11 +1168,7 @@ fn a_change_to_a_contract_file_holds_a_release_until_its_peer_targets_a_matching
     assert_eq!(live(&lab, "prod:a:east"), Some(genesis.clone()));
 
     let address: ReleaseAddress = "a@prod".parse().unwrap();
-    let plan = lab
-        .call(&mut world, async |session, capabilities| {
-            urepo_core::release::plan(session, capabilities, &address, None, None).await
-        })
-        .unwrap();
+    let plan = lab.plan(&mut world, &address, None, None).unwrap();
     let joint = plan
         .joint
         .as_ref()
