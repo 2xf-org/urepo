@@ -5,7 +5,8 @@
 # Repository variables: UREPO_STORE_REGION, the region of the store's
 # bucket; UREPO_STORE_PR_ROLE and UREPO_STORE_TRUSTED_ROLE, the roles that
 # may write under `pr/` and under `trusted`, whose trust policies match the
-# pull request and the main branch of this repository.
+# pull request and the main branch of this repository. To run without the
+# bucket, see "Without a shared store" in urepo's continuous integration guide.
 name: Check
 
 on:

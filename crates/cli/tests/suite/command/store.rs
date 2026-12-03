@@ -20,6 +20,30 @@ fn status_of_an_empty_store_says_so() {
 }
 
 #[test]
+fn status_says_the_variable_turned_the_remote_off() {
+    let workspace = Workspace::with_root(
+        "[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n\n[store]\nremote = \"s3://bucket\"\n",
+    );
+    let run = workspace.urepo_with(&["store", "status"], &[("UREPO_STORE_REMOTE", "off")]);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(
+        run.stdout
+            .trim_end()
+            .ends_with("remote  s3://bucket\nstatus  turned off by UREPO_STORE_REMOTE=off"),
+        "{}",
+        run.stdout
+    );
+    let run = workspace.urepo_with(&["store", "status"], &[("UREPO_STORE_REMOTE", "no")]);
+    assert_eq!(run.status, 2, "{}", run.stdout);
+    assert!(
+        run.stderr
+            .contains("UREPO_STORE_REMOTE is `no`, which is not valid: it is `off`, or unset"),
+        "{}",
+        run.stderr
+    );
+}
+
+#[test]
 fn status_json_has_the_local_store_and_no_remote() {
     let workspace = workspace();
     let run = workspace.urepo(&["store", "status", "--json"]);

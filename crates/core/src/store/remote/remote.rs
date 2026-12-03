@@ -70,6 +70,28 @@ pub struct Remote<'sys> {
 }
 
 impl<'sys> Remote<'sys> {
+    /// The variable that turns the remote store off for one process when it
+    /// is `off`.
+    pub const VARIABLE: &'static str = "UREPO_STORE_REMOTE";
+
+    /// Whether the caller's [`Remote::VARIABLE`] is `off`. Unset and empty
+    /// leave the remote store on.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::RemoteSetting`] when it holds anything else.
+    pub(crate) fn turned_off(sys: &dyn Sys) -> Result<bool, StoreError> {
+        match sys.variable(Self::VARIABLE).as_deref() {
+            None | Some("") => Ok(false),
+            Some("off") => Ok(true),
+            Some(value) => Err(StoreError::RemoteSetting {
+                name: Self::VARIABLE.to_owned(),
+                value: value.to_owned(),
+                reason: "it is `off`, or unset".to_owned(),
+            }),
+        }
+    }
+
     /// The bucket at `address`, such as `s3://nv-urepo` or
     /// `s3://nv-urepo/ci`, with the settings in the caller's variables.
     ///

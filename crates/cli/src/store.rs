@@ -2,7 +2,9 @@
 
 use clap::{Args, Subcommand};
 use urepo_core::model::DryRun;
-use urepo_core::store::{CleanScope, DroppedKind, LocalStore, StoreCleanView, StoreStatusView};
+use urepo_core::store::{
+    CleanScope, DroppedKind, LocalStore, Remote, StoreCleanView, StoreStatusView,
+};
 
 use crate::context::Context;
 use crate::names;
@@ -70,6 +72,13 @@ impl View for StoreStatusView {
         ]);
         match &self.remote {
             None => text.push_str("\n\nremote  none"),
+            Some(remote) if remote.turned_off => {
+                text.push_str("\n\n");
+                text.push_str(&table::fields([
+                    ("remote", remote.address.clone()),
+                    ("status", format!("turned off by {}=off", Remote::VARIABLE)),
+                ]));
+            }
             Some(remote) => {
                 let answer = match (&remote.problem, remote.answered) {
                     (Some(problem), _) => format!("did not answer: {problem}"),

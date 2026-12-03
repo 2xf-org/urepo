@@ -27,6 +27,21 @@ use crate::store::store_error::StoreError;
 use crate::store::store_status_view::StoreStatusView;
 use crate::store::transfer::Transfer;
 
+/// Whether the workspace configures a remote store, and whether this process
+/// uses it.
+enum RemoteUse<'sys> {
+    /// `[store]` names no remote.
+    None,
+    /// `UREPO_STORE_REMOTE=off`: the remote at `address` is neither read nor
+    /// written, and `write` is the prefix `UREPO_STORE_WRITE` names.
+    TurnedOff {
+        address: String,
+        write: Option<RemotePrefix>,
+    },
+    /// The remote is read and written.
+    On(Shared<'sys>),
+}
+
 /// The remote store and where this machine reads and writes it.
 struct Shared<'sys> {
     remote: Remote<'sys>,
@@ -58,21 +73,27 @@ struct Shared<'sys> {
 /// The remote store is an optimization of lookups, so a remote that cannot be
 /// read is a miss, and the error waits in [`remote_problems`](Self::remote_problems)
 /// for the caller to print.
+///
+/// With `UREPO_STORE_REMOTE=off` the process neither reads nor writes the
+/// remote store, as if `[store]` named none, and `UREPO_STORE_WRITE` only
+/// names the pull request or branch of continuous integration.
 pub struct WorkspaceStore<'sys> {
     local: LocalStore<'sys>,
-    shared: Option<Shared<'sys>>,
+    remote: RemoteUse<'sys>,
     problems: Mutex<Vec<StoreError>>,
 }
 
 impl<'sys> WorkspaceStore<'sys> {
     /// The store of a workspace with `settings`, using the caller's variables:
-    /// `UREPO_STORE_WRITE` (`trusted` or `pr/<number>`) and what [`Remote`] reads.
+    /// `UREPO_STORE_WRITE` (`trusted` or `pr/<number>`), `UREPO_STORE_REMOTE`,
+    /// and what [`Remote`] reads.
     ///
     /// # Errors
     ///
     /// When the machine has no home folder, `[store] remote` is not an
-    /// address, `UREPO_STORE_WRITE` is not a prefix, or `UREPO_STORE_WRITE` is set
-    /// in a workspace with no remote store.
+    /// address, `UREPO_STORE_WRITE` is not a prefix, `UREPO_STORE_REMOTE` is
+    /// set to anything but `off`, or `UREPO_STORE_WRITE` is set in a workspace
+    /// with no remote store.
     pub fn open(sys: &'sys dyn Sys, settings: &StoreSettings) -> Result<Self, Error> {
         Ok(Self::new(sys, LocalStore::open(sys)?, settings)?)
     }
@@ -90,8 +111,13 @@ impl<'sys> WorkspaceStore<'sys> {
         settings: &StoreSettings,
     ) -> Result<Self, StoreError> {
         let write = RemotePrefix::from_caller(sys)?;
-        let shared = match (&settings.remote, write) {
-            (Some(address), write) => Some(Shared {
+        let turned_off = Remote::turned_off(sys)?;
+        let remote = match (&settings.remote, write) {
+            (Some(address), write) if turned_off => RemoteUse::TurnedOff {
+                address: Remote::from_variables(sys, address)?.address(),
+                write,
+            },
+            (Some(address), write) => RemoteUse::On(Shared {
                 remote: Remote::from_variables(sys, address)?,
                 read: RemotePrefix::read_order(write),
                 write,
@@ -103,11 +129,11 @@ impl<'sys> WorkspaceStore<'sys> {
                     reason: "the workspace has no `remote` in [store] to write to".to_owned(),
                 });
             }
-            (None, None) => None,
+            (None, None) => RemoteUse::None,
         };
         Ok(Self {
             local,
-            shared,
+            remote,
             problems: Mutex::new(Vec::new()),
         })
     }
@@ -118,26 +144,39 @@ impl<'sys> WorkspaceStore<'sys> {
         &self.local
     }
 
-    /// Whether the workspace configures a remote store.
+    /// Whether this process reads and writes a remote store.
     pub(crate) const fn has_remote(&self) -> bool {
-        self.shared.is_some()
+        self.shared().is_some()
     }
 
-    /// The remote prefix this machine writes to, when any.
-    pub(crate) fn write_prefix(&self) -> Option<RemotePrefix> {
-        self.shared.as_ref()?.write
+    /// The prefix `UREPO_STORE_WRITE` names: where this machine writes, or,
+    /// with the remote store turned off, where it would.
+    pub(crate) const fn write_prefix(&self) -> Option<RemotePrefix> {
+        match &self.remote {
+            RemoteUse::None => None,
+            RemoteUse::TurnedOff { write, .. } => *write,
+            RemoteUse::On(shared) => shared.write,
+        }
     }
 
     /// The remote prefix this machine writes to as an [`Objects`] store.
     pub(crate) fn written_objects(&self) -> Option<RemoteObjects<'_>> {
-        let shared = self.shared.as_ref()?;
+        let shared = self.shared()?;
         Some(shared.remote.prefix_objects(shared.write?))
+    }
+
+    /// The remote store when this process uses it.
+    const fn shared(&self) -> Option<&Shared<'sys>> {
+        match &self.remote {
+            RemoteUse::On(shared) => Some(shared),
+            RemoteUse::None | RemoteUse::TurnedOff { .. } => None,
+        }
     }
 
     /// The local store followed by the remote read prefixes in lookup order,
     /// read in place without copying hits into the local store.
     pub(crate) fn read_layers(&self) -> Layers<'_> {
-        let remote = match &self.shared {
+        let remote = match self.shared() {
             Some(shared) => shared
                 .read
                 .iter()
@@ -159,7 +198,7 @@ impl<'sys> WorkspaceStore<'sys> {
         if let Some(record) = self.local.lookup(key).await? {
             return Ok(Some(record));
         }
-        let Some(shared) = &self.shared else {
+        let Some(shared) = self.shared() else {
             return Ok(None);
         };
         for prefix in &shared.read {
@@ -212,7 +251,7 @@ impl<'sys> WorkspaceStore<'sys> {
     ) -> Result<Record, StoreError> {
         let record = self.local.record_success(finished, outputs).await?;
         if sharing == Sharing::Shared
-            && let Some(shared) = &self.shared
+            && let Some(shared) = self.shared()
             && let Some(prefix) = shared.write
         {
             self.upload(&shared.remote.prefix_objects(prefix), &record)
@@ -282,7 +321,7 @@ impl<'sys> WorkspaceStore<'sys> {
             remote,
             write: Some(prefix),
             ..
-        }) = &self.shared
+        }) = self.shared()
         {
             remote.prefix_objects(*prefix).delete(&name).await?;
         }
@@ -290,7 +329,8 @@ impl<'sys> WorkspaceStore<'sys> {
     }
 
     /// The view of `urepo store status`: the local store, and the remote store
-    /// with the prefixes read and written and whether it answered.
+    /// with the prefixes read and written and whether it answered, or that
+    /// `UREPO_STORE_REMOTE` turned it off, in which case it is not asked.
     ///
     /// # Errors
     ///
@@ -298,20 +338,34 @@ impl<'sys> WorkspaceStore<'sys> {
     /// is part of the view.
     pub async fn status(&self, keep: Size) -> Result<StoreStatusView, Error> {
         let mut view = self.local.status(keep)?;
-        if let Some(shared) = &self.shared {
-            let first = shared
-                .read
-                .first()
-                .copied()
-                .unwrap_or(RemotePrefix::Trusted);
-            let answer = shared.remote.answers(first).await;
-            view.remote = Some(RemoteStatus {
-                address: shared.remote.address(),
-                read: shared.read.iter().map(ToString::to_string).collect(),
-                write: shared.write.map(|prefix| prefix.to_string()),
-                answered: answer.is_ok(),
-                problem: answer.err().map(|error| error.to_string()),
-            });
+        match &self.remote {
+            RemoteUse::None => {}
+            RemoteUse::TurnedOff { address, .. } => {
+                view.remote = Some(RemoteStatus {
+                    address: address.clone(),
+                    read: Vec::new(),
+                    write: None,
+                    answered: false,
+                    problem: None,
+                    turned_off: true,
+                });
+            }
+            RemoteUse::On(shared) => {
+                let first = shared
+                    .read
+                    .first()
+                    .copied()
+                    .unwrap_or(RemotePrefix::Trusted);
+                let answer = shared.remote.answers(first).await;
+                view.remote = Some(RemoteStatus {
+                    address: shared.remote.address(),
+                    read: shared.read.iter().map(ToString::to_string).collect(),
+                    write: shared.write.map(|prefix| prefix.to_string()),
+                    answered: answer.is_ok(),
+                    problem: answer.err().map(|error| error.to_string()),
+                    turned_off: false,
+                });
+            }
         }
         Ok(view)
     }

@@ -35,15 +35,15 @@ pub struct CiRunView {
 /// run alone. It resolves again rather than trusting
 /// `urepo ci jobs`, because another job may have recorded what it needed since.
 ///
-/// When the run ends, and in a workflow run that writes to the store, the
-/// state and duration of every task are left in the store for
-/// `urepo ci result`, or the error that stopped the run.
+/// When the run ends, and in a workflow run that keeps a trail, the state
+/// and duration of every task are left in the trail for `urepo ci result`,
+/// or the error that stopped the run.
 ///
 /// # Errors
 ///
 /// When `id` is not a job of this workspace, the run would share nothing in
 /// continuous integration, or the scheduler cannot run (the error is left in
-/// the store first).
+/// the trail first).
 pub async fn run(
     session: &Session<'_>,
     id: &str,

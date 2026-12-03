@@ -34,7 +34,14 @@ pub(crate) async fn run(sys: &dyn Sys, store: &StoreSettings) -> Option<Check> {
         Ok(None) => {}
     }
     if let Some(address) = &store.remote {
-        answers(sys, address, &mut findings).await;
+        match Remote::turned_off(sys) {
+            Err(error) => findings.problem(error.to_string()),
+            Ok(true) => findings.note(format!(
+                "{} is `off`, so {address} is not asked",
+                Remote::VARIABLE
+            )),
+            Ok(false) => answers(sys, address, &mut findings).await,
+        }
     }
     Some(findings.into_check(CheckName::Store))
 }

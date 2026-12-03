@@ -16,4 +16,7 @@ pub struct RemoteStatus {
     pub answered: bool,
     /// Why it did not, when it did not.
     pub problem: Option<String>,
+    /// Whether `UREPO_STORE_REMOTE=off` turned it off for this process, which
+    /// then reads and writes nothing there and does not ask it.
+    pub turned_off: bool,
 }

@@ -11,13 +11,13 @@ use crate::model::TaskAddress;
 pub enum CiError {
     /// A job of continuous integration would share nothing with the others.
     #[error(
-        "UREPO_STORE_WRITE is not set, so this job would share nothing through the remote store: set it to `pr/<number>` on a pull request and `trusted` on the main branch"
+        "UREPO_STORE_WRITE is not set, so this job would share nothing through the remote store: set it to `pr/<number>` on a pull request and `trusted` on the main branch, or set UREPO_CI_TRAIL to a folder to keep the jobs' trail there"
     )]
     StoreWriteUnset,
-    /// `urepo ci result` reads what the jobs left in the store, which it cannot
-    /// reach.
+    /// `urepo ci result` has no trail to read: no folder, and no prefix of
+    /// the remote store.
     #[error(
-        "urepo ci result reads what the jobs wrote to the remote store: the workspace needs `remote` in [store], and UREPO_STORE_WRITE must name the prefix the jobs wrote to"
+        "urepo ci result reads the trail the jobs left: set UREPO_CI_TRAIL to the folder that holds it, or give the workspace `remote` in [store] and set UREPO_STORE_WRITE to the prefix the jobs wrote to"
     )]
     NoSharedStore,
     /// A variable of the workflow run is missing or is not a number.

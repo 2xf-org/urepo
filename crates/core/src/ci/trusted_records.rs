@@ -4,7 +4,8 @@
 //! Every answer computes keys in the commit's own tree, with its own root
 //! file, lock and extensions, and looks them up under `trusted` only: never
 //! in the local store and never under a pull request's prefix, so that
-//! *only tested commits* and *no local builds* hold.
+//! *only tested commits* and *no local builds* hold. With
+//! `UREPO_STORE_REMOTE=off` every answer is an error, since nothing is read.
 //!
 //! *Checks* asks for "every cached task". A task with `cache = false` has no
 //! record by design, and one with `local = true` or `secrets` never reaches
@@ -290,6 +291,14 @@ impl<'call> TrustedRecords<'call> {
                 ),
             });
         };
+        if Remote::turned_off(sys).map_err(|error| wrong(error.into()))? {
+            return Err(ReleaseError::Trusted {
+                reason: format!(
+                    "{} is `off`, so nothing recorded under trusted is read",
+                    Remote::VARIABLE
+                ),
+            });
+        }
         let remote = Remote::from_variables(sys, address).map_err(|error| wrong(error.into()))?;
         Ok(Loaded {
             session,

@@ -76,8 +76,8 @@ pub enum StoreError {
         /// What the system reported.
         reason: String,
     },
-    /// A setting of the remote store is not valid: `[store] remote`, or a
-    /// variable that names where to write.
+    /// A setting of the remote store is not valid: `[store] remote`, the
+    /// variable that names where to write, or the one that turns it off.
     #[error("{name} is `{value}`, which is not valid: {reason}")]
     RemoteSetting {
         /// The key or the variable.
