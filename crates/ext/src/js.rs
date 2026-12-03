@@ -996,6 +996,14 @@ fn output_dir_of(raw: &str, source: OutputSource) -> Option<String> {
         Some((head, _)) => (head, true),
         None => (trimmed, false),
     };
+    // A `files` entry that names one file inside a folder, such as
+    // `server/proxy.mjs`, ships that file as it is: its folder holds sources.
+    if matches!(source, OutputSource::FilesList) && has_slash {
+        let last = trimmed.rsplit('/').next().unwrap_or(trimmed);
+        if last.contains('.') && !last.contains(['*', '?', '[', ']', '{', '}']) {
+            return None;
+        }
+    }
     if first.is_empty()
         || first == "."
         || first == ".."
@@ -1195,5 +1203,19 @@ catalog:
         )
         .unwrap();
         assert_eq!(infer_build_outputs(&pkg), ["dist", "lib", "types"]);
+    }
+
+    #[test]
+    fn a_files_entry_naming_one_file_in_a_folder_is_no_output() {
+        let pkg: PackageJson = serde_json::from_str(
+            r#"{
+              "name": "@acme/ui",
+              "exports": { ".": "./dist/index.js" },
+              "files": ["dist", "server/proxy.mjs", "lib/**/*.js", "bin/cli.js"],
+              "bin": "./bin/cli.js"
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(infer_build_outputs(&pkg), ["bin", "dist", "lib"]);
     }
 }

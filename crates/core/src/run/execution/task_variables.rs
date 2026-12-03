@@ -91,7 +91,9 @@ pub(crate) fn variables(
 ///
 /// The list is fixed per operating system, so that a task finds `sh`, `git`
 /// and `cargo` on every machine and never what one person's `PATH` adds:
-/// `$CARGO_HOME/bin` (or `$HOME/.cargo/bin` when `CARGO_HOME` is unset), then
+/// `$CARGO_HOME/bin` (or `$HOME/.cargo/bin` when `CARGO_HOME` is unset), the
+/// folder that supplies `cargo` on the caller's `PATH` when that folder has
+/// none (rustup installed by a package manager), then
 /// `/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin` (on Windows,
 /// `%CARGO_HOME%\bin` or `%USERPROFILE%\.cargo\bin`, the folders supplying
 /// `sh.exe` and `git.exe` from the caller's `PATH`, then `System32` and the
@@ -113,6 +115,9 @@ pub fn system_path(sys: &dyn Sys, operating_system: OperatingSystem) -> Vec<Path
         |cargo_home| Some(PathBuf::from(cargo_home).join("bin")),
     );
     let mut folders: Vec<PathBuf> = cargo_bin.into_iter().collect();
+    if let Some(folder) = caller_cargo_folder(sys, operating_system, folders.first()) {
+        folders.push(folder);
+    }
     match operating_system {
         OperatingSystem::Linux | OperatingSystem::Macos => {
             folders.extend(
@@ -128,6 +133,35 @@ pub fn system_path(sys: &dyn Sys, operating_system: OperatingSystem) -> Vec<Path
         }
     }
     folders
+}
+
+/// The folder of the caller's `PATH` that supplies `cargo`, when `default`,
+/// rustup's own folder, has none: a rustup or a toolchain that a package
+/// manager installed elsewhere.
+fn caller_cargo_folder(
+    sys: &dyn Sys,
+    operating_system: OperatingSystem,
+    default: Option<&PathBuf>,
+) -> Option<PathBuf> {
+    let (program, separator) = match operating_system {
+        OperatingSystem::Linux | OperatingSystem::Macos => ("cargo", ':'),
+        OperatingSystem::Windows => ("cargo.exe", ';'),
+    };
+    let has = |folder: &Path| {
+        sys.metadata(&folder.join(program))
+            .ok()
+            .flatten()
+            .is_some_and(|metadata| metadata.kind != Kind::Folder)
+    };
+    if default.is_some_and(|folder| has(folder)) {
+        return None;
+    }
+    sys.variable("PATH")?
+        .split(separator)
+        .map(|entry| entry.trim().trim_matches('"'))
+        .filter(|entry| !entry.is_empty())
+        .map(PathBuf::from)
+        .find(|folder| has(folder))
 }
 
 /// Folders on the caller's Windows `PATH` that supply `sh.exe` (and its sibling
@@ -178,6 +212,44 @@ mod tests {
     use urepo_sys::sim::World;
 
     use super::*;
+
+    /// Checks that a `cargo` outside rustup's own folder, such as one a
+    /// package manager installed, reaches tasks from the caller's `PATH`.
+    #[test]
+    fn a_cargo_outside_rustups_folder_comes_from_the_callers_path() {
+        let mut world = World::new(0);
+        world.set_variable("HOME", "/home/ann");
+        world.set_variable("PATH", "/opt/tools/bin:/opt/homebrew/bin:/usr/bin");
+        world
+            .files_mut()
+            .write("/opt/homebrew/bin/cargo", "#!/bin/sh\n");
+        let folders = world
+            .run(async |sys| system_path(sys, OperatingSystem::Macos))
+            .finished()
+            .expect("the run is not killed");
+        assert_eq!(folders[0], PathBuf::from("/home/ann/.cargo/bin"));
+        assert_eq!(folders[1], PathBuf::from("/opt/homebrew/bin"));
+    }
+
+    /// Checks that rustup's own folder wins when it has `cargo`, so the
+    /// caller's `PATH` adds nothing.
+    #[test]
+    fn rustups_folder_with_cargo_takes_nothing_from_the_callers_path() {
+        let mut world = World::new(0);
+        world.set_variable("HOME", "/home/ann");
+        world.set_variable("PATH", "/opt/homebrew/bin:/usr/bin");
+        world
+            .files_mut()
+            .write("/home/ann/.cargo/bin/cargo", "#!/bin/sh\n");
+        world
+            .files_mut()
+            .write("/opt/homebrew/bin/cargo", "#!/bin/sh\n");
+        let folders = world
+            .run(async |sys| system_path(sys, OperatingSystem::Linux))
+            .finished()
+            .expect("the run is not killed");
+        assert_eq!(folders[1], PathBuf::from("/usr/local/bin"));
+    }
 
     /// The list the documentation of [`system_path`] states, which no key
     /// holds.

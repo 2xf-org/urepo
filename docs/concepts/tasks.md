@@ -33,7 +33,7 @@ Other task options include `outputs` (globs inside the project folder; git-track
 
 Tasks start from an empty environment so undeclared shell state cannot poison cached results. `urepo` populates variables in this order, with later entries replacing earlier ones:
 
-1. `PATH`: the project's locked tool folders followed by `$CARGO_HOME/bin` (or `$HOME/.cargo/bin`) and a fixed OS system path (`PATH` is excluded from keys).
+1. `PATH`: the project's locked tool folders followed by `$CARGO_HOME/bin` (or `$HOME/.cargo/bin`), the folder that supplies `cargo` on the caller's `PATH` when that one has none (a rustup that a package manager installed), and a fixed OS system path (`PATH` is excluded from keys).
 2. `HOME`, `TMPDIR`, `LANG`, `TERM`, `CARGO_HOME`, and `RUSTUP_HOME` copied from the caller when set (plus `SYSTEMROOT` on Windows). These are excluded from keys.
 3. `UREPO_CPUS`: processors granted to the task, and `UREPO_ROOT`: the absolute path of the workspace root, so a task can call a shared script as `"$UREPO_ROOT/tools/check.sh"` (excluded from keys, since it differs between machines and worktrees).
 4. `UREPO_PORT_<PROJECT>_<PORT>`: ports leased for the worktree's [stacks](tools-and-stacks.md#stacks), and `UREPO_STACK_<PROJECT>`: each stack's Docker Compose project name (both excluded from keys).
