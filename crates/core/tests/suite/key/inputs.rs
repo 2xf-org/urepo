@@ -180,6 +180,63 @@ fn a_nested_gitignore_can_take_back_a_file() {
     assert!(!tree.contains(&"hub/api/drop.log".to_owned()), "{tree:?}");
 }
 
+/// The tree with an editor's swap file and a local note, which `hub/api`'s
+/// `.gitignore` takes back, and each of `extra`, a file of the home folder.
+fn with_home_files(extra: &[(&str, &str)]) -> World {
+    let mut files = TREE.to_vec();
+    files.extend([
+        ("hub/api/editor.swp", "swap"),
+        ("hub/api/notes.local", "notes"),
+        ("hub/api/.gitignore", "!notes.local\n"),
+    ]);
+    let mut world = workspace(&files);
+    for (path, text) in extra {
+        world.files_mut().write(*path, *text);
+    }
+    world
+}
+
+#[test]
+fn the_global_excludes_file_at_gits_default_place_ignores_files() {
+    let mut world = with_home_files(&[("/home/user/.config/git/ignore", "*.swp\n*.local\n")]);
+    let tree = Task::new(&["."]).select(&mut world);
+    assert!(!tree.contains(&"hub/api/editor.swp".to_owned()), "{tree:?}");
+    assert!(
+        tree.contains(&"hub/api/notes.local".to_owned()),
+        "a .gitignore takes back what the global file ignores: {tree:?}"
+    );
+}
+
+#[test]
+fn core_excludes_file_names_the_global_excludes_file() {
+    let mut world = with_home_files(&[
+        ("/home/user/.config/git/ignore", "*.md\n"),
+        (
+            "/home/user/.gitconfig",
+            "[core]\n\texcludesFile = ~/.gitignore_global\n",
+        ),
+        ("/home/user/.gitignore_global", "*.swp\n"),
+    ]);
+    let tree = Task::new(&["."]).select(&mut world);
+    assert!(!tree.contains(&"hub/api/editor.swp".to_owned()), "{tree:?}");
+    assert!(
+        tree.contains(&"hub/api/README.md".to_owned()),
+        "the default file is not read once a file is named: {tree:?}"
+    );
+}
+
+#[test]
+fn xdg_config_home_moves_the_default_global_excludes_file() {
+    let mut world = with_home_files(&[
+        ("/home/user/.config/git/ignore", "*.md\n"),
+        ("/xdg/git/ignore", "*.swp\n"),
+    ]);
+    world.set_variable("XDG_CONFIG_HOME", "/xdg");
+    let tree = Task::new(&["."]).select(&mut world);
+    assert!(!tree.contains(&"hub/api/editor.swp".to_owned()), "{tree:?}");
+    assert!(tree.contains(&"hub/api/README.md".to_owned()), "{tree:?}");
+}
+
 #[test]
 fn the_git_folder_is_never_an_input() {
     let mut files = TREE.to_vec();

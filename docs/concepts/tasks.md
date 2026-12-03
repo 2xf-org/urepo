@@ -52,7 +52,7 @@ Before running a cached task, `urepo` builds a canonical JSON key document and h
 - Declared `[env]` and `pass` values, plus `secrets` names.
 - Pinned tool versions and the SHA-256 checksums the lock records for their archives.
 - Platform (`<os>-<arch>` or `"any"`).
-- Content hash of every declared input file (plus executable bits) and any extra inputs from extensions, respecting `.gitignore` and the repository's exclude file. That file is `.git/info/exclude`, or in a linked worktree or a submodule, the `info/exclude` of the git folder its `.git` file points to.
+- Content hash of every declared input file (plus executable bits) and any extra inputs from extensions, respecting `.gitignore`, the repository's exclude file, and your global excludes file. The repository's exclude file is `.git/info/exclude`, or in a linked worktree or a submodule, the `info/exclude` of the git folder its `.git` file points to. The global excludes file is the one `core.excludesFile` names in `~/.gitconfig` or `$XDG_CONFIG_HOME/git/config`, or else `$XDG_CONFIG_HOME/git/ignore` (`~/.config/git/ignore` when `XDG_CONFIG_HOME` is unset). It differs between machines, so ignore files that matter to a task in the repository's `.gitignore`.
 - For every task in `after`, the hash of its `outputs` archive, or its key if it declares no outputs. Local-only setup tasks with no outputs (`local = true` and `outputs = []`, such as `js` `install`) order execution without folding machine-local keys into downstream portable keys.
 - Keys of any images listed in `images`.
 
