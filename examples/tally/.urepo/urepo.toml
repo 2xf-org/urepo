@@ -1,7 +1,7 @@
 # .urepo/urepo.toml
 [workspace]
 name       = "tally"
-urepo      = "202612.2.0"
+urepo      = "202612.2.1"
 extensions = []
 
 [task.lint]
