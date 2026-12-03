@@ -31,7 +31,7 @@ fn a_question_an_extension_does_not_implement_replies_none() {
         let registry = registry();
         let extension = registry.get(&"portals".parse().unwrap()).unwrap();
         let request = DiscoverRequest {
-            root: "/w".to_owned(),
+            folders: Vec::new(),
         };
         assert_eq!(extension.discover(sys, &request).await.unwrap(), None);
     })

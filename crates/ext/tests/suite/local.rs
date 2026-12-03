@@ -55,14 +55,6 @@ fn a_folder_with_the_detection_file_is_a_project() {
             .iter()
             .all(|project| project.depends.is_empty())
     );
-    assert_eq!(
-        answer.read,
-        [
-            "CMakeLists.txt",
-            "libs/a/CMakeLists.txt",
-            "libs/b/CMakeLists.txt"
-        ]
-    );
 }
 
 #[test]
@@ -99,8 +91,6 @@ fn detection_does_not_enter_git_urepo_or_ignored_folders() {
         "`build/` ignores every folder of that name, `/third_party` only the root's, \
          `scratch` ignores the folder at any depth below its `.gitignore`"
     );
-    assert!(answer.read.contains(&".gitignore".to_owned()));
-    assert!(answer.read.contains(&"libs/a/.gitignore".to_owned()));
 }
 
 #[test]

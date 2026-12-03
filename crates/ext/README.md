@@ -20,7 +20,7 @@
 
 Notes on specific extensions:
 
-- `cargo` discovers Cargo workspaces and standalone crates anywhere in the tree, caches `cargo metadata` per Cargo root while tracked manifests hash identically, omits `[dev-dependencies]` from project edges to keep the graph acyclic, and adds dev-dependency files to `test` and `lint` via `inputs`. `target/` stays out of store outputs.
+- `cargo` discovers Cargo workspaces and standalone crates anywhere in the tree, caches `cargo metadata` per Cargo root in `.urepo/local/cargo-metadata.json` while its `Cargo.toml` files and `Cargo.lock` hash identically, omits `[dev-dependencies]` from project edges to keep the graph acyclic, and adds dev-dependency files to `test` and `lint` via `inputs`. `target/` stays out of store outputs.
 - `uv` discovers nested `[tool.uv.workspace]` roots and standalone `[project]` folders across the tree (skipping virtual `[tool.uv] package = false` workspace containers with no dependencies or tasks), inherits root `[tool.uv.sources]`, and connects relative `path` sources across standalone projects.
 - `js` auto-detects `npm`, `pnpm`, `yarn`, or `bun` per workspace or standalone project (`packageManager` first, then nearest enclosing lockfile or `pnpm-workspace.yaml`, fallback `npm`), maps `:` to `-` in script names (collisions or invalid names return an error), emits one local-only `install` task with `node_modules` presence checks, orders every script after `^build`, and supplies script tasks by the rule in [`docs/concepts/extensions.md`](../../docs/concepts/extensions.md).
 - `docker` runs `docker build --iidfile`, tags with the first 12 hex digits of the image id, pushes to `[store] images` when configured (recording the registry digest via `docker image inspect`), and writes `.urepo/local/image-<name>.digest`. Its `ProjectChecks` impl notes floating base tags in Dockerfiles (`src/floating_tag.rs`) and fails when `.urepo/local` is not git-ignored.
@@ -38,7 +38,7 @@ Environment variables: `GITHUB_TOKEN` (else `GH_TOKEN`), `GITHUB_REPOSITORY` (fa
 
 ## `Local`
 
-`Local::new(file, root)` runs repository extensions in `.urepo/extensions/<name>.toml`. It detects `[detect] file` folders in one ignore-aware walk and supplies the `[task.N]` tables to each detected project.
+`Local::new(file, root)` runs repository extensions in `.urepo/extensions/<name>.toml`. It detects the folders of the workspace walk that hold its `[detect] file` and supplies the `[task.N]` tables to each detected project.
 
 ## Tests
 

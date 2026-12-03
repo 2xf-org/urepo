@@ -60,9 +60,6 @@ the extension `cargo` failed to answer `discover`: cargo metadata exited with st
 ## Graph::Read exit 4
 cannot read /work/.urepo/urepo.toml: permission denied
 
-## Graph::Write exit 4
-cannot write /work/.urepo/local/graph.json: cannot read /work/.urepo/urepo.toml: permission denied
-
 ## Graph::FolderName exit 2
 the project in `apps/Bad Name` needs a name: `Bad Name` is not a valid project name: it has capital letters and a space; set `[project] name`
 

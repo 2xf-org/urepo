@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -17,9 +18,6 @@ use urepo_core::model::{ExtensionName, Pattern, TaskName, TaskReference, relativ
 use urepo_sys::Sys;
 
 use crate::asking::{self, Asking, FileScope};
-
-/// Manifest file names watched for discovery cache invalidation.
-const DETECT_FILES: [&str; 2] = ["package.json", "pnpm-workspace.yaml"];
 
 /// Lockfiles probed to detect package managers and invalidate discovery cache
 /// when a repository switches or adds a lockfile.
@@ -86,6 +84,9 @@ const DOT_OUTPUT_DIRS: [&str; 4] = [".next", ".nuxt", ".output", ".svelte-kit"];
 pub struct Js {
     name: ExtensionName,
     root: PathBuf,
+    /// The workspace's folders from the last `discover`, in which `tasks`
+    /// finds the members of a JS workspace.
+    folders: Mutex<Vec<String>>,
 }
 
 impl Js {
@@ -95,7 +96,14 @@ impl Js {
         Self {
             name: asking::name("js"),
             root: root.to_path_buf(),
+            folders: Mutex::new(Vec::new()),
         }
+    }
+
+    fn folders(&self) -> MutexGuard<'_, Vec<String>> {
+        self.folders
+            .lock()
+            .expect("the lock is held only to copy the folders, which cannot panic")
     }
 
     fn asking<'call>(&'call self, sys: &'call dyn Sys, question: Question) -> Asking<'call> {
@@ -260,21 +268,15 @@ impl Extension for Js {
         1
     }
 
-    fn detect_files(&self) -> &[&str] {
-        &DETECT_FILES
-    }
-
     fn discover<'call>(
         &'call self,
         sys: &'call dyn Sys,
         request: &'call DiscoverRequest,
     ) -> Reply<'call, DiscoverAnswer> {
         Box::pin(async move {
-            let asking = Asking {
-                root: Path::new(&request.root),
-                ..self.asking(sys, Question::Discover)
-            };
-            discover(&asking).map(Some)
+            let asking = self.asking(sys, Question::Discover);
+            *self.folders() = request.folders.clone();
+            discover(&asking, &request.folders).map(Some)
         })
     }
 
@@ -288,7 +290,8 @@ impl Extension for Js {
             let folder = asking::normalize_folder(&request.project);
             let manifest = relative_path::join(folder, "package.json");
             let package = asking.json::<PackageJson>(&manifest)?;
-            let role = project_role(&asking, folder)?;
+            let folders = self.folders().clone();
+            let role = project_role(&asking, &folders, folder)?;
             if package.is_none() && !matches!(role, ProjectRole::WorkspaceRoot { .. }) {
                 return Ok(None);
             }
@@ -330,7 +333,8 @@ impl Extension for Js {
             let asking = self.asking(sys, Question::Inputs);
             let folder = asking::normalize_folder(&request.project);
             if request.task.task.as_str() == "install" {
-                return install_inputs(&asking, folder).map(Some);
+                let folders = self.folders().clone();
+                return install_inputs(&asking, &folders, folder).map(Some);
             }
             let files = asking.ancestor_files(folder, &SHARED_FILES);
             Ok(Some(InputsAnswer {
@@ -347,7 +351,11 @@ impl Extension for Js {
 /// absolute install folder (so separate worktrees do not collide in the local
 /// store), and `node_modules` as a required on-disk path when dependencies are
 /// declared.
-fn install_inputs(asking: &Asking<'_>, folder: &str) -> Result<InputsAnswer, ExtensionError> {
+fn install_inputs(
+    asking: &Asking<'_>,
+    folders: &[String],
+    folder: &str,
+) -> Result<InputsAnswer, ExtensionError> {
     let mut files = Vec::new();
     let mut push = |path: String| {
         if asking.is_file(&path) && !files.contains(&path) {
@@ -363,7 +371,7 @@ fn install_inputs(asking: &Asking<'_>, folder: &str) -> Result<InputsAnswer, Ext
     let manifest = relative_path::join(folder, "package.json");
     let package = asking.json::<PackageJson>(&manifest)?;
     let mut has_dependencies = package.as_ref().is_some_and(PackageJson::has_dependencies);
-    if let ProjectRole::WorkspaceRoot { members } = project_role(asking, folder)? {
+    if let ProjectRole::WorkspaceRoot { members } = project_role(asking, folders, folder)? {
         for member in &members {
             let member_manifest = relative_path::join(member, "package.json");
             if let Some(member_package) = asking.json::<PackageJson>(&member_manifest)? {
@@ -397,11 +405,9 @@ fn install_inputs(asking: &Asking<'_>, folder: &str) -> Result<InputsAnswer, Ext
     })
 }
 
-/// Discovers every JS/TS workspace and standalone project under `asking.root`.
-fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
-    let tree = asking.walk_folders()?;
-    let mut manifest_folders: Vec<String> = tree
-        .folders
+/// Discovers every JS/TS workspace and standalone project among `folders`.
+fn discover(asking: &Asking<'_>, folders: &[String]) -> Result<DiscoverAnswer, ExtensionError> {
+    let mut manifest_folders: Vec<String> = folders
         .iter()
         .filter(|folder| {
             asking.is_file(&relative_path::join(folder, "package.json"))
@@ -410,20 +416,10 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
         .cloned()
         .collect();
     if manifest_folders.is_empty() {
-        let mut read = vec!["package.json".to_owned(), "pnpm-workspace.yaml".to_owned()];
-        read.extend(tree.ignore_files);
-        return Ok(asking::empty_discover(read));
+        return Ok(DiscoverAnswer::default());
     }
     asking::depth_sorted(&mut manifest_folders);
 
-    let mut read: Vec<String> = Vec::new();
-    let mut read_seen: BTreeSet<String> = BTreeSet::new();
-    let mut push_read = |path: String| {
-        if read_seen.insert(path.clone()) {
-            read.push(path);
-        }
-    };
-    let mut ignore_recorded = false;
     let mut claimed: BTreeSet<String> = BTreeSet::new();
     let mut excluded: BTreeSet<String> = BTreeSet::new();
     let mut found: Vec<FoundProject> = Vec::new();
@@ -435,13 +431,7 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
         let pnpm_path = relative_path::join(&folder, "pnpm-workspace.yaml");
         let package_path = relative_path::join(&folder, "package.json");
         let pnpm_globs = read_pnpm_workspace(asking, &pnpm_path)?;
-        if pnpm_globs.is_some() {
-            push_read(pnpm_path.clone());
-        }
         let package = asking.json::<PackageJson>(&package_path)?;
-        if package.is_some() {
-            push_read(package_path.clone());
-        }
 
         let workspace_globs: Option<(Vec<String>, String)> = if let Some(globs) = pnpm_globs {
             Some((globs, pnpm_path))
@@ -458,14 +448,7 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
         };
 
         if let Some((globs, source)) = workspace_globs {
-            if !ignore_recorded {
-                for ignore_file in &tree.ignore_files {
-                    push_read(ignore_file.clone());
-                }
-                ignore_recorded = true;
-            }
-            record_ancestor_lockfiles(&folder, &mut push_read);
-            let expanded = asking.expand_members_in(&folder, &tree.folders, &globs, &source)?;
+            let expanded = asking.expand_members_in(&folder, folders, &globs, &source)?;
             for removed in expanded.excluded {
                 excluded.insert(removed);
             }
@@ -480,8 +463,6 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
                 let Some(member_package) = asking.json::<PackageJson>(&member_manifest)? else {
                     continue;
                 };
-                push_read(member_manifest);
-                record_ancestor_lockfiles(&member_folder, &mut push_read);
                 any_member_dependencies |= member_package.has_dependencies();
                 members.push((member_folder, member_package));
             }
@@ -516,7 +497,6 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
         } else if let Some(package) = package
             && package.is_standalone_project()
         {
-            record_ancestor_lockfiles(&folder, &mut push_read);
             claimed.insert(folder.clone());
             found.push(FoundProject {
                 folder,
@@ -526,25 +506,10 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
             });
         }
     }
-    if !ignore_recorded {
-        for ignore_file in &tree.ignore_files {
-            push_read(ignore_file.clone());
-        }
-    }
 
     found.sort_by(|left, right| left.folder.cmp(&right.folder));
     let projects = resolve_edges(&found);
-    Ok(DiscoverAnswer { read, projects })
-}
-
-/// Records every known lockfile path along `folder`'s ancestor chain so the
-/// discovery cache invalidates if a lockfile is added, removed, or swapped.
-fn record_ancestor_lockfiles(folder: &str, push_read: &mut impl FnMut(String)) {
-    for ancestor in asking::ancestors(folder) {
-        for lock in LOCKFILES {
-            push_read(relative_path::join(&ancestor, lock));
-        }
-    }
+    Ok(DiscoverAnswer { projects })
 }
 
 /// Resolves intra-workspace and relative-path dependency edges across all
@@ -630,11 +595,14 @@ fn relative_dependency_path(spec: &str) -> Option<&str> {
 
 /// Determines whether `folder` is a JS workspace root, a member of an
 /// enclosing JS workspace, or standalone.
-fn project_role(asking: &Asking<'_>, folder: &str) -> Result<ProjectRole, ExtensionError> {
+fn project_role(
+    asking: &Asking<'_>,
+    folders: &[String],
+    folder: &str,
+) -> Result<ProjectRole, ExtensionError> {
     let normalized = asking::normalize_folder(folder);
     if let Some(globs) = workspace_globs_at(asking, normalized)? {
-        let tree = asking.walk_folders()?;
-        let expanded = asking.expand_members_in(normalized, &tree.folders, &globs, "workspaces")?;
+        let expanded = asking.expand_members_in(normalized, folders, &globs, "workspaces")?;
         let members = expanded
             .included
             .into_iter()
@@ -649,8 +617,7 @@ fn project_role(asking: &Asking<'_>, folder: &str) -> Result<ProjectRole, Extens
         let Some(globs) = workspace_globs_at(asking, &ancestor)? else {
             continue;
         };
-        let tree = asking.walk_folders()?;
-        let expanded = asking.expand_members_in(&ancestor, &tree.folders, &globs, "workspaces")?;
+        let expanded = asking.expand_members_in(&ancestor, folders, &globs, "workspaces")?;
         if expanded.included.iter().any(|member| member == normalized) {
             return Ok(ProjectRole::WorkspaceMember);
         }

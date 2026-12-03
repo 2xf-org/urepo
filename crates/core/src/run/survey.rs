@@ -7,10 +7,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use urepo_sys::Sys;
 
 use crate::error::Error;
+use crate::key::InputCache;
 use crate::key::Key;
 use crate::model::{Hash, Task, TaskAddress};
 use crate::run::commands::task_state::{Reason, TaskState};
-use crate::run::keys::keying::{self, Keying, TaskDocument};
+use crate::run::keys::keying::{Keying, TaskDocument};
 use crate::run::task_run_request::StoreUse;
 use crate::store::{Record, Records, StoreError};
 
@@ -138,7 +139,7 @@ pub(crate) async fn survey(
         .map(|(index, address)| (address, index))
         .collect();
     let mut surveyed: Vec<Surveyed> = Vec::with_capacity(plan.len());
-    let mut cache = keying::pass(keying.registry);
+    let mut cache = InputCache::default();
     for address in plan {
         let found = |earlier: &TaskAddress| -> &Surveyed { &surveyed[positions[earlier]] };
         let predecessors = keying

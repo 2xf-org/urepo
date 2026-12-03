@@ -549,7 +549,6 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
         ) -> Reply<'call, DiscoverAnswer> {
             Box::pin(async {
                 Ok(Some(DiscoverAnswer {
-                    read: Vec::new(),
                     projects: vec![DiscoveredProject {
                         path: "app".to_owned(),
                         depends: Vec::new(),

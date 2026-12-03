@@ -3,10 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
-use serde::Deserialize;
 use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
 use urepo_core::config::TaskTable;
 use urepo_core::extension::{
     DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, ExtensionError, InputsAnswer,
@@ -17,8 +17,8 @@ use urepo_sys::{Command, Error as SysError, Input, Output, Sys, Variables};
 
 use crate::asking::{self, Asking, FileScope};
 
-/// Manifest file names watched for discovery cache invalidation.
-const DETECT_FILES: [&str; 1] = ["Cargo.toml"];
+/// The cache of `cargo metadata` answers, relative to the workspace root.
+const METADATA_CACHE: &str = ".urepo/local/cargo-metadata.json";
 
 /// The files that every task of a Cargo project reads besides its own folder.
 const SHARED_FILES: [(&str, FileScope); 4] = [
@@ -47,19 +47,19 @@ const WITH_DEV_DEPENDENCIES: [&str; 2] = ["test", "lint"];
 pub struct Cargo {
     name: ExtensionName,
     root: PathBuf,
-    /// Last `cargo metadata` answer per Cargo root folder together with the
-    /// manifest hashes that produced it, so repeated `test` and `lint` key
-    /// computations avoid spawning `cargo metadata` per task.
-    cached_metadata: Mutex<BTreeMap<(PathBuf, String), CachedMetadata>>,
+    /// The `cargo metadata` answers read or asked in this process, by Cargo
+    /// root folder.
+    cached_metadata: Mutex<BTreeMap<String, CachedMetadata>>,
 }
 
-/// Cached output of `cargo metadata` paired with the content hashes of the
-/// manifests it depended on.
+/// The output of `cargo metadata` for one Cargo root folder, with the hash of
+/// each `Cargo.toml` of its crates and of its `Cargo.lock`. It is reused, in
+/// this process and from `.urepo/local/cargo-metadata.json`, while every one
+/// of them hashes the same.
+#[derive(Clone, Serialize, Deserialize)]
 struct CachedMetadata {
     manifests: Vec<(String, Option<Hash>)>,
     metadata: Metadata,
-    /// Whether the manifests were compared since the last `recheck`.
-    checked: bool,
 }
 
 impl Cargo {
@@ -82,47 +82,51 @@ impl Cargo {
         }
     }
 
-    /// Returns `cargo metadata` for `manifest_folder`, reusing the cached
-    /// value while every tracked manifest still hashes identically. The
-    /// manifests are compared once after each `recheck`.
+    /// Returns `cargo metadata` for `manifest_folder`, reusing the answer
+    /// this process or `.urepo/local/cargo-metadata.json` holds while every
+    /// manifest it tracks hashes the same. A fresh answer is written to the
+    /// file.
     async fn cached_metadata(
         &self,
         asking: &Asking<'_>,
         manifest_folder: &str,
     ) -> Result<Metadata, ExtensionError> {
-        let key = (asking.root.to_path_buf(), manifest_folder.to_owned());
+        let held = self.held_metadata().get(manifest_folder).cloned();
+        if let Some(entry) = held
+            && manifests_match(asking, &entry.manifests)?
         {
-            let mut guard = self
-                .cached_metadata
-                .lock()
-                .expect("cargo metadata cache lock cannot be poisoned");
-            if let Some(entry) = guard.get_mut(&key)
-                && (entry.checked || manifests_match(asking, &entry.manifests)?)
-            {
-                entry.checked = true;
-                return Ok(entry.metadata.clone());
-            }
+            return Ok(entry.metadata);
+        }
+        let mut stored = read_metadata_cache(asking);
+        if let Some(entry) = stored.remove(manifest_folder)
+            && manifests_match(asking, &entry.manifests)?
+        {
+            let metadata = entry.metadata.clone();
+            self.held_metadata()
+                .insert(manifest_folder.to_owned(), entry);
+            return Ok(metadata);
         }
         let fresh = metadata(asking, manifest_folder).await?;
-        let manifests = tracked_manifests(asking, manifest_folder, &fresh)?;
-        let mut guard = self
-            .cached_metadata
-            .lock()
-            .expect("cargo metadata cache lock cannot be poisoned");
-        guard.insert(
-            key,
-            CachedMetadata {
-                manifests,
-                metadata: fresh.clone(),
-                checked: true,
-            },
-        );
+        let entry = CachedMetadata {
+            manifests: tracked_manifests(asking, manifest_folder, &fresh)?,
+            metadata: fresh.clone(),
+        };
+        stored.insert(manifest_folder.to_owned(), entry.clone());
+        write_metadata_cache(asking, &stored)?;
+        self.held_metadata()
+            .insert(manifest_folder.to_owned(), entry);
         Ok(fresh)
+    }
+
+    fn held_metadata(&self) -> MutexGuard<'_, BTreeMap<String, CachedMetadata>> {
+        self.cached_metadata
+            .lock()
+            .expect("the lock is held only to copy an answer, which cannot panic")
     }
 }
 
 /// The part of `cargo metadata --format-version 1 --no-deps` that urepo reads.
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Metadata {
     workspace_root: PathBuf,
     workspace_members: Vec<String>,
@@ -130,7 +134,7 @@ struct Metadata {
 }
 
 /// One crate of the metadata. Cargo calls it a package.
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct CargoPackage {
     id: String,
     manifest_path: PathBuf,
@@ -138,7 +142,7 @@ struct CargoPackage {
 }
 
 /// One dependency entry emitted by `cargo metadata`.
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct CargoDependency {
     /// Set only for a dependency written with a `path`.
     path: Option<PathBuf>,
@@ -224,31 +228,14 @@ impl Extension for Cargo {
         1
     }
 
-    fn detect_files(&self) -> &[&str] {
-        &DETECT_FILES
-    }
-
-    fn recheck(&self) {
-        let mut guard = self
-            .cached_metadata
-            .lock()
-            .expect("cargo metadata cache lock cannot be poisoned");
-        for entry in guard.values_mut() {
-            entry.checked = false;
-        }
-    }
-
     fn discover<'call>(
         &'call self,
         sys: &'call dyn Sys,
         request: &'call DiscoverRequest,
     ) -> Reply<'call, DiscoverAnswer> {
         Box::pin(async move {
-            let asking = Asking {
-                root: Path::new(&request.root),
-                ..self.asking(sys, Question::Discover)
-            };
-            discover(self, &asking).await.map(Some)
+            let asking = self.asking(sys, Question::Discover);
+            discover(self, &asking, &request.folders).await.map(Some)
         })
     }
 
@@ -297,30 +284,23 @@ impl Extension for Cargo {
     }
 }
 
-/// Discovers every Cargo workspace and standalone crate under `asking.root`.
-async fn discover(cargo: &Cargo, asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
-    let tree = asking.walk_folders()?;
-    let mut manifest_folders: Vec<String> = tree
-        .folders
+/// Discovers every Cargo workspace and standalone crate among `folders`.
+async fn discover(
+    cargo: &Cargo,
+    asking: &Asking<'_>,
+    folders: &[String],
+) -> Result<DiscoverAnswer, ExtensionError> {
+    let mut manifest_folders: Vec<String> = folders
         .iter()
         .filter(|folder| asking.is_file(&relative_path::join(folder, "Cargo.toml")))
         .cloned()
         .collect();
     if manifest_folders.is_empty() {
-        let mut read = vec!["Cargo.toml".to_owned()];
-        read.extend(tree.ignore_files);
-        return Ok(asking::empty_discover(read));
+        return Ok(DiscoverAnswer::default());
     }
     asking::depth_sorted(&mut manifest_folders);
 
     let mut covered: BTreeSet<String> = BTreeSet::new();
-    let mut read: Vec<String> = Vec::new();
-    let mut read_seen: BTreeSet<String> = BTreeSet::new();
-    let mut push_read = |path: String| {
-        if read_seen.insert(path.clone()) {
-            read.push(path);
-        }
-    };
     let mut discovered: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
     for manifest_folder in manifest_folders {
@@ -330,14 +310,8 @@ async fn discover(cargo: &Cargo, asking: &Asking<'_>) -> Result<DiscoverAnswer, 
         let metadata = cargo.cached_metadata(asking, &manifest_folder).await?;
         let canonical_root = canonical_workspace_root(asking, &metadata, &manifest_folder)?;
         let found = crates(asking, &metadata, &canonical_root)?;
-        push_read(relative_path::join(&manifest_folder, "Cargo.toml"));
         for member in &found {
             covered.insert(member.normalized.clone());
-            push_read(member.manifest.clone());
-        }
-        let lock = relative_path::join(&manifest_folder, "Cargo.lock");
-        if asking.is_file(&lock) {
-            push_read(lock);
         }
         for member in found {
             let dep_folders: Vec<String> = member
@@ -356,9 +330,6 @@ async fn discover(cargo: &Cargo, asking: &Asking<'_>) -> Result<DiscoverAnswer, 
                 .extend(dep_folders);
         }
     }
-    for ignore_file in tree.ignore_files {
-        push_read(ignore_file);
-    }
 
     let known: BTreeSet<&str> = discovered.keys().map(String::as_str).collect();
     let projects: Vec<DiscoveredProject> = discovered
@@ -376,7 +347,7 @@ async fn discover(cargo: &Cargo, asking: &Asking<'_>) -> Result<DiscoverAnswer, 
             }
         })
         .collect();
-    Ok(DiscoverAnswer { read, projects })
+    Ok(DiscoverAnswer { projects })
 }
 
 /// Computes the canonical path corresponding to the urepo workspace root
@@ -434,6 +405,28 @@ fn manifests_match(
         }
     }
     Ok(true)
+}
+
+/// The answers `.urepo/local/cargo-metadata.json` holds, by Cargo root
+/// folder; none when the file is missing or unreadable, which only costs a
+/// `cargo metadata`.
+fn read_metadata_cache(asking: &Asking<'_>) -> BTreeMap<String, CachedMetadata> {
+    asking
+        .sys
+        .read(&asking.root.join(METADATA_CACHE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Replaces `.urepo/local/cargo-metadata.json` with `answers`.
+fn write_metadata_cache(
+    asking: &Asking<'_>,
+    answers: &BTreeMap<String, CachedMetadata>,
+) -> Result<(), ExtensionError> {
+    let bytes = serde_json::to_vec(answers).expect("the answers are JSON");
+    urepo_sys::replace(asking.sys, &asking.root.join(METADATA_CACHE), &bytes)
+        .map_err(|error| asking.failed(error))
 }
 
 /// Records the content hashes of the Cargo root manifest, lock file, and

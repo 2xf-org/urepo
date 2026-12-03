@@ -16,9 +16,6 @@ use urepo_sys::Sys;
 
 use crate::asking::{self, Asking, FileScope};
 
-/// Manifest file names watched for discovery cache invalidation.
-const DETECT_FILES: [&str; 1] = ["pyproject.toml"];
-
 /// Enclosing lockfiles and workspace manifests hashed into every task key.
 const SHARED_FILES: [(&str, FileScope); 2] = [
     ("uv.lock", FileScope::Ancestors),
@@ -177,21 +174,14 @@ impl Extension for Uv {
         1
     }
 
-    fn detect_files(&self) -> &[&str] {
-        &DETECT_FILES
-    }
-
     fn discover<'call>(
         &'call self,
         sys: &'call dyn Sys,
         request: &'call DiscoverRequest,
     ) -> Reply<'call, DiscoverAnswer> {
         Box::pin(async move {
-            let asking = Asking {
-                root: Path::new(&request.root),
-                ..self.asking(sys, Question::Discover)
-            };
-            discover(&asking).map(Some)
+            let asking = self.asking(sys, Question::Discover);
+            discover(&asking, &request.folders).map(Some)
         })
     }
 
@@ -231,30 +221,18 @@ impl Extension for Uv {
 }
 
 /// The projects and edges of every uv workspace and standalone Python project
-/// under `asking.root`.
-fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
-    let tree = asking.walk_folders()?;
-    let mut manifest_folders: Vec<String> = tree
-        .folders
+/// among `folders`.
+fn discover(asking: &Asking<'_>, folders: &[String]) -> Result<DiscoverAnswer, ExtensionError> {
+    let mut manifest_folders: Vec<String> = folders
         .iter()
         .filter(|folder| asking.is_file(&relative_path::join(folder, "pyproject.toml")))
         .cloned()
         .collect();
     if manifest_folders.is_empty() {
-        let mut read = vec!["pyproject.toml".to_owned()];
-        read.extend(tree.ignore_files);
-        return Ok(asking::empty_discover(read));
+        return Ok(DiscoverAnswer::default());
     }
     asking::depth_sorted(&mut manifest_folders);
 
-    let mut read: Vec<String> = Vec::new();
-    let mut read_seen: BTreeSet<String> = BTreeSet::new();
-    let mut push_read = |path: String| {
-        if read_seen.insert(path.clone()) {
-            read.push(path);
-        }
-    };
-    let mut ignore_recorded = false;
     let mut claimed: BTreeSet<String> = BTreeSet::new();
     let mut excluded: BTreeSet<String> = BTreeSet::new();
     let mut found: Vec<Member> = Vec::new();
@@ -268,15 +246,8 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
         let Some(pyproject) = asking.toml::<Pyproject>(&manifest)? else {
             continue;
         };
-        push_read(manifest.clone());
 
         if let Some(workspace) = &pyproject.tool.uv.workspace {
-            if !ignore_recorded {
-                for ignore_file in &tree.ignore_files {
-                    push_read(ignore_file.clone());
-                }
-                ignore_recorded = true;
-            }
             let patterns: Vec<String> = workspace
                 .members
                 .iter()
@@ -290,7 +261,7 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
                 .collect();
             let expanded = asking.expand_members_in(
                 &folder,
-                &tree.folders,
+                folders,
                 &patterns,
                 &format!("[tool.uv.workspace] in {manifest}"),
             )?;
@@ -317,7 +288,6 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
                 let Some(member_pyproject) = asking.toml::<Pyproject>(&member_manifest)? else {
                     continue;
                 };
-                push_read(member_manifest);
                 if let Some(project) = &member_pyproject.project {
                     found.push(Member {
                         folder: member_folder,
@@ -337,15 +307,9 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
             });
         }
     }
-    if !ignore_recorded {
-        for ignore_file in &tree.ignore_files {
-            push_read(ignore_file.clone());
-        }
-    }
 
     found.sort_by(|left, right| left.folder.cmp(&right.folder));
     Ok(DiscoverAnswer {
-        read,
         projects: edges(&found, &workspace_sources),
     })
 }

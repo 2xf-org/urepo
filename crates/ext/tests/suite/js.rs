@@ -4,12 +4,33 @@
 
 use std::path::Path;
 
-use urepo_core::extension::{Extension, ExtensionError, ProjectTask, Question};
+use urepo_core::extension::{
+    Extension, ExtensionError, InputsAnswer, ProjectTask, Question, TasksAnswer,
+};
 use urepo_core::model::TaskReference;
 use urepo_ext::Js;
 use urepo_sys::sim::World;
 
-use crate::support::questions::{ROOT, commands, discover, inputs, tasks, world};
+use crate::support::questions::{self, After, ROOT, commands, discover, world};
+
+/// The `tasks` answer for `project`, after `discover`, which finds the
+/// members of each JS workspace.
+fn tasks(
+    world: &mut World,
+    extension: &dyn Extension,
+    project: &str,
+) -> Result<Option<TasksAnswer>, ExtensionError> {
+    questions::tasks_after(world, extension, project, After::Discover)
+}
+
+/// The `inputs` answer for `task`, after `discover`.
+fn inputs(
+    world: &mut World,
+    extension: &dyn Extension,
+    task: &str,
+) -> Result<Option<InputsAnswer>, ExtensionError> {
+    questions::inputs_after(world, extension, task, After::Discover)
+}
 
 fn js() -> Js {
     Js::new(Path::new(ROOT))
@@ -407,11 +428,10 @@ fn yarn_is_detected_from_yarn_lock() {
 }
 
 #[test]
-fn an_empty_repo_has_no_projects_and_watches_both_manifest_names() {
+fn an_empty_repo_has_no_projects() {
     let mut world = world();
     let answer = discover(&mut world, &js()).unwrap().unwrap();
     assert!(answer.projects.is_empty());
-    assert_eq!(answer.read, ["package.json", "pnpm-workspace.yaml"]);
 }
 
 #[test]
@@ -533,7 +553,6 @@ fn inputs_add_the_enclosing_lock_file_and_workspace_manifest() {
 fn the_extension_has_name_js_and_schema_1() {
     assert_eq!(js().name().as_str(), "js");
     assert_eq!(js().schema(), 1);
-    assert_eq!(js().detect_files(), ["package.json", "pnpm-workspace.yaml"]);
 }
 
 #[test]

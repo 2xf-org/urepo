@@ -110,10 +110,7 @@ impl Extension for ManifestExtension {
                     after: Vec::new(),
                 })
                 .collect();
-            Ok(Some(DiscoverAnswer {
-                read: vec![self.manifest.to_owned()],
-                projects,
-            }))
+            Ok(Some(DiscoverAnswer { projects }))
         })
     }
 
@@ -220,14 +217,6 @@ impl Fakes {
         self.asked[name].load(Ordering::SeqCst)
     }
 
-    /// How many questions every extension was asked so far.
-    pub(crate) fn total(&self) -> usize {
-        self.asked
-            .values()
-            .map(|count| count.load(Ordering::SeqCst))
-            .sum()
-    }
-
     /// The names of the built-in extensions, for `Configuration::load`.
     pub(crate) fn builtins() -> Vec<ExtensionName> {
         ["cargo", "uv", "js"]
@@ -252,9 +241,11 @@ impl Fakes {
             fake("cargo", "Cargo.toml", false, CARGO_TASKS, self.cargo_schema),
             fake("uv", "pyproject.toml", false, UV_TASKS, 1),
             fake("js", "package.json", true, NPM_TASKS, 1),
-            // A local extension as `urepo-ext` builds it answers nothing
-            // itself: its file's `[detect]` and `[task.N]` tables are the graph's.
+            // The local extension of `.urepo/extensions/cmake.toml`, as
+            // `urepo-ext` builds it: its `[detect]` and its `[task.N]` table.
             FakeExtension::new("cmake")
+                .detects("CMakeLists.txt")
+                .supplies("build", "cmake --build build")
                 .counted(&self.asked["cmake"])
                 .boxed(),
         ];

@@ -1,6 +1,4 @@
-//! Discovery: the walk for project files and detected files, the questions to the extensions,
-//! and the cache of their last answers.
+//! Discovery: the one walk of the workspace, and the questions to the extensions.
 
-pub(super) mod answer_cache;
 pub(super) mod discovery;
 pub(super) mod walk;

@@ -32,7 +32,11 @@ impl Local {
     }
 
     /// The projects at the folders that hold the detection file.
-    fn detect(&self, sys: &dyn Sys) -> Result<Option<DiscoverAnswer>, ExtensionError> {
+    fn detect(
+        &self,
+        sys: &dyn Sys,
+        request: &DiscoverRequest,
+    ) -> Result<Option<DiscoverAnswer>, ExtensionError> {
         let Some(detect) = &self.file.detect else {
             return Ok(None);
         };
@@ -42,21 +46,17 @@ impl Local {
             sys,
             root: &self.root,
         };
-        let tree = asking.walk_folders()?;
-        let mut read = tree.ignore_files;
-        let mut projects = Vec::new();
-        for folder in tree.folders {
-            let file = relative_path::join(&folder, &detect.file);
-            if asking.is_file(&file) {
-                read.push(file);
-                projects.push(DiscoveredProject {
-                    path: relative_path::shown(&folder).to_owned(),
-                    depends: Vec::new(),
-                    after: Vec::new(),
-                });
-            }
-        }
-        Ok(Some(DiscoverAnswer { read, projects }))
+        let projects = request
+            .folders
+            .iter()
+            .filter(|folder| asking.is_file(&relative_path::join(folder, &detect.file)))
+            .map(|folder| DiscoveredProject {
+                path: relative_path::shown(folder).to_owned(),
+                depends: Vec::new(),
+                after: Vec::new(),
+            })
+            .collect();
+        Ok(Some(DiscoverAnswer { projects }))
     }
 }
 
@@ -72,9 +72,9 @@ impl Extension for Local {
     fn discover<'call>(
         &'call self,
         sys: &'call dyn Sys,
-        _request: &'call DiscoverRequest,
+        request: &'call DiscoverRequest,
     ) -> Reply<'call, DiscoverAnswer> {
-        Box::pin(async move { self.detect(sys) })
+        Box::pin(async move { self.detect(sys, request) })
     }
 
     fn tasks<'call>(

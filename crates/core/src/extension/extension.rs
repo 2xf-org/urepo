@@ -29,18 +29,7 @@ pub trait Extension: Send + Sync {
     /// supplies records; it changes only when the meaning of its tasks does.
     fn schema(&self) -> u32;
 
-    /// Manifest file names whose appearance or removal anywhere in the
-    /// workspace invalidates a cached `discover` answer.
-    fn detect_files(&self) -> &[&str] {
-        &[]
-    }
-
-    /// Marks every answer the extension cached as unchecked, so that it
-    /// checks each against the workspace before reusing it. urepo calls it
-    /// as each pass over the keys of the workspace begins.
-    fn recheck(&self) {}
-
-    /// Projects, the edges between them, and the files read to find them.
+    /// Projects and the edges between them, among the workspace's folders.
     fn discover<'call>(
         &'call self,
         sys: &'call dyn Sys,

@@ -205,15 +205,7 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Graph::Read",
             GraphError::Read {
-                path: path("/work/.urepo/local/graph.json"),
-                source: world(),
-            }
-            .into(),
-        ),
-        (
-            "Graph::Write",
-            GraphError::Write {
-                path: path("/work/.urepo/local/graph.json"),
+                path: path("/work/apps/web"),
                 source: world(),
             }
             .into(),

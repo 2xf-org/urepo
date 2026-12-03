@@ -48,11 +48,11 @@ A project's default name is its relative path with any matching prefix from `[wo
 
 Each project owns all non-ignored files in its folder except files owned by nested projects and `.urepo/`.
 
-## Dependency edges and discovery cache
+## Dependency edges and discovery
 
 Edges come from language manifests discovered by extensions plus any extra entries in `[project] depends`. Cycles between projects or tasks are refused before any task runs.
 
-Extension discovery answers are cached in `.urepo/local/graph.json` keyed by the BLAKE3 hashes of every watched manifest file, lockfile, and ignore file across the repository. Adding or removing a subfolder manifest invalidates the cache automatically; when none of those files changed, `urepo` reuses the cached graph without spawning Cargo or other package managers.
+urepo walks the workspace once per command, skipping what git ignores, hidden folders, `node_modules`, and nested workspaces, and gives every extension the list of folders it found. Each extension looks for its manifests in those folders. Only `cargo metadata` is cached: its output lives in `.urepo/local/cargo-metadata.json` and is reused while every `Cargo.toml` and `Cargo.lock` it read hashes the same.
 
 Inspect the resolved graph at any time:
 

@@ -23,14 +23,6 @@ pub enum GraphError {
         /// What the world reported.
         source: urepo_sys::Error,
     },
-    /// The answers of the extensions cannot be saved under `.urepo/local`.
-    #[error("cannot write {}: {source}", path.display())]
-    Write {
-        /// The file.
-        path: PathBuf,
-        /// What the world reported.
-        source: urepo_sys::Error,
-    },
     /// A project's folder gives no valid name, and its file sets none.
     #[error("the project in `{folder}` needs a name: {source}; set `[project] name`")]
     FolderName {
@@ -207,7 +199,7 @@ pub enum GraphError {
 impl Fault for GraphError {
     fn exit_status(&self) -> ExitStatus {
         match self {
-            Self::Read { .. } | Self::Write { .. } => ExitStatus::Failed,
+            Self::Read { .. } => ExitStatus::Failed,
             Self::FolderName { .. }
             | Self::DuplicateProject { .. }
             | Self::UnknownProject { .. }

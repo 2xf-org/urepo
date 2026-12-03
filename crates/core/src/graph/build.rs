@@ -21,9 +21,9 @@ use crate::model::{
 };
 
 impl Graph {
-    /// Resolves the graph of `configuration`: walks the workspace for project
-    /// files, asks the extensions of `registry` for projects, edges and tasks
-    /// (or reuses their cached answers), and merges and checks the result.
+    /// Resolves the graph of `configuration`: walks the workspace once, asks
+    /// the extensions of `registry` for projects, edges and tasks, and merges
+    /// and checks the result.
     ///
     /// # Errors
     ///
@@ -35,27 +35,9 @@ impl Graph {
         configuration: &Configuration,
         registry: &Registry,
     ) -> Result<Self, Error> {
-        let detect: BTreeMap<ExtensionName, String> = configuration
-            .extensions
-            .iter()
-            .filter(|file| registry.get(&file.name).is_some())
-            .filter_map(|file| Some((file.name.clone(), file.detect.as_ref()?.file.clone())))
-            .collect();
-        let watch: BTreeMap<ExtensionName, Vec<String>> = registry
-            .iter()
-            .filter_map(|extension| {
-                let files = extension.detect_files();
-                (!files.is_empty()).then(|| {
-                    (
-                        extension.name().clone(),
-                        files.iter().map(|file| (*file).to_owned()).collect(),
-                    )
-                })
-            })
-            .collect();
-        let walk = walk::walk(sys, &configuration.folder, &detect, &watch)?;
+        let walk = walk::walk(sys, &configuration.folder)?;
         let files = read_project_files(sys, configuration, &walk.project_files)?;
-        let inferences = discovery::discover(sys, configuration, registry, &walk, &files).await?;
+        let inferences = discovery::discover(sys, registry, &walk, &files).await?;
         Ok(Self::build(
             configuration.workspace(),
             &configuration.root.ambient,

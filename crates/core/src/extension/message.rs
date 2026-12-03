@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt::{self, Display};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::config::TaskTable;
 use crate::model::{
@@ -46,25 +46,25 @@ impl Display for Question {
     }
 }
 
-/// `discover`: which projects are under the workspace root.
+/// `discover`: which of the workspace's folders are projects.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiscoverRequest {
-    /// The absolute workspace root.
-    pub root: String,
+    /// Every folder of the workspace that urepo's one walk entered, relative
+    /// to the root and written with `/`, the root as the empty string. The
+    /// walk skips what git ignores, hidden folders, `node_modules`, and
+    /// nested workspaces.
+    pub folders: Vec<String>,
 }
 
 /// The answer to `discover`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DiscoverAnswer {
-    /// The files read to find the projects; the answer is reused while they
-    /// are unchanged.
-    pub read: Vec<String>,
     /// The projects found.
     pub projects: Vec<DiscoveredProject>,
 }
 
 /// One project of a `discover` answer.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiscoveredProject {
     /// The project's folder.
     pub path: String,
@@ -77,7 +77,7 @@ pub struct DiscoveredProject {
 
 /// A task of another project named by folder, before the graph maps folders
 /// to project names.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ProjectTask {
     /// The project's folder, relative to the workspace root.
     pub project: String,
@@ -93,7 +93,7 @@ pub struct TasksRequest {
 }
 
 /// The answer to `tasks`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TasksAnswer {
     /// The tasks, each with the keys of `[task.N]`.
     pub tasks: BTreeMap<TaskName, TaskTable>,

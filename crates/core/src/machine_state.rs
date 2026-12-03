@@ -15,11 +15,6 @@ pub(crate) fn local(root: &Path) -> PathBuf {
     root.join(LOCAL)
 }
 
-/// The extensions' last answers.
-pub(crate) fn discovery_cache(root: &Path) -> PathBuf {
-    local(root).join("graph.json")
-}
-
 /// The key documents this machine last saw, one file per task.
 pub(crate) fn last_keys(root: &Path) -> PathBuf {
     local(root).join("keys")
@@ -93,7 +88,7 @@ mod tests {
 
     #[test]
     fn machine_state_is_local_at_any_depth_and_nowhere_else() {
-        assert!(is_local(".urepo/local/graph.json"));
+        assert!(is_local(".urepo/local/keys"));
         assert!(is_local("apps/hub/.urepo/local/image-hub.digest"));
         assert!(!is_local(".urepo/extensions/cmake.toml"));
         assert!(!is_local("local/.urepo"));

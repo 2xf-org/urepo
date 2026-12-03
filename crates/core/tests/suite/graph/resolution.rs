@@ -173,22 +173,6 @@ fn a_project_file_keeps_its_tables() {
 }
 
 #[test]
-fn a_second_run_asks_no_extension_and_spawns_nothing() {
-    let (mut world, fakes, first) = cloud();
-    assert!(fakes.total() > 0);
-    let asked = fakes.total();
-    let before = world.trace().len();
-    let second = discovery::graph(&mut world, &fakes);
-    assert_eq!(fakes.total(), asked, "an extension was asked again");
-    let spawned = world.trace().steps()[before..]
-        .iter()
-        .filter(|step| step.text.starts_with("spawn"))
-        .count();
-    assert_eq!(spawned, 0, "the second run started a process");
-    assert_eq!(second, first);
-}
-
-#[test]
 fn the_first_run_spawns_the_package_manager() {
     let (world, _, _) = cloud();
     assert!(
@@ -201,28 +185,7 @@ fn the_first_run_spawns_the_package_manager() {
 }
 
 #[test]
-fn touching_a_reported_file_asks_its_extension_again() {
-    let (mut world, fakes, _) = cloud();
-    let (cargo, js) = (fakes.count("cargo"), fakes.count("js"));
-    world::write(
-        &mut world,
-        &[(
-            "Cargo.toml",
-            "packages/core: packages/proto\npackages/proto:\npackages/extra:\n",
-        )],
-    );
-    let graph = discovery::graph(&mut world, &fakes);
-    assert!(fakes.count("cargo") > cargo, "cargo was not asked again");
-    assert_eq!(
-        fakes.count("js"),
-        js,
-        "js was asked although its files are unchanged"
-    );
-    assert!(graph.project(&name("extra")).is_some());
-}
-
-#[test]
-fn a_manifest_that_appears_later_asks_again() {
+fn a_manifest_that_appears_later_is_found() {
     let mut world = World::new(1);
     world::write(
         &mut world,
@@ -238,7 +201,7 @@ fn a_manifest_that_appears_later_asks_again() {
 }
 
 #[test]
-fn a_new_detection_file_asks_the_local_extension_again() {
+fn a_new_detection_file_is_a_project_of_the_local_extension() {
     let (mut world, fakes, _) = cloud();
     let cmake = fakes.count("cmake");
     world::write(
@@ -248,36 +211,6 @@ fn a_new_detection_file_asks_the_local_extension_again() {
     let graph = discovery::graph(&mut world, &fakes);
     assert!(fakes.count("cmake") > cmake);
     assert!(graph.task(&address("tools/fuzz:build")).is_some());
-}
-
-#[test]
-fn a_changed_schema_or_extension_set_makes_every_answer_stale() {
-    let (mut world, mut fakes, _) = cloud();
-    let uv = fakes.count("uv");
-    fakes.cargo_schema = 2;
-    discovery::graph(&mut world, &fakes);
-    assert!(
-        fakes.count("uv") > uv,
-        "a new schema left the answers fresh"
-    );
-
-    let uv = fakes.count("uv");
-    fakes.enabled = vec!["cargo", "uv", "js", "cmake"];
-    discovery::graph(&mut world, &fakes);
-    assert_eq!(fakes.count("uv"), uv, "the same set asked again");
-    world::write(
-        &mut world,
-        &[(
-            ".urepo/urepo.toml",
-            &discovery::root_file(&["uv", "cargo", "js", "cmake"]),
-        )],
-    );
-    fakes.enabled = vec!["uv", "cargo", "js", "cmake"];
-    discovery::graph(&mut world, &fakes);
-    assert!(
-        fakes.count("uv") > uv,
-        "a reordered set left the answers fresh"
-    );
 }
 
 #[test]
@@ -745,7 +678,7 @@ fn a_nested_workspace_adds_nothing_to_the_graph() {
 }
 
 #[test]
-fn adding_a_watched_manifest_in_a_subfolder_invalidates_the_discovery_cache() {
+fn a_manifest_in_a_new_subfolder_is_found_by_the_next_load() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -770,51 +703,40 @@ fn adding_a_watched_manifest_in_a_subfolder_invalidates_the_discovery_cache() {
             1
         }
 
-        fn detect_files(&self) -> &[&str] {
-            &["mini.toml"]
-        }
-
         fn discover<'call>(
             &'call self,
             sys: &'call dyn urepo_sys::Sys,
             request: &'call DiscoverRequest,
         ) -> Reply<'call, DiscoverAnswer> {
             self.calls.fetch_add(1, Ordering::SeqCst);
-            let root = std::path::PathBuf::from(&request.root);
-            Box::pin(async move {
-                let mut projects = Vec::new();
-                let mut read = Vec::new();
-                if sys
-                    .metadata(&root.join("mini.toml"))
-                    .ok()
-                    .flatten()
-                    .is_some()
-                {
-                    read.push("mini.toml".to_owned());
-                    projects.push(DiscoveredProject {
-                        path: ".".to_owned(),
-                        depends: Vec::new(),
-                        after: Vec::new(),
-                    });
-                }
-                if sys
-                    .metadata(&root.join("apps/a/mini.toml"))
-                    .ok()
-                    .flatten()
-                    .is_some()
-                {
-                    read.push("apps/a/mini.toml".to_owned());
-                    projects.push(DiscoveredProject {
-                        path: "apps/a".to_owned(),
-                        depends: Vec::new(),
-                        after: vec![ProjectTask {
+            let root = Path::new(world::ROOT);
+            let projects = request
+                .folders
+                .iter()
+                .filter(|folder| {
+                    sys.metadata(&root.join(folder).join("mini.toml"))
+                        .ok()
+                        .flatten()
+                        .is_some()
+                })
+                .map(|folder| DiscoveredProject {
+                    path: if folder.is_empty() {
+                        ".".to_owned()
+                    } else {
+                        folder.clone()
+                    },
+                    depends: Vec::new(),
+                    after: if folder.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![ProjectTask {
                             project: ".".to_owned(),
                             task: "setup".parse().unwrap(),
-                        }],
-                    });
-                }
-                Ok(Some(DiscoverAnswer { read, projects }))
-            })
+                        }]
+                    },
+                })
+                .collect();
+            Box::pin(async move { Ok(Some(DiscoverAnswer { projects })) })
         }
 
         fn tasks<'call>(
@@ -871,13 +793,8 @@ fn adding_a_watched_manifest_in_a_subfolder_invalidates_the_discovery_cache() {
     assert_eq!(first.projects().count(), 1);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
-    // Warm load reuses the cached answer.
-    let second = load(&mut world);
-    assert_eq!(second.projects().count(), 1);
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
-
-    // Adding a manifest in a new subfolder invalidates the cache immediately
-    // and links `DiscoveredProject.after` onto the member's task.
+    // A manifest in a new subfolder is among the folders of the next walk,
+    // and `DiscoveredProject.after` links onto the member's task.
     world::write(&mut world, &[("apps/a/mini.toml", "")]);
     let third = load(&mut world);
     assert_eq!(calls.load(Ordering::SeqCst), 2);

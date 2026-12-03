@@ -36,6 +36,7 @@ pub use commands::project_show_view::ProjectShowView;
 // The types the views and the requests carry.
 pub use commands::project_list_view::ProjectListEntry;
 pub use commands::task_list_entry::TaskListEntry;
+pub use discovery::walk::folders;
 pub use graph::Graph;
 
 // Exported for the suite, which tests these below the commands.

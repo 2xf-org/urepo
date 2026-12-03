@@ -1,6 +1,6 @@
-//! The walk of the workspace for project files and detected files.
+//! The one walk of the workspace: every folder, and the ones that hold a
+//! project file.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use urepo_sys::{Entry, Kind, Sys};
@@ -8,7 +8,7 @@ use urepo_sys::{Entry, Kind, Sys};
 use crate::config::Configuration;
 use crate::graph::graph_error::GraphError;
 use crate::ignore::{EntryKind, IgnoreRules};
-use crate::model::{ExtensionName, relative_path};
+use crate::model::relative_path;
 
 /// Folders the walk never enters: git's own, urepo's, and installed JavaScript
 /// packages.
@@ -18,14 +18,12 @@ const SKIPPED: [&str; 3] = [".git", ".urepo", "node_modules"];
 /// written with `/`; the root is the empty string.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Walk {
+    /// Every folder the walk entered, sorted, with the root first. The
+    /// extensions look for their manifests in these.
+    pub(crate) folders: Vec<String>,
     /// The folders that hold a project file, sorted, with the root first,
     /// whose project tables are in the root file.
     pub(crate) project_files: Vec<String>,
-    /// For each extension of `detect`, the folders that hold its file, sorted.
-    pub(crate) detected: BTreeMap<ExtensionName, Vec<String>>,
-    /// For each extension of `watch`, the relative paths of every watched
-    /// manifest file found in the workspace, sorted.
-    pub(crate) watched: BTreeMap<ExtensionName, Vec<String>>,
     /// The folders below the root that are workspaces of their own, which
     /// the walk does not enter, sorted.
     pub(crate) nested_workspaces: Vec<String>,
@@ -40,51 +38,53 @@ impl Walk {
     }
 }
 
-/// Walks the workspace at `root`, never into a folder that git ignores or
-/// that is a workspace of its own ([`Configuration::holds_workspace`]), and
-/// notes each project file, each folder that holds a file of `detect` (for
-/// local `[detect]` extensions), and each relative path matching `watch`
-/// (for extensions that declare `detect_files`). Links are not followed.
+/// Walks the workspace at `root`, never into a folder that git ignores, a
+/// hidden folder, `node_modules`, or a folder that is a workspace of its own
+/// ([`Configuration::holds_workspace`]), and notes each folder and each
+/// project file. Links are not followed.
 ///
 /// # Errors
 ///
 /// When a folder or an ignore file cannot be read.
-pub(crate) fn walk(
-    sys: &dyn Sys,
-    root: &Path,
-    detect: &BTreeMap<ExtensionName, String>,
-    watch: &BTreeMap<ExtensionName, Vec<String>>,
-) -> Result<Walk, GraphError> {
+pub(crate) fn walk(sys: &dyn Sys, root: &Path) -> Result<Walk, GraphError> {
     let mut found = Walk {
+        folders: vec![String::new()],
         project_files: vec![String::new()],
         ..Walk::default()
     };
-    let walker = Walker {
-        sys,
-        root,
-        detect,
-        watch,
-    };
+    let walker = Walker { sys, root };
     let mut rules = IgnoreRules::root(sys, root)?;
-    let entries = walker.list_folder("")?;
+    // A folder that does not exist yet, such as one `urepo config init` is
+    // about to fill, holds no folders.
+    let entries = match walker.list_folder("") {
+        Err(GraphError::Read {
+            source: urepo_sys::Error::NotFound { .. },
+            ..
+        }) => return Ok(found),
+        listed => listed?,
+    };
     walker.visit_entries("", entries, &mut rules, &mut found)?;
+    found.folders.sort();
     found.project_files.sort();
     found.nested_workspaces.sort();
-    for folders in found.detected.values_mut() {
-        folders.sort();
-    }
-    for files in found.watched.values_mut() {
-        files.sort();
-    }
     Ok(found)
+}
+
+/// The folders of the workspace at `root` that [`walk`] enters, which the
+/// extensions are asked to discover projects in. `urepo config init` asks
+/// before a root file exists, and the suite asks extensions directly.
+///
+/// # Errors
+///
+/// When a folder or an ignore file cannot be read.
+pub fn folders(sys: &dyn Sys, root: &Path) -> Result<Vec<String>, GraphError> {
+    Ok(walk(sys, root)?.folders)
 }
 
 /// Shared read-only context for one workspace walk.
 struct Walker<'call> {
     sys: &'call dyn Sys,
     root: &'call Path,
-    detect: &'call BTreeMap<ExtensionName, String>,
-    watch: &'call BTreeMap<ExtensionName, Vec<String>>,
 }
 
 impl Walker<'_> {
@@ -122,6 +122,7 @@ impl Walker<'_> {
                         found.nested_workspaces.push(relative);
                         continue;
                     }
+                    found.folders.push(relative.clone());
                     let mark = rules.mark();
                     if has_entry(&child_entries, ".gitignore") {
                         rules.push_folder(self.sys, self.root, &relative)?;
@@ -136,24 +137,6 @@ impl Walker<'_> {
                     }
                     if entry.name == Configuration::FILE_NAME && !folder.is_empty() {
                         found.project_files.push(folder.to_owned());
-                    }
-                    for (extension, file) in self.detect {
-                        if entry.name == *file {
-                            found
-                                .detected
-                                .entry(extension.clone())
-                                .or_default()
-                                .push(folder.to_owned());
-                        }
-                    }
-                    for (extension, files) in self.watch {
-                        if files.contains(&entry.name) {
-                            found
-                                .watched
-                                .entry(extension.clone())
-                                .or_default()
-                                .push(relative.clone());
-                        }
                     }
                 }
                 Kind::Link => {}
