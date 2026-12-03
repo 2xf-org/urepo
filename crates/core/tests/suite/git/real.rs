@@ -233,8 +233,9 @@ fn a_checkout_holds_the_commits_tree_until_it_is_closed() {
             .expect("checkout")
             .expect("the first commit is checked out beside the workspace");
         assert!(tree.ends_with("apps"), "{}", tree.display());
+        // Git on Windows may check the file out with CRLF line endings.
         let text = std::fs::read_to_string(tree.join("hub/a.txt")).expect("the tree's file");
-        assert_eq!(text, "one\n");
+        assert_eq!(text.trim_end(), "one");
 
         history.close(&real, &tree).await.expect("close");
         assert!(!tree.exists(), "the tree is removed");
