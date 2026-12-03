@@ -52,6 +52,8 @@ pub(crate) struct State {
     pub(crate) output_back: usize,
     /// How many lines the release pane is scrolled down from its first.
     pub(crate) release_down: usize,
+    /// Whether the states of the tasks are being read.
+    pub(crate) reading: bool,
 }
 
 impl State {
@@ -63,6 +65,7 @@ impl State {
             tasks_top: 0,
             output_back: 0,
             release_down: 0,
+            reading: false,
         }
     }
 
