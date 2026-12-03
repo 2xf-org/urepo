@@ -86,7 +86,7 @@ may_use = ["context", "names", "table", "view"]
 name = "release"
 layer = 4
 responsibility = "`urepo release` subcommands."
-may_use = ["capabilities", "context", "view"]
+may_use = ["capabilities", "context", "progress", "view"]
 
 [[module]]
 name = "stack"

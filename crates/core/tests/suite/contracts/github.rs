@@ -44,9 +44,7 @@ pub(crate) fn release_scenario() -> (World, String) {
         .expect("the scenario runs without faults")
         .expect("the scenario runs without faults");
     views::golden("ci-apply-list", &pending);
-    let plan = lab.call(&mut world, async |session, capabilities| {
-        urepo_core::release::plan(session, capabilities, &address("a@staging"), None, None).await
-    });
+    let plan = lab.plan(&mut world, &address("a@staging"), None, None);
     views::golden(
         "release-plan",
         &plan.expect("the scenario runs without faults"),
@@ -124,9 +122,7 @@ pub(crate) fn release_scenario() -> (World, String) {
     );
     lab.ledger().push_contract(&["a", "c"]);
     lab.ledger().pass_all();
-    let joint = lab.call(&mut world, async |session, capabilities| {
-        urepo_core::release::plan(session, capabilities, &address("a@staging"), None, None).await
-    });
+    let joint = lab.plan(&mut world, &address("a@staging"), None, None);
     views::golden(
         "release-plan-joint",
         &joint.expect("the scenario runs without faults"),

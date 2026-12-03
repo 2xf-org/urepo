@@ -27,11 +27,12 @@ pub(crate) const PROJECT_TABLES: [&str; 5] = ["project", "task", "image", "stack
 const PROJECT_KEYS: [&str; 3] = ["name", "depends", "requires"];
 const IMAGE_KEYS: [&str; 3] = ["dockerfile", "target", "context"];
 const STACK_KEYS: [&str; 4] = ["compose", "profiles", "ports", "build"];
-const RELEASE_KEYS: [&str; 9] = [
+const RELEASE_KEYS: [&str; 10] = [
     "use",
     "apply",
     "current",
     "plan",
+    "prepare",
     "before",
     "finally",
     "instances",
@@ -158,6 +159,8 @@ pub struct ProjectReleaseTable {
     pub current: Option<String>,
     /// `plan`: the command that prints the steps.
     pub plan: Option<String>,
+    /// `prepare`: tasks run in the release's checkout before `plan` and `apply`.
+    pub prepare: Option<Vec<TaskReference>>,
     /// `before`: tasks run before the release.
     pub before: Option<Vec<TaskReference>>,
     /// `finally`: tasks run after the release, whatever its outcome.
@@ -187,6 +190,7 @@ impl ProjectReleaseTable {
             apply: self.apply.clone(),
             current: self.current.clone(),
             plan: self.plan.clone(),
+            prepare: self.prepare.clone().unwrap_or_default(),
             before: self.before.clone().unwrap_or_default(),
             finally: self.finally.clone().unwrap_or_default(),
             instances: self.instances.clone().unwrap_or_default(),
@@ -355,6 +359,7 @@ fn read_releases(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<ProjectRelea
         }
         let current = reader.string(&section, "current");
         let plan = reader.string(&section, "plan");
+        let prepare = reader.parsed_list(&section, "prepare");
         let before = reader.parsed_list(&section, "before");
         let finally = reader.parsed_list(&section, "finally");
         let instances = read_instances(reader, &section);
@@ -377,6 +382,7 @@ fn read_releases(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<ProjectRelea
                 apply,
                 current,
                 plan,
+                prepare,
                 before,
                 finally,
                 instances,

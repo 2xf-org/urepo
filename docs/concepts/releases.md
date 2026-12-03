@@ -61,6 +61,15 @@ Release commands and extensions see the caller's whole environment, with the too
 
 `plan` and `apply` deploy the target commit's files. When the workspace is checked out at the target commit they run in it; otherwise urepo checks the target commit out beside it, in `.urepo/local/trees/`, runs them there, and removes the tree afterwards, so a clone needs the whole history (`fetch-depth: 0`). `current` runs in the workspace.
 
+`prepare` lists tasks that run in that checkout before `plan` and `apply`, so the commands find what the tasks make, such as a package the project's program loads that has to be installed and built first. The checkout is loaded as its own workspace, so the tasks are the target commit's, and the tasks they wait for run first, as with `urepo run`. A failing task of `prepare` fails the release before `before` or any instance runs, and fails a plan.
+
+```toml
+# infra/urepo.toml
+[release.prod]
+use     = "pulumi"
+prepare = ["packages/railway:build"]
+```
+
 ### Pulumi
 
 `use = "pulumi"` releases the Pulumi project in the project's folder, whose stack for each environment has the environment's name. Every `pulumi` command runs without prompts and with the caller's environment, which names the backend (`PULUMI_BACKEND_URL`, such as an S3 bucket for a self-managed state) and holds the passphrase or key for secrets. Pin `pulumi` in `[tools]` so every release uses the same version, or put it on the `PATH`.
@@ -97,7 +106,7 @@ window    = { days = ["sat", "sun"], from = "01:00",
 
 `before` and `finally` tasks read the release they bracket through `pass`: `UREPO_RELEASE_PROJECT`, `UREPO_RELEASE_ENVIRONMENT`, `UREPO_RELEASE_COMMIT` (the target commit), and `UREPO_RELEASE_FROM`, the commit live on every instance the release moves, empty when none is live or the instances differ. In a joint release, every member's tasks see the values of the release `urepo ci apply` was run for.
 
-Instances run sequentially within each wave. Any failure stops later waves, marks unreached instances failed, and still runs `finally`. Because a killed runner cannot execute `finally`, paused external systems should enforce their own timeout.
+Each member's `prepare` runs first, then `before`. Instances run sequentially within each wave. Any failure stops later waves, marks unreached instances failed, and still runs `finally`. Because a killed runner cannot execute `finally`, paused external systems should enforce their own timeout.
 
 ## The five gates
 

@@ -186,6 +186,11 @@ pub(crate) struct Ledger {
     pub(crate) jobs: Vec<JobLog>,
     /// The addresses of each call of the fake scheduler, in order.
     pub(crate) ran_tasks: Vec<Vec<String>>,
+    /// The root and the addresses of each `prepare` the fake scheduler ran,
+    /// in order.
+    pub(crate) prepared: Vec<(PathBuf, Vec<String>)>,
+    /// Whether every `prepare` fails.
+    pub(crate) fail_prepare: bool,
     /// The release variables each call of the fake scheduler saw, as
     /// `project environment commit 'from'`.
     pub(crate) contexts: Vec<String>,
@@ -1073,7 +1078,8 @@ fn compatible_key(check: &TaskAddress, commit: &Commit, peer: &Commit) -> (Strin
 }
 
 /// The scheduler, faked: it runs nothing, notes `before` and `finally` of
-/// its job, and fails `before` as often as the ledger says.
+/// its job, and fails `before` as often as the ledger says. It notes each
+/// `prepare` with its root, and fails it when the ledger says.
 pub(crate) struct FakeTasks {
     shared: Shared,
     job: usize,
@@ -1118,6 +1124,28 @@ impl TaskRunner for FakeTasks {
             Ok(if failed {
                 TasksOutcome::Failed {
                     output: "pause failed".to_owned(),
+                }
+            } else {
+                TasksOutcome::Succeeded
+            })
+        })
+    }
+
+    fn prepare<'call>(
+        &'call self,
+        _sys: &'call dyn Sys,
+        root: &'call Path,
+        tasks: &'call [TaskAddress],
+    ) -> BoxFuture<'call, Result<TasksOutcome, Error>> {
+        Box::pin(async move {
+            let mut ledger = lock(&self.shared);
+            ledger.prepared.push((
+                root.to_path_buf(),
+                tasks.iter().map(ToString::to_string).collect(),
+            ));
+            Ok(if ledger.fail_prepare {
+                TasksOutcome::Failed {
+                    output: "build failed".to_owned(),
                 }
             } else {
                 TasksOutcome::Succeeded
@@ -1421,6 +1449,7 @@ impl Lab {
             release::ci_request(
                 &self.session(sys),
                 fakes.capabilities(),
+                &fakes.tasks,
                 &request,
                 DryRun::Off,
             )
@@ -1439,6 +1468,31 @@ impl Lab {
     }
 
     /// Runs any core function with the fakes of no job.
+    /// `urepo release plan` of `address`, as a call.
+    pub(crate) fn plan(
+        &self,
+        world: &mut World,
+        address: &ReleaseAddress,
+        commit: Option<&Commit>,
+        instance: Option<&urepo_core::model::InstanceName>,
+    ) -> Result<release::ReleasePlanView, Error> {
+        let fakes = self.fakes(None);
+        world
+            .run(async |sys| {
+                release::plan(
+                    &self.session(sys),
+                    fakes.capabilities(),
+                    &fakes.tasks,
+                    address,
+                    commit,
+                    instance,
+                )
+                .await
+            })
+            .finished()
+            .expect("a call without faults finishes")
+    }
+
     pub(crate) fn call<T>(
         &self,
         world: &mut World,

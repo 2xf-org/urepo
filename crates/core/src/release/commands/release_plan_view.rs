@@ -2,6 +2,7 @@
 //! of each gate.
 
 use std::mem;
+use std::path::Path;
 
 use serde::Serialize;
 use urepo_sys::Sys;
@@ -10,6 +11,7 @@ use crate::error::{Error, ExitStatus, Exits};
 use crate::graph::Graph;
 use crate::model::{Commit, EnvironmentName, InstanceName, ProjectName, ReleaseAddress};
 use crate::release::capabilities::capabilities::{Capabilities, Reach};
+use crate::release::capabilities::task_runner::{TaskRunner, TasksOutcome};
 use crate::release::contracts::contract_hashes::ContractHashes;
 use crate::release::contracts::joint_plan::{JointPartner, JointPlanner};
 use crate::release::gates::gate_report::GateReport;
@@ -92,15 +94,18 @@ pub struct InstancePlan {
 /// default the commit live on every instance of the preceding environment;
 /// in an environment that follows none, the newest commit of the main
 /// branch that changes the project and passes its checks. `instance` limits
-/// the plan to one instance.
+/// the plan to one instance. The tasks of the table's `prepare` run in the
+/// checkout before its `plan` command, with `tasks`.
 ///
 /// # Errors
 ///
 /// When the address names no release, there is no target, the instance is
-/// unknown, or GitHub, the history, the store or a command fails.
+/// unknown, or GitHub, the history, the store, a task of `prepare` or a
+/// command fails.
 pub async fn plan(
     session: &Session<'_>,
     capabilities: Capabilities<'_>,
+    tasks: &dyn TaskRunner,
     address: &ReleaseAddress,
     commit: Option<&Commit>,
     instance: Option<&InstanceName>,
@@ -149,9 +154,17 @@ pub async fn plan(
             }
             let root = match &checkout {
                 Some(open) => open,
-                None => checkout.insert(
-                    table_commands::Checkout::of(sys, graph, capabilities.history, &target).await?,
-                ),
+                None => {
+                    let opened =
+                        table_commands::Checkout::of(sys, graph, capabilities.history, &target)
+                            .await?;
+                    let prepared = prepare(sys, graph, tasks, &subject, &opened.root).await;
+                    if let Err(error) = prepared {
+                        opened.close(sys, capabilities.history).await?;
+                        return Err(error);
+                    }
+                    checkout.insert(opened)
+                }
             };
             let root = &root.root;
             table_commands::plan(
@@ -313,5 +326,37 @@ impl Exits for ReleasePlanView {
         } else {
             ExitStatus::Success
         }
+    }
+}
+
+/// Runs the tasks of the table's `prepare` in the checkout at `root`.
+async fn prepare(
+    sys: &dyn Sys,
+    graph: &Graph,
+    tasks: &dyn TaskRunner,
+    subject: &Subject<'_>,
+    root: &Path,
+) -> Result<(), Error> {
+    let mut addresses = Vec::new();
+    for reference in &subject.table.prepare {
+        addresses.extend(graph.resolve(&subject.project.name, reference)?);
+    }
+    if addresses.is_empty() {
+        return Ok(());
+    }
+    let ran = tasks
+        .prepare(sys, root, &addresses)
+        .await
+        .map_err(|error| ReleaseError::Tasks {
+            address: subject.address(),
+            source: Box::new(error),
+        })?;
+    match ran {
+        TasksOutcome::Succeeded => Ok(()),
+        TasksOutcome::Failed { output } => Err(ReleaseError::Prepare {
+            address: subject.address(),
+            output,
+        }
+        .into()),
     }
 }

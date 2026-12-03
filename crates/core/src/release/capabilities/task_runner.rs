@@ -1,6 +1,7 @@
-//! Running the tasks of `before` and `finally`.
+//! Running the tasks of `prepare`, `before` and `finally`.
 
 use std::fmt::{self, Display};
+use std::path::Path;
 
 use serde::Serialize;
 use urepo_sys::{BoxFuture, Sys};
@@ -21,9 +22,20 @@ pub trait TaskRunner: Send + Sync {
         sys: &'call dyn Sys,
         tasks: &'call [TaskAddress],
     ) -> BoxFuture<'call, Result<TasksOutcome, Error>>;
+
+    /// Runs `tasks` as [`run`](Self::run) does, in the workspace whose root
+    /// is `root`: the checkout a release's `plan` and `apply` commands run
+    /// in, which is a tree of another commit beside the workspace when the
+    /// release deploys one.
+    fn prepare<'call>(
+        &'call self,
+        sys: &'call dyn Sys,
+        root: &'call Path,
+        tasks: &'call [TaskAddress],
+    ) -> BoxFuture<'call, Result<TasksOutcome, Error>>;
 }
 
-/// How the tasks of `before` or `finally` ended.
+/// How the tasks of `prepare`, `before` or `finally` ended.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum TasksOutcome {

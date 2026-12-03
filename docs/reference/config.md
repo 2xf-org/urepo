@@ -121,6 +121,7 @@ ports   = ["api", "db"]
 
 [release.prod]
 apply     = "tools/release/deploy {project} {commit}"
+prepare   = []
 before    = []
 finally   = []
 approvals = 1
@@ -157,6 +158,7 @@ Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` e
 | | `profiles`, `ports` | list | `[]` | Compose profiles, published port names |
 | | `build` | bool | `false` | `true` builds the images on `up` |
 | `[release.N]` | `use`, `apply`, `current`, `plan` | string | none | Extension name or inline commands (`apply` required without `use`) |
+| | `prepare` | list | `[]` | Tasks run in the release's checkout before `plan` and `apply` |
 | | `before`, `finally` | list | `[]` | Tasks bracketing the rollout |
 | | `instances`, `rollout` | | unnamed, one wave | Instance names (or JSON file path) and rollout waves (`*` for rest) |
 | | `runner` | string | `"ubuntu-latest"` | CI runner label of the job that applies the release |

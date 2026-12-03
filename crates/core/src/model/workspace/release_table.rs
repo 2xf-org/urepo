@@ -29,6 +29,9 @@ pub struct ReleaseTable {
     pub current: Option<String>,
     /// The command that prints the steps a release would take.
     pub plan: Option<String>,
+    /// The tasks run in the checkout of the commit a release deploys, before
+    /// its `plan` and `apply` commands, so that they find what the tasks make.
+    pub prepare: Vec<TaskReference>,
     /// The tasks run before the first wave.
     pub before: Vec<TaskReference>,
     /// The tasks run after the release, whether it succeeded or failed.

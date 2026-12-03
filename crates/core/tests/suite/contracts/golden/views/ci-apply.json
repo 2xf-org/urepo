@@ -46,6 +46,7 @@
         "outcome": "applied"
       }
     ],
+    "prepare": null,
     "before": {
       "state": "succeeded"
     },

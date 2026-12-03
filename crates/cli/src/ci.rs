@@ -109,10 +109,24 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             };
             let request = ReleaseRequest::from_event(context.sys(), overrides)?;
             let capabilities = ReleaseCapabilities::open(session).await?;
-            let view =
-                release::ci_request(session, capabilities.borrow(), &request, context.dry_run())
-                    .await?;
-            context.report(&view)
+            let progress = Progress::new(context);
+            let tasks = ReleaseTasks {
+                scheduler: context.scheduler().await?,
+                catalog: session.catalog(),
+                outside: session.outside(),
+                observer: &progress,
+                confirmation: context.confirmation(),
+            };
+            let view = release::ci_request(
+                session,
+                capabilities.borrow(),
+                &tasks,
+                &request,
+                context.dry_run(),
+            )
+            .await;
+            progress.finish();
+            context.report(&view?)
         }
         Action::Apply { release, list } => match (release, list) {
             (_, true) => {
@@ -127,6 +141,8 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
                 let progress = Progress::new(context);
                 let tasks = ReleaseTasks {
                     scheduler,
+                    catalog: session.catalog(),
+                    outside: session.outside(),
                     observer: &progress,
                     confirmation: context.confirmation(),
                 };
