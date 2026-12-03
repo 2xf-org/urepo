@@ -1,4 +1,4 @@
-//! `urepo config check` (W16, §9) with the real `github` and `docker`
+//! `urepo config check` with the real `github` and `docker`
 //! extensions. The core's `check` tests own the rules, on a fake of GitHub's
 //! answers, and the `github` tests own how the client reads those answers;
 //! here the real client answers the core's questions against the simulated

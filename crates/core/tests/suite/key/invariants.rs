@@ -1,9 +1,9 @@
-//! The keys' invariant of Table 9, over many seeds: equal declared inputs
+//! The keys' invariant, over many seeds: equal declared inputs
 //! give equal keys on every platform class, with the tools the lock pins in
 //! play, and a change to an input file changes the key.
 //!
 //! `UREPO_SEEDS=1000000 cargo test --release -p urepo-core --test suite key::invariants`
-//! runs the acceptance of W4.
+//! runs a million seeds.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

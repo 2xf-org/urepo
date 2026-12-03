@@ -44,7 +44,7 @@ fn every_crate_depends_only_on_the_groups_its_group_may_use() {
     );
 }
 
-/// The shipped policy lets the crates build upward, as the specification's Figure 3 draws.
+/// The shipped policy lets each crate use the crates below it.
 #[test]
 fn the_shipped_layers_allow_the_intended_dependencies() {
     let root = root();

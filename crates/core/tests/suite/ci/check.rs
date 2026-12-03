@@ -1,4 +1,4 @@
-//! The check workflow (W11, §12): `urepo ci jobs`, `urepo ci run` and
+//! The check workflow: `urepo ci jobs`, `urepo ci run` and
 //! `urepo ci result` on machines that share one bucket.
 
 use urepo_core::ci::CheckFailure;
@@ -25,7 +25,7 @@ fn ids(view: &urepo_core::ci::CiJobsView) -> Vec<&str> {
     view.jobs.iter().map(|job| job.id.as_str()).collect()
 }
 
-/// W11's acceptance, first half.
+/// A pull request that changes one project plans jobs for it alone.
 #[test]
 fn a_pull_request_that_changes_one_project_starts_jobs_for_that_project_only() {
     let mut world = pull_request_after_main(1, &[("apps/portal/page.txt", "page two\n")]);
@@ -41,7 +41,7 @@ fn a_pull_request_that_changes_one_project_starts_jobs_for_that_project_only() {
     );
 }
 
-/// W11's acceptance, second half: nothing stale, an empty matrix, and a
+/// Nothing stale: an empty matrix, and a
 /// result that passes and says so on the pull request.
 #[test]
 fn the_required_check_reports_when_nothing_was_stale() {

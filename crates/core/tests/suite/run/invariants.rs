@@ -1,4 +1,4 @@
-//! The scheduler's invariants of Table 9, over many seeds with the kill,
+//! The scheduler's invariants, over many seeds with the kill,
 //! write and process faults on: a task runs at most once per run, no task
 //! runs before its predecessors, a task reported current has a record under
 //! its key, and after a kill at any step the next run finishes correctly

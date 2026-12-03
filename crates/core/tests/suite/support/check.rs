@@ -262,7 +262,7 @@ pub(crate) fn status(view: &ConfigCheckView, name: CheckName) -> CheckStatus {
     find(view, name).status
 }
 
-/// The three conditions, in the order of the specification.
+/// The three conditions, in the order `config check` lists them.
 pub(crate) const CONDITIONS: [CheckName; 3] = [
     CheckName::DeploymentCredentials,
     CheckName::AgentIdentity,

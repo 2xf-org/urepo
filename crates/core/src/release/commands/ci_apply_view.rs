@@ -153,8 +153,7 @@ impl Display for InstanceOutcome {
 /// when the run already holds its group, and never taken from
 /// [`ci_apply_list`](crate::release::ci_apply_list): a run that waited in the queue
 /// would otherwise apply a plan made before the run ahead of it changed the
-/// records. The TLA+ model found that trace (`docs/model/README.md`, "The
-/// group and the gates").
+/// records.
 ///
 /// # Errors
 ///

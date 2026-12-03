@@ -19,7 +19,7 @@ use super::extension::FakeExtension;
 
 pub(crate) const HOME: &str = "/home/user";
 
-/// The shape of the specification's examples: Portal with two projects under
+/// Portal with two projects under
 /// it, Hub required by one of them through a project that has no stack,
 /// and a project that nothing reaches.
 ///

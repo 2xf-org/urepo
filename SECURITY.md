@@ -15,7 +15,7 @@ urepo decides what runs, what is reused from the store, and what is released, so
 - a release that is applied without its gates passing;
 - a secret that reaches a key, a record, a log or the shared store.
 
-Out of scope: a task that reads a file it does not declare, which the specification's canary reports, and a workspace whose own commands are hostile.
+Out of scope: a task that reads a file it does not declare, and a workspace whose own commands are hostile.
 
 ## Supported versions
 

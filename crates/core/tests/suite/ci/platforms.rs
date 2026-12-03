@@ -1,5 +1,5 @@
-//! A host task that runs on another platform in continuous integration
-//! (§4.4, §12): the planner and the trusted lookups try its key for every
+//! A host task that runs on another platform in continuous integration:
+//! the planner and the trusted lookups try its key for every
 //! platform its tools are pinned for, and a laptop asks for its own alone.
 
 use std::path::Path;

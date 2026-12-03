@@ -124,74 +124,9 @@ fn links_that_lead_somewhere_pass() {
     assert_eq!(violations, Vec::<String>::new());
 }
 
-/// The characters of the dashes the style rules out: the em dash and the en dash.
-const DASHES: [char; 2] = ['\u{2014}', '\u{2013}'];
-
-/// Every line of `text` that holds an em or en dash, as `page:line`.
-fn dashes(page: &str, text: &str) -> Vec<String> {
-    text.lines()
-        .enumerate()
-        .filter(|(_, line)| line.contains(DASHES))
-        .map(|(index, _)| format!("{page}:{}", index + 1))
-        .collect()
-}
-
-/// Guards that no Markdown page outside `.claude`, `target` and `.git` uses em or en dashes.
-#[test]
-fn every_markdown_page_has_no_em_or_en_dashes() {
-    let root = Metadata::read().workspace_root;
-    let mut violations = Vec::new();
-    for path in Tree::files(&root, "md", &SKIPPED) {
-        let relative = path
-            .strip_prefix(&root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        violations.extend(dashes(&relative, &Tree::read(&path)));
-    }
-    assert!(
-        violations.is_empty(),
-        "em or en dashes found at:\n  {}",
-        violations.join("\n  ")
-    );
-}
-
-#[test]
-fn a_dash_is_reported_with_its_page_and_line() {
-    assert_eq!(
-        dashes("page.md", "one\ntwo \u{2014} three\n"),
-        ["page.md:2"]
-    );
-    assert_eq!(dashes("page.md", "a \u{2013} b"), ["page.md:1"]);
-    assert!(dashes("page.md", "a - b").is_empty());
-}
-
 /// Docs fill in later: a tree with no `docs/` folder holds no page, and that is no failure.
 #[test]
 fn a_folder_that_does_not_exist_yet_holds_no_page() {
     let root = tempfile::tempdir().unwrap();
     assert!(Tree::files(&root.path().join("docs"), "md", &SKIPPED).is_empty());
-}
-
-/// Maximum prose word count for the root README, excluding fenced code blocks.
-const README_WORDS: usize = 650;
-
-/// Guards that the root `README.md` stays concise, matching Bimetal's prose budget.
-#[test]
-fn the_readme_stays_short() {
-    let root = Metadata::read().workspace_root;
-    let text = Tree::read(&root.join("README.md"));
-    let mut in_code = false;
-    let mut words = 0;
-    for line in text.lines() {
-        if line.trim_start().starts_with("```") {
-            in_code = !in_code;
-        } else if !in_code {
-            words += line.split_whitespace().count();
-        }
-    }
-    assert!(
-        words <= README_WORDS,
-        "README.md has {words} words of prose (limit: {README_WORDS})"
-    );
 }

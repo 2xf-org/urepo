@@ -10,7 +10,7 @@ It reads the workspace's `mise.toml` and that of each project folder that holds 
 
 ## Layout
 
-The crate depends on `urepo-sys`, `urepo-core`, and `urepo-ext`, which finds the projects as `urepo` does; nothing depends on it. [`modules.toml`](modules.toml) orders its modules, enforced by `crates/policies/tests/modules.rs`.
+The crate depends on `urepo-sys`, `urepo-core`, and `urepo-ext`, which finds the projects as `urepo` does; nothing depends on it.
 
 | Module | Holds |
 | --- | --- |

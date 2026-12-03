@@ -1,5 +1,5 @@
-//! The key document of Listing 4 and Table 2: its canonical JSON, and a key
-//! that every field changes (§4.4).
+//! The key document: its canonical JSON, and a key
+//! that every field changes.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,7 +33,7 @@ fn pin(version: &str, start: &str) -> ToolPin {
     }
 }
 
-/// Listing 4, with every elided hash written out.
+/// A key document with every field filled in.
 fn listing_4() -> KeyDocument {
     KeyDocument {
         v: KeyDocument::VERSION,
@@ -157,7 +157,7 @@ fn ext_schema_changes_the_key() {
     assert_ne!(at(1), at(2));
 }
 
-/// One test per field of Table 2, and `v`: changing the field changes the
+/// One test per field of the key document, and `v`: changing the field changes the
 /// key.
 macro_rules! each_field_changes_the_key {
     ($($test:ident: |$document:ident| $change:expr;)+) => {$(

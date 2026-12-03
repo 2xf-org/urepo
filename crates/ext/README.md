@@ -1,10 +1,10 @@
 # urepo-ext
 
-`urepo-ext` holds the built-in extensions compiled into `urepo`, the `Local` extension runner, and the Compose and GitHub capability drivers. It depends only on `urepo-core` and `urepo-sys`, never names Tokio, and enforces its 3-layer internal DAG with [`modules.toml`](modules.toml).
+`urepo-ext` holds the built-in extensions compiled into `urepo`, the `Local` extension runner, and the Compose and GitHub capability drivers. It depends only on `urepo-core` and `urepo-sys`, and never names Tokio.
 
 ## Public surface
 
-`urepo-ext` exports 10 names (guarded by `crates/policies/api/urepo-ext.txt` and `urepo-ext-usage.txt`):
+`urepo-ext` exports 10 names:
 
 - `built_in_names()` and `available(&Configuration)`: wire built-in and local extensions into `Configuration::load` and `Registry::new`. Adding a built-in extension is one entry in `BUILT_IN` (`src/catalog.rs`).
 - `Cargo`, `Uv`, `Js`, `Docker`, `Compose`, `Github`, `Local`: each exposes `::new(...)` and implements its core traits (`Extension`, `StackDriver`, `GitHub`, `PullRequestComment`, `Conditions`, `ProjectChecks`).

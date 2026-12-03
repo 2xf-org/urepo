@@ -1,4 +1,4 @@
-//! The scheduler over the shared store (§4.3, §4.5, §5.2): a result is
+//! The scheduler over the shared store: a result is
 //! shared unless it is local, a laptop reuses what CI recorded, and the
 //! canary removes a disagreeing record from the prefix it writes to.
 

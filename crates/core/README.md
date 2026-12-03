@@ -4,7 +4,7 @@
 
 ## Layers and modules
 
-[`modules.toml`](modules.toml) defines 9 layers across all 18 top-level modules, enforced by `crates/policies/tests/modules.rs`. `lib.rs` declares the modules and exports `Error`, `ExitStatus`, `Exits`, and `Fault`. Every folder's `mod.rs` contains only `mod` declarations and re-exports, and folders past ten files split into private sub-folders.
+`lib.rs` declares 18 top-level modules, listed below by layer: a module uses only modules of lower layers. It also exports `Error`, `ExitStatus`, `Exits`, and `Fault`. Every folder's `mod.rs` contains only `mod` declarations and re-exports, and folders past ten files split into private sub-folders.
 
 | Module | Layer | Holds |
 | --- | --- | --- |
@@ -41,5 +41,5 @@
 ## Adding a command
 
 1. Define `<Group><Action>View` (with `pub v: u32` first, `Serialize`, `Exits`) and its entry function in `<module>/commands/<group>_<action>_view.rs`.
-2. Re-export both from `<module>/mod.rs` and update snapshots with `UREPO_BLESS=1 cargo test -p urepo-policies --test api --locked`.
+2. Re-export both from `<module>/mod.rs`.
 3. Add a JSON golden under `tests/suite/contracts/golden/views/` and wire the CLI subcommand in `urepo-cli`.

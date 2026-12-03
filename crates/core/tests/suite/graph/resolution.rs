@@ -1,5 +1,5 @@
 //! The graph of the `cloud` fixture matches a hand-checked listing, and a
-//! second run reuses the extensions' answers (W3, §4.1).
+//! second run reuses the extensions' answers.
 
 use std::path::Path;
 

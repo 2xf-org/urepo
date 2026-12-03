@@ -9,7 +9,7 @@ use tempfile::TempDir;
 
 use super::binary::{self, Run};
 
-/// Listing 2 of the specification: a complete root file.
+/// A complete root file.
 pub(crate) const LISTING_2: &str =
     include_str!("../../../../../crates/core/tests/fixtures/listing-2.toml");
 
@@ -105,7 +105,7 @@ impl Workspace {
         workspace
     }
 
-    /// A folder with Listing 2 pinned to this binary's version.
+    /// A folder with the complete root file pinned to this binary's version.
     pub(crate) fn listing_2() -> Self {
         let version = env!("CARGO_PKG_VERSION");
         let mut root = String::with_capacity(LISTING_2.len());

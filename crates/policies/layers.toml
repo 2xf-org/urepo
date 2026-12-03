@@ -11,7 +11,7 @@ name = "sys"
 paths = ["crates/sys"]
 may_use = ["sys"]
 
-# Layer 1: every rule of the specification, written against the seam.
+# Layer 1: every domain rule of urepo, written against the seam.
 [[group]]
 name = "core"
 paths = ["crates/core"]

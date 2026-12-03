@@ -314,8 +314,7 @@ approvers = ["felipe"]
     )
 }
 
-/// The `cloud` fixture: a dozen projects modelled on the specification's
-/// examples, with roots, nesting, manifest edges, explicit `depends`,
+/// The `cloud` fixture: a dozen projects with roots, nesting, manifest edges, explicit `depends`,
 /// explicit and inferred tasks, a removed task, and ignored folders.
 pub(crate) fn cloud(world: &mut World) {
     serve_js(world);

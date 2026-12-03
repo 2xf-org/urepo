@@ -195,7 +195,7 @@ pub(crate) struct Ledger {
     /// `(check task, commit, peer commit)` with a trusted record of the
     /// check run with `UREPO_PEER_COMMIT` set to the peer.
     pub(crate) compatible: BTreeSet<(String, Commit, Commit)>,
-    /// Whether apply commands check the guarantees of Table 4 as they start.
+    /// Whether apply commands check the release guarantees as they start.
     pub(crate) oracle: bool,
     /// One apply, and one `before`, in so many fails; zero never.
     pub(crate) failure_one_in: u64,
@@ -335,7 +335,7 @@ impl Ledger {
         }
     }
 
-    /// Checks *agreement* in its weakened form (`docs/model/README.md`): on
+    /// Checks *agreement* in its weakened form: on
     /// each instance where the latest records of both bound projects are
     /// successes, their live commits have one contract file or a check
     /// declared them compatible.
@@ -598,7 +598,7 @@ impl Ledger {
         None
     }
 
-    /// Checks the guarantees of Table 4 as an apply command starts, and
+    /// Checks the release guarantees as an apply command starts, and
     /// records what the platform now runs.
     fn on_apply(&mut self, project: &str, environment: &str, instance: &str, target: &Commit) {
         let name = format!("{environment}:{project}:{instance}");
@@ -710,7 +710,7 @@ pub(crate) struct FakeGitHub {
     shared: Shared,
     /// The job's release, and the prefixes of the record names it may
     /// write: its project in its environment, and the projects a contract
-    /// binds to it, which a joint release moves (Table 4, *independence*).
+    /// binds to it, which a joint release moves (*independence*).
     job: Option<(String, Vec<String>)>,
     /// The job's index in the ledger's job logs.
     index: usize,

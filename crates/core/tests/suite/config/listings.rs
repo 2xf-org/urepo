@@ -1,5 +1,4 @@
-//! Every listing of the specification loads (W2): Listings 2, 3, 6, 7, 8 and
-//! 9, typed in from the PDF under `fixtures/`, and a root file that is also
+//! Every example file under `fixtures/` loads, and a root file that is also
 //! the project of a single-crate repository.
 
 use std::path::{Path, PathBuf};
@@ -19,7 +18,7 @@ const LISTING_8: &str = include_str!("../../fixtures/listing-8.toml");
 const LISTING_9: &str = include_str!("../../fixtures/listing-9.toml");
 const SINGLE_CRATE: &str = include_str!("../../fixtures/single-crate.toml");
 
-/// The extensions of Table 7.
+/// The built-in extensions.
 fn builtins() -> Vec<ExtensionName> {
     ["cargo", "uv", "js", "docker", "compose", "github"]
         .iter()
@@ -27,7 +26,7 @@ fn builtins() -> Vec<ExtensionName> {
         .collect()
 }
 
-/// Listing 2 with the contract of Listing 8, as one root file.
+/// The root file with the contract file, as one root file.
 fn root_source() -> String {
     format!("{LISTING_2}\n{LISTING_8}")
 }

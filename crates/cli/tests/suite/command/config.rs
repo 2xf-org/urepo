@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crate::support::workspace::{Workspace, cargo_workspace};
 
-/// The tools of Listing 2.
+/// The tools of the complete root file.
 const LISTING_2_TOOLS: &[(&str, &str)] =
     &[("node", "24.18.0"), ("python", "3.11.14"), ("uv", "0.10.9")];
 

@@ -1,4 +1,4 @@
-//! The remote store (§5.1, §5.2): the lookup order, copying a hit into the
+//! The remote store: the lookup order, copying a hit into the
 //! local store, who writes where, what a record whose blob is missing is,
 //! and, in `invariants`, what holds over many seeds with faults.
 
