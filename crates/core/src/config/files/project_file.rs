@@ -117,7 +117,7 @@ impl ImageTable {
 pub struct StackTable {
     /// `compose`: one file or a list, relative to the project folder.
     pub compose: Option<Vec<String>>,
-    /// `profiles`: the profiles of a shared compose file.
+    /// `profiles`: the compose profiles the stack turns on.
     pub profiles: Option<Vec<String>>,
     /// `ports`: the names of the published ports.
     pub ports: Option<Vec<PortName>>,

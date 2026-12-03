@@ -46,7 +46,8 @@
         if ($actual -ne $expected) {
             throw "urepo install: $file does not match SHA256SUMS: expected sha256:$expected, got sha256:$actual"
         }
-        Expand-Archive -Path $archive -DestinationPath $work -Force
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($archive, $work)
         $program = Join-Path (Join-Path $work $name) 'urepo.exe'
         if (-not (Test-Path -Path $program -PathType Leaf)) {
             throw "urepo install: $file has no $name\urepo.exe"
@@ -59,13 +60,23 @@
         if ($env:GITHUB_PATH) {
             [IO.File]::AppendAllText($env:GITHUB_PATH, "$bin`n")
         }
-        $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-        $entries = @($userPath -split ';' | Where-Object { $_ })
-        if ($entries -notcontains $bin) {
-            [Environment]::SetEnvironmentVariable('Path', (@($bin) + $entries) -join ';', 'User')
-        }
-        if (@($env:Path -split ';') -notcontains $bin) {
-            $env:Path = "$bin;$env:Path"
+        # The user's Path is read and written raw, so entries such as
+        # %USERPROFILE%\bin stay unexpanded, and a variable set and cleared
+        # tells open programs that the environment changed.
+        if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
+            $environment = Get-Item -LiteralPath 'HKCU:\Environment'
+            $raw = $environment.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+            $entries = @($raw -split ';' | Where-Object { $_ })
+            if ($entries -notcontains $bin) {
+                $joined = (@($bin) + $entries) -join ';'
+                Set-ItemProperty -LiteralPath 'HKCU:\Environment' -Name Path -Type ExpandString -Value $joined
+                $notice = 'urepo-' + [Guid]::NewGuid()
+                [Environment]::SetEnvironmentVariable($notice, '1', 'User')
+                [Environment]::SetEnvironmentVariable($notice, $null, 'User')
+            }
+            if (@($env:Path -split ';') -notcontains $bin) {
+                $env:Path = "$bin;$env:Path"
+            }
         }
         Write-Host "urepo: installed $version in $bin"
     }
