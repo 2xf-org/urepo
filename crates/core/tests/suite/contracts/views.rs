@@ -151,16 +151,14 @@ fn the_views_of_tools() {
         "tool-list",
         &tool::list(loaded.graph.workspace(), &projects),
     );
-    let install = world::finished(world.run(async |sys| {
-        tool::install(
-            sys,
-            loaded.graph.workspace(),
-            &projects,
-            Catalog::bundled(),
-            DryRun::On,
-        )
-        .await
-    }));
+    let py = loaded
+        .graph
+        .project(&"py".parse().expect("a name"))
+        .expect("the project py");
+    let install =
+        world::finished(world.run(async |sys| {
+            tool::install(sys, loaded.graph.workspace(), &[py], DryRun::On).await
+        }));
     golden("tool-install-dry-run", &install);
     let lock = world::finished(world.run(async |sys| {
         tool::lock(
@@ -173,13 +171,8 @@ fn the_views_of_tools() {
         .await
     }));
     golden("tool-lock-dry-run", &lock);
-    let shell = world::finished(world.run(async |sys| {
-        let project = loaded
-            .graph
-            .project(&"py".parse().expect("a name"))
-            .expect("the project py");
-        tool::shell(sys, &loaded.tools, project, Shell::Posix)
-    }));
+    let shell =
+        world::finished(world.run(async |sys| tool::shell(sys, &loaded.tools, py, Shell::Posix)));
     golden("tool-shell", &shell);
 }
 

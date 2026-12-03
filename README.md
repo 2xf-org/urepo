@@ -163,7 +163,7 @@ web+ubuntu-latest  ubuntu-latest  web:build
 
 ### Tools
 
-`[tools]` pins exact versions of Python, Node, uv, pnpm and bun. `urepo tool lock` records every platform's archive hash in `.urepo/urepo.lock`, `urepo tool install` checks downloads against it, and tasks run with those versions first on `PATH`. Rust stays with rustup and `rust-toolchain.toml`. [Tools](docs/concepts/tools-and-stacks.md#tools)
+`[tools]` pins exact versions of Python, Node, uv, pnpm and bun. `urepo tool lock` records every platform's archive checksum from the vendor's published checksums in `.urepo/urepo.lock`, every download is checked against it, and tasks install the tools they need and run with them first on `PATH`. Rust stays with rustup and `rust-toolchain.toml`. [Tools](docs/concepts/tools-and-stacks.md#tools)
 
 ### Stacks
 

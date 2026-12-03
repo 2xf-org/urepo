@@ -129,6 +129,7 @@ impl Workspace {
                 let source = catalog.source(
                     &tool.parse().expect("a tool"),
                     &version.parse().expect("a version"),
+                    None,
                     platform.parse::<urepo_sys::Platform>().expect("a platform"),
                 );
                 if let Ok(source) = source {

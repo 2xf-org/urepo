@@ -1,40 +1,43 @@
-//! Locking the tools of a workspace for every platform: `urepo tool lock`.
+//! Locking the tools of a workspace for every platform: `urepo tool lock`,
+//! the one command that writes `.urepo/urepo.lock`.
 //!
 //! For each tool the workspace pins, the archive of every platform its catalog
-//! entry or tool file defines is downloaded and hashed, and its address and
-//! hash are recorded in `.urepo/urepo.lock`. Nothing is unpacked. An entry
-//! that already holds the catalog's address and a BLAKE3 hash is kept without
-//! a download, and an entry no pin resolves is dropped, so the lock holds
-//! exactly the workspace's pins.
+//! entry or tool file defines is recorded with its address and SHA-256
+//! checksum, read from the checksum file the vendor publishes, or for a tool
+//! without one, from the downloaded archive. A tool addressed by a release
+//! tag keeps the tag the lock records, or takes the newest tag that holds the
+//! version. Nothing is unpacked. An entry that already holds the catalog's
+//! address is kept without a download, and an entry no pin resolves is
+//! dropped, so the lock holds exactly the workspace's pins.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use futures::StreamExt as _;
 use futures::stream;
 use serde::Serialize;
 use urepo_sys::{Platform, Sys};
 
-use crate::config::{Checksum, Configuration, LockFile, LockedArchive};
+use crate::config::{Configuration, LockFile, LockedArchive};
 use crate::error::{Error, Exits};
-use crate::model::{DryRun, Hash, Project, ToolName, Version, Workspace};
+use crate::model::{Checksum, DryRun, Project, ToolName, Version, Workspace};
 use crate::tool::archive;
 use crate::tool::catalog::Catalog;
 use crate::tool::lock_store;
 use crate::tool::tool_error::ToolError;
-use crate::tool::toolbox;
+use crate::tool::vendor;
 
-/// How many archives download at once; each stays in memory until it is hashed.
+/// How many files download at once; each stays in memory until it is read.
 const DOWNLOADS: usize = 4;
 
 /// What happened to one archive of the lock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LockOutcome {
-    /// It was downloaded and hashed, and its address and hash recorded.
+    /// Its address and checksum were recorded.
     Locked,
     /// The lock held it at the catalog's address already.
     AlreadyLocked,
-    /// A dry run: it would be downloaded, hashed and recorded.
+    /// A dry run: its address and checksum would be recorded.
     WouldLock,
     /// No pin of the workspace resolves it, so its entry was removed.
     Dropped,
@@ -56,9 +59,8 @@ pub struct LockEntry {
     pub outcome: LockOutcome,
     /// The address of the archive.
     pub url: String,
-    /// The BLAKE3 hash of the archive; `None` when a dry run has not
-    /// downloaded it, or a dropped entry recorded another hash.
-    pub hash: Option<Hash>,
+    /// The checksum of the archive; `None` when a dry run has not read it.
+    pub hash: Option<Checksum>,
 }
 
 /// The view of `urepo tool lock`.
@@ -82,6 +84,8 @@ struct Wanted<'pin> {
     version: &'pin Version,
     platform: Platform,
     url: String,
+    tag: Option<String>,
+    checksums: Option<String>,
 }
 
 impl Wanted<'_> {
@@ -94,13 +98,13 @@ impl Wanted<'_> {
 
 /// Records in the lock file the archive of every platform of every tool that
 /// the root's `[tools]` table and `projects` pin, and drops every other
-/// archive. Up to four archives download together.
+/// archive. Up to four files download together.
 ///
 /// # Errors
 ///
-/// When the catalog cannot address a tool, before any download; otherwise the first failure, in the
-/// order of the archives. The other archives finish first, and those that
-/// were hashed are recorded.
+/// When the catalog cannot address a tool, before any download; otherwise
+/// the first failure, in the order of the tools and their archives. The
+/// other archives finish first, and those that were read are recorded.
 pub async fn lock(
     sys: &dyn Sys,
     workspace: &Workspace,
@@ -112,37 +116,81 @@ pub async fn lock(
     for project in projects {
         pins.extend(workspace.tools_of(project));
     }
+    let lock = Configuration::read_lock(sys, &workspace.folder)?;
+    let mut failure: Option<ToolError> = None;
+    let mut texts: BTreeMap<String, Result<String, ToolError>> = BTreeMap::new();
     let mut wanted = Vec::new();
+    let mut unresolved: Vec<(&ToolName, &Version)> = Vec::new();
     for (tool, version) in &pins {
-        for (platform, source) in catalog.sources(tool, version)? {
+        let tag = match catalog.tags(tool) {
+            None => None,
+            Some(repository) => match recorded_tag(&lock, tool, version) {
+                Some(tag) => Some(tag),
+                None => match vendor::tag(sys, catalog, repository, tool, version).await {
+                    Ok(found) => {
+                        texts.insert(found.checksums, Ok(found.text));
+                        Some(found.tag)
+                    }
+                    Err(error) => {
+                        failure.get_or_insert(error);
+                        unresolved.push((tool, version));
+                        continue;
+                    }
+                },
+            },
+        };
+        for (platform, source) in catalog.sources(tool, version, tag.as_deref())? {
             wanted.push(Wanted {
                 tool,
                 version,
                 platform,
                 url: source.url,
+                tag: tag.clone(),
+                checksums: source.checksums,
             });
         }
     }
-    let lock = Configuration::read_lock(sys, &workspace.folder)?;
-    let results: Vec<Result<(LockOutcome, Option<Hash>), ToolError>> = stream::iter(&wanted)
-        .map(|wanted| lock_one(sys, &lock, wanted, dry_run))
+    let fresh = |wanted: &Wanted<'_>| {
+        dry_run == DryRun::Off
+            && lock
+                .archive(wanted.tool, wanted.version, wanted.platform)
+                .is_none_or(|locked| locked.url != wanted.url)
+    };
+    let mut files: BTreeMap<&str, (&ToolName, &Version)> = BTreeMap::new();
+    for wanted in wanted.iter().filter(|wanted| fresh(wanted)) {
+        if let Some(url) = &wanted.checksums
+            && !texts.contains_key(url)
+        {
+            files.insert(url, (wanted.tool, wanted.version));
+        }
+    }
+    let read: Vec<(String, Result<String, ToolError>)> = stream::iter(files)
+        .map(|(url, (tool, version))| async move {
+            (url.to_owned(), vendor::text(sys, tool, version, url).await)
+        })
+        .buffered(DOWNLOADS)
+        .collect()
+        .await;
+    texts.extend(read);
+    let results: Vec<Result<(LockOutcome, Option<Checksum>), ToolError>> = stream::iter(&wanted)
+        .map(|wanted| lock_one(sys, &lock, &texts, wanted, fresh(wanted)))
         .buffered(DOWNLOADS)
         .collect()
         .await;
 
     let mut tools = Vec::new();
     let mut archives = Vec::new();
-    let mut failure = None;
     for (wanted, result) in wanted.iter().zip(results) {
         match result {
             Ok((outcome, hash)) => {
-                if let Some(hash) = hash {
+                if let Some(hash) = &hash {
                     archives.push(LockedArchive {
                         tool: wanted.tool.clone(),
                         version: wanted.version.clone(),
                         platform: wanted.platform,
                         url: wanted.url.clone(),
-                        hash: Checksum::Blake3(hash),
+                        tag: wanted.tag.clone(),
+                        hash: hash.clone(),
                     });
                 }
                 tools.push(LockEntry {
@@ -160,19 +208,25 @@ pub async fn lock(
             }
         }
     }
+    let kept = |old: &LockedArchive| {
+        unresolved
+            .iter()
+            .any(|(tool, version)| old.tool == **tool && old.version == **version)
+    };
+    archives.extend(lock.archives.iter().filter(|old| kept(old)).cloned());
     let dropped = match dry_run {
         DryRun::Off => LockOutcome::Dropped,
         DryRun::On => LockOutcome::WouldDrop,
     };
     for old in &lock.archives {
-        if !wanted.iter().any(|wanted| wanted.holds(old)) {
+        if !kept(old) && !wanted.iter().any(|wanted| wanted.holds(old)) {
             tools.push(LockEntry {
                 tool: old.tool.clone(),
                 version: old.version.clone(),
                 platform: old.platform.to_string(),
                 outcome: dropped,
                 url: old.url.clone(),
-                hash: toolbox::checked_hash(&old.tool, &old.version, &old.hash).ok(),
+                hash: Some(old.hash.clone()),
             });
         }
     }
@@ -202,25 +256,51 @@ pub async fn lock(
     })
 }
 
-/// Hashes the archive `wanted` names, unless `lock` holds it at the same
-/// address with a BLAKE3 hash.
+/// The release tag the lock records for `version` of `tool`, on any platform.
+fn recorded_tag(lock: &LockFile, tool: &ToolName, version: &Version) -> Option<String> {
+    lock.archives
+        .iter()
+        .find(|archive| archive.tool == *tool && archive.version == *version)
+        .and_then(|archive| archive.tag.clone())
+}
+
+/// The checksum of the archive `wanted` names: the one `lock` holds at the
+/// same address unless it is `fresh`, the one its vendor's checksum file in
+/// `texts` lists, or that of the downloaded archive for a tool without one.
 async fn lock_one(
     sys: &dyn Sys,
     lock: &LockFile,
+    texts: &BTreeMap<String, Result<String, ToolError>>,
     wanted: &Wanted<'_>,
-    dry_run: DryRun,
-) -> Result<(LockOutcome, Option<Hash>), ToolError> {
-    if let Some(locked) = lock.archive(wanted.tool, wanted.version, wanted.platform)
-        && locked.url == wanted.url
-        && let Checksum::Blake3(hash) = locked.hash
-    {
-        return Ok((LockOutcome::AlreadyLocked, Some(hash)));
+    fresh: bool,
+) -> Result<(LockOutcome, Option<Checksum>), ToolError> {
+    if !fresh {
+        return Ok(
+            match lock.archive(wanted.tool, wanted.version, wanted.platform) {
+                Some(locked) if locked.url == wanted.url => {
+                    (LockOutcome::AlreadyLocked, Some(locked.hash.clone()))
+                }
+                _ => (LockOutcome::WouldLock, None),
+            },
+        );
     }
-    if dry_run == DryRun::On {
-        return Ok((LockOutcome::WouldLock, None));
-    }
-    let bytes = archive::download(sys, wanted.tool, wanted.version, &wanted.url).await?;
-    Ok((LockOutcome::Locked, Some(Hash::of(&bytes))))
+    let file = vendor::file_name(&wanted.url);
+    let Some(url) = &wanted.checksums else {
+        let bytes = archive::download(sys, wanted.tool, wanted.version, &wanted.url).await?;
+        return Ok((LockOutcome::Locked, Some(Checksum::of(&bytes))));
+    };
+    let text = texts
+        .get(url)
+        .expect("every checksum file a fresh archive needs was read")
+        .as_ref()
+        .map_err(Clone::clone)?;
+    let hash = vendor::listed(text, file).ok_or_else(|| ToolError::NotListed {
+        tool: wanted.tool.clone(),
+        version: wanted.version.clone(),
+        file: file.to_owned(),
+        url: url.clone(),
+    })?;
+    Ok((LockOutcome::Locked, Some(hash)))
 }
 
 impl Exits for ToolLockView {}

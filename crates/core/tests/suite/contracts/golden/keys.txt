@@ -75,22 +75,22 @@ document  {"after":{"core:check":"key:b3:00335a69f5cb8d7434e0557668e2464251bc460
 values    {}
 
 ## py:test linux-x86_64
-key       b3:7d5913947ebda49bc1a832eca9402c829525787206bfc947a484b22d6a374f3e
+key       b3:2dcb7e05efddb40cfe36cbb3a8a950316f20c6c43039b2cebbeceeae484ea2c7
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"linux-x86_64","run":["fake py-test in=test.py"],"secrets":[],"task":"py:test","tools":{"python":"3.13.2+b3:1111111111111111111111111111111111111111111111111111111111111111"},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"linux-x86_64","run":["fake py-test in=test.py"],"secrets":[],"task":"py:test","tools":{"python":"3.13.2+sha256:1111111111111111111111111111111111111111111111111111111111111111"},"v":1}
 file      - b3:51de231aafb896c7c8f4562e17f9106bd1a415f4d40890e68943560a93d06bb7 tools/py/test.py
 values    {}
 
 ## py:fmt linux-x86_64
-key       b3:f360aabb5ab927720612312176594db2e8d9d3ef234def677808681a1e1dd379
+key       b3:868b894e7f6f03b2338668c3123270b6bf9af96ad56df468c5c02ddbda8adb10
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"any","run":["fake py-fmt in=test.py"],"secrets":[],"task":"py:fmt","tools":{"python":"3.13.2+linux-x86_64=b3:1111111111111111111111111111111111111111111111111111111111111111,macos-aarch64=b3:2222222222222222222222222222222222222222222222222222222222222222"},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"any","run":["fake py-fmt in=test.py"],"secrets":[],"task":"py:fmt","tools":{"python":"3.13.2+linux-x86_64=sha256:1111111111111111111111111111111111111111111111111111111111111111,macos-aarch64=sha256:2222222222222222222222222222222222222222222222222222222222222222"},"v":1}
 file      - b3:51de231aafb896c7c8f4562e17f9106bd1a415f4d40890e68943560a93d06bb7 tools/py/test.py
 values    {}
 
 ## web:bundle linux-x86_64
 key       none
-state     "key_unknown" {"why":"tool_missing","tool":"node","version":"24.18.0","missing":"not_locked"}
+state     "key_unknown" {"why":"tool_not_locked","tool":"node","version":"24.18.0"}
 document  none
 
 ## api:image-api linux-x86_64
@@ -192,22 +192,22 @@ document  {"after":{"core:check":"key:b3:00335a69f5cb8d7434e0557668e2464251bc460
 values    {}
 
 ## py:test macos-aarch64
-key       b3:310f83dde35be76ffa8585d7dc5a3a822e3406842ee5b8fca647aff3de623580
+key       b3:24c0c0f0688e22b3d2c093d416d852d8cd8cae7a14d982a4a23c650cd0967d08
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"macos-aarch64","run":["fake py-test in=test.py"],"secrets":[],"task":"py:test","tools":{"python":"3.13.2+b3:2222222222222222222222222222222222222222222222222222222222222222"},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"macos-aarch64","run":["fake py-test in=test.py"],"secrets":[],"task":"py:test","tools":{"python":"3.13.2+sha256:2222222222222222222222222222222222222222222222222222222222222222"},"v":1}
 file      - b3:51de231aafb896c7c8f4562e17f9106bd1a415f4d40890e68943560a93d06bb7 tools/py/test.py
 values    {}
 
 ## py:fmt macos-aarch64
-key       b3:f360aabb5ab927720612312176594db2e8d9d3ef234def677808681a1e1dd379
+key       b3:868b894e7f6f03b2338668c3123270b6bf9af96ad56df468c5c02ddbda8adb10
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"any","run":["fake py-fmt in=test.py"],"secrets":[],"task":"py:fmt","tools":{"python":"3.13.2+linux-x86_64=b3:1111111111111111111111111111111111111111111111111111111111111111,macos-aarch64=b3:2222222222222222222222222222222222222222222222222222222222222222"},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"any","run":["fake py-fmt in=test.py"],"secrets":[],"task":"py:fmt","tools":{"python":"3.13.2+linux-x86_64=sha256:1111111111111111111111111111111111111111111111111111111111111111,macos-aarch64=sha256:2222222222222222222222222222222222222222222222222222222222222222"},"v":1}
 file      - b3:51de231aafb896c7c8f4562e17f9106bd1a415f4d40890e68943560a93d06bb7 tools/py/test.py
 values    {}
 
 ## web:bundle macos-aarch64
 key       none
-state     "key_unknown" {"why":"tool_missing","tool":"node","version":"24.18.0","missing":"not_locked"}
+state     "key_unknown" {"why":"tool_not_locked","tool":"node","version":"24.18.0"}
 document  none
 
 ## api:image-api macos-aarch64

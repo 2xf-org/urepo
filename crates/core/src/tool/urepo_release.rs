@@ -15,9 +15,10 @@ use urepo_sys::{Method, OperatingSystem, Platform, Request, Sys};
 use crate::config::Configuration;
 use crate::error::Error;
 use crate::machine_state;
-use crate::model::{ArchiveFormat, Version, sha256_hex};
+use crate::model::{ArchiveFormat, Checksum, Version};
 use crate::tool::archive::{self, UnpackError};
 use crate::tool::tool_error::ToolError;
+use crate::tool::vendor;
 
 /// Where the releases of `urepo` are.
 const RELEASES: &str = "https://github.com/2xf-org/urepo/releases/download";
@@ -64,7 +65,7 @@ pub async fn pinned_urepo(
         None => return Err(ToolError::NoUrepoRelease { version, url: sums }.into()),
     };
     let file = release.file();
-    let expected = listed_digest(&text, &file).ok_or_else(|| ToolError::NoUrepoArchive {
+    let expected = vendor::listed(&text, &file).ok_or_else(|| ToolError::NoUrepoArchive {
         version: version.clone(),
         name: file.clone(),
         platform: platform.to_string(),
@@ -77,14 +78,12 @@ pub async fn pinned_urepo(
             url: url.clone(),
             reason: "the server answered 404".to_owned(),
         })?;
-    let actual = sha256_hex(&bytes);
+    let actual = Checksum::of(&bytes);
     if actual != expected {
         return Err(ToolError::UrepoDownload {
             version,
             url,
-            reason: format!(
-                "it does not match SHA256SUMS: expected sha256:{expected}, got sha256:{actual}"
-            ),
+            reason: format!("it does not match SHA256SUMS: expected {expected}, got {actual}"),
         }
         .into());
     }
@@ -163,39 +162,9 @@ async fn get(sys: &dyn Sys, version: &Version, url: &str) -> Result<Option<Vec<u
     }
 }
 
-/// The digest `text`, in the form `sha256sum` writes, lists for `file`.
-pub(crate) fn listed_digest(text: &str, file: &str) -> Option<String> {
-    text.lines().find_map(|line| {
-        let (digest, name) = line.split_once(' ')?;
-        let name = name.trim_start_matches([' ', '*']).trim_end();
-        let digest = digest.to_ascii_lowercase();
-        (name == file && digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
-            .then_some(digest)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_sha256sum_line_gives_the_digest_of_its_file_and_no_other() {
-        let a = "a".repeat(64);
-        let b = "B".repeat(64);
-        let text = format!(
-            "{a}  urepo-v0.1.0-x86_64-unknown-linux-gnu.tar.gz\n\
-             {b} *urepo-v0.1.0-x86_64-pc-windows-msvc.zip\n"
-        );
-        assert_eq!(
-            listed_digest(&text, "urepo-v0.1.0-x86_64-unknown-linux-gnu.tar.gz"),
-            Some(a)
-        );
-        assert_eq!(
-            listed_digest(&text, "urepo-v0.1.0-x86_64-pc-windows-msvc.zip"),
-            Some("b".repeat(64))
-        );
-        assert_eq!(listed_digest(&text, "urepo-v0.1.0.tar.gz"), None);
-    }
 
     #[test]
     fn windows_takes_the_zip_and_the_exe() {

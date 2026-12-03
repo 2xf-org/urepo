@@ -64,7 +64,7 @@
       "platform": "linux-x86_64",
       "outcome": "already_locked",
       "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20250212/cpython-3.13.2+20250212-x86_64-unknown-linux-gnu-install_only.tar.gz",
-      "hash": "b3:1111111111111111111111111111111111111111111111111111111111111111"
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
     },
     {
       "tool": "python",
@@ -72,7 +72,7 @@
       "platform": "macos-aarch64",
       "outcome": "already_locked",
       "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20250212/cpython-3.13.2+20250212-aarch64-apple-darwin-install_only.tar.gz",
-      "hash": "b3:2222222222222222222222222222222222222222222222222222222222222222"
+      "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
     },
     {
       "tool": "python",

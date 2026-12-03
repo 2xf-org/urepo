@@ -53,7 +53,7 @@ fn a_tool_a_project_overrides_is_checked_too() {
         &mut world,
         &[(
             "hub/urepo.toml",
-            "[project]\nname = \"hub\"\n\n[tools]\npython = \"3.99.0\"\n",
+            "[project]\nname = \"hub\"\n\n[tools]\nruby = \"3.4.0\"\n",
         )],
     );
     let view = check(
@@ -61,11 +61,11 @@ fn a_tool_a_project_overrides_is_checked_too() {
         &FakeConditions::compliant(),
         Strictness::Lenient,
     );
-    assert!(find(&view, CheckName::Tools).problems[0].starts_with("python 3.99.0"));
+    assert!(find(&view, CheckName::Tools).problems[0].starts_with("ruby 3.4.0"));
 }
 
 #[test]
-fn a_tool_that_is_not_locked_says_to_install() {
+fn a_tool_that_is_not_locked_says_to_lock() {
     let mut world = world();
     let mut lock = lock_file();
     lock.archives.clear();
@@ -73,7 +73,7 @@ fn a_tool_that_is_not_locked_says_to_install() {
     let problems = lock_problems(&mut world);
     assert_eq!(
         problems,
-        ["uv 0.6.0 is not in .urepo/urepo.lock for linux-x86_64; run `urepo tool install`"]
+        ["uv 0.6.0 is not in .urepo/urepo.lock for linux-x86_64; run `urepo tool lock`"]
     );
 }
 

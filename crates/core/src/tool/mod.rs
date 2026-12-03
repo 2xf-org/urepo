@@ -13,6 +13,7 @@ mod lock_store;
 mod tool_error;
 mod toolbox;
 mod urepo_release;
+mod vendor;
 
 // Entry functions.
 pub use commands::tool_install_view::install;

@@ -3,10 +3,9 @@
   "task": "web:bundle",
   "state": "key_unknown",
   "reason": {
-    "why": "tool_missing",
+    "why": "tool_not_locked",
     "tool": "node",
-    "version": "24.18.0",
-    "missing": "not_locked"
+    "version": "24.18.0"
   },
   "key": null,
   "record": null,

@@ -6,31 +6,31 @@
 //! v = 1
 //!
 //! [tools.node."24.18.0".linux-x86_64]
-//! url = "https://nodejs.org/dist/v24.18.0/node-v24.18.0-linux-x64.tar.xz"
-//! hash = "b3:<64 hexadecimal digits>"
+//! url = "https://nodejs.org/dist/v24.18.0/node-v24.18.0-linux-x64.tar.gz"
+//! hash = "sha256:<64 hexadecimal digits>"
+//!
+//! [tools.python."3.13.2".linux-x86_64]
+//! url = "https://github.com/astral-sh/python-build-standalone/releases/download/20250212/..."
+//! tag = "20250212"
+//! hash = "sha256:<64 hexadecimal digits>"
 //! ```
 //!
 //! Each `[tools.<tool>.<version>.<platform>]` records the address and the
-//! BLAKE3 hash of the archive that `urepo tool lock`, or the first
-//! installation on that platform, downloaded, which later installations
-//! verify. A platform is written as [`Platform`] prints it,
-//! such as `linux-x86_64`. A hash is `sha256:` or `b3:` (BLAKE3) followed by
-//! 64 lowercase hexadecimal digits.
-
-use std::fmt::{self, Display};
-use std::str::FromStr;
+//! SHA-256 checksum of the archive that `urepo tool lock` found, which every
+//! installation verifies, and for a tool addressed by a release tag, the tag.
+//! A platform is written as [`Platform`] prints it, such as `linux-x86_64`.
 
 use toml_edit::{DocumentMut, Item, Table, value};
 use urepo_sys::Platform;
 
 use crate::config::problem::Problem;
 use crate::config::reader::{Reader, Section};
-use crate::model::{Hash, NameError, ToolName, Version};
+use crate::model::{Checksum, NameError, ToolName, Version};
 
 /// The version of the lock file's form.
 const LOCK_VERSION: u32 = 1;
 const TOP_KEYS: [&str; 2] = ["v", "tools"];
-const ARCHIVE_KEYS: [&str; 2] = ["url", "hash"];
+const ARCHIVE_KEYS: [&str; 3] = ["url", "tag", "hash"];
 
 /// The contents of `urepo.lock`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -48,59 +48,12 @@ pub struct LockedArchive {
     pub version: Version,
     /// The platform the archive is for.
     pub platform: Platform,
-    /// Where the archive was downloaded from.
+    /// Where the archive is downloaded from.
     pub url: String,
-    /// The hash of the archive.
+    /// The release tag the address names, for a tool addressed by one.
+    pub tag: Option<String>,
+    /// The checksum of the archive.
     pub hash: Checksum,
-}
-
-/// The hash of an archive the lock records.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum Checksum {
-    /// `sha256:<hex>`.
-    Sha256 {
-        /// The digest, as 64 lowercase hexadecimal digits.
-        hex: String,
-    },
-    /// `b3:<hex>`.
-    Blake3(Hash),
-}
-
-impl FromStr for Checksum {
-    type Err = NameError;
-
-    fn from_str(text: &str) -> Result<Self, NameError> {
-        let refuse = || {
-            NameError::new(
-                text,
-                "checksum",
-                "it is `sha256:` or `b3:` and 64 lowercase hexadecimal digits",
-            )
-        };
-        if text.starts_with(Hash::PREFIX) {
-            return text.parse().map(Self::Blake3).map_err(|_| refuse());
-        }
-        let hex = text.strip_prefix("sha256:").ok_or_else(refuse)?;
-        if hex.len() != 64
-            || !hex
-                .chars()
-                .all(|character| matches!(character, '0'..='9' | 'a'..='f'))
-        {
-            return Err(refuse());
-        }
-        Ok(Self::Sha256 {
-            hex: hex.to_owned(),
-        })
-    }
-}
-
-impl Display for Checksum {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Sha256 { hex } => write!(formatter, "sha256:{hex}"),
-            Self::Blake3(hash) => hash.fmt(formatter),
-        }
-    }
 }
 
 impl LockFile {
@@ -172,6 +125,7 @@ fn read_archives(reader: &mut Reader<'_>, tools: &Section<'_>) -> Vec<LockedArch
                 reader.known_keys(&archive, &ARCHIVE_KEYS);
                 let url = reader.string(&archive, "url");
                 let url = reader.require(&archive, "url", url);
+                let tag = reader.string(&archive, "tag");
                 let hash = reader.parsed(&archive, "hash");
                 let hash = reader.require(&archive, "hash", hash);
                 if let (Some(tool), Some(version), Some(platform), Some(url), Some(hash)) =
@@ -182,6 +136,7 @@ fn read_archives(reader: &mut Reader<'_>, tools: &Section<'_>) -> Vec<LockedArch
                         version,
                         platform,
                         url,
+                        tag,
                         hash,
                     });
                 }
@@ -223,6 +178,9 @@ impl LockFile {
             let version = implicit_table(tool, archive.version.as_str());
             let mut table = Table::new();
             table["url"] = value(archive.url.as_str());
+            if let Some(tag) = &archive.tag {
+                table["tag"] = value(tag.as_str());
+            }
             table["hash"] = value(archive.hash.to_string());
             version[&archive.platform.to_string()] = Item::Table(table);
         }

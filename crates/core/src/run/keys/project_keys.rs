@@ -10,7 +10,7 @@ use crate::extension::Registry;
 use crate::graph::Graph;
 use crate::key::{Key, KeyDocument, KeyPlatform};
 use crate::model::{ProjectName, TaskAddress};
-use crate::run::commands::task_state::{MissingTool, Reason};
+use crate::run::commands::task_state::Reason;
 use crate::run::keys::keying::{self, Keying};
 use crate::run::survey::{self, Freshness, Surveyed};
 use crate::run::task_run_request::StoreUse;
@@ -148,7 +148,7 @@ struct Unlocked {
 
 impl Unlocked {
     fn add(&mut self, task: TaskAddress, reason: &Reason) {
-        if let Reason::ToolMissing { tool, version, .. } = reason {
+        if let Reason::ToolNotLocked { tool, version } = reason {
             self.tools.insert(format!("{tool} {version}"));
         }
         self.tasks.push(task);
@@ -239,11 +239,7 @@ pub(crate) async fn task_keys_on_any_platform(
             let pins = match toolbox.pins(project, task.platform) {
                 Ok(pins) => pins,
                 Err(ToolError::NotLocked { tool, version }) => {
-                    unpinned.get_or_insert(Reason::ToolMissing {
-                        tool,
-                        version,
-                        missing: MissingTool::NotLocked,
-                    });
+                    unpinned.get_or_insert(Reason::ToolNotLocked { tool, version });
                     continue;
                 }
                 Err(other) => {

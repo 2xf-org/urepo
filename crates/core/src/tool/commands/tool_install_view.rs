@@ -1,11 +1,9 @@
 //! Installing the tools of a workspace: `urepo tool install`.
 //!
 //! A tool is unpacked once per machine under `~/.urepo/tools`, in a folder
-//! named by tool, version and hash. The archive is downloaded and checked
-//! before anything is written; it is unpacked into a staging folder beside the
-//! tools, and the staging folder is renamed into place. A killed installation
-//! therefore leaves no tool or a whole one, and of two installations that
-//! race, one renames first and the other finds the folder there.
+//! named by tool, version and checksum, from the archive `.urepo/urepo.lock`
+//! records, which is checked before anything is written. Installing never
+//! changes the lock; `urepo tool lock` writes it.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -14,12 +12,10 @@ use futures::future;
 use serde::Serialize;
 use urepo_sys::{Created, Platform, Sys};
 
-use crate::config::{Checksum, Configuration, LockFile, LockedArchive};
+use crate::config::{Configuration, LockFile};
 use crate::error::{Error, Exits};
-use crate::model::{ArchiveFormat, DryRun, Hash, Project, ToolName, Version, Workspace};
-use crate::tool::archive::{self, UnpackError};
-use crate::tool::catalog::Catalog;
-use crate::tool::lock_store;
+use crate::model::{Checksum, DryRun, Project, ToolName, Version, Workspace};
+use crate::tool::archive;
 use crate::tool::tool_error::ToolError;
 use crate::tool::toolbox;
 
@@ -31,11 +27,8 @@ pub enum InstallOutcome {
     Installed,
     /// It was unpacked already, here or by another installation.
     AlreadyInstalled,
-    /// A dry run: it is locked and would be downloaded, checked and unpacked.
+    /// A dry run: it would be downloaded, checked and unpacked.
     WouldInstall,
-    /// A dry run: it is not locked, so its first resolution would download it
-    /// and record its address and hash.
-    WouldResolve,
 }
 
 /// One tool of an installation.
@@ -49,10 +42,10 @@ pub struct InstalledTool {
     pub outcome: InstallOutcome,
     /// The address of its archive.
     pub url: String,
-    /// The hash of its archive, unless a dry run has not resolved it yet.
-    pub hash: Option<Hash>,
-    /// Where it is, or would be; `None` when the hash is not known yet.
-    pub folder: Option<PathBuf>,
+    /// The checksum of its archive.
+    pub hash: Checksum,
+    /// Where it is, or would be.
+    pub folder: PathBuf,
 }
 
 /// The view of `urepo tool install`.
@@ -71,32 +64,19 @@ pub struct ToolInstallView {
     pub empty: Option<String>,
 }
 
-/// What every tool of one installation shares.
-struct Installation<'call> {
-    workspace: &'call Path,
-    platform: Platform,
-    tools: &'call Path,
-    catalog: &'call Catalog,
-    lock: &'call LockFile,
-    dry_run: DryRun,
-}
-
 /// Installs every tool that `projects` resolve on this platform, and with
-/// no projects, the root's `[tools]` table. The tools proceed together.
-///
-/// A tool the lock file has no archive of is resolved through the catalog,
-/// and its address and hash are recorded in `.urepo/urepo.lock`. A tool the
-/// lock file has is checked against its hash.
+/// no projects, the root's `[tools]` table, from the archives the lock file
+/// records. The tools proceed together.
 ///
 /// # Errors
 ///
-/// The first failure, in the order of the tools. The other tools finish first, and
-/// a tool that failed leaves nothing installed.
+/// [`ToolError::NotLocked`] for a tool the lock file lacks on this platform;
+/// otherwise the first failure, in the order of the tools. The other tools
+/// finish first, and a tool that failed leaves nothing installed.
 pub async fn install(
     sys: &dyn Sys,
     workspace: &Workspace,
     projects: &[&Project],
-    catalog: &Catalog,
     dry_run: DryRun,
 ) -> Result<ToolInstallView, Error> {
     let mut wanted: BTreeSet<(ToolName, Version)> = BTreeSet::new();
@@ -111,23 +91,15 @@ pub async fn install(
     if dry_run == DryRun::Off {
         urepo_sys::remove_stale_partials(sys, &tools);
     }
-    let installation = Installation {
-        workspace: &workspace.folder,
-        platform: sys.platform(),
-        tools: &tools,
-        catalog,
-        lock: &lock,
-        dry_run,
-    };
-    let outcomes = future::join_all(
-        wanted
-            .iter()
-            .map(|(tool, version)| install_one(sys, &installation, tool, version)),
-    )
-    .await;
+    let platform = sys.platform();
+    let outcomes =
+        future::join_all(wanted.iter().map(|(tool, version)| {
+            install_one(sys, &lock, platform, &tools, tool, version, dry_run)
+        }))
+        .await;
     Ok(ToolInstallView {
         v: 1,
-        platform: installation.platform.to_string(),
+        platform: platform.to_string(),
         dry_run,
         tools: outcomes.into_iter().collect::<Result<_, _>>()?,
         empty: wanted
@@ -138,123 +110,38 @@ pub async fn install(
 
 async fn install_one(
     sys: &dyn Sys,
-    installation: &Installation<'_>,
+    lock: &LockFile,
+    platform: Platform,
+    tools: &Path,
     tool: &ToolName,
     version: &Version,
+    dry_run: DryRun,
 ) -> Result<InstalledTool, Error> {
-    let done = |outcome, url: &str, hash: Option<Hash>, folder: Option<PathBuf>| {
-        Ok(InstalledTool {
+    let locked = lock
+        .archive(tool, version, platform)
+        .ok_or_else(|| ToolError::NotLocked {
             tool: tool.clone(),
             version: version.clone(),
-            outcome,
-            url: url.to_owned(),
-            hash,
-            folder,
-        })
-    };
-    if let Some(locked) = installation
-        .lock
-        .archive(tool, version, installation.platform)
-    {
-        let expected = toolbox::checked_hash(tool, version, &locked.hash)?;
-        let folder = toolbox::folder_of(installation.tools, tool, version, &expected);
-        let present = |folder| {
-            done(
-                InstallOutcome::AlreadyInstalled,
-                &locked.url,
-                Some(expected),
-                Some(folder),
-            )
-        };
-        if sys.metadata(&folder)?.is_some() {
-            return present(folder);
-        }
-        if installation.dry_run == DryRun::On {
-            return done(
-                InstallOutcome::WouldInstall,
-                &locked.url,
-                Some(expected),
-                Some(folder),
-            );
-        }
-        let bytes = archive::download(sys, tool, version, &locked.url).await?;
-        let actual = Hash::of(&bytes);
-        if actual != expected {
-            return Err(ToolError::HashMismatch {
-                tool: tool.clone(),
-                version: version.clone(),
-                expected,
-                actual,
-            }
-            .into());
-        }
-        let format = format_of(tool, version, &locked.url)?;
-        let outcome = place(sys, tool, version, &bytes, format, &folder)?;
-        return done(outcome, &locked.url, Some(expected), Some(folder));
-    }
-    let source = installation
-        .catalog
-        .source(tool, version, installation.platform)?;
-    if installation.dry_run == DryRun::On {
-        return done(InstallOutcome::WouldResolve, &source.url, None, None);
-    }
-    let bytes = archive::download(sys, tool, version, &source.url).await?;
-    let hash = Hash::of(&bytes);
-    lock_store::record(
-        sys,
-        installation.workspace,
-        LockedArchive {
-            tool: tool.clone(),
-            version: version.clone(),
-            platform: installation.platform,
-            url: source.url.clone(),
-            hash: Checksum::Blake3(hash),
-        },
-    )?;
-    let folder = toolbox::folder_of(installation.tools, tool, version, &hash);
+        })?;
+    let folder = toolbox::folder_of(tools, tool, version, &locked.hash);
     let outcome = if sys.metadata(&folder)?.is_some() {
         InstallOutcome::AlreadyInstalled
+    } else if dry_run == DryRun::On {
+        InstallOutcome::WouldInstall
     } else {
-        place(sys, tool, version, &bytes, source.format, &folder)?
+        match archive::install(sys, locked, &folder).await? {
+            Created::New => InstallOutcome::Installed,
+            Created::Existed => InstallOutcome::AlreadyInstalled,
+        }
     };
-    done(outcome, &source.url, Some(hash), Some(folder))
-}
-
-/// Unpacks `bytes` into a temporary folder beside `folder` and renames it into place.
-fn place(
-    sys: &dyn Sys,
-    tool: &ToolName,
-    version: &Version,
-    bytes: &[u8],
-    format: ArchiveFormat,
-    folder: &Path,
-) -> Result<InstallOutcome, ToolError> {
-    let created = urepo_sys::place_folder(sys, folder, |staging| {
-        archive::unpack(sys, bytes, format, staging).map_err(|error| match error {
-            UnpackError::Archive(reason) => ToolError::Unpack {
-                tool: tool.clone(),
-                version: version.clone(),
-                reason,
-            },
-            UnpackError::Sys(error) => ToolError::Sys(error),
-        })
-    })?;
-    Ok(match created {
-        Created::New => InstallOutcome::Installed,
-        Created::Existed => InstallOutcome::AlreadyInstalled,
+    Ok(InstalledTool {
+        tool: tool.clone(),
+        version: version.clone(),
+        outcome,
+        url: locked.url.clone(),
+        hash: locked.hash.clone(),
+        folder,
     })
-}
-
-/// The format of an archive a lock file records, which names only its address.
-fn format_of(tool: &ToolName, version: &Version, url: &str) -> Result<ArchiveFormat, ToolError> {
-    [ArchiveFormat::TarGz, ArchiveFormat::Zip]
-        .into_iter()
-        .find(|format| url.ends_with(&format!(".{}", format.extension())))
-        .ok_or_else(|| ToolError::Unpack {
-            tool: tool.clone(),
-            version: version.clone(),
-            reason: format!("{url} is neither a .tar.gz nor a .zip"),
-        })
 }
 
 impl Exits for ToolInstallView {}

@@ -50,7 +50,7 @@ Before running a cached task, `urepo` builds a canonical JSON key document and h
 
 - Task address, supplier and extension schema version, and exact `run` commands.
 - Declared `[env]` and `pass` values, plus `secrets` names.
-- Pinned tool versions and lock hashes.
+- Pinned tool versions and the SHA-256 checksums the lock records for their archives.
 - Platform (`<os>-<arch>` or `"any"`).
 - Content hash of every declared input file (plus executable bits) and any extra inputs from extensions, respecting `.gitignore` and the repository's exclude file. That file is `.git/info/exclude`, or in a linked worktree or a submodule, the `info/exclude` of the git folder its `.git` file points to.
 - For every task in `after`, the hash of its `outputs` archive, or its key if it declares no outputs. Local-only setup tasks with no outputs (`local = true` and `outputs = []`, such as `js` `install`) order execution without folding machine-local keys into downstream portable keys.

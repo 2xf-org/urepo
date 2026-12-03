@@ -56,7 +56,7 @@ impl LockCheck<'_> {
         findings: &mut Findings,
     ) {
         for (tool, version) in wanted {
-            if let Err(error) = catalog.source(tool, version, self.platform) {
+            if let Err(error) = catalog.source(tool, version, None, self.platform) {
                 findings.problem(format!("{tool} {version} on {}: {error}", self.platform));
             }
         }
@@ -77,7 +77,12 @@ impl LockCheck<'_> {
                 ));
                 continue;
             }
-            match catalog.source(&archive.tool, &archive.version, archive.platform) {
+            match catalog.source(
+                &archive.tool,
+                &archive.version,
+                archive.tag.as_deref(),
+                archive.platform,
+            ) {
                 Ok(source) if source.url == archive.url => {}
                 Ok(source) => findings.problem(format!(
                     "{} {} on {}: .urepo/urepo.lock addresses {} and the catalog addresses {}",
@@ -90,7 +95,7 @@ impl LockCheck<'_> {
             }
         }
         for (tool, version) in wanted {
-            if catalog.source(tool, version, self.platform).is_ok()
+            if catalog.source(tool, version, None, self.platform).is_ok()
                 && self
                     .configuration
                     .lock
@@ -98,7 +103,7 @@ impl LockCheck<'_> {
                     .is_none()
             {
                 findings.problem(format!(
-                    "{tool} {version} is not in .urepo/urepo.lock for {}; run `urepo tool install`",
+                    "{tool} {version} is not in .urepo/urepo.lock for {}; run `urepo tool lock`",
                     self.platform
                 ));
             }

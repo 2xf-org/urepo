@@ -19,7 +19,7 @@
       "bytes": "487B"
     },
     {
-      "key": "b3:7d5913947ebda49bc1a832eca9402c829525787206bfc947a484b22d6a374f3e",
+      "key": "b3:2dcb7e05efddb40cfe36cbb3a8a950316f20c6c43039b2cebbeceeae484ea2c7",
       "task": "py:test",
       "kind": "record",
       "bytes": "376B"
@@ -67,7 +67,7 @@
       "bytes": "382B"
     },
     {
-      "key": "b3:f360aabb5ab927720612312176594db2e8d9d3ef234def677808681a1e1dd379",
+      "key": "b3:868b894e7f6f03b2338668c3123270b6bf9af96ad56df468c5c02ddbda8adb10",
       "task": "py:fmt",
       "kind": "record",
       "bytes": "374B"

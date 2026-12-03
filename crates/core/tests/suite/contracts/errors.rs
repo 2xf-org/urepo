@@ -767,11 +767,21 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Tool::UnknownVersion",
-            ToolError::UnknownVersion {
+            "Tool::NoTag",
+            ToolError::NoTag {
+                tool: parse("python"),
+                version: parse("3.99.0"),
+                repository: "astral-sh/python-build-standalone".to_owned(),
+            }
+            .into(),
+        ),
+        (
+            "Tool::NotListed",
+            ToolError::NotListed {
                 tool: parse("node"),
                 version: parse("99.0.0"),
-                known: vec!["22.4.0".to_owned(), "24.18.0".to_owned()],
+                file: "node-v99.0.0-linux-x64.tar.gz".to_owned(),
+                url: "https://nodejs.org/dist/v99.0.0/SHASUMS256.txt".to_owned(),
             }
             .into(),
         ),
@@ -781,15 +791,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
                 tool: parse("uv"),
                 version: parse("0.6.0"),
                 platform: "windows-aarch64".to_owned(),
-            }
-            .into(),
-        ),
-        (
-            "Tool::UnsupportedHash",
-            ToolError::UnsupportedHash {
-                tool: parse("python"),
-                version: parse("3.13.2"),
-                hash: parse(&format!("sha256:{}", "0".repeat(64))),
             }
             .into(),
         ),
@@ -808,8 +809,8 @@ fn every_error() -> Vec<(&'static str, Error)> {
             ToolError::HashMismatch {
                 tool: parse("node"),
                 version: parse("24.18.0"),
-                expected: parse(&hash("1")),
-                actual: parse(&hash("2")),
+                expected: parse(&format!("sha256:{}", "1".repeat(64))),
+                actual: parse(&format!("sha256:{}", "2".repeat(64))),
             }
             .into(),
         ),

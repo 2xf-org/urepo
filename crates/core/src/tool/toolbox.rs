@@ -4,21 +4,21 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use futures::future;
 use urepo_sys::{Platform, Sys};
 
-use crate::config::{Checksum, LockFile};
+use crate::config::{LockFile, LockedArchive};
 use crate::error::Error;
 use crate::key::ToolPin;
 use crate::machine_state;
-use crate::model::{Hash, PlatformScope, Project, ToolName, Version, Workspace};
+use crate::model::{Checksum, PlatformScope, Project, ToolName, Version, Workspace};
+use crate::tool::archive;
 use crate::tool::catalog::Catalog;
 use crate::tool::tool_error::ToolError;
 
 /// The lock file, the catalog and the folder of tools of this machine, read
 /// once, so that each task asks its questions without reading anything.
 ///
-/// Load it after [`install`](crate::tool::install), which
-/// records the archives a first resolution finds.
 #[derive(Clone, Debug)]
 pub struct Toolbox {
     workspace: Workspace,
@@ -74,7 +74,7 @@ impl Toolbox {
         self.workspace.tools_of(project)
     }
 
-    /// Each tool `project` resolves with its version and the hash of its
+    /// Each tool `project` resolves with its version and the checksum of its
     /// archive, as the keys of its tasks of `scope` hold them: this
     /// platform's archive for a host task, and every archive the lock records
     /// for the version for a task with `platform = "any"`, so that its key is
@@ -83,8 +83,7 @@ impl Toolbox {
     /// # Errors
     ///
     /// [`ToolError::NotLocked`] for a tool the lock file has no archive of on
-    /// this platform, and [`ToolError::UnsupportedHash`] for an archive whose
-    /// hash is not BLAKE3.
+    /// this platform.
     pub fn pins(
         &self,
         project: &Project,
@@ -93,7 +92,7 @@ impl Toolbox {
         self.resolve(project)
             .into_iter()
             .map(|(tool, version)| {
-                let hash = self.locked_hash(&tool, &version)?;
+                let hash = self.locked(&tool, &version)?.hash.clone();
                 let pin = match scope {
                     PlatformScope::Host => ToolPin::Host { version, hash },
                     PlatformScope::Any => ToolPin::Any {
@@ -102,11 +101,8 @@ impl Toolbox {
                             .archives
                             .iter()
                             .filter(|archive| archive.tool == tool && archive.version == version)
-                            .map(|archive| {
-                                let hash = checked_hash(&tool, &version, &archive.hash)?;
-                                Ok((archive.platform.to_string(), hash))
-                            })
-                            .collect::<Result<_, ToolError>>()?,
+                            .map(|archive| (archive.platform.to_string(), archive.hash.clone()))
+                            .collect(),
                         version,
                     },
                 };
@@ -121,13 +117,12 @@ impl Toolbox {
     /// # Errors
     ///
     /// [`ToolError::NotLocked`] or [`ToolError::NotInstalled`] for a tool that
-    /// `urepo tool install` has not installed, and the catalog's errors for a
-    /// tool it does not know.
+    /// is not installed, and the catalog's errors for a tool it does not know.
     pub fn search_path(&self, sys: &dyn Sys, project: &Project) -> Result<Vec<PathBuf>, ToolError> {
         let mut folders = Vec::new();
         for (tool, version) in self.resolve(project) {
-            let hash = self.locked_hash(&tool, &version)?;
-            let folder = folder_of(&self.folder, &tool, &version, &hash);
+            let locked = self.locked(&tool, &version)?;
+            let folder = folder_of(&self.folder, &tool, &version, &locked.hash);
             if sys.metadata(&folder)?.is_none() {
                 return Err(ToolError::NotInstalled {
                     tool,
@@ -135,7 +130,9 @@ impl Toolbox {
                     folder,
                 });
             }
-            let source = self.catalog.source(&tool, &version, self.platform)?;
+            let source =
+                self.catalog
+                    .source(&tool, &version, locked.tag.as_deref(), self.platform)?;
             folders.extend(source.bin.iter().map(|bin| folder.join(bin)));
         }
         Ok(folders)
@@ -147,32 +144,41 @@ impl Toolbox {
         self.platform
     }
 
-    fn locked_hash(&self, tool: &ToolName, version: &Version) -> Result<Hash, ToolError> {
-        let archive = self
-            .lock
+    /// Installs each tool of `project` that the lock file records for this
+    /// platform and this machine lacks, from the archive the lock records,
+    /// so that a task finds every tool it needs. The tools proceed together.
+    ///
+    /// # Errors
+    ///
+    /// [`ToolError::NotLocked`] for a tool the lock lacks, and the first
+    /// failure to download, check or unpack an archive.
+    pub async fn install(&self, sys: &dyn Sys, project: &Project) -> Result<(), ToolError> {
+        let mut missing = Vec::new();
+        for (tool, version) in self.resolve(project) {
+            let locked = self.locked(&tool, &version)?;
+            let folder = folder_of(&self.folder, &tool, &version, &locked.hash);
+            if sys.metadata(&folder)?.is_none() {
+                missing.push((locked, folder));
+            }
+        }
+        let installed = future::join_all(
+            missing
+                .iter()
+                .map(|(locked, folder)| archive::install(sys, locked, folder)),
+        )
+        .await;
+        installed
+            .into_iter()
+            .try_for_each(|result| result.map(drop))
+    }
+
+    fn locked(&self, tool: &ToolName, version: &Version) -> Result<&LockedArchive, ToolError> {
+        self.lock
             .archive(tool, version, self.platform)
             .ok_or_else(|| ToolError::NotLocked {
                 tool: tool.clone(),
                 version: version.clone(),
-            })?;
-        checked_hash(tool, version, &archive.hash)
-    }
-}
-
-/// The hash the lock file records for an archive of `tool`, refused unless it
-/// is BLAKE3, the hash urepo computes for archives.
-pub(crate) fn checked_hash(
-    tool: &ToolName,
-    version: &Version,
-    hash: &Checksum,
-) -> Result<Hash, ToolError> {
-    match hash {
-        Checksum::Blake3(hash) => Ok(*hash),
-        Checksum::Sha256 { .. } => Err(ToolError::UnsupportedHash {
-            tool: tool.clone(),
-            version: version.clone(),
-            hash: hash.clone(),
-        }),
+            })
     }
 }
 
@@ -181,7 +187,12 @@ pub(crate) fn tools_folder(sys: &dyn Sys) -> Result<PathBuf, ToolError> {
     Ok(machine_state::tools(sys)?)
 }
 
-/// The folder of a tool under `tools`, named by tool, version and hash.
-pub(crate) fn folder_of(tools: &Path, tool: &ToolName, version: &Version, hash: &Hash) -> PathBuf {
+/// The folder of a tool under `tools`, named by tool, version and checksum.
+pub(crate) fn folder_of(
+    tools: &Path,
+    tool: &ToolName,
+    version: &Version,
+    hash: &Checksum,
+) -> PathBuf {
     tools.join(format!("{tool}-{version}-{}", hash.hex()))
 }

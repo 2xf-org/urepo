@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use urepo_core::key::{After, Key, KeyDocument, KeyPlatform, ToolPin};
-use urepo_core::model::{ExtensionName, Hash, PlatformScope, Supplier};
+use urepo_core::model::{Checksum, ExtensionName, Hash, PlatformScope, Supplier};
 use urepo_sys::{Architecture, OperatingSystem, Platform};
 
 const LINUX: Platform = Platform {
@@ -27,8 +27,8 @@ fn hash(start: &str) -> Hash {
 fn pin(version: &str, start: &str) -> ToolPin {
     ToolPin::Host {
         version: version.parse().expect("the test writes a valid value"),
-        hash: format!("b3:{start:0<64}")
-            .parse::<Hash>()
+        hash: format!("sha256:{start:0<64}")
+            .parse::<Checksum>()
             .expect("the test writes a valid value"),
     }
 }
@@ -87,7 +87,7 @@ fn listing_4_is_canonical_json_byte_for_byte() {
             r#""ext":{{"id":"explicit","schema":1}},"images":{{"hub-backend-test":"key:b3:{}"}},"#,
             r#""inputs":"b3:{}","pass":{{"CI":"true"}},"platform":"linux-x86_64","#,
             r#""run":["node tools/testing/python.mjs hub-api"],"secrets":[],"task":"hub/api:test","#,
-            r#""tools":{{"node":"24.18.0+b3:{}","python":"3.13.2+b3:{}"}},"v":1}}"#,
+            r#""tools":{{"node":"24.18.0+sha256:{}","python":"3.13.2+sha256:{}"}},"v":1}}"#,
         ),
         zeros("88a1"),
         zeros("c44e"),

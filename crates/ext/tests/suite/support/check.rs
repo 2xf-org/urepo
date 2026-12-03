@@ -60,6 +60,7 @@ fn lock() -> String {
         .source(
             &"uv".parse().expect("a tool"),
             &"0.6.0".parse().expect("a version"),
+            None,
             platform,
         )
         .expect("the catalog knows uv");

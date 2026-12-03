@@ -357,7 +357,7 @@ fn list_shows_a_task_whose_tool_is_not_locked_with_its_key_unknown() {
         .find(|task| task["task"] == "a:build")
         .expect("a:build is listed");
     assert_eq!(a["state"], "key_unknown");
-    assert_eq!(a["reason"]["why"], "tool_missing");
+    assert_eq!(a["reason"]["why"], "tool_not_locked");
     let text = workspace.urepo(&["task", "list"]);
     assert!(
         text.stdout
@@ -374,7 +374,7 @@ fn why_says_which_tool_leaves_the_key_unknown_and_what_to_run() {
     assert_eq!(run.status, 0, "{}", run.stderr);
     assert!(run.stdout.contains("key unknown"), "{}", run.stdout);
     assert!(
-        run.stdout.contains("run `urepo tool install`"),
+        run.stdout.contains("run `urepo tool lock`"),
         "{}",
         run.stdout
     );
@@ -399,7 +399,7 @@ fn a_run_fails_the_task_whose_tool_is_not_locked_and_runs_the_others() {
 }
 
 #[test]
-fn a_run_fails_the_task_whose_locked_tool_is_not_installed_and_runs_the_others() {
+fn a_run_fails_the_task_whose_locked_tool_cannot_be_installed_and_runs_the_others() {
     let workspace = unlocked_workspace();
     let mut lock = "v = 1\n".to_owned();
     for platform in [
@@ -411,7 +411,7 @@ fn a_run_fails_the_task_whose_locked_tool_is_not_installed_and_runs_the_others()
         "windows-aarch64",
     ] {
         lock.push_str(&format!(
-            "\n[tools.node.\"24.18.0\".{platform}]\nurl = \"https://example.test/node.tar.xz\"\nhash = \"b3:{}\"\n",
+            "\n[tools.node.\"24.18.0\".{platform}]\nurl = \"https://example.test/node.tar.gz\"\nhash = \"sha256:{}\"\n",
             "c".repeat(64)
         ));
     }
@@ -420,7 +420,7 @@ fn a_run_fails_the_task_whose_locked_tool_is_not_installed_and_runs_the_others()
     assert_eq!(run.status, 1, "{}", run.stderr);
     assert!(
         run.stdout
-            .contains("node 24.18.0 is not installed; run `urepo tool install`"),
+            .contains("a tool cannot be installed: cannot download node 24.18.0 from https://example.test/node.tar.gz"),
         "{}",
         run.stdout
     );

@@ -24,9 +24,9 @@ pub(crate) struct Arguments {
 enum Action {
     /// List the version of each tool that each project resolves.
     List,
-    /// Download, check and unpack the tools of every project.
+    /// Download, check and unpack the locked tools of every project.
     Install,
-    /// Lock the archive of every tool for every platform, without installing it.
+    /// Lock the archive and checksum of every tool for every platform.
     Lock,
     /// Run a program with the tools of the project of the current folder first on the path.
     Run {
@@ -74,15 +74,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
         }
         Action::Install => {
             let projects: Vec<&Project> = graph.projects().collect();
-            let catalog = context.session().tool_catalog()?;
-            let view = tool::install(
-                sys,
-                graph.workspace(),
-                &projects,
-                catalog,
-                context.dry_run(),
-            )
-            .await?;
+            let view = tool::install(sys, graph.workspace(), &projects, context.dry_run()).await?;
             context.report(&view)
         }
         Action::Lock => {
@@ -101,6 +93,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
         Action::Run { command } => {
             let project = graph.tools_owner(context.folder())?;
             let toolbox = context.session().toolbox()?;
+            toolbox.install(sys, &project).await?;
             let (program, arguments) = command
                 .split_first()
                 .expect("clap requires at least the program");
@@ -116,6 +109,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
         Action::Shell { shell } => {
             let project = graph.tools_owner(context.folder())?;
             let toolbox = context.session().toolbox()?;
+            toolbox.install(sys, &project).await?;
             let shell = shell.map_or_else(|| Shell::default_for(sys.platform()), Shell::from);
             let view = tool::shell(sys, toolbox, &project, shell)?;
             context.report(&view)
@@ -204,7 +198,6 @@ fn tools_table(view: &ToolInstallView) -> String {
             InstallOutcome::Installed => "installed",
             InstallOutcome::AlreadyInstalled => "already installed",
             InstallOutcome::WouldInstall => "would install",
-            InstallOutcome::WouldResolve => "would resolve",
         };
         table.push([
             tool.tool.to_string(),

@@ -117,15 +117,15 @@ Displays workspace tool pins and each project's resolved versions, marking proje
 
 ### `urepo tool install`
 
-Downloads, BLAKE3-verifies, and unpacks every tool for the host platform. A tool the lock has no entry for on this platform is recorded in `.urepo/urepo.lock` for this platform only; `urepo tool lock` records the others.
+Downloads, checks against `.urepo/urepo.lock`, and unpacks every tool for the host platform. It never writes the lock: a tool the lock lacks is an error that says to run `urepo tool lock`. Each row is `installed`, `already installed`, or `would install`. `urepo task run`, `urepo tool run`, and `urepo tool shell` install a locked tool they need the same way, so you rarely run this yourself.
 
-`--json`: `v`, `platform`, `dry_run`, `urepo`, `tools`, `empty`.
+`--json`: `v`, `platform`, `dry_run`, `tools` (each `tool`, `version`, `outcome`, `url`, `hash`, `folder`), `empty`.
 
 ### `urepo tool lock`
 
-Downloads and BLAKE3-hashes the archive of every pinned tool (the root's and each project's `[tools]`) for every platform its catalog entry or tool file defines, and records each URL and `b3:` hash in `.urepo/urepo.lock` without unpacking anything. An entry already locked at the same URL is kept without a download, and an entry no pin resolves is dropped. Each row is `locked`, `already locked`, `would lock`, `dropped`, or `would drop`. When a download fails, the archives already hashed are still recorded and the command exits 4.
+Records the archive of every pinned tool (the root's and each project's `[tools]`) for every platform its catalog entry or tool file defines in `.urepo/urepo.lock`, with its URL and SHA-256 checksum. The checksum comes from the vendor's published checksum file; a tool without one is downloaded and hashed. For Python, it first finds the newest python-build-standalone release that holds the version and records its tag. Nothing is unpacked. An entry already locked at the same URL is kept without a download, and an entry no pin resolves is dropped. Each row is `locked`, `already locked`, `would lock`, `dropped`, or `would drop`. When a download fails, the archives already read are still recorded and the command exits 4. This is the only command that writes the lock.
 
-`--json`: `v`, `dry_run`, `urepo`, `tools` (each `tool`, `version`, `platform`, `outcome`, `url`, `hash`), `empty`.
+`--json`: `v`, `dry_run`, `tools` (each `tool`, `version`, `platform`, `outcome`, `url`, `hash`), `empty`.
 
 ### `urepo tool run -- <command>`
 

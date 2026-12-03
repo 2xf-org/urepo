@@ -48,11 +48,11 @@ runner = "macos-latest"
 
 [tools.node."24.18.0".linux-x86_64]
 url  = "https://example.test/node-linux.tar.xz"
-hash = "b3:{LINUX_HASH}"
+hash = "sha256:{LINUX_HASH}"
 
 [tools.node."24.18.0".macos-aarch64]
 url  = "https://example.test/node-macos.tar.xz"
-hash = "b3:{MACOS_HASH}"
+hash = "sha256:{MACOS_HASH}"
 "#
             ),
         ),
@@ -176,6 +176,6 @@ fn the_planner_names_every_task_whose_tool_is_locked_for_no_platform() {
     let message = error.to_string();
     assert!(message.contains("desktop:build"), "{message}");
     assert!(message.contains("node 24.18.0"), "{message}");
-    assert!(message.contains("run `urepo tool install`"), "{message}");
+    assert!(message.contains("run `urepo tool lock`"), "{message}");
     assert_eq!(error.exit_status(), ExitStatus::Invalid);
 }
