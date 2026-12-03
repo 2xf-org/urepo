@@ -128,7 +128,7 @@ pub async fn status(
 ) -> Result<ReleaseStatusView, Error> {
     let sys = session.sys();
     let graph = session.graph().await?;
-    let capabilities = Reach::new(capabilities, session.registry()?);
+    let capabilities = Reach::of(capabilities, session, graph)?;
     let main = capabilities
         .github
         .branch_head(sys, subject::main_branch(graph)?)

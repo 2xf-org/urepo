@@ -1215,3 +1215,93 @@ fn a_joint_release_that_fails_on_one_project_leaves_a_legible_disagreement() {
         "a failure record is outside agreement"
     );
 }
+
+/// The lab with `pulumi` pinned for `a`, locked, and installed when
+/// `installed`; `a` ships with `ship {instance} {from}`, and each `ship`
+/// is recorded with the `PATH` it saw.
+fn tooled_lab(installed: bool) -> (World, Lab, Arc<Mutex<Vec<String>>>) {
+    const HASH: &str = "7d19c04e55ab31f8e26c0d94a7b3f15e8c20d6a49b7e13f5c8a2d0e64b91f37a";
+    let mut files = release::standard_files();
+    files[1].1 = files[1].1.replacen(
+        "apply     = \"deploy {project} {environment} {instance} {commit}\"",
+        "apply     = \"ship {instance} '{from}'\"",
+        1,
+    );
+    files[1].1.push_str("\n[tools]\npulumi = \"3.140.0\"\n");
+    files.push((
+        format!("{ROOT}/.urepo/urepo.lock"),
+        format!(
+            "v = 1\n\n[tools.pulumi.\"3.140.0\".linux-x86_64]\n\
+             url  = \"https://get.pulumi.com/releases/sdk/pulumi-v3.140.0-linux-x64.tar.gz\"\n\
+             hash = \"b3:{HASH}\"\n"
+        ),
+    ));
+    let mut world = World::new(4);
+    world.set_variable("PATH", "/usr/bin");
+    if installed {
+        world.files_mut().write(
+            format!("/home/user/.urepo/tools/pulumi-3.140.0-{HASH}/pulumi/pulumi"),
+            "",
+        );
+    }
+    let lab = Lab::custom(files, &[("a", &[]), ("b", &["a"]), ("c", &[])]);
+    let shipped = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&shipped);
+    world.process(move |invocation| {
+        let script = invocation.script()?;
+        script.starts_with("ship ").then(|| {
+            let path = invocation.variable("PATH").unwrap_or_default();
+            seen.lock()
+                .expect("no test panicked holding it")
+                .push(format!("{script} with {path}"));
+            Behaviour::exit(0)
+        })
+    });
+    lab.install(&mut world);
+    (world, lab, shipped)
+}
+
+#[test]
+fn a_release_command_finds_the_projects_tools_first_on_the_path() {
+    let (mut world, lab, shipped) = tooled_lab(true);
+    let first = lab.ledger().push(&["a"]);
+    lab.ledger().pass_all();
+    assert_eq!(
+        apply(&lab, &mut world, "a@staging").release.outcome,
+        ReleaseOutcome::Applied
+    );
+    let second = lab.ledger().push(&["a"]);
+    lab.ledger().pass_all();
+    assert_eq!(
+        apply(&lab, &mut world, "a@staging").release.outcome,
+        ReleaseOutcome::Applied
+    );
+    let path = "/home/user/.urepo/tools/pulumi-3.140.0-\
+                7d19c04e55ab31f8e26c0d94a7b3f15e8c20d6a49b7e13f5c8a2d0e64b91f37a/pulumi:/usr/bin";
+    assert_eq!(
+        *shipped.lock().unwrap(),
+        [
+            format!("ship east '' with {path}"),
+            format!("ship west '' with {path}"),
+            format!("ship east '{first}' with {path}"),
+            format!("ship west '{first}' with {path}"),
+        ],
+        "the second release, of {second}, runs from the first"
+    );
+}
+
+#[test]
+fn a_release_whose_tools_are_not_installed_stops_before_any_record() {
+    let (mut world, lab, shipped) = tooled_lab(false);
+    lab.ledger().push(&["a"]);
+    lab.ledger().pass_all();
+    let error = lab
+        .apply(&mut world, "a@staging", DryRun::Off)
+        .finished()
+        .expect("no faults")
+        .expect_err("pulumi is not installed");
+    assert!(error.to_string().contains("is not installed"), "{error}");
+    assert_eq!(error.exit_status(), ExitStatus::Invalid);
+    assert!(lab.ledger().records.is_empty());
+    assert!(shipped.lock().unwrap().is_empty());
+}

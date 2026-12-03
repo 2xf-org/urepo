@@ -1,9 +1,16 @@
 //! What a release reaches beyond the workspace's files.
 
+use urepo_sys::{Overlay, Sys};
+
+use crate::error::Error;
 use crate::extension::Registry;
+use crate::graph::Graph;
+use crate::model::Project;
 use crate::release::capabilities::github::GitHub;
 use crate::release::capabilities::history::History;
 use crate::release::capabilities::trusted::Trusted;
+use crate::session::Session;
+use crate::tool::Toolbox;
 
 /// What a release reads beyond the workspace's files, which the command
 /// builds and hands beside the session to every function of this folder that
@@ -33,16 +40,63 @@ pub(crate) struct Reach<'call> {
     pub(crate) trusted: &'call dyn Trusted,
     /// The enabled extensions.
     pub(crate) registry: &'call Registry,
+    /// The tools of this machine, `None` when no project resolves a tool.
+    pub(crate) toolbox: Option<&'call Toolbox>,
 }
 
 impl<'call> Reach<'call> {
-    /// `capabilities` with `registry`.
-    pub(crate) const fn new(capabilities: Capabilities<'call>, registry: &'call Registry) -> Self {
+    /// `capabilities` with `registry` and `toolbox`.
+    pub(crate) const fn new(
+        capabilities: Capabilities<'call>,
+        registry: &'call Registry,
+        toolbox: Option<&'call Toolbox>,
+    ) -> Self {
         Self {
             github: capabilities.github,
             history: capabilities.history,
             trusted: capabilities.trusted,
             registry,
+            toolbox,
+        }
+    }
+
+    /// `capabilities` with the enabled extensions of `session`, and its
+    /// toolbox when a project of `graph` resolves a tool, so that a workspace
+    /// without tools never needs one.
+    ///
+    /// # Errors
+    ///
+    /// When the registry or the toolbox cannot be built.
+    pub(crate) fn of(
+        capabilities: Capabilities<'call>,
+        session: &'call Session<'_>,
+        graph: &Graph,
+    ) -> Result<Self, Error> {
+        let tooled = graph
+            .projects()
+            .any(|project| !graph.workspace().tools_of(project).is_empty());
+        let toolbox = if tooled {
+            Some(session.toolbox()?)
+        } else {
+            None
+        };
+        Ok(Self::new(capabilities, session.registry()?, toolbox))
+    }
+
+    /// `sys` with the tools of `project` first on the `PATH`, for the
+    /// commands and extensions of its release.
+    ///
+    /// # Errors
+    ///
+    /// When a tool of the project is not installed.
+    pub(crate) fn tooled<'sys>(
+        self,
+        sys: &'sys dyn Sys,
+        project: &Project,
+    ) -> Result<Overlay<'sys>, Error> {
+        match self.toolbox {
+            Some(toolbox) => toolbox.overlay(sys, project),
+            None => Ok(Overlay::new(sys)),
         }
     }
 

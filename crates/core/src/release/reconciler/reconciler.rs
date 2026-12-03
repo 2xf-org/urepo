@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use urepo_sys::Sys;
+use urepo_sys::{Overlay, Sys};
 
 use crate::error::Error;
 use crate::graph::Graph;
@@ -141,6 +141,11 @@ pub(crate) async fn reconcile(
         )?);
     }
 
+    let tooled: Vec<Overlay<'_>> = plan
+        .members
+        .iter()
+        .map(|member| capabilities.tooled(sys, member.subject.project))
+        .collect::<Result<_, Error>>()?;
     let mut records: Vec<Vec<Option<DeploymentId>>> = Vec::with_capacity(reports.len());
     for (member, report) in plan.members.iter().zip(&reports) {
         let mut ids = vec![None; report.instances.len()];
@@ -168,8 +173,10 @@ pub(crate) async fn reconcile(
         .iter()
         .zip(&images)
         .zip(&checkouts)
-        .map(|((member, images), checkout)| Run {
+        .zip(&tooled)
+        .map(|(((member, images), checkout), tooled)| Run {
             sys,
+            tooled,
             capabilities,
             subject: &member.subject,
             target: &member.target,
@@ -289,10 +296,11 @@ async fn drifted(
     subject: &Subject<'_>,
     report: &mut ReleaseReport,
 ) -> Result<bool, Error> {
+    let tooled = capabilities.tooled(sys, subject.project)?;
     let mut drift = false;
     for entry in &mut report.instances {
         let current = table_commands::current(
-            sys,
+            &tooled,
             graph,
             capabilities.registry,
             subject,
@@ -317,6 +325,8 @@ async fn drifted(
 /// What every instance of one run shares.
 struct Run<'call> {
     sys: &'call dyn Sys,
+    /// `sys` with the tools of the project first on the `PATH`.
+    tooled: &'call dyn Sys,
     capabilities: Reach<'call>,
     subject: &'call Subject<'call>,
     target: &'call Commit,
@@ -347,10 +357,11 @@ impl Run<'_> {
                     subject: self.subject,
                     instance: entry.instance.as_ref(),
                     commit: Some(self.target),
+                    from: entry.live.as_ref(),
                     images: self.images,
                 };
                 let applied = table_commands::apply(
-                    self.sys,
+                    self.tooled,
                     self.capabilities.registry,
                     &placeholders,
                     self.root,

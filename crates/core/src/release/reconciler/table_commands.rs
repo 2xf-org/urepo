@@ -3,14 +3,17 @@
 //!
 //! An inline command runs as `sh -c` in the workspace root of the checkout the
 //! release runs in, after urepo replaces `{project}`, `{environment}`,
-//! `{instance}`, `{commit}` and `{image:NAME}`. Any other text in braces, such
+//! `{instance}`, `{commit}`, `{from}` (`plan` and `apply` only) and
+//! `{image:NAME}`. Any other text in braces, such
 //! as `${HOME}`, is left to the shell. `plan` and `apply` run in a
 //! [`Checkout`] of the target commit, so what they deploy is that commit's
 //! files; `current` runs in the workspace. An extension gets the same root and
 //! the project's folder in its request.
 //!
-//! It sees the caller's whole environment, unlike a cached task which starts
-//! from an empty environment so its key captures every variable it reads.
+//! It sees the caller's whole environment with the tools the lock pins for
+//! the project first on `PATH`, as `urepo tool run` gives them, unlike a
+//! cached task which starts from an empty environment so its key captures
+//! every variable it reads. An extension's processes see the same.
 //! Nothing a release command prints is stored under a key, and it runs in the
 //! release job, the only place deployment credentials exist, so whatever
 //! credentials the repository's deploy tooling reads must reach it.
@@ -108,6 +111,9 @@ pub(crate) struct Placeholders<'call> {
     pub(crate) instance: Option<&'call InstanceName>,
     /// The commit, `None` for `current`, which has none.
     pub(crate) commit: Option<&'call Commit>,
+    /// The commit live on the instance before the release, `None` when none
+    /// is. `{from}` is empty then, and unknown for `current`.
+    pub(crate) from: Option<&'call Commit>,
     /// The trusted digest of each image the command names.
     pub(crate) images: &'call BTreeMap<ImageName, String>,
 }
@@ -144,6 +150,9 @@ impl Placeholders<'_> {
             "environment" => Some(self.subject.environment.name.to_string()),
             "instance" => Some(self.instance.map(ToString::to_string).unwrap_or_default()),
             "commit" => self.commit.map(ToString::to_string),
+            "from" => self
+                .commit
+                .map(|_| self.from.map(ToString::to_string).unwrap_or_default()),
             _ => {
                 let image: ImageName = name.strip_prefix("image:")?.parse().ok()?;
                 self.images.get(&image).cloned()
@@ -284,6 +293,7 @@ pub(crate) async fn current(
         subject,
         instance,
         commit: None,
+        from: None,
         images: &no_images,
     }
     .fill(template);
@@ -343,6 +353,7 @@ pub(crate) async fn plan(
         subject,
         instance,
         commit: Some(to),
+        from,
         images: &no_images,
     }
     .fill(template);
@@ -382,7 +393,7 @@ struct Ran {
 }
 
 /// Runs `script` with `sh -c` in the workspace root `root`, with the
-/// caller's whole environment, and waits for it.
+/// whole environment of `sys`, and waits for it.
 async fn run(sys: &dyn Sys, root: &Path, script: &str) -> urepo_sys::Result<Ran> {
     let command = Command {
         variables: Variables::all(sys).into(),
@@ -414,6 +425,7 @@ mod tests {
         let filled = fill_with(
             "deploy {project} {environment} '{instance}' {commit} {image:api} ${HOME} {other}",
             &images,
+            None,
         );
         assert_eq!(
             filled,
@@ -421,8 +433,27 @@ mod tests {
         );
     }
 
-    /// Fills `template` for `hub@prod` at `7c1e0d4a`, unnamed instance.
-    fn fill_with(template: &str, images: &BTreeMap<ImageName, String>) -> String {
+    #[test]
+    fn from_is_the_live_commit_or_empty() {
+        let images = BTreeMap::new();
+        let live = "5b02a91c".parse().unwrap();
+        assert_eq!(
+            fill_with("diff '{from}' {commit}", &images, Some(&live)),
+            "diff '5b02a91c' 7c1e0d4a"
+        );
+        assert_eq!(
+            fill_with("diff '{from}' {commit}", &images, None),
+            "diff '' 7c1e0d4a"
+        );
+    }
+
+    /// Fills `template` for `hub@prod` at `7c1e0d4a` from `from`, unnamed
+    /// instance.
+    fn fill_with(
+        template: &str,
+        images: &BTreeMap<ImageName, String>,
+        from: Option<&Commit>,
+    ) -> String {
         let project = Project {
             name: "hub".parse().unwrap(),
             folder: "hub".into(),
@@ -464,6 +495,7 @@ mod tests {
             subject: &subject,
             instance: None,
             commit: Some(&commit),
+            from,
             images,
         }
         .fill(template)

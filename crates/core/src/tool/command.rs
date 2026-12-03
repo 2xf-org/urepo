@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use urepo_sys::{Command, Exit, Input, OperatingSystem, Output, Sys, Variables};
+use urepo_sys::{Command, Exit, Input, OperatingSystem, Output, Overlay, Sys, Variables};
 
 use crate::error::Error;
 use crate::model::Project;
@@ -27,25 +27,12 @@ impl Toolbox {
         program: &str,
         arguments: &[String],
     ) -> Result<Command, Error> {
-        let folders = self.search_path(sys, project)?;
-        let operating_system = self.platform().operating_system;
+        let path = self.caller_path(sys, project)?;
         let mut variables: BTreeMap<String, String> = Variables::all(sys).into();
-        let mut inherited = None;
-        variables.retain(|name, value| {
-            let path = is_path(operating_system, name);
-            if path {
-                inherited = Some(value.clone());
-            }
-            !path
-        });
-        let mut path = operating_system.join_paths(&folders);
-        if let Some(inherited) = inherited {
-            if !path.is_empty() {
-                path.push_str(operating_system.path_separator());
-            }
-            path.push_str(&inherited);
+        if let Some(name) = &path.name {
+            variables.remove(name);
         }
-        variables.insert("PATH".to_owned(), path);
+        variables.insert("PATH".to_owned(), path.value);
         Ok(Command {
             program: program.to_owned(),
             arguments: arguments.to_vec(),
@@ -54,6 +41,43 @@ impl Toolbox {
             input: Input::Inherited,
             output: Output::Inherited,
         })
+    }
+
+    /// `sys` with the tools of `project` first on the caller's `PATH`, so
+    /// that every process started through it finds them, as
+    /// [`Toolbox::command`] does, and sees the rest of the caller's
+    /// environment.
+    ///
+    /// # Errors
+    ///
+    /// When a tool of the project is not installed.
+    pub(crate) fn overlay<'sys>(
+        &self,
+        sys: &'sys dyn Sys,
+        project: &Project,
+    ) -> Result<Overlay<'sys>, Error> {
+        let path = self.caller_path(sys, project)?;
+        let name = path.name.unwrap_or_else(|| "PATH".to_owned());
+        Ok(Overlay::new(sys).with_variable(name, path.value))
+    }
+
+    /// The tools of `project`, then the caller's `PATH`.
+    fn caller_path(&self, sys: &dyn Sys, project: &Project) -> Result<CallerPath, Error> {
+        let folders = self.search_path(sys, project)?;
+        let operating_system = self.platform().operating_system;
+        let inherited = sys
+            .variables()
+            .into_iter()
+            .find(|(name, _)| is_path(operating_system, name));
+        let mut value = operating_system.join_paths(&folders);
+        let name = inherited.map(|(name, inherited)| {
+            if !value.is_empty() {
+                value.push_str(operating_system.path_separator());
+            }
+            value.push_str(&inherited);
+            name
+        });
+        Ok(CallerPath { name, value })
     }
 
     /// Runs [`Toolbox::command`] and waits for it. The exit status of
@@ -74,6 +98,14 @@ impl Toolbox {
         let mut child = sys.spawn(command)?;
         Ok(child.finish().await?.exit)
     }
+}
+
+/// The search path a process started with the tools of a project gets.
+struct CallerPath {
+    /// The name the caller spells its search path with, when it has one.
+    name: Option<String>,
+    /// The tools' folders, then the caller's search path.
+    value: String,
 }
 
 /// Whether `name` is the search path's variable, which Windows spells in any

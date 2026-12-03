@@ -167,7 +167,7 @@ pub async fn ci_apply(
 ) -> Result<CiApplyView, Error> {
     let sys = session.sys();
     let graph = session.graph().await?;
-    let capabilities = Reach::new(capabilities, session.registry()?);
+    let capabilities = Reach::of(capabilities, session, graph)?;
     let subject = Subject::new(graph, address)?;
     let release = reconciler::reconcile(sys, graph, capabilities, tasks, &subject, dry_run).await?;
     Ok(CiApplyView {

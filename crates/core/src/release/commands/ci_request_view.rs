@@ -168,7 +168,7 @@ pub async fn ci_request(
 ) -> Result<CiRequestView, Error> {
     let sys = session.sys();
     let graph = session.graph().await?;
-    let capabilities = Reach::new(capabilities, session.registry()?);
+    let capabilities = Reach::of(capabilities, session, graph)?;
     let inputs = &request.inputs;
     let address = ReleaseAddress {
         project: inputs.project.clone(),

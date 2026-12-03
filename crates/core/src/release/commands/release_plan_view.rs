@@ -107,7 +107,7 @@ pub async fn plan(
 ) -> Result<ReleasePlanView, Error> {
     let sys = session.sys();
     let graph = session.graph().await?;
-    let capabilities = Reach::new(capabilities, session.registry()?);
+    let capabilities = Reach::of(capabilities, session, graph)?;
     let subject = Subject::new(graph, address)?;
     let main = capabilities
         .github
@@ -130,6 +130,7 @@ pub async fn plan(
         })
         .collect();
     let folders = subject.folders(graph);
+    let tooled = capabilities.tooled(sys, subject.project)?;
     let mut commits: Vec<Commit> = Vec::new();
     let mut instances = Vec::with_capacity(chosen.len());
     let mut checkout: Option<table_commands::Checkout> = None;
@@ -154,7 +155,7 @@ pub async fn plan(
             };
             let root = &root.root;
             table_commands::plan(
-                sys,
+                &tooled,
                 capabilities.registry,
                 &subject,
                 name.as_ref(),

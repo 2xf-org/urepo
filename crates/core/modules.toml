@@ -126,6 +126,7 @@ may_use = [
     "model",
     "run",
     "session",
+    "tool",
 ]
 
 [[module]]

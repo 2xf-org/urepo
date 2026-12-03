@@ -58,4 +58,4 @@ plan    = "tools/release/plan.sh"
 apply   = "tools/release/apply.sh"
 ```
 
-Each command runs via `sh -c` in the workspace root, the release's checkout for `plan` and `apply`, reads one JSON request on standard input, and writes one JSON answer on standard output. Cached queries (`discover`, `tasks`, `inputs`) receive a restricted environment so credentials never leak into cached answers; release queries (`instances`, `current`, `plan`, `apply`) receive the caller's environment. See [Messages](../reference/messages.md) for every JSON schema.
+Each command runs via `sh -c` in the workspace root, the release's checkout for `plan` and `apply`, reads one JSON request on standard input, and writes one JSON answer on standard output. Cached queries (`discover`, `tasks`, `inputs`) receive a restricted environment so credentials never leak into cached answers; release queries (`instances`, `current`, `plan`, `apply`) receive the caller's environment, and `current`, `plan`, and `apply` also get the project's locked tools first on `PATH`. See [Messages](../reference/messages.md) for every JSON schema.
