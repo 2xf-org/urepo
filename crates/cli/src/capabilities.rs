@@ -1,5 +1,5 @@
 //! Building the release capabilities shared by `urepo release`, `urepo ci`, and the
-//! release pane of `urepo` / `urepo ui`.
+//! release pane of the full-screen view.
 
 use urepo_core::Error;
 use urepo_core::ci::TrustedRecords;

@@ -14,9 +14,7 @@ use crate::file::{Created, Entry, Metadata};
 use crate::host::{Architecture, OperatingSystem, Platform};
 use crate::http::{Request, Response};
 use crate::process::{Child, Command};
-use crate::serve::{Handler, Serving};
 use crate::sim::files;
-use crate::sim::listener::Serve;
 use crate::sim::state::{Fired, Shared, State};
 use crate::sim::timers::Ticket;
 use crate::sim::trace::{self, Describe};
@@ -299,19 +297,6 @@ impl Sys for Sim {
             sim: self,
             ticket,
             poll: State::poll_exchange,
-        })
-    }
-
-    fn serve(&self, port: u16, handler: Handler) -> Result<Serving<'_>> {
-        let port = self
-            .step(format_args!("serve {port}"), |state| {
-                state.listen(port, handler)
-            })
-            .unwrap_or_else(|| Err(refusal()))?;
-        let shared = Arc::clone(&self.shared);
-        Ok(Serving {
-            port,
-            until_dropped: Box::pin(Serve { shared, port }),
         })
     }
 

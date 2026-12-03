@@ -11,9 +11,9 @@ host Architecture: tests
 host OperatingSystem: core ext
 host Platform: core
 host UnknownPlatform: nothing
-http Method: core ext cli
-http Request: core ext cli
-http Response: core ext cli
+http Method: core ext
+http Request: core ext
+http Response: core ext
 http percent_decode: tests
 http percent_encode: core ext
 http percent_encode_path: core ext
@@ -35,8 +35,6 @@ replace partial: tests
 replace place_folder: core
 replace remove_stale_partials: core
 replace replace: core
-serve Handler: tests
-serve Serving: nothing
 sim sim::Behaviour: tests
 sim sim::Bucket: tests
 sim sim::Chance: tests
@@ -55,4 +53,4 @@ sim sim::seeds: tests
 sys BoxFuture: core ext
 sys Sys: core ext cli
 variables Variables: core ext
-# 57 names: cli 2, core 7, core cli 4, core ext 12, core ext cli 5, ext 1, nothing 8, tests 18
+# 55 names: cli 2, core 7, core cli 4, core ext 15, core ext cli 2, ext 1, nothing 7, tests 17

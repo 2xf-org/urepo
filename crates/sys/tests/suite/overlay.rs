@@ -3,7 +3,6 @@
 
 use std::path::Path;
 
-use futures::future::{self, Either};
 use urepo_sys::sim::{Outcome, World};
 use urepo_sys::{Method, Overlay, Request, Response, Sys};
 
@@ -64,33 +63,23 @@ fn an_unattended_world_has_no_terminal_and_reads_no_line() {
 #[test]
 fn every_other_call_reaches_the_world_beneath() {
     let mut world = world();
+    world.serve("https://api.test/", |_: &Request, _| Response {
+        status: 204,
+        headers: Vec::new(),
+        body: Vec::new(),
+    });
     let outcome = world.run(async |sys| {
         let overlay = Overlay::new(sys).with_variable("EXTRA", "1");
         overlay
             .write_new(Path::new("/work/a"), b"a")
             .expect("writes");
-        let serving = overlay
-            .serve(
-                0,
-                Box::new(|_: &Request| Response {
-                    status: 204,
-                    headers: Vec::new(),
-                    body: Vec::new(),
-                }),
-            )
-            .expect("listens");
-        let url = format!("http://127.0.0.1:{}/", serving.port);
         let request = Request {
             method: Method::Get,
-            url,
+            url: "https://api.test/".to_owned(),
             headers: Vec::new(),
             body: Vec::new(),
         };
-        let answered = future::select(serving.until_dropped, overlay.http(request)).await;
-        match answered {
-            Either::Right((response, _)) => response.map(|response| response.status),
-            Either::Left(((), _)) => unreachable!("serving never ends"),
-        }
+        overlay.http(request).await.map(|response| response.status)
     });
     assert_eq!(outcome, Outcome::Finished(Ok(204)));
     assert_eq!(world.files().read("/work/a"), Some(&b"a"[..]));

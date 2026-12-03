@@ -61,7 +61,7 @@ may_use = ["context"]
 [[module]]
 name = "panes"
 layer = 3
-responsibility = "Shared document model, loader, and task recorder for the terminal screen and `urepo ui`."
+responsibility = "Document model, loader, and task recorder for the full-screen view."
 may_use = ["capabilities", "view"]
 
 [[module]]
@@ -119,12 +119,6 @@ responsibility = "Full-screen terminal view over the shared `panes` document."
 may_use = ["context", "exit", "panes", "view"]
 
 [[module]]
-name = "ui"
-layer = 4
-responsibility = "Read-only local HTTP server and HTML page for `urepo ui`."
-may_use = ["context", "exit", "panes", "view"]
-
-[[module]]
 name = "cli"
 layer = 5
 responsibility = "Top-level clap argument tree dispatching to command groups and shortcuts."
@@ -138,11 +132,10 @@ may_use = [
     "store",
     "task",
     "tool",
-    "ui",
 ]
 
 [[module]]
 name = "acceptance"
 layer = 5
-responsibility = "Simulated end-to-end tests exercising the terminal screen and `urepo ui` together."
-may_use = ["context", "flags", "panes", "screen", "ui"]
+responsibility = "Simulated end-to-end tests exercising the full-screen view."
+may_use = ["context", "flags", "panes", "screen"]

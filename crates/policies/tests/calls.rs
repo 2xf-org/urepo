@@ -33,13 +33,12 @@ const UNEXEMPT_SOURCES: [&str; 2] = ["crates/core/src", "crates/ext/src"];
 
 /// The only CLI files that may write standard streams or drive the terminal via
 /// `#[expect(clippy::disallowed_methods)]`.
-const CLI_STDIO_FILES: [&str; 6] = [
+const CLI_STDIO_FILES: [&str; 5] = [
     "crates/cli/src/lib.rs",
     "crates/cli/src/progress.rs",
     "crates/cli/src/screen/session.rs",
     "crates/cli/src/screen/terminal_keys.rs",
     "crates/cli/src/stack.rs",
-    "crates/cli/src/ui/serve.rs",
 ];
 
 /// One seam-lint or blanket-lint exemption found on an attribute.

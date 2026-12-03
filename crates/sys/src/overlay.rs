@@ -10,7 +10,6 @@ use crate::file::{Created, Entry, Metadata};
 use crate::host::Platform;
 use crate::http::{Request, Response};
 use crate::process::{Child, Command};
-use crate::serve::{Handler, Serving};
 use crate::sys::{BoxFuture, Sys};
 
 /// `sys` with some of its answers replaced: some of the caller's variables,
@@ -112,10 +111,6 @@ impl Sys for Overlay<'_> {
 
     fn http(&self, request: Request) -> BoxFuture<'_, Result<Response>> {
         self.sys.http(request)
-    }
-
-    fn serve(&self, port: u16, handler: Handler) -> Result<Serving<'_>> {
-        self.sys.serve(port, handler)
     }
 
     fn variable(&self, name: &str) -> Option<String> {

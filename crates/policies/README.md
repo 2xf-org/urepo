@@ -16,7 +16,7 @@ Repository architecture, seam, API, and documentation rules enforced as Cargo te
 
 ## Seam exceptions
 
-`crates/sys` is the seam and `crates/policies` reads repository files and runs `cargo metadata`; both allow Clippy's `disallowed_*` lints at crate root with reasons, as do integration tests that need real disks or binaries. `crates/cli` uses `#[expect(clippy::disallowed_methods, reason = "...")]` solely in its six stdio/terminal files (`lib.rs`, `progress.rs`, `stack.rs`, `screen/session.rs`, `screen/terminal_keys.rs`, `ui/serve.rs`). `crates/core` and `crates/ext` carry zero exceptions.
+`crates/sys` is the seam and `crates/policies` reads repository files and runs `cargo metadata`; both allow Clippy's `disallowed_*` lints at crate root with reasons, as do integration tests that need real disks or binaries. `crates/cli` uses `#[expect(clippy::disallowed_methods, reason = "...")]` solely in its five stdio/terminal files (`lib.rs`, `progress.rs`, `stack.rs`, `screen/session.rs`, `screen/terminal_keys.rs`). `crates/core` and `crates/ext` carry zero exceptions.
 
 ## Updating API snapshots
 

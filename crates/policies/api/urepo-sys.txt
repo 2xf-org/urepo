@@ -131,10 +131,6 @@
 [replace] fn urepo_sys::place_folder<E>(sys: &dyn Sys, path: &Path, populate: impl FnOnce(&Path) -> std::result::Result<(), E>) -> std::result::Result<Created, E> where E: From<Error>,
 [replace] fn urepo_sys::remove_stale_partials(sys: &dyn Sys, folder: &Path)
 [replace] fn urepo_sys::replace(sys: &dyn Sys, path: &Path, bytes: &[u8]) -> Result<()>
-[serve] type urepo_sys::Handler = Box<dyn Fn(&Request) -> Response + Send + Sync>
-[serve] struct urepo_sys::Serving<'sys>
-[serve] field urepo_sys::Serving.port: u16
-[serve] field urepo_sys::Serving.until_dropped: BoxFuture<'sys, ()>
 [sim] mod urepo_sys::sim
 [sim] struct urepo_sys::sim::Behaviour (private fields) #[derive(Clone, Debug, PartialEq, Eq)]
 [sim] const fn urepo_sys::sim::Behaviour::exit(status: i32) -> Self
@@ -238,7 +234,6 @@
 [sys] fn urepo_sys::Sys::link(&self, target: &Path, path: &Path) -> Result<()>
 [sys] fn urepo_sys::Sys::spawn(&self, command: Command) -> Result<Box<dyn Child>>
 [sys] fn urepo_sys::Sys::http(&self, request: Request) -> BoxFuture<'_, Result<Response>>
-[sys] fn urepo_sys::Sys::serve(&self, port: u16, handler: Handler) -> Result<Serving<'_>>
 [sys] fn urepo_sys::Sys::variable(&self, name: &str) -> Option<String>
 [sys] fn urepo_sys::Sys::variables(&self) -> Vec<(String, String)>
 [sys] fn urepo_sys::Sys::platform(&self) -> Platform

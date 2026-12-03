@@ -1,6 +1,5 @@
-//! W17's acceptance: the full-screen view and `urepo ui` both show a running
-//! task, its output and the release status, from one document, in the
-//! simulated world.
+//! W17's acceptance: the full-screen view shows a running task, its output
+//! and the release status, from one document, in the simulated world.
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -8,17 +7,15 @@ use std::time::Duration;
 use futures::stream::{self, StreamExt as _};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
-use serde_json::Value;
 use urepo_core::model::TaskAddress;
 use urepo_core::run::{RunObserver, TaskReport, TaskRunRequest};
+use urepo_sys::Stream;
 use urepo_sys::sim::{Behaviour, World};
-use urepo_sys::{Method, Request, Stream};
 
 use crate::context::Context;
 use crate::flags::Flags;
 use crate::panes::{self, Document, Recorder, ReleasePane, fixture};
 use crate::screen::{self, Key, State};
-use crate::ui;
 
 /// A workspace of one project, `app`, with a `build` task that writes two
 /// lines in two hundred milliseconds, and a root file that enables GitHub
@@ -51,17 +48,11 @@ fn world() -> World {
     world
 }
 
-/// What both views showed at one moment.
-struct Seen {
-    screen: String,
-    json: Value,
-}
-
 /// An observer that fills the document and, each time the task writes,
-/// renders the document to the terminal's buffer and to the JSON of `urepo ui`.
+/// renders the document to the terminal's buffer.
 struct Probe<'recorder> {
     recorder: &'recorder Recorder,
-    seen: Mutex<Vec<Seen>>,
+    seen: Mutex<Vec<String>>,
 }
 
 impl RunObserver for Probe<'_> {
@@ -71,10 +62,7 @@ impl RunObserver for Probe<'_> {
 
     fn output(&self, task: &TaskAddress, stream: Stream, bytes: &[u8]) {
         self.recorder.output(task, stream, bytes);
-        let seen = self.recorder.with(|document| Seen {
-            screen: draw(document),
-            json: serve(document),
-        });
+        let seen = self.recorder.with(|document| draw(document));
         self.seen.lock().unwrap().push(seen);
     }
 
@@ -92,20 +80,8 @@ fn draw(document: &Document) -> String {
     screen::draw::buffer_text(terminal.backend().buffer())
 }
 
-fn serve(document: &Document) -> Value {
-    let request = Request {
-        method: Method::Get,
-        url: "/document.json".to_owned(),
-        headers: Vec::new(),
-        body: Vec::new(),
-    };
-    let response = ui::respond(document, &request);
-    assert_eq!(response.status, 200);
-    serde_json::from_slice(&response.body).unwrap()
-}
-
 #[test]
-fn both_views_show_a_running_task_its_output_and_the_release_rows_from_one_document() {
+fn the_view_shows_a_running_task_its_output_and_the_release_rows() {
     let mut world = world();
     let seen = world
         .run(async |sys| {
@@ -131,43 +107,21 @@ fn both_views_show_a_running_task_its_output_and_the_release_rows_from_one_docum
                 .await
                 .unwrap();
             recorder.with(|document| document.end_run(Ok(&view)));
-            let settled = recorder.with(|document| (draw(document), serve(document)));
+            let settled = recorder.with(|document| draw(document));
             (probe.seen.into_inner().unwrap(), settled)
         })
         .finished()
         .expect("the run is not killed");
-    let (seen, (settled_screen, settled_json)) = seen;
+    let (seen, settled) = seen;
 
     let first = &seen[0];
-    assert!(
-        first.screen.contains("> app:build  running"),
-        "{}",
-        first.screen
-    );
-    assert!(first.screen.contains("compiling app"), "{}", first.screen);
-    assert!(first.screen.contains("hub/api"), "{}", first.screen);
-    assert!(first.screen.contains("window"), "{}", first.screen);
-    assert_eq!(first.json["tasks"][0]["task"], "app:build");
-    assert_eq!(first.json["tasks"][0]["running"], true);
-    assert!(first.screen.contains("linked app"), "{}", first.screen);
-    assert_eq!(
-        first.json["tasks"][0]["output"],
-        serde_json::json!(["compiling app", "linked app"])
-    );
-    assert_eq!(first.json["run"]["state"], "running");
-    assert_eq!(first.json["release"]["state"], "available");
-    assert_eq!(
-        first.json["release"]["status"]["rows"][0]["project"],
-        "hub/api"
-    );
+    assert!(first.contains("> app:build  running"), "{first}");
+    assert!(first.contains("compiling app"), "{first}");
+    assert!(first.contains("linked app"), "{first}");
+    assert!(first.contains("hub/api"), "{first}");
+    assert!(first.contains("window"), "{first}");
 
-    assert!(
-        settled_screen.contains("> app:build  ran"),
-        "{settled_screen}"
-    );
-    assert_eq!(settled_json["tasks"][0]["running"], false);
-    assert_eq!(settled_json["tasks"][0]["state"], "ran");
-    assert_eq!(settled_json["run"]["outcome"], "succeeded");
+    assert!(settled.contains("> app:build  ran"), "{settled}");
 }
 
 #[test]

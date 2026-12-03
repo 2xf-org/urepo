@@ -16,11 +16,10 @@ const MOST_LINES: usize = 2_000;
 
 /// The document, and the observer that fills it while a run goes on.
 ///
-/// The observer's methods run inside the run's future, and the views read
-/// the document from the one task that polls that future or, in `urepo ui`,
-/// from the thread that serves a request. Each use holds the lock only to
-/// change or read plain data and calls nothing else while holding it, so
-/// two uses cannot wait for each other: it cannot deadlock.
+/// The observer's methods run inside the run's future, and the view reads
+/// the document from the one task that polls that future. Each use holds the
+/// lock only to change or read plain data and calls nothing else while
+/// holding it, so two uses cannot wait for each other: it cannot deadlock.
 pub(crate) struct Recorder {
     inner: Mutex<Inner>,
 }

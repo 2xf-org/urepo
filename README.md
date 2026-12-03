@@ -26,7 +26,7 @@ urepo project list       # inspect every discovered workspace and standalone pro
 urepo run build          # run stale build tasks in parallel, restoring cached outputs
 urepo task why lib:build # see the exact file or variable that made a task stale
 urepo up api             # start a project's Compose stack on isolated worktree ports
-urepo                    # open the three-pane terminal view (or `urepo ui` in a browser)
+urepo                    # open the three-pane terminal view
 ```
 
 The [tutorial](docs/tutorial.md) goes through each step, and [the requirements](docs/reference/limits.md#requirements) list what urepo needs to run.
@@ -202,7 +202,7 @@ Each passing commit on `main` that touches `api` goes to `dev` on its own. `urep
 
 A language urepo doesn't know is one file in `.urepo/extensions/`, such as a `go.mod` detector with a `go test ./...` task. [Extensions](docs/concepts/extensions.md)
 
-Every command prints text, or one JSON document with `--json`. `urepo` alone opens a terminal view of tasks and releases, and `urepo ui` serves it in a browser. [Commands](docs/reference/cli.md)
+Every command prints text, or one JSON document with `--json`. `urepo` alone opens a terminal view of tasks and releases. [Commands](docs/reference/cli.md)
 
 ## Documentation
 

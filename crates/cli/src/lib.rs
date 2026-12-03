@@ -9,9 +9,9 @@
 //! - `context` is what every command receives, `capabilities` builds the shared
 //!   release capabilities, `view` is what a view implements, and `exit` maps
 //!   outcomes and errors to exit codes 0 through 4;
-//! - `panes`, `screen` and `ui` are the views: the full-screen view of `urepo`
-//!   with no arguments and `urepo ui` render one document, which `panes` builds
-//!   from the core's views;
+//! - `panes` and `screen` are the full-screen view of `urepo` with no
+//!   arguments: `screen` draws the document that `panes` builds from the
+//!   core's views;
 //! - `table`, `names` and `progress` are the shared rendering and streaming
 //!   helpers.
 
@@ -41,7 +41,6 @@ mod store;
 mod table;
 mod task;
 mod tool;
-mod ui;
 mod view;
 
 use cli::{Cli, Command, Group};
@@ -139,7 +138,6 @@ async fn run(sys: &dyn Sys, flags: Flags, command: Command) -> anyhow::Result<Re
     match command {
         Command::Run(arguments) => task::run_task(arguments, &context).await,
         Command::Up(arguments) => stack::up(arguments, &context).await,
-        Command::Ui(arguments) => ui::run(arguments, &context).await,
         Command::Group(Group::Ci(arguments)) => ci::run(arguments, &context).await,
         Command::Group(Group::Config(arguments)) => config::run(arguments, &context).await,
         Command::Group(Group::Project(arguments)) => project::run(arguments, &context).await,

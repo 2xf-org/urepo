@@ -12,7 +12,6 @@ Every command follows `urepo <group> <action> [target] [flags] [-- arguments]`. 
 | [`store`](#store) | `status`, `clean` |
 | [`config`](#config) | `init`, `show`, `check`, `import mise` |
 | [`ci`](#ci) | `jobs`, `run`, `result`, `request`, `apply`, `canary` |
-| [`ui`](#the-full-screen-view-and-urepo-ui) | Serve the read-only local browser view |
 
 ## Global flags, output, and exit statuses
 
@@ -246,14 +245,8 @@ Reruns every cached task ignoring the store, deletes any record whose outputs or
 
 `--json`: `v`, `tasks`, `outcome`, `remote_problems`.
 
-## The full-screen view and `urepo ui`
+## The full-screen view
 
-Running `urepo` without arguments on a terminal opens a three-pane view backed by one serializable document (`v`, `tasks`, `run`, `release`, `problem`) showing tasks, live task output, and release status. The view draws at once and fills in the state of each task once it has read them. An address too long for the tasks pane loses its start to `…`, and the release pane is only as tall as its lines, up to two fifths of the screen. Without a terminal, `urepo` prints help and exits 2.
+Running `urepo` without arguments on a terminal opens a three-pane view showing tasks, live task output, and release status. The view draws at once and fills in the state of each task once it has read them. An address too long for the tasks pane loses its start to `…`, and the release pane is only as tall as its lines, up to two fifths of the screen. Without a terminal, `urepo` prints help and exits 2.
 
 Keys: `up`/`down`/`k`/`j` move selection or scroll, `enter`/`r` runs the selected task, `a` runs every listed stale task without `confirm`, `tab` switches panes, and `q`/`esc`/`Ctrl-C` exits. `/` starts a filter: the tasks pane then lists only tasks whose address contains what you type, `enter` keeps the filter, and `esc` clears it. With no filter, `esc` exits. Keys work while the states are being read.
-
-### `urepo ui [--port <port>]`
-
-Serves the same three-pane document read-only on `127.0.0.1` (random free port unless `--port` is given), exposing `GET /` and `GET /document.json`, rejecting non-`GET` requests with 405 and non-local `Host` headers with 403.
-
-`--json`: `v`, `url`, `port`.
