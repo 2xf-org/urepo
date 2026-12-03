@@ -32,6 +32,7 @@ trait urepo_core::extension::Extension: Send + Sync
 fn urepo_core::extension::Extension::name(&self) -> &ExtensionName
 fn urepo_core::extension::Extension::schema(&self) -> u32
 fn urepo_core::extension::Extension::detect_files(&self) -> &[&str] (provided)
+fn urepo_core::extension::Extension::recheck(&self) (provided)
 fn urepo_core::extension::Extension::discover<'call>(&'call self, sys: &'call dyn Sys, request: &'call DiscoverRequest) -> Reply<'call, DiscoverAnswer> (provided)
 fn urepo_core::extension::Extension::tasks<'call>(&'call self, sys: &'call dyn Sys, request: &'call TasksRequest) -> Reply<'call, TasksAnswer> (provided)
 fn urepo_core::extension::Extension::inputs<'call>(&'call self, sys: &'call dyn Sys, request: &'call InputsRequest) -> Reply<'call, InputsAnswer> (provided)

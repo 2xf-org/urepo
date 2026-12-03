@@ -224,7 +224,8 @@ pub struct InputsRequest {
 pub struct InputsAnswer {
     /// The version.
     pub v: MessageVersion,
-    /// Files whose contents join the key.
+    /// Files whose contents join the key. A folder adds every file of its
+    /// tree.
     pub files: Vec<String>,
     /// Values that join the key, by name.
     pub values: BTreeMap<String, String>,

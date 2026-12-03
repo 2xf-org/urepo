@@ -8,7 +8,7 @@ use urepo_sys::Sys;
 use crate::error::Error;
 use crate::extension::Registry;
 use crate::graph::Graph;
-use crate::key::{InputCache, Key, KeyDocument, KeyPlatform};
+use crate::key::{Key, KeyDocument, KeyPlatform};
 use crate::model::{ProjectName, TaskAddress};
 use crate::run::commands::task_state::{MissingTool, Reason};
 use crate::run::keys::keying::{self, Keying};
@@ -201,7 +201,7 @@ pub(crate) async fn task_keys_on_any_platform(
     let plan = graph.task_order(tasks);
     let mut found: BTreeMap<TaskAddress, TaskKey> = BTreeMap::new();
     let mut unlocked = Unlocked::default();
-    let mut cache = InputCache::default();
+    let mut cache = keying::pass(registry);
     for address in &plan {
         let predecessors = graph
             .predecessors(address)

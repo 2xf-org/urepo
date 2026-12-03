@@ -36,6 +36,11 @@ pub trait Extension: Send + Sync {
         &[]
     }
 
+    /// Marks every answer the extension cached as unchecked, so that it
+    /// checks each against the workspace before reusing it. urepo calls it
+    /// as each pass over the keys of the workspace begins.
+    fn recheck(&self) {}
+
     /// Projects, the edges between them, and the files read to find them.
     fn discover<'call>(
         &'call self,

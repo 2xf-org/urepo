@@ -38,9 +38,11 @@ pub(crate) fn commit_trees(root: &Path) -> PathBuf {
 /// Whether the relative `path` lies in a `.urepo/local` folder at any
 /// depth, which holds machine state and is never an input.
 pub(crate) fn is_local(path: &str) -> bool {
-    let parts: Vec<&str> = path.split('/').collect();
-    let local: Vec<&str> = LOCAL.split('/').collect();
-    parts.windows(local.len()).any(|window| window == local)
+    path.match_indices(LOCAL).any(|(start, _)| {
+        let end = start + LOCAL.len();
+        (start == 0 || path[..start].ends_with('/'))
+            && (end == path.len() || path[end..].starts_with('/'))
+    })
 }
 
 /// `~/.urepo`, which every worktree of this machine shares.
@@ -89,5 +91,8 @@ mod tests {
         assert!(is_local("apps/hub/.urepo/local/image-hub.digest"));
         assert!(!is_local(".urepo/releases/prod/hub.toml"));
         assert!(!is_local("local/.urepo"));
+        assert!(!is_local("x.urepo/local/a"));
+        assert!(!is_local(".urepo/locale/a"));
+        assert!(is_local("a/.urepo/local"));
     }
 }

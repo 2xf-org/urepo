@@ -58,6 +58,8 @@ pub struct Cargo {
 struct CachedMetadata {
     manifests: Vec<(String, Option<Hash>)>,
     metadata: Metadata,
+    /// Whether the manifests were compared since the last `recheck`.
+    checked: bool,
 }
 
 impl Cargo {
@@ -81,7 +83,8 @@ impl Cargo {
     }
 
     /// Returns `cargo metadata` for `manifest_folder`, reusing the cached
-    /// value while every tracked manifest still hashes identically.
+    /// value while every tracked manifest still hashes identically. The
+    /// manifests are compared once after each `recheck`.
     async fn cached_metadata(
         &self,
         asking: &Asking<'_>,
@@ -89,13 +92,14 @@ impl Cargo {
     ) -> Result<Metadata, ExtensionError> {
         let key = (asking.root.to_path_buf(), manifest_folder.to_owned());
         {
-            let guard = self
+            let mut guard = self
                 .cached_metadata
                 .lock()
                 .expect("cargo metadata cache lock cannot be poisoned");
-            if let Some(entry) = guard.get(&key)
-                && manifests_match(asking, &entry.manifests)?
+            if let Some(entry) = guard.get_mut(&key)
+                && (entry.checked || manifests_match(asking, &entry.manifests)?)
             {
+                entry.checked = true;
                 return Ok(entry.metadata.clone());
             }
         }
@@ -110,6 +114,7 @@ impl Cargo {
             CachedMetadata {
                 manifests,
                 metadata: fresh.clone(),
+                checked: true,
             },
         );
         Ok(fresh)
@@ -223,6 +228,16 @@ impl Extension for Cargo {
         &DETECT_FILES
     }
 
+    fn recheck(&self) {
+        let mut guard = self
+            .cached_metadata
+            .lock()
+            .expect("cargo metadata cache lock cannot be poisoned");
+        for entry in guard.values_mut() {
+            entry.checked = false;
+        }
+    }
+
     fn discover<'call>(
         &'call self,
         sys: &'call dyn Sys,
@@ -259,12 +274,10 @@ impl Extension for Cargo {
         })
     }
 
-    /// The enclosing shared Cargo files, and for `test` and `lint` the files
+    /// The enclosing shared Cargo files, and for `test` and `lint` the folder
     /// of every crate in the workspace that is a development dependency of
-    /// the crate, together with the crates those depend on.
-    ///
-    /// Dev-dependency folders are walked fresh on every call so a file added
-    /// to one stales the task immediately.
+    /// the crate, together with the crates those depend on. urepo takes the
+    /// files of each folder's tree, so a file added to one stales the task.
     fn inputs<'call>(
         &'call self,
         sys: &'call dyn Sys,
@@ -274,9 +287,7 @@ impl Extension for Cargo {
             let asking = self.asking(sys, Question::Inputs);
             let mut files = asking.ancestor_files(&request.project, &SHARED_FILES);
             if WITH_DEV_DEPENDENCIES.contains(&request.task.task.as_str()) {
-                for folder in dev_folders(self, &asking, &request.project).await? {
-                    files.extend(asking.walk_files(&folder)?);
-                }
+                files.extend(dev_folders(self, &asking, &request.project).await?);
             }
             Ok(Some(InputsAnswer {
                 v: MessageVersion,

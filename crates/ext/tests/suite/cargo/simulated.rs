@@ -285,14 +285,8 @@ fn the_tests_of_a_crate_read_its_development_dependencies_and_what_they_depend_o
         .unwrap();
     assert_eq!(
         answer.files,
-        [
-            "Cargo.toml",
-            "packages/ir/Cargo.toml",
-            "packages/ir/src/lib.rs",
-            "packages/runtime/Cargo.toml",
-            "packages/runtime/src/lib.rs",
-        ],
-        "the runtime and the crate it depends on, without the crate itself or what git ignores"
+        ["Cargo.toml", "packages/ir", "packages/runtime"],
+        "the runtime and the crate it depends on, without the crate itself"
     );
     let lint = inputs(&mut world, &cargo(), "packages/macros:lint")
         .unwrap()
@@ -318,26 +312,6 @@ fn a_crate_without_member_development_dependencies_adds_nothing() {
         .unwrap()
         .unwrap();
     assert_eq!(answer.files, ["Cargo.toml"]);
-}
-
-/// A file added to a development dependency's folder is an input of the
-/// next key, since the answer is asked again for every key.
-#[test]
-fn a_new_file_of_a_development_dependency_is_an_input_at_once() {
-    let mut world = bimetal_files();
-    world
-        .files_mut()
-        .write("/work/packages/runtime/src/new.rs", "");
-    let answer = inputs(&mut world, &cargo(), "packages/macros:test")
-        .unwrap()
-        .unwrap();
-    assert!(
-        answer
-            .files
-            .contains(&"packages/runtime/src/new.rs".to_owned()),
-        "{:?}",
-        answer.files
-    );
 }
 
 #[test]
@@ -373,11 +347,17 @@ fn cargo_metadata_is_reused_until_a_manifest_changes() {
     assert_eq!(first.files, second.files);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
-    // Changing a member manifest invalidates the cached metadata.
+    // A changed member manifest invalidates the cached metadata once the
+    // next pass over the keys begins.
     world.files_mut().write(
         "/work/packages/runtime/Cargo.toml",
         "[package]\nname = \"bimetal\"\nversion = \"0.2.0\"\n",
     );
+    inputs(&mut world, &extension, "packages/macros:test")
+        .unwrap()
+        .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "the pass has not ended");
+    extension.recheck();
     let third = inputs(&mut world, &extension, "packages/macros:test")
         .unwrap()
         .unwrap();
