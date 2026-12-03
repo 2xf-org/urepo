@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use urepo_sys::Sys;
 
+use crate::git::commit_tree::{CommitTree, head};
 use crate::git::git_error::GitError;
 use crate::git::process::{self, Ran};
 use crate::model::{Commit, relative_path};
@@ -200,6 +201,42 @@ impl Repository {
             &ran.stderr,
             "git could not read the file",
         ))
+    }
+
+    /// The workspace root in a tree of `commit` checked out beside the
+    /// workspace, or `None` when the workspace is checked out at `commit`.
+    ///
+    /// # Errors
+    ///
+    /// When git fails, such as for a commit a shallow clone lacks.
+    pub async fn checkout(
+        &self,
+        sys: &dyn Sys,
+        commit: &Commit,
+    ) -> Result<Option<PathBuf>, GitError> {
+        if head(sys, &self.root)
+            .await?
+            .as_str()
+            .starts_with(commit.as_str())
+        {
+            return Ok(None);
+        }
+        let tree = CommitTree::open(sys, &self.root, commit).await?;
+        Ok(Some(tree.workspace))
+    }
+
+    /// Removes the tree whose workspace root [`checkout`](Self::checkout)
+    /// returned as `root`.
+    ///
+    /// # Errors
+    ///
+    /// When `root` is not in such a tree, the folder cannot be removed, or
+    /// git fails.
+    pub async fn close(&self, sys: &dyn Sys, root: &Path) -> Result<(), GitError> {
+        let tree = CommitTree::at(&self.root, root).ok_or_else(|| GitError::Failed {
+            reason: format!("{} is not a checked-out tree", root.display()),
+        })?;
+        tree.close(sys, &self.root).await
     }
 
     /// The commit that `revision` names.

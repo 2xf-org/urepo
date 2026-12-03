@@ -10,6 +10,8 @@ async fn urepo_core::git::Repository::commits(&self, sys: &dyn Sys, from: Option
 async fn urepo_core::git::Repository::is_ancestor(&self, sys: &dyn Sys, commit: &Commit, branch: &str) -> Result<bool, GitError>
 async fn urepo_core::git::Repository::files(&self, sys: &dyn Sys, commit: &Commit, folders: &[PathBuf]) -> Result<Vec<PathBuf>, GitError>
 async fn urepo_core::git::Repository::file(&self, sys: &dyn Sys, commit: &Commit, path: &Path) -> Result<Option<String>, GitError>
+async fn urepo_core::git::Repository::checkout(&self, sys: &dyn Sys, commit: &Commit) -> Result<Option<PathBuf>, GitError>
+async fn urepo_core::git::Repository::close(&self, sys: &dyn Sys, root: &Path) -> Result<(), GitError>
 impl History for urepo_core::git::Repository
 struct urepo_core::git::Tracked (private fields) #[derive(Clone, Debug, Default, PartialEq, Eq)]
 fn urepo_core::git::Tracked::from_paths(paths: impl IntoIterator<Item = impl Into<String>>) -> Self

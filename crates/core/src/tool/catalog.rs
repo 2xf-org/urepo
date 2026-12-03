@@ -160,7 +160,10 @@ mod tests {
     #[test]
     fn every_tool_has_an_archive_for_every_platform_urepo_runs_on() {
         let catalog = Catalog::bundled();
-        assert_eq!(catalog.tools(), ["bun", "node", "pnpm", "python", "uv"]);
+        assert_eq!(
+            catalog.tools(),
+            ["bun", "node", "pnpm", "pulumi", "python", "railway", "uv"]
+        );
         for platform in Platform::ALL {
             for name in catalog.tools() {
                 let version = if name == "python" { "3.13.2" } else { "1.2.3" };
@@ -214,7 +217,7 @@ mod tests {
             .expect_err("ruby is not in the catalog");
         assert_eq!(
             error.to_string(),
-            "the catalog has no tool `ruby`; it has bun, node, pnpm, python and uv"
+            "the catalog has no tool `ruby`; it has bun, node, pnpm, pulumi, python, railway and uv"
         );
     }
 

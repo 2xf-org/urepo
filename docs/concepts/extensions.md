@@ -4,7 +4,7 @@ Extensions teach urepo how to discover projects, infer tasks, add extra task inp
 
 ## Built-in extensions
 
-Six extensions ship compiled into `urepo`:
+Seven extensions ship compiled into `urepo`:
 
 | Extension | Detects | Edges | Inferred tasks | Extra inputs |
 | --- | --- | --- | --- | --- |
@@ -14,6 +14,7 @@ Six extensions ship compiled into `urepo`:
 | `docker` | None (uses `[image.<name>]` in `urepo.toml`) | None | `image-<name>` per declared image | `context` patterns and Dockerfile |
 | `compose` | None (uses `[stack]` in `urepo.toml`) | None | None (supplies Docker Compose stack driver) | None |
 | `github` | None | None | None (supplies GitHub API for releases, PR comments, and `urepo config check`) | None |
+| `pulumi` | None (named by `use = "pulumi"` in a release table) | None | None (supplies `current`, `plan`, and `apply` for a Pulumi project) | None |
 
 `cargo` runs `cargo metadata` with the folders a task's `PATH` has after its tools (rustup's `bin` folder, then the system's) ahead of your `PATH`, so it finds the `cargo` that tasks run before a shim earlier on your `PATH`.
 
@@ -57,4 +58,4 @@ plan    = "tools/release/plan.sh"
 apply   = "tools/release/apply.sh"
 ```
 
-Each command runs via `sh -c` in the workspace root, reads one JSON request on standard input, and writes one JSON answer on standard output. Cached queries (`discover`, `tasks`, `inputs`) receive a restricted environment so credentials never leak into cached answers; release queries (`instances`, `current`, `plan`, `apply`) receive the caller's environment. See [Messages](../reference/messages.md) for every JSON schema.
+Each command runs via `sh -c` in the workspace root, the release's checkout for `plan` and `apply`, reads one JSON request on standard input, and writes one JSON answer on standard output. Cached queries (`discover`, `tasks`, `inputs`) receive a restricted environment so credentials never leak into cached answers; release queries (`instances`, `current`, `plan`, `apply`) receive the caller's environment. See [Messages](../reference/messages.md) for every JSON schema.

@@ -11,8 +11,8 @@ use crate::release::release_error::ReleaseError;
 
 /// The history of the repository, which [`Repository`] reads with git and
 /// the release simulation fakes. A method that fails returns
-/// [`ReleaseError::History`], or [`ReleaseError::Setup`] when git cannot be
-/// started.
+/// [`ReleaseError::History`], or [`ReleaseError::Checkout`] for a checkout,
+/// or [`ReleaseError::Setup`] when git cannot be started.
 pub trait History: Send + Sync {
     /// The commits after `from` up to and including `to`, newest first, that
     /// change a file under one of `paths` (relative to the workspace root;
@@ -54,6 +54,21 @@ pub trait History: Send + Sync {
         commit: &'call Commit,
         path: &'call Path,
     ) -> Answer<'call, Option<String>>;
+
+    /// A folder that holds the tree of `commit`, with the workspace root at
+    /// the place it has in the repository, for a release's `plan` and
+    /// `apply` to run in: `None` when the workspace is checked out at
+    /// `commit`, so they run in the workspace itself. The folder stays until
+    /// [`close`](Self::close).
+    fn checkout<'call>(
+        &'call self,
+        sys: &'call dyn Sys,
+        commit: &'call Commit,
+    ) -> Answer<'call, Option<PathBuf>>;
+
+    /// Removes the folder of a tree, the workspace root that
+    /// [`checkout`](Self::checkout) returned.
+    fn close<'call>(&'call self, sys: &'call dyn Sys, root: &'call Path) -> Answer<'call, ()>;
 }
 
 impl History for Repository {
@@ -107,6 +122,26 @@ impl History for Repository {
             Repository::file(self, sys, commit, path)
                 .await
                 .map_err(ReleaseError::from_git_history)
+        })
+    }
+
+    fn checkout<'call>(
+        &'call self,
+        sys: &'call dyn Sys,
+        commit: &'call Commit,
+    ) -> Answer<'call, Option<PathBuf>> {
+        Box::pin(async move {
+            Repository::checkout(self, sys, commit)
+                .await
+                .map_err(ReleaseError::from_git_checkout)
+        })
+    }
+
+    fn close<'call>(&'call self, sys: &'call dyn Sys, root: &'call Path) -> Answer<'call, ()> {
+        Box::pin(async move {
+            Repository::close(self, sys, root)
+                .await
+                .map_err(ReleaseError::from_git_checkout)
         })
     }
 }

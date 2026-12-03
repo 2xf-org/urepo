@@ -66,7 +66,7 @@ check = "hub/api:compatibility"
 | | `urepo` | string | required | Exact version of `urepo` |
 | | `extensions` | list | `[]` | Enabled built-in or local extensions |
 | | `roots` | list | `[]` | Folder prefixes stripped from project names |
-| `[tools]` | tool name | string | none | Exact tool version (`python`, `node`, `uv`, `pnpm`, `bun`; `rust` is refused) |
+| `[tools]` | tool name | string | none | Exact tool version (`python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`; `rust` is refused) |
 | `[env]` | variable name | string | none | Variable passed to every task and hashed by value |
 | `[store]` | `remote` | string | none | `s3://bucket` or `s3://bucket/prefix` |
 | | `images` | string | none | Container registry for `[image.N]` pushes |

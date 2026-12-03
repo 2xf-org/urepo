@@ -1,4 +1,4 @@
-//! Which extensions a workspace has: the six built-in names, and one local
+//! Which extensions a workspace has: the seven built-in names, and one local
 //! extension per extension file.
 
 use std::path::Path;
@@ -41,17 +41,17 @@ fn name(text: &str) -> ExtensionName {
 }
 
 #[test]
-fn all_six_built_in_names_are_reserved() {
+fn all_seven_built_in_names_are_reserved() {
     let reserved: Vec<String> = built_in_names().iter().map(ToString::to_string).collect();
     assert_eq!(
         reserved,
-        ["cargo", "uv", "js", "docker", "compose", "github"]
+        ["cargo", "uv", "js", "docker", "compose", "github", "pulumi"]
     );
 }
 
 #[test]
 fn a_local_extension_may_not_take_a_reserved_name() {
-    for reserved in ["cargo", "uv", "js", "docker", "compose", "github"] {
+    for reserved in ["cargo", "uv", "js", "docker", "compose", "github", "pulumi"] {
         let mut world = World::new(1);
         world
             .files_mut()
@@ -76,7 +76,9 @@ fn the_available_extensions_are_the_implemented_built_in_ones_then_the_local_one
     let configuration = configuration();
     assert_eq!(
         names(&available(&configuration)),
-        ["cargo", "uv", "js", "docker", "compose", "github", "cmake"]
+        [
+            "cargo", "uv", "js", "docker", "compose", "github", "pulumi", "cmake"
+        ]
     );
 }
 
@@ -95,7 +97,7 @@ fn every_built_in_name_has_an_implementation_that_can_be_enabled() {
     let registry = Registry::new(&enabled, available(&configuration)).unwrap();
     assert_eq!(
         format!("{registry:?}"),
-        r#"["cargo", "uv", "js", "docker", "compose", "github"]"#
+        r#"["cargo", "uv", "js", "docker", "compose", "github", "pulumi"]"#
     );
 }
 

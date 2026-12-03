@@ -59,6 +59,12 @@ responsibility = "The built-in `github` extension for releases, PR comments, and
 may_use = ["asking"]
 
 [[module]]
+name = "pulumi"
+layer = 2
+responsibility = "The built-in `pulumi` extension, a deployer for Pulumi projects."
+may_use = ["asking"]
+
+[[module]]
 name = "local"
 layer = 2
 responsibility = "Running a repository's local extensions from `.urepo/extensions/`."
@@ -76,5 +82,6 @@ may_use = [
     "github",
     "js",
     "local",
+    "pulumi",
     "uv",
 ]

@@ -82,6 +82,8 @@ fn urepo_core::release::History::commits<'call>(&'call self, sys: &'call dyn Sys
 fn urepo_core::release::History::is_ancestor<'call>(&'call self, sys: &'call dyn Sys, commit: &'call Commit, branch: &'call str) -> Answer<'call, bool>
 fn urepo_core::release::History::files<'call>(&'call self, sys: &'call dyn Sys, commit: &'call Commit, folders: &'call[PathBuf]) -> Answer<'call, Vec<PathBuf>>
 fn urepo_core::release::History::file<'call>(&'call self, sys: &'call dyn Sys, commit: &'call Commit, path: &'call Path) -> Answer<'call, Option<String>>
+fn urepo_core::release::History::checkout<'call>(&'call self, sys: &'call dyn Sys, commit: &'call Commit) -> Answer<'call, Option<PathBuf>>
+fn urepo_core::release::History::close<'call>(&'call self, sys: &'call dyn Sys, root: &'call Path) -> Answer<'call, ()>
 enum urepo_core::release::InstanceOutcome #[derive(Clone, Debug, PartialEq, Eq, Serialize)] #[serde(tag = "outcome", rename_all = "snake_case")]
 variant urepo_core::release::InstanceOutcome::Live
 variant urepo_core::release::InstanceOutcome::Drift { current: Option<Commit> }
@@ -130,6 +132,7 @@ variant urepo_core::release::ReleaseError::NoEnvironment
 variant urepo_core::release::ReleaseError::Setup { reason: String }
 variant urepo_core::release::ReleaseError::GitHub { reason: String, status: Option<u16> }
 variant urepo_core::release::ReleaseError::History { reason: String }
+variant urepo_core::release::ReleaseError::Checkout { reason: String }
 variant urepo_core::release::ReleaseError::Trusted { reason: String }
 variant urepo_core::release::ReleaseError::Tasks { address: ReleaseAddress, source: Box<Error> }
 variant urepo_core::release::ReleaseError::InstancesFile { address: ReleaseAddress, path: PathBuf, reason: String }

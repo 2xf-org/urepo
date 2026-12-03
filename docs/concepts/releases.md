@@ -45,7 +45,23 @@ reason       = ""
 
 ## Project release tables, instances, and waves
 
-A project joins an environment by declaring `[release.<environment>]`. Inline commands run via `sh -c` in the workspace root with `{project}`, `{environment}`, `{instance}`, `{commit}`, and `{image:NAME}` (substituted from trusted records at the target commit). Set `use = "<extension>"` to delegate `current`, `plan`, and `apply` to a local extension instead.
+A project joins an environment by declaring `[release.<environment>]`. Inline commands run via `sh -c` in the workspace root with `{project}`, `{environment}`, `{instance}`, `{commit}`, and `{image:NAME}` (substituted from trusted records at the target commit). Set `use = "<extension>"` to delegate `current`, `plan`, and `apply` to an extension instead: `pulumi`, which is built in, or a local one.
+
+`plan` and `apply` deploy the target commit's files. When the workspace is checked out at the target commit they run in it; otherwise urepo checks the target commit out beside it, in `.urepo/local/trees/`, runs them there, and removes the tree afterwards, so a clone needs the whole history (`fetch-depth: 0`). `current` runs in the workspace.
+
+### Pulumi
+
+`use = "pulumi"` releases the Pulumi project in the project's folder, whose stack for each environment has the environment's name. Every `pulumi` command runs without prompts and with the caller's environment, which names the backend (`PULUMI_BACKEND_URL`, such as an S3 bucket for a self-managed state) and holds the passphrase or key for secrets. Put `pulumi` on the `PATH`, such as by pinning it in `[tools]`.
+
+- `current` is the commit the stack's `urepo:commit` tag names, or none when the stack or the tag does not exist.
+- `plan` runs `pulumi install`, `pulumi stack select <environment> --create`, and `pulumi preview --refresh`, with one step for each resource the preview changes, so a change made outside Pulumi shows as a step too.
+- `apply` runs the same two commands, `pulumi up --refresh`, and then sets the tag to the commit.
+
+```toml
+# infra/urepo.toml
+[release.dev]
+use = "pulumi"
+```
 
 Projects with multiple deployment targets set `instances` (a list of names or a relative path to a JSON array) and `rollout` waves (`*` expands to all remaining instances):
 

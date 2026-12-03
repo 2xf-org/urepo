@@ -27,7 +27,7 @@ name = "api"
 python = "3.13.2"
 ```
 
-Version ranges and wildcards are refused. The built-in catalog covers `python`, `node`, `uv`, `pnpm`, and `bun` across Linux, macOS, and Windows (`x86_64` and `aarch64`). Rust is managed by rustup via `rust-toolchain.toml` (which the `cargo` extension includes in task inputs), so setting `rust` under `[tools]` is refused.
+Version ranges and wildcards are refused. The built-in catalog covers `python`, `node`, `uv`, `pnpm`, `bun`, and the deploy tools `pulumi` and `railway` across Linux, macOS, and Windows (`x86_64` and `aarch64`). Rust is managed by rustup via `rust-toolchain.toml` (which the `cargo` extension includes in task inputs), so setting `rust` under `[tools]` is refused.
 
 Run `urepo tool install` to download, BLAKE3-verify, and unpack every locked tool under `~/.urepo/tools/` and record its URL and `b3:` hash in `.urepo/urepo.lock`. Commit `.urepo/urepo.lock` so every machine and CI runner gets identical binaries and task keys.
 

@@ -7,5 +7,6 @@ docker Docker: cli
 github Github: cli
 js Js: tests
 local Local: tests
+pulumi Pulumi: tests
 uv Uv: tests
-# 10 names: cli 6, tests 4
+# 11 names: cli 6, tests 5

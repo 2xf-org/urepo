@@ -15,6 +15,7 @@ mod github;
 mod js;
 mod local;
 mod members;
+mod pulumi;
 mod uv;
 
 pub use cargo::Cargo;
@@ -24,4 +25,5 @@ pub use docker::Docker;
 pub use github::Github;
 pub use js::Js;
 pub use local::Local;
+pub use pulumi::Pulumi;
 pub use uv::Uv;

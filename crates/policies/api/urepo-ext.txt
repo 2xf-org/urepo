@@ -25,6 +25,10 @@
 [local] struct urepo_ext::Local (private fields)
 [local] fn urepo_ext::Local::new(file: ExtensionFile, root: &Path) -> Self
 [local] impl Extension for urepo_ext::Local
+[pulumi] struct urepo_ext::Pulumi (private fields)
+[pulumi] fn urepo_ext::Pulumi::new() -> Self
+[pulumi] impl Default for urepo_ext::Pulumi
+[pulumi] impl Extension for urepo_ext::Pulumi
 [uv] struct urepo_ext::Uv (private fields)
 [uv] fn urepo_ext::Uv::new(root: &Path) -> Self
 [uv] impl Extension for urepo_ext::Uv

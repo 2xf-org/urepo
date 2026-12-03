@@ -76,6 +76,17 @@ impl CommitTree {
         })
     }
 
+    /// The tree whose workspace root is `workspace`, for the workspace at
+    /// `root`, or `None` when `workspace` is not in a tree of it.
+    pub(crate) fn at(root: &Path, workspace: &Path) -> Option<Self> {
+        let trees = machine_state::commit_trees(root);
+        let name = workspace.strip_prefix(&trees).ok()?.components().next()?;
+        Some(Self {
+            folder: trees.join(name),
+            workspace: workspace.to_path_buf(),
+        })
+    }
+
     /// Removes the tree.
     ///
     /// # Errors

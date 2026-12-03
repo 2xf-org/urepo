@@ -21,7 +21,7 @@ The `./urepo` wrapper script is POSIX `sh`; Windows users install `urepo` direct
 | Subject | Limit |
 | --- | --- |
 | Sandboxing | Tasks are not sandboxed; use `urepo ci canary` to catch undeclared inputs |
-| Tool catalog | Ships `python`, `node`, `uv`, `pnpm`, and `bun`; Rust uses rustup via `rust-toolchain.toml` |
+| Tool catalog | Ships `python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, and `railway`; Rust uses rustup via `rust-toolchain.toml` |
 | Whole lock files | Changes to an enclosing `Cargo.lock`, `uv.lock`, or JS lockfile invalidate tasks under that workspace or project |
 | Name segment | 64 ASCII characters |
 | Task outputs | Archived in memory before writing to the store |

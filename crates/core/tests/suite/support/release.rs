@@ -992,6 +992,21 @@ impl History for FakeHistory {
             }))
         })
     }
+
+    /// The simulated workspace is checked out at every commit it releases.
+    fn checkout<'call>(
+        &'call self,
+        _sys: &'call dyn Sys,
+        _commit: &'call Commit,
+    ) -> Answer<'call, Option<PathBuf>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn close<'call>(&'call self, _sys: &'call dyn Sys, root: &'call Path) -> Answer<'call, ()> {
+        Box::pin(
+            async move { panic!("no tree was checked out, yet {} was closed", root.display()) },
+        )
+    }
 }
 
 /// The trusted records, faked over the ledger.

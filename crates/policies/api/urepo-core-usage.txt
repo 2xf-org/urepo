@@ -74,7 +74,7 @@ extension extension::Question: ext
 extension extension::Registry: tests
 extension extension::Reply: ext
 extension extension::Request: ext
-extension extension::Step: tests
+extension extension::Step: ext
 extension extension::TasksAnswer: ext
 extension extension::TasksRequest: ext
 git git::GitError: tests
@@ -270,4 +270,4 @@ tool tool::UrepoPinOutcome: cli
 tool tool::install: cli
 tool tool::list: cli
 tool tool::shell: cli
-# 272 names: cli 107, ext 70, ext cli 8, nothing 3, tests 84
+# 272 names: cli 107, ext 71, ext cli 8, nothing 3, tests 83

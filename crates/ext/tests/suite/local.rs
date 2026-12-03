@@ -287,13 +287,16 @@ fn an_instances_command_answers_listing_13() {
 #[test]
 fn a_current_command_answers_listing_13() {
     let request = json!({
-        "v": 1, "ask": "current", "project": "hub", "environment": "prod", "instance": ""
+        "v": 1, "ask": "current", "project": "hub", "root": "/work", "path": "hub",
+        "environment": "prod", "instance": ""
     });
     let mut world = world_answering("ext/current", request, r#"{"v":1,"commit":"5b02a91c77e0"}"#);
     let extension = local(COMMANDS);
     let request = CurrentRequest {
         v: MessageVersion,
         project: "hub".parse().unwrap(),
+        root: ROOT.to_owned(),
+        path: "hub".to_owned(),
         environment: "prod".parse().unwrap(),
         instance: None,
     };
@@ -306,10 +309,43 @@ fn a_current_command_answers_listing_13() {
     assert_eq!(answer.commit.unwrap().as_str(), "5b02a91c77e0");
 }
 
+/// A release command runs in the checkout the request names, not in the
+/// workspace the extension was loaded from.
+#[test]
+fn a_release_command_runs_in_the_request_root() {
+    let mut world = world();
+    world.process(|invocation| {
+        (invocation.script() == Some("ext/current")).then(|| {
+            if invocation.folder() == Path::new("/checkout") {
+                Behaviour::exit(0).stdout(r#"{"v":1,"commit":null}"#)
+            } else {
+                Behaviour::exit(1).stderr(format!("ran in {}", invocation.folder().display()))
+            }
+        })
+    });
+    let extension = local(COMMANDS);
+    let request = CurrentRequest {
+        v: MessageVersion,
+        project: "hub".parse().unwrap(),
+        root: "/checkout".to_owned(),
+        path: "hub".to_owned(),
+        environment: "prod".parse().unwrap(),
+        instance: None,
+    };
+    let answer = world
+        .run(async |sys| extension.current(sys, &request).await)
+        .finished()
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(answer.commit, None);
+}
+
 #[test]
 fn a_plan_command_answers_listing_13() {
     let request = json!({
-        "v": 1, "ask": "plan", "project": "hub", "environment": "prod", "instance": "",
+        "v": 1, "ask": "plan", "project": "hub", "root": "/work", "path": "hub",
+        "environment": "prod", "instance": "",
         "from": "5b02a91c77e0", "to": "7c1e0d4a9b1f"
     });
     let answer = r#"{"v":1,"steps":[{"on":"Hub Backend","do":"change","what":"image",
@@ -320,6 +356,8 @@ fn a_plan_command_answers_listing_13() {
     let request = PlanRequest {
         v: MessageVersion,
         project: "hub".parse().unwrap(),
+        root: ROOT.to_owned(),
+        path: "hub".to_owned(),
         environment: "prod".parse().unwrap(),
         instance: None,
         from: Some("5b02a91c77e0".parse().unwrap()),
@@ -338,7 +376,8 @@ fn a_plan_command_answers_listing_13() {
 #[test]
 fn an_apply_command_answers_listing_13() {
     let request = json!({
-        "v": 1, "ask": "apply", "project": "hub", "environment": "prod", "instance": "",
+        "v": 1, "ask": "apply", "project": "hub", "root": "/work", "path": "hub",
+        "environment": "prod", "instance": "",
         "commit": "7c1e0d4a9b1f", "images": {"api": "sha256:41d7..."}
     });
     let mut world = world_answering("ext/apply", request, r#"{"v":1,"ok":true}"#);
@@ -346,6 +385,8 @@ fn an_apply_command_answers_listing_13() {
     let request = ApplyRequest {
         v: MessageVersion,
         project: "hub".parse().unwrap(),
+        root: ROOT.to_owned(),
+        path: "hub".to_owned(),
         environment: "prod".parse().unwrap(),
         instance: None,
         commit: "7c1e0d4a9b1f".parse().unwrap(),
@@ -487,6 +528,8 @@ fn release_commands_see_every_variable_and_stored_answers_only_the_tools() {
     let request = CurrentRequest {
         v: MessageVersion,
         project: "hub".parse().unwrap(),
+        root: ROOT.to_owned(),
+        path: "hub".to_owned(),
         environment: "prod".parse().unwrap(),
         instance: None,
     };

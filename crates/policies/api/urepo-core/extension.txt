@@ -5,6 +5,8 @@ field urepo_core::extension::ApplyAnswer.ok: bool
 struct urepo_core::extension::ApplyRequest #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)] #[serde(deny_unknown_fields)]
 field urepo_core::extension::ApplyRequest.v: MessageVersion
 field urepo_core::extension::ApplyRequest.project: ProjectName
+field urepo_core::extension::ApplyRequest.root: String
+field urepo_core::extension::ApplyRequest.path: String
 field urepo_core::extension::ApplyRequest.environment: EnvironmentName
 field urepo_core::extension::ApplyRequest.instance: Option<InstanceName> #[serde(serialize_with = "write_instance", deserialize_with = "read_instance")]
 field urepo_core::extension::ApplyRequest.commit: Commit
@@ -15,6 +17,8 @@ field urepo_core::extension::CurrentAnswer.commit: Option<Commit>
 struct urepo_core::extension::CurrentRequest #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)] #[serde(deny_unknown_fields)]
 field urepo_core::extension::CurrentRequest.v: MessageVersion
 field urepo_core::extension::CurrentRequest.project: ProjectName
+field urepo_core::extension::CurrentRequest.root: String
+field urepo_core::extension::CurrentRequest.path: String
 field urepo_core::extension::CurrentRequest.environment: EnvironmentName
 field urepo_core::extension::CurrentRequest.instance: Option<InstanceName> #[serde(serialize_with = "write_instance", deserialize_with = "read_instance")]
 struct urepo_core::extension::DiscoverAnswer #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)] #[serde(deny_unknown_fields)]
@@ -76,6 +80,8 @@ field urepo_core::extension::PlanAnswer.steps: Vec<Step>
 struct urepo_core::extension::PlanRequest #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)] #[serde(deny_unknown_fields)]
 field urepo_core::extension::PlanRequest.v: MessageVersion
 field urepo_core::extension::PlanRequest.project: ProjectName
+field urepo_core::extension::PlanRequest.root: String
+field urepo_core::extension::PlanRequest.path: String
 field urepo_core::extension::PlanRequest.environment: EnvironmentName
 field urepo_core::extension::PlanRequest.instance: Option<InstanceName> #[serde(serialize_with = "write_instance", deserialize_with = "read_instance")]
 field urepo_core::extension::PlanRequest.from: Option<Commit>

@@ -8,6 +8,7 @@
 //! live and applies only the others.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use urepo_sys::Sys;
 
@@ -27,7 +28,7 @@ use crate::release::gates::gate_report::{GateReport, GateState};
 use crate::release::reconciler::desired::Desired;
 use crate::release::reconciler::rollout::Rollout;
 use crate::release::reconciler::survey::Survey;
-use crate::release::reconciler::table_commands::{self, Applied, Placeholders};
+use crate::release::reconciler::table_commands::{self, Applied, Checkout, Placeholders};
 use crate::release::release_error::ReleaseError;
 use crate::release::subject::{self, Subject};
 
@@ -156,17 +157,24 @@ pub(crate) async fn reconcile(
         records.push(ids);
     }
 
+    // Each member's waves run in a checkout of its target commit, so what they deploy is that
+    // commit's files.
+    let mut checkouts = Vec::with_capacity(plan.members.len());
+    for member in &plan.members {
+        checkouts.push(Checkout::of(sys, graph, capabilities.history, &member.target).await?);
+    }
     let runs: Vec<Run<'_>> = plan
         .members
         .iter()
         .zip(&images)
-        .map(|(member, images)| Run {
+        .zip(&checkouts)
+        .map(|((member, images), checkout)| Run {
             sys,
-            graph,
             capabilities,
             subject: &member.subject,
             target: &member.target,
             images,
+            root: &checkout.root,
         })
         .collect();
     let address = subject.address();
@@ -208,6 +216,10 @@ pub(crate) async fn reconcile(
     };
     let result: Result<(), Error> = bracketed.await;
     let finished = tasks.run(sys, &finally).await;
+    drop(runs);
+    for checkout in checkouts {
+        checkout.close(sys, capabilities.history).await?;
+    }
     result?;
     reports[0].finally = Some(finished.map_err(|error| tasks_error(&address, error))?);
     Ok(assemble(reports))
@@ -305,11 +317,12 @@ async fn drifted(
 /// What every instance of one run shares.
 struct Run<'call> {
     sys: &'call dyn Sys,
-    graph: &'call Graph,
     capabilities: Reach<'call>,
     subject: &'call Subject<'call>,
     target: &'call Commit,
     images: &'call BTreeMap<ImageName, String>,
+    /// The workspace root of the checkout of `target`.
+    root: &'call Path,
 }
 
 impl Run<'_> {
@@ -338,9 +351,9 @@ impl Run<'_> {
                 };
                 let applied = table_commands::apply(
                     self.sys,
-                    self.graph,
                     self.capabilities.registry,
                     &placeholders,
+                    self.root,
                 )
                 .await?;
                 let (state, outcome) = match applied {

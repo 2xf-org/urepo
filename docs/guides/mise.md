@@ -22,7 +22,7 @@ Existing comments and keys are preserved, `mise.toml` files are never modified o
 
 ## What translates automatically
 
-- Catalog tools (`python`, `node`, `uv`, `pnpm`, `bun`) pinned to exact versions.
+- Catalog tools (`python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`) pinned to exact versions.
 - Plain string entries in `[env]`.
 - Tasks whose semantics match urepo: `depends` and leading `mise run` steps map to `after`, `sources` maps to `inputs`, and dependency-only tasks become `run = "true"` with `cache = false`. A task named `a:b:c` moves to project `a/b` as task `c` when that project exists, or to the root project with `:` replaced by `-`.
 
