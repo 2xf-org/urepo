@@ -7,7 +7,9 @@ use crate::support::extension::FakeExtension;
 use crate::support::session;
 use urepo_core::config::Configuration;
 use urepo_core::extension::{Extension, ExtensionCatalog};
-use urepo_core::init::{ConfigInitRequest, ConfigInitView, FileAction, FileToWrite, InitError};
+use urepo_core::init::{
+    ConfigInitRequest, ConfigInitView, FileAction, FileToWrite, InitError, StoreCredentials,
+};
 use urepo_core::model::{DryRun, ExtensionName, Version};
 use urepo_core::session::Session;
 use urepo_core::{Error, init};
@@ -177,6 +179,34 @@ fn the_extra_files_are_written_with_their_executable_bit() {
             .iter()
             .any(|entry| entry.path == Path::new("urepo") && entry.action == FileAction::Create)
     );
+}
+
+/// The check workflow with store keys fails until GitHub has the
+/// environments `urepo-trusted` and `urepo-pr`, so init names them; the one
+/// with roles needs neither.
+#[test]
+fn the_check_workflow_with_keys_names_the_environments_to_create() {
+    for (credentials, steps) in [(StoreCredentials::Keys, 2), (StoreCredentials::Roles, 0)] {
+        let mut world = World::new(1);
+        let view = init(
+            &mut world,
+            "/work/cloud",
+            &init::default_files(credentials),
+            DryRun::Off,
+        )
+        .expect("init succeeds");
+        assert_eq!(view.github_setup.len(), steps, "{credentials:?}");
+    }
+    let mut world = World::new(1);
+    let view = init(
+        &mut world,
+        "/work/cloud",
+        &init::default_files(StoreCredentials::Keys),
+        DryRun::Off,
+    )
+    .unwrap();
+    assert!(view.github_setup[0].contains("`urepo-trusted`"));
+    assert!(view.github_setup[1].contains("`urepo-pr`"));
 }
 
 #[test]

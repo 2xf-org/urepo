@@ -570,8 +570,6 @@ fn preparing() -> (World, Lab) {
 fn a_release_prepares_its_checkout_before_it_applies() {
     let (mut world, lab) = preparing();
     ready_for_prod(&lab, &mut world);
-    // The request's plan prepared once already.
-    lab.ledger().prepared.clear();
     let view = apply(&lab, &mut world, "a@prod");
     assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
     assert_eq!(view.release.prepare, Some(TasksOutcome::Succeeded));
@@ -612,7 +610,6 @@ fn a_plan_prepares_its_checkout_first() {
     let (mut world, lab) = preparing();
     let change = ready_for_prod(&lab, &mut world);
     let address: ReleaseAddress = "a@prod".parse().unwrap();
-    lab.ledger().prepared.clear();
     lab.plan(&mut world, &address, Some(&change), None)
         .expect("the plan is made");
     assert_eq!(lab.ledger().prepared.len(), 1);
@@ -624,6 +621,44 @@ fn a_plan_prepares_its_checkout_first() {
     assert!(
         matches!(error, Error::Release(ReleaseError::Prepare { .. })),
         "{error}"
+    );
+}
+
+/// A request may name any commit of main, reviewed or not, and runs with no
+/// deployment credentials, so it runs neither `prepare` nor the `plan`
+/// command: no code of the commit runs before its release is approved.
+#[test]
+fn a_request_runs_no_code_of_the_commit() {
+    let mut files = release::standard_files();
+    let a = files
+        .iter_mut()
+        .find(|(path, _)| path.ends_with("/a/urepo.toml"))
+        .expect("the standard world has a");
+    a.1 = a.1.replace(
+        "before    = [\"pause\"]",
+        "prepare   = [\"compat\"]\nplan      = \"explain\"\nbefore    = [\"pause\"]",
+    );
+    let mut world = World::new(5);
+    world.process(|invocation| {
+        let script = invocation.script()?;
+        (script == "explain").then(|| Behaviour::exit(1))
+    });
+    let graph = release::load_graph(&files);
+    let lab = Lab::with_graph(files, graph, &[("a", &[]), ("b", &["a"]), ("c", &[])], 5);
+    lab.install(&mut world);
+    world.set_wall(release::inside_window());
+    let change = in_staging(&lab, &mut world, "a");
+    let view = lab
+        .request(&mut world, "a", &change, &[], "felipe")
+        .finished()
+        .unwrap()
+        .expect("the request opens its pull request");
+    assert!(lab.ledger().prepared.is_empty());
+    assert!(
+        view.plan
+            .instances
+            .iter()
+            .all(|planned| planned.steps.is_none())
     );
 }
 

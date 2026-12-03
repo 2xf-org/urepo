@@ -61,7 +61,7 @@ Release commands and extensions see the caller's whole environment, with the too
 
 `plan` and `apply` deploy the target commit's files. When the workspace is checked out at the target commit they run in it; otherwise urepo checks the target commit out beside it, in `.urepo/local/trees/`, runs them there, and removes the tree afterwards, so a clone needs the whole history (`fetch-depth: 0`). `current` runs in the workspace.
 
-`prepare` lists tasks that run in that checkout before `plan` and `apply`, so the commands find what the tasks make, such as a package the project's program loads that has to be installed and built first. The checkout is loaded as its own workspace, so the tasks are the target commit's, and the tasks they wait for run first, as with `urepo run`. A failing task of `prepare` fails the release before `before` or any instance runs, and fails a plan.
+`prepare` lists tasks that run in that checkout before `plan` and `apply`, so the commands find what the tasks make, such as a package the project's program loads that has to be installed and built first. The checkout is loaded as its own workspace, so the tasks are the target commit's, and the tasks they wait for run first, as with `urepo run`. A failing task of `prepare` fails the release before `before` or any instance runs, and fails a plan. `urepo ci request` runs neither `prepare` nor `plan`.
 
 ```toml
 # infra/urepo.toml
@@ -124,7 +124,7 @@ Every configured gate must pass before a release applies (`checks` is always act
 
 A project that takes no part in the preceding environment is held by `after` until its release table says what it follows: `after = "<environment>"` names an earlier environment it does release to, and `after = false` follows none, so the gate is absent, as for a project that releases to `qa` and `prod` but not `dev`. Only a project's release table sets `after = false`.
 
-Request a release with `urepo release request gateway@prod --commit <sha>` (omitting `--commit` uses the commit live in the preceding environment). That dispatches `release.yml`, which runs `urepo ci request` as the urepo GitHub App to open a release PR containing the plan. Once reviewed and merged, `release.yml` runs `urepo ci apply --list` and `urepo ci apply <project@environment>` on pushes to `main` and every 15 minutes until live.
+Request a release with `urepo release request gateway@prod --commit <sha>` (omitting `--commit` uses the commit live in the preceding environment). That dispatches `release.yml`, which runs `urepo ci request` as the urepo GitHub App to open a release PR containing the plan. The request may name any commit of the main branch and runs without deployment credentials, so its plan runs no code of that commit: it lists the commits and the gates, and leaves out `prepare` and each instance's `plan` steps. Run `urepo release plan` where the credentials are to see the steps. Once reviewed and merged, `release.yml` runs `urepo ci apply --list` and `urepo ci apply <project@environment>` on pushes to `main` and every 15 minutes until live.
 
 Each `urepo ci apply` job runs on the release table's `runner` (`ubuntu-latest` by default) inside the GitHub environment named after the urepo environment, so a release to `prod` reads the secrets of the GitHub environment `prod`. Put deployment credentials there. Leave required reviewers off those GitHub environments: the `approvals` gate already decides who approves a release, and a GitHub reviewer would hold the job a second time. The job sets `deployment: false`, so GitHub writes no deployment record beside urepo's `<environment>:<project>` records.
 
@@ -142,7 +142,7 @@ If a joint release succeeds on one partner and fails on another, `urepo release 
 
 The release protocol relies on three external repository conditions checked by `urepo config check` (add `--strict` to treat unchecked items as failures):
 
-1. Deployment credentials exist only in continuous integration, never on developer laptops.
+1. Deployment credentials exist only in continuous integration, never on developer laptops. With store keys, the GitHub environments `urepo-trusted`, limited to the main branch, and `urepo-pr` exist.
 2. Coding agents use their own GitHub identities and do not appear as human `approvers`.
 3. The main branch and `.urepo/` configuration files are protected by rulesets (or branch protection) and `CODEOWNERS`, with the urepo GitHub App installed with pull request, comment, and deployment permissions.
 

@@ -266,13 +266,20 @@ impl View for ConfigInitView {
             };
             entries.push([entry.path.display().to_string(), outcome.to_owned()]);
         }
-        format!(
+        let mut text = format!(
             "workspace  {}\nfolder     {}\n\n{}\n\n{}",
             self.name,
             self.folder.display(),
             found.render(),
             entries.render()
-        )
+        );
+        if !self.github_setup.is_empty() {
+            text.push_str("\n\nbefore the check workflow runs:");
+            for step in &self.github_setup {
+                text.push_str(&format!("\n- {step}"));
+            }
+        }
+        text
     }
 }
 

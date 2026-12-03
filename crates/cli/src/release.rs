@@ -97,7 +97,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let view = release::plan(
                 session,
                 capabilities.borrow(),
-                &tasks,
+                Some(&tasks),
                 &address,
                 commit.as_ref(),
                 instance.as_ref(),

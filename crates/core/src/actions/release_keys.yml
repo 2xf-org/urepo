@@ -8,9 +8,10 @@
 # service's address, empty for Amazon S3. Repository secrets:
 # UREPO_APP_PRIVATE_KEY; UREPO_STORE_ACCESS_KEY_ID and
 # UREPO_STORE_SECRET_ACCESS_KEY, the key of pull requests, with which a
-# release reads `trusted`. The deployment credentials of an
+# request and a release read `trusted`. The deployment credentials of an
 # environment are secrets of the GitHub environment of the same name, which
-# has no required reviewers: the approvals gate decides who approves.
+# has no required reviewers: the approvals gate decides who approves. Only
+# `apply` gets them; a request runs no code of the commit it asks for.
 name: Release
 
 on:
@@ -63,6 +64,10 @@ jobs:
       # GITHUB_EVENT_PATH, never pasted into the script.
       - env:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.UREPO_STORE_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.UREPO_STORE_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ vars.UREPO_STORE_REGION }}
+          AWS_ENDPOINT_URL: ${{ vars.UREPO_STORE_ENDPOINT }}
         run: ./urepo ci request
 
   pending:

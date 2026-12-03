@@ -10,7 +10,6 @@ use crate::error::{Error, Exits};
 use crate::model::{Commit, DryRun, EnvironmentName, Gate, ProjectName, ReleaseAddress};
 use crate::release::capabilities::capabilities::{Capabilities, Reach};
 use crate::release::capabilities::github::{DispatchInputs, FileChange, ReleaseInputs};
-use crate::release::capabilities::task_runner::TaskRunner;
 use crate::release::commands::release_plan_view::{self, ReleasePlanView};
 use crate::release::commands::release_request_view;
 use crate::release::release_error::ReleaseError;
@@ -164,7 +163,6 @@ pub struct CiRequestView {
 pub async fn ci_request(
     session: &Session<'_>,
     capabilities: Capabilities<'_>,
-    tasks: &dyn TaskRunner,
     request: &ReleaseRequest,
     dry_run: DryRun,
 ) -> Result<CiRequestView, Error> {
@@ -182,7 +180,7 @@ pub async fn ci_request(
     let plan = release_plan_view::plan(
         session,
         capabilities.capabilities(),
-        tasks,
+        None,
         &address,
         Some(&inputs.commit),
         None,
