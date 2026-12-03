@@ -151,12 +151,6 @@ responsibility = "`urepo config init`: detecting extensions and writing the root
 may_use = ["actions", "config", "extension", "model", "session", "tool"]
 
 [[module]]
-name = "import"
-layer = 7
-responsibility = "`urepo config import mise`: translating a `mise.toml` into tools, variables and tasks, once."
-may_use = ["config", "model", "session"]
-
-[[module]]
 name = "ci"
 layer = 8
 responsibility = "The check workflow: `ci jobs`, `ci run` and `ci result`, and the trusted records a release reads."

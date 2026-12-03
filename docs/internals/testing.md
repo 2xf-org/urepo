@@ -20,7 +20,8 @@ Run a single crate during development:
 | `cargo test -p urepo-sys` | Real OS seam, simulator, simulated S3 bucket, and `Real`/`World` file conformance |
 | `cargo test -p urepo-core` | Domain rules, key and view golden contracts, and multi-seed simulation invariants |
 | `cargo test -p urepo-ext` | Built-in and local extensions, recorded `cargo metadata`, GitHub replay fixtures, and `github_sim` |
-| `cargo test -p urepo-cli` | Real `urepo` binary exit codes, JSON views, terminal/UI views, examples, and doc sample validation |
+| `cargo test -p urepo-cli` | Real `urepo` binary exit codes, JSON views, the terminal view, examples, and doc sample validation |
+| `cargo test -p urepo-import` | The `mise.toml` translation in the simulator, its view and error golden contracts, and the real `urepo-import` binary |
 | `cargo test -p urepo-policies` | Crate layers, module DAGs, seam isolation, mechanism homes, API snapshots, and doc checks |
 
 ## Test layers
@@ -28,7 +29,7 @@ Run a single crate during development:
 | Layer | Location | Verifies |
 | --- | --- | --- |
 | Unit tests | `#[cfg(test)]` in source files | Names, sizes, periods, windows, gates, ignore matching, canonical hashing, TUI keys |
-| Golden contracts | `crates/core/tests/suite/contracts`, `crates/cli/tests/suite/contracts` | Key stability, archive bytes, JSON view schemas, CLI help text (`UREPO_BLESS=1` to update) |
+| Golden contracts | `crates/core/tests/suite/contracts`, `crates/cli/tests/suite/contracts`, `crates/import/tests/suite/contracts` | Key stability, archive bytes, JSON view schemas, CLI help text (`UREPO_BLESS=1` to update) |
 | Simulation invariants | `sim::check` in `crates/core/tests/suite` and `crates/sys/tests/suite` | Store durability, scheduler ordering, key determinism, and release safety under injected kills and faults |
 | End-to-end CLI and UI | `crates/cli/tests/suite/command`, `crates/cli/src/acceptance.rs` | Real `urepo` binary exit codes, JSON output, and full-screen terminal UI |
 | Policies and docs | `crates/policies/tests/`, `crates/cli/tests/suite/{docs,examples}.rs` | Architecture rules, API snapshots, valid TOML/JSON doc samples, CLI command coverage, runnable examples |

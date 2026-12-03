@@ -2,12 +2,20 @@
 
 urepo replaces mise without a compatibility shim. Import your `mise.toml` files once, port the remaining entries printed in the report, and delete `mise.toml`.
 
+## Install the importer
+
+The importer is its own command, `urepo-import`, outside the `urepo` binary. Install it from crates.io at the version `.urepo/urepo.toml` pins:
+
+```bash
+cargo install --locked urepo-import@<version>
+```
+
 ## Preview and run the import
 
 Create `.urepo/urepo.toml` first (`urepo config init`) and a `urepo.toml` in any project folder that carries its own `mise.toml`. Preview what will change:
 
 ```bash
-urepo config import mise --dry-run
+urepo-import mise --dry-run
 ```
 
 The report prints how many tools, variables, and tasks translate cleanly, lists each file that would be edited, and explains every entry that needs manual porting along with its urepo equivalent.
@@ -15,10 +23,10 @@ The report prints how many tools, variables, and tasks translate cleanly, lists 
 Run without `--dry-run` to update `.urepo/urepo.toml` and project files in place:
 
 ```bash
-urepo config import mise
+urepo-import mise
 ```
 
-Existing comments and keys are preserved, `mise.toml` files are never modified or deleted, and running the import twice is a no-op.
+It takes `--json`, `-C <folder>`, and `--quiet` as `urepo` does. Existing comments and keys are preserved, `mise.toml` files are never modified or deleted, and running the import twice is a no-op.
 
 ## What translates automatically
 

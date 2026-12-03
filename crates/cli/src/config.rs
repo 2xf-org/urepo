@@ -6,16 +6,15 @@ use std::path::Path;
 use clap::{Args, Subcommand};
 use urepo_core::check::{CheckStatus, ConfigCheckRequest, ConfigCheckView, Strictness};
 use urepo_core::graph::ConfigShowView;
-use urepo_core::import::{ChangeAction, ConfigImportView, Outcome};
 use urepo_core::init::{ConfigInitRequest, ConfigInitView, FileAction, StoreCredentials};
 use urepo_core::model::{DryRun, Instances, Version, relative_path, words};
-use urepo_core::{check, import, init};
+use urepo_core::{check, init};
 use urepo_ext::{Docker, Github};
 
 use crate::context::Context;
 use crate::exit::Exit;
 use crate::names;
-use crate::table::{self, Table};
+use crate::table::Table;
 use crate::view::{Report, View};
 
 /// The arguments of `urepo config`.
@@ -47,18 +46,6 @@ enum Action {
         #[arg(long)]
         strict: bool,
     },
-    /// Translate another tool's files into urepo's.
-    Import {
-        #[command(subcommand)]
-        from: Source,
-    },
-}
-
-/// The tools `urepo config import` reads.
-#[derive(Debug, Subcommand)]
-enum Source {
-    /// Translate the `mise.toml` of the workspace and of its projects into tools, variables and tasks, and leave the `mise.toml` as it is.
-    Mise,
 }
 
 /// Runs the action of `arguments` and reports its view.
@@ -99,10 +86,6 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
                 images: &docker,
             };
             let view = check::workspace(context.session(), &request).await?;
-            context.report(&view)
-        }
-        Action::Import { from: Source::Mise } => {
-            let view = import::mise_workspace(context.session(), context.dry_run()).await?;
             context.report(&view)
         }
     }
@@ -380,95 +363,4 @@ fn unchecked_list(view: &ConfigCheckView) -> String {
             message,
         })
     }))
-}
-
-impl View for ConfigImportView {
-    fn text(&self) -> String {
-        let (written, edited) = match self.dry_run {
-            DryRun::Off => ("written", "edited"),
-            DryRun::On => ("would be written", "would be edited"),
-        };
-        let summary = &self.summary;
-        let mut rows = vec![
-            (
-                "translated",
-                format!(
-                    "{} tasks, {} tools, {} variables",
-                    summary.tasks_translated,
-                    summary.tools_translated,
-                    summary.variables_translated
-                ),
-            ),
-            (
-                "to port",
-                format!(
-                    "{} tasks, {} tools, {} variables",
-                    summary.tasks_to_port, summary.tools_to_port, summary.variables_to_port
-                ),
-            ),
-        ];
-        if summary.already_present > 0 {
-            rows.push(("already there", summary.already_present.to_string()));
-        }
-        if !summary.tools_missing_from_catalog.is_empty() {
-            rows.push((
-                "not in the catalog",
-                names::list(&summary.tools_missing_from_catalog),
-            ));
-        }
-        let mut sections = vec![format!("{}\n{}", table::fields(rows), summary.closing)];
-
-        let mut to_port = Table::new(["entry", "source", "reason"]);
-        let entries = self
-            .tools
-            .iter()
-            .map(|entry| {
-                (
-                    format!("tool {}", entry.tool),
-                    &entry.source,
-                    &entry.outcome,
-                )
-            })
-            .chain(self.variables.iter().map(|entry| {
-                (
-                    format!("variable {}", entry.variable),
-                    &entry.source,
-                    &entry.outcome,
-                )
-            }))
-            .chain(self.tasks.iter().map(|entry| {
-                (
-                    format!("task {}", entry.task),
-                    &entry.source,
-                    &entry.outcome,
-                )
-            }));
-        for (name, source, outcome) in entries {
-            if let Outcome::ToPort { reason } = outcome {
-                to_port.push([name, source.display().to_string(), reason.clone()]);
-            }
-        }
-        if summary.remaining > 0 {
-            sections.push(to_port.render());
-        }
-        if !self.renames.is_empty() {
-            let mut renames = Table::new(["renamed task", "address"]);
-            for rename in &self.renames {
-                renames.push([rename.task.clone(), rename.address.clone()]);
-            }
-            sections.push(renames.render());
-        }
-        if !self.files.is_empty() {
-            let mut files = Table::new(["file", "outcome"]);
-            for file in &self.files {
-                let outcome = match file.action {
-                    ChangeAction::Create => written,
-                    ChangeAction::Edit => edited,
-                };
-                files.push([file.path.display().to_string(), outcome.to_owned()]);
-            }
-            sections.push(files.render());
-        }
-        sections.join("\n\n")
-    }
 }

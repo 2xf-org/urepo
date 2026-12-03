@@ -107,7 +107,7 @@ pub fn check(text: &str) -> Result<(), &'static str> {
 /// # Errors
 ///
 /// When the serializer refuses a string.
-pub(crate) fn serialize<S: Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
+pub fn serialize<S: Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.serialize_str(shown(&slashed(path)))
 }
 

@@ -1,15 +1,15 @@
-//! What `urepo config import mise` did with each tool, variable and task.
+//! What `urepo-import mise` did with each tool, variable and task.
 
 use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::error::Exits;
-use crate::model::{DryRun, relative_path};
+use urepo_core::Exits;
+use urepo_core::model::{DryRun, relative_path};
 
-/// The view of `urepo config import mise`.
+/// The view of `urepo-import mise`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct ConfigImportView {
+pub struct ImportView {
     /// The version of this view, 1.
     pub v: u32,
     /// Whether the files were written, or only decided.
@@ -184,7 +184,7 @@ fn tally<'outcome>(outcomes: impl Iterator<Item = &'outcome Outcome>) -> (usize,
 
 impl Summary {
     /// The summary of `view`'s entries.
-    pub(crate) fn of(view: &ConfigImportView, tools_missing_from_catalog: Vec<String>) -> Self {
+    pub(crate) fn of(view: &ImportView, tools_missing_from_catalog: Vec<String>) -> Self {
         let (tools_translated, tools_present, tools_to_port) =
             tally(view.tools.iter().map(|entry| &entry.outcome));
         let (variables_translated, variables_present, variables_to_port) =
@@ -213,4 +213,4 @@ impl Summary {
     }
 }
 
-impl Exits for ConfigImportView {}
+impl Exits for ImportView {}

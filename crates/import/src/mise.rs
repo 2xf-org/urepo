@@ -7,22 +7,23 @@ use std::path::Path;
 use toml_edit::{DocumentMut, Item};
 use urepo_sys::{Kind, Sys};
 
-use crate::config::{ConfigError, Configuration, Problem, ProjectFile, RootFile, TaskTable};
-use crate::error::Error;
-use crate::import::config_import_request::ConfigImportRequest;
-use crate::import::config_import_view::{
-    ChangeAction, ChangedFile, ConfigImportView, IgnoredTable, Outcome, RenamedTask, Summary,
+use crate::edited_files::EditedFiles;
+use crate::import_error::ImportError;
+use crate::import_request::ImportRequest;
+use crate::import_view::{
+    ChangeAction, ChangedFile, IgnoredTable, ImportView, Outcome, RenamedTask, Summary,
     TaskOutcome, ToolOutcome, VariableOutcome,
 };
-use crate::import::edited_files::EditedFiles;
-use crate::import::import_error::ImportError;
-use crate::import::mise_task::{self, Analysis, Context, RunPart};
-use crate::import::mise_template;
-use crate::import::urepo_tables;
-use crate::model::{
+use crate::mise_task::{self, Analysis, Context, RunPart};
+use crate::mise_template;
+use crate::urepo_tables;
+use urepo_core::config::{
+    ConfigError, Configuration, FileProblems, Problem, ProjectFile, RootFile, TaskTable,
+};
+use urepo_core::model::{
     DryRun, ProjectName, TaskAddress, TaskReference, ToolName, VariableName, Version, relative_path,
 };
-use crate::session::Session;
+use urepo_core::session::Session;
 
 /// The name of a mise file.
 const MISE_FILE: &str = "mise.toml";
@@ -49,7 +50,7 @@ const READ_TABLES: [&str; 4] = ["tools", "env", "tasks", "vars"];
 pub async fn mise_workspace(
     session: &Session<'_>,
     dry_run: DryRun,
-) -> Result<ConfigImportView, Error> {
+) -> Result<ImportView, ImportError> {
     let graph = session.graph().await?;
     let root = &graph.workspace().folder;
     let projects: Vec<String> = graph
@@ -73,7 +74,7 @@ pub async fn mise_workspace(
         .iter()
         .filter_map(|tool| tool.parse().ok())
         .collect();
-    let request = ConfigImportRequest {
+    let request = ImportRequest {
         projects: &projects,
         folders: &folders,
         known_tools: &known_tools,
@@ -95,12 +96,10 @@ pub async fn mise_workspace(
 /// [`ImportError::NoMise`] when a file to import is missing,
 /// [`ImportError::Invalid`] when a result would not load, which leaves
 /// every file as it was, and the workspace's or the world's failure.
-pub fn mise(
-    session: &Session<'_>,
-    request: &ConfigImportRequest<'_>,
-) -> Result<ConfigImportView, Error> {
+pub fn mise(session: &Session<'_>, request: &ImportRequest<'_>) -> Result<ImportView, ImportError> {
     let sys = session.sys();
-    let root = Configuration::find_workspace(sys, session.folder())?;
+    let root =
+        Configuration::find_workspace(sys, session.folder()).map_err(urepo_core::Error::from)?;
     let mut files = EditedFiles::new(sys, &root);
     let (roots, root_project) = root_names(&mut files)?;
 
@@ -121,7 +120,7 @@ pub fn mise(
         scripts: Vec::new(),
         missing_from_catalog: Vec::new(),
         files,
-        view: ConfigImportView {
+        view: ImportView {
             v: 1,
             dry_run: request.dry_run,
             tools: Vec::new(),
@@ -136,12 +135,12 @@ pub fn mise(
     for source in &sources {
         importer.import(source)?;
     }
-    Ok(importer.finish()?)
+    importer.finish()
 }
 
 /// The `roots` of the root file, which a project's name is taken after, and
 /// the name of the root project.
-fn root_names(files: &mut EditedFiles<'_>) -> Result<(Vec<String>, ProjectName), Error> {
+fn root_names(files: &mut EditedFiles<'_>) -> Result<(Vec<String>, ProjectName), ImportError> {
     let relative = Path::new(Configuration::ROOT_FILE);
     let text = files.edit(relative)?.to_string();
     match RootFile::parse(&text) {
@@ -159,7 +158,13 @@ fn root_names(files: &mut EditedFiles<'_>) -> Result<(Vec<String>, ProjectName),
             });
             Ok((root.workspace.roots.unwrap_or_default(), name))
         }
-        Err(problems) => Err(ConfigError::single_file(relative.to_path_buf(), problems).into()),
+        Err(problems) => {
+            let files = vec![FileProblems {
+                path: relative.to_path_buf(),
+                problems,
+            }];
+            Err(urepo_core::Error::from(ConfigError::Problems { files }).into())
+        }
     }
 }
 
@@ -167,13 +172,13 @@ fn root_names(files: &mut EditedFiles<'_>) -> Result<(Vec<String>, ProjectName),
 struct Importer<'call> {
     sys: &'call dyn Sys,
     root: &'call Path,
-    request: &'call ConfigImportRequest<'call>,
+    request: &'call ImportRequest<'call>,
     roots: Vec<String>,
     root_project: ProjectName,
     scripts: Vec<(String, String)>,
     missing_from_catalog: Vec<String>,
     files: EditedFiles<'call>,
-    view: ConfigImportView,
+    view: ImportView,
 }
 
 /// A task that can be written once its dependencies are known.
@@ -571,7 +576,7 @@ impl Importer<'_> {
 
     /// Checks every file that changed and writes them: the scripts first,
     /// so that no task names a file that is not there.
-    fn finish(mut self) -> Result<ConfigImportView, ImportError> {
+    fn finish(mut self) -> Result<ImportView, ImportError> {
         let changed = self.files.changed();
         for (path, text, _) in &changed {
             if let Some(problems) = problems(path, text) {

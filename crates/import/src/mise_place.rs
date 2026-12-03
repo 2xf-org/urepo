@@ -1,6 +1,6 @@
 //! Which project and task name a mise task becomes.
 
-use crate::model::{TaskName, relative_path};
+use urepo_core::model::{TaskName, relative_path};
 
 /// The project and the name of a translated task.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,9 +69,11 @@ pub(crate) fn place(
         (String::new(), name.replace(':', "-"), false)
     };
     let renamed = task != last && task != name;
-    let task_name = task.parse().map_err(|error: crate::model::NameError| {
-        format!("`{task}` is not a task name: {}", error.reason)
-    })?;
+    let task_name = task
+        .parse()
+        .map_err(|error: urepo_core::model::NameError| {
+            format!("`{task}` is not a task name: {}", error.reason)
+        })?;
     Ok(Place {
         folder,
         name: task_name,

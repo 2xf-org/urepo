@@ -12,7 +12,6 @@ pub mod extension;
 pub mod git;
 pub mod graph;
 pub mod ignore;
-pub mod import;
 pub mod init;
 pub mod key;
 mod machine_state;

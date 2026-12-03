@@ -1,12 +1,12 @@
 cargo Cargo: tests
-catalog available: cli
-catalog built_in: cli
-catalog built_in_names: cli
-compose Compose: cli
+catalog available: cli import
+catalog built_in: cli import
+catalog built_in_names: cli import
+compose Compose: cli import
 docker Docker: cli
 github Github: cli
 js Js: tests
 local Local: tests
 pulumi Pulumi: tests
 uv Uv: tests
-# 11 names: cli 6, tests 5
+# 11 names: cli 2, cli import 4, tests 5

@@ -1,16 +1,16 @@
-//! `urepo config import mise` translates the `mise.toml` of real repositories,
+//! `urepo-import mise` translates the `mise.toml` of real repositories,
 //! or lists each task it cannot translate with the reason.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::support::session;
 use toml_edit::DocumentMut;
 use urepo_core::config::Configuration;
-use urepo_core::import;
-use urepo_core::import::{ConfigImportRequest, ConfigImportView, Outcome};
 use urepo_core::model::{DryRun, ToolName};
+use urepo_import::{ImportRequest, ImportView, Outcome};
 use urepo_sys::sim::{Faults, Kill, World};
+
+use crate::support::session;
 
 const WORKSPACE: &str = "/w";
 
@@ -100,17 +100,17 @@ fn world(mise: &str) -> World {
     world
 }
 
-fn import(world: &mut World, mise: &str, dry_run: DryRun) -> ConfigImportView {
+fn import(world: &mut World, mise: &str, dry_run: DryRun) -> ImportView {
     let projects = projects(mise);
     let tools = known_tools();
-    let request = ConfigImportRequest {
+    let request = ImportRequest {
         projects: &projects,
         folders: &[],
         known_tools: &tools,
         dry_run,
     };
     world
-        .run(async |sys| import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
+        .run(async |sys| urepo_import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
         .finished()
         .expect("the run finishes")
         .expect("the import succeeds")
@@ -167,7 +167,7 @@ fn comments(text: &str) -> Vec<String> {
     comments
 }
 
-fn counts(view: &ConfigImportView) -> (usize, usize, usize) {
+fn counts(view: &ImportView) -> (usize, usize, usize) {
     let mut counts = (0, 0, 0);
     for task in &view.tasks {
         match task.outcome {
@@ -224,8 +224,8 @@ fn small_request<'call>(
     projects: &'call [String],
     tools: &'call [ToolName],
     dry_run: DryRun,
-) -> ConfigImportRequest<'call> {
-    ConfigImportRequest {
+) -> ImportRequest<'call> {
+    ImportRequest {
         projects,
         folders: &[],
         known_tools: tools,
@@ -233,18 +233,18 @@ fn small_request<'call>(
     }
 }
 
-fn import_small(world: &mut World) -> ConfigImportView {
+fn import_small(world: &mut World) -> ImportView {
     let projects = vec!["packages/core".to_owned()];
     let tools = known_tools();
     let request = small_request(&projects, &tools, DryRun::Off);
     world
-        .run(async |sys| import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
+        .run(async |sys| urepo_import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
         .finished()
         .expect("the run finishes")
         .expect("the import succeeds")
 }
 
-fn outcome_of<'view>(view: &'view ConfigImportView, task: &str) -> &'view Outcome {
+fn outcome_of<'view>(view: &'view ImportView, task: &str) -> &'view Outcome {
     &view
         .tasks
         .iter()
@@ -253,7 +253,7 @@ fn outcome_of<'view>(view: &'view ConfigImportView, task: &str) -> &'view Outcom
         .outcome
 }
 
-fn reason_of(view: &ConfigImportView, task: &str) -> String {
+fn reason_of(view: &ImportView, task: &str) -> String {
     match outcome_of(view, task) {
         Outcome::ToPort { reason } => reason.clone(),
         other => panic!("{task} was not to port: {other:?}"),
@@ -633,7 +633,7 @@ fn a_command_that_names_a_path_of_the_root_is_left_out_when_the_task_changes_fol
     let projects = vec!["packages/core".to_owned()];
     let request = small_request(&projects, &[], DryRun::Off);
     let view = world
-        .run(async |sys| import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
+        .run(async |sys| urepo_import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
         .finished()
         .expect("the test set it up")
         .expect("the test set it up");
@@ -650,7 +650,7 @@ fn dir_names_the_project_of_a_task() {
     let projects = vec!["apps/console".to_owned()];
     let request = small_request(&projects, &[], DryRun::Off);
     let view = world
-        .run(async |sys| import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
+        .run(async |sys| urepo_import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
         .finished()
         .expect("the test set it up")
         .expect("the test set it up");
@@ -671,12 +671,12 @@ fn the_mise_toml_of_a_project_folder_fills_that_project() {
     let projects = vec!["apps/api".to_owned()];
     let folders = vec!["apps/api".to_owned()];
     let tools = known_tools();
-    let request = ConfigImportRequest {
+    let request = ImportRequest {
         folders: &folders,
         ..small_request(&projects, &tools, DryRun::Off)
     };
     let view = world
-        .run(async |sys| import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
+        .run(async |sys| urepo_import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
         .finished()
         .expect("the test set it up")
         .expect("the test set it up");
@@ -728,10 +728,10 @@ fn script_files_and_other_tables_are_listed() {
     assert_eq!(view.ignored[0].table, "settings");
 }
 
-fn import_small_with(world: &mut World, projects: &[String]) -> ConfigImportView {
+fn import_small_with(world: &mut World, projects: &[String]) -> ImportView {
     let request = small_request(projects, &[], DryRun::Off);
     world
-        .run(async |sys| import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
+        .run(async |sys| urepo_import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
         .finished()
         .expect("the test set it up")
         .expect("the test set it up")
@@ -748,7 +748,7 @@ fn an_import_that_would_leave_a_file_unreadable_writes_nothing() {
     let tools = known_tools();
     let request = small_request(&projects, &tools, DryRun::Off);
     let error = world
-        .run(async |sys| import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
+        .run(async |sys| urepo_import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
         .finished()
         .expect("the test set it up")
         .expect_err("the import is refused");
@@ -768,7 +768,7 @@ fn a_missing_mise_toml_is_an_error_that_names_it() {
     world.files_mut().write("/w/.urepo/urepo.toml", ROOT);
     let request = small_request(&[], &[], DryRun::Off);
     let error = world
-        .run(async |sys| import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
+        .run(async |sys| urepo_import::mise(&session::at(sys, Path::new(WORKSPACE)), &request))
         .finished()
         .expect("the test set it up")
         .expect_err("the import is refused");
@@ -812,7 +812,8 @@ fn a_kill_at_any_step_leaves_each_file_as_it_was_or_as_it_becomes() {
         let projects = vec!["packages/core".to_owned()];
         let tools = known_tools();
         let request = small_request(&projects, &tools, DryRun::Off);
-        world.run(async |sys| import::mise(&session::at(sys, Path::new(WORKSPACE)), &request));
+        world
+            .run(async |sys| urepo_import::mise(&session::at(sys, Path::new(WORKSPACE)), &request));
         for (path, bytes) in snapshot(&mut world) {
             let old = begun
                 .iter()

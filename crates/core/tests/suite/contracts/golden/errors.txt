@@ -123,18 +123,6 @@ no project owns /work/scratch
 ## Graph::NoRelease exit 2
 `hub` has no [release.prod] table
 
-## Import::NoMise exit 2
-/w/mise.toml does not exist
-
-## Import::NotToml exit 2
-/w/mise.toml is not valid TOML: expected `=` at line 2
-
-## Import::Invalid exit 2
-importing would leave /w/.urepo/urepo.toml with 2 problems: unknown key `task.build.inptus`; the nearest known key is `inputs`; `project.name` is required
-
-## Import::Io exit 4
-cannot read or write /w/.urepo/urepo.toml: cannot read /work/.urepo/urepo.toml: permission denied
-
 ## Init::AlreadyWorkspace exit 2
 /work already has a .urepo/urepo.toml with a [workspace] table; init does not overwrite it
 

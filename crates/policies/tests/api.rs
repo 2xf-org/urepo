@@ -10,9 +10,10 @@ use urepo_policies::{Api, Committed, Crate, Metadata, Tree, Usage};
 
 /// The library crates whose public items are one list: their name in Rust, their folder, and
 /// the file of their list.
-const LIBRARIES: [(&str, &str, &str); 2] = [
+const LIBRARIES: [(&str, &str, &str); 3] = [
     ("urepo_sys", "crates/sys", "urepo-sys.txt"),
     ("urepo_ext", "crates/ext", "urepo-ext.txt"),
+    ("urepo_import", "crates/import", "urepo-import.txt"),
 ];
 
 /// The folder of the lists of `urepo-core`: one per public module, and `lib.txt` for the root,
@@ -128,23 +129,35 @@ fn each_librarys_names_and_their_users_are_listed() {
     let ext_crate = Crate::read("urepo_ext", &root.join("crates/ext/src"));
     let cli_crate = Crate::read("urepo_cli", &root.join("crates/cli/src"));
     let cli_main = Tree::read(&root.join("crates/cli/src/main.rs"));
+    let import_crate = Crate::read("urepo_import", &root.join("crates/import/src"));
 
     let core_api = Api::of(&core_crate);
     let (core_ext, core_ext_tests) = Usage::names_in_crate(&ext_crate, "urepo_core");
     let (mut core_cli, core_cli_tests) = Usage::names_in_crate(&cli_crate, "urepo_core");
     let (core_main, core_main_tests) = Usage::names_in_split(&cli_main, "urepo_core");
     core_cli.extend(core_main);
+    let (core_import, core_import_tests) = Usage::names_in_crate(&import_crate, "urepo_core");
     let mut core_tests = names_in(
         &root,
-        &["crates/core/tests", "crates/ext/tests", "crates/cli/tests"],
+        &[
+            "crates/core/tests",
+            "crates/ext/tests",
+            "crates/cli/tests",
+            "crates/import/tests",
+        ],
         "urepo_core",
     );
     core_tests.extend(core_ext_tests);
     core_tests.extend(core_cli_tests);
     core_tests.extend(core_main_tests);
+    core_tests.extend(core_import_tests);
     let core_usage = Usage::of(
         &core_api,
-        &[("ext", &core_ext), ("cli", &core_cli)],
+        &[
+            ("ext", &core_ext),
+            ("cli", &core_cli),
+            ("import", &core_import),
+        ],
         &core_tests,
     );
     if let Err(difference) = Committed::check(
@@ -159,14 +172,24 @@ fn each_librarys_names_and_their_users_are_listed() {
     let (mut ext_cli, ext_cli_tests) = Usage::names_in_crate(&cli_crate, "urepo_ext");
     let (ext_main, ext_main_tests) = Usage::names_in_split(&cli_main, "urepo_ext");
     ext_cli.extend(ext_main);
+    let (ext_import, ext_import_tests) = Usage::names_in_crate(&import_crate, "urepo_ext");
     let mut ext_tests = names_in(
         &root,
-        &["crates/ext/tests", "crates/cli/tests"],
+        &[
+            "crates/ext/tests",
+            "crates/cli/tests",
+            "crates/import/tests",
+        ],
         "urepo_ext",
     );
     ext_tests.extend(ext_cli_tests);
     ext_tests.extend(ext_main_tests);
-    let ext_usage = Usage::of(&ext_api, &[("cli", &ext_cli)], &ext_tests);
+    ext_tests.extend(ext_import_tests);
+    let ext_usage = Usage::of(
+        &ext_api,
+        &[("cli", &ext_cli), ("import", &ext_import)],
+        &ext_tests,
+    );
     if let Err(difference) = Committed::check(
         &lists().join("urepo-ext-usage.txt"),
         &ext_usage.text(),
@@ -181,6 +204,10 @@ fn each_librarys_names_and_their_users_are_listed() {
     let (mut sys_cli, sys_cli_tests) = Usage::names_in_crate(&cli_crate, "urepo_sys");
     let (sys_main, sys_main_tests) = Usage::names_in_split(&cli_main, "urepo_sys");
     sys_cli.extend(sys_main);
+    let (mut sys_import, sys_import_tests) = Usage::names_in_crate(&import_crate, "urepo_sys");
+    let import_main = Tree::read(&root.join("crates/import/src/main.rs"));
+    let (sys_import_main, sys_import_main_tests) = Usage::names_in_split(&import_main, "urepo_sys");
+    sys_import.extend(sys_import_main);
     let mut sys_tests = names_in(
         &root,
         &[
@@ -188,6 +215,7 @@ fn each_librarys_names_and_their_users_are_listed() {
             "crates/core/tests",
             "crates/ext/tests",
             "crates/cli/tests",
+            "crates/import/tests",
         ],
         "urepo_sys",
     );
@@ -195,9 +223,16 @@ fn each_librarys_names_and_their_users_are_listed() {
     sys_tests.extend(sys_ext_tests);
     sys_tests.extend(sys_cli_tests);
     sys_tests.extend(sys_main_tests);
+    sys_tests.extend(sys_import_tests);
+    sys_tests.extend(sys_import_main_tests);
     let sys_usage = Usage::of(
         &sys_api,
-        &[("core", &sys_core), ("ext", &sys_ext), ("cli", &sys_cli)],
+        &[
+            ("core", &sys_core),
+            ("ext", &sys_ext),
+            ("cli", &sys_cli),
+            ("import", &sys_import),
+        ],
         &sys_tests,
     );
     if let Err(difference) = Committed::check(
@@ -243,12 +278,18 @@ fn view_contract_violations(api: &Api) -> Vec<String> {
     violations
 }
 
-/// Guards the view contract over every command view of `urepo-core`.
+/// Guards the view contract over every command view of `urepo-core` and `urepo-import`.
 #[test]
 fn every_command_view_is_serializable_with_v_first_and_implements_exits() {
     let root = root();
-    let api = Api::of(&Crate::read("urepo_core", &root.join("crates/core/src")));
-    let violations = view_contract_violations(&api);
+    let mut violations = Vec::new();
+    for (name, folder) in [
+        ("urepo_core", "crates/core/src"),
+        ("urepo_import", "crates/import/src"),
+    ] {
+        let api = Api::of(&Crate::read(name, &root.join(folder)));
+        violations.extend(view_contract_violations(&api));
+    }
     assert!(
         violations.is_empty(),
         "command view contract violations:\n  {}",

@@ -10,7 +10,7 @@ Every command follows `urepo <group> <action> [target] [flags] [-- arguments]`. 
 | [`tool`](#tool) | `list`, `install`, `lock`, `run`, `shell` |
 | [`release`](#release) | `status`, `plan`, `request`, `list` |
 | [`store`](#store) | `status`, `clean` |
-| [`config`](#config) | `init`, `show`, `check`, `import mise` |
+| [`config`](#config) | `init`, `show`, `check` |
 | [`ci`](#ci) | `jobs`, `run`, `result`, `request`, `apply`, `canary` |
 
 ## Global flags, output, and exit statuses
@@ -199,12 +199,6 @@ Validates configuration files, graph, tools, lock file, Dockerfiles, store confi
 
 `--json`: `v`, `problems`, `unchecked`, `strictness`, `files`, `checks`.
 
-### `urepo config import mise`
-
-Translates `mise.toml` files into `.urepo/urepo.toml` and project files in place without editing any `mise.toml`.
-
-`--json`: `v`, `dry_run`, `tools`, `variables`, `tasks`, `files`, `ignored`, `renames`, `summary`.
-
 ## ci
 
 Commands invoked by the generated GitHub Actions workflows (see [Continuous integration](../guides/ci.md)).
@@ -250,3 +244,13 @@ Reruns every cached task ignoring the store, deletes any record whose outputs or
 Running `urepo` without arguments on a terminal opens a three-pane view showing tasks, live task output, and release status. The view draws at once and fills in the state of each task once it has read them. An address too long for the tasks pane loses its start to `…`, and the release pane is only as tall as its lines, up to two fifths of the screen. Without a terminal, `urepo` prints help and exits 2.
 
 Keys: `up`/`down`/`k`/`j` move selection or scroll, `enter`/`r` runs the selected task, `a` runs every listed stale task without `confirm`, `tab` switches panes, and `q`/`esc`/`Ctrl-C` exits. `/` starts a filter: the tasks pane then lists only tasks whose address contains what you type, `enter` keeps the filter, and `esc` clears it. With no filter, `esc` exits. Keys work while the states are being read.
+
+## `urepo-import`
+
+`urepo-import` is a command of its own, installed with `cargo install --locked urepo-import` and not part of the `urepo` binary or its release archives. It takes `--json`, `--dry-run`, `-C <folder>`, and `--quiet` as `urepo` does, and ends with the same exit statuses.
+
+### `urepo-import mise`
+
+Translates the `mise.toml` of the workspace and of each project folder that holds one into `.urepo/urepo.toml` and project files in place, without editing any `mise.toml`. See [Moving from mise](../guides/mise.md).
+
+`--json`: `v`, `dry_run`, `tools`, `variables`, `tasks`, `files`, `ignored`, `renames`, `summary`.

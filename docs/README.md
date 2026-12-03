@@ -17,7 +17,7 @@ Start with the tutorial to see tasks, keys, and the store in action, then read t
 ## Guides
 
 - [Continuous integration](guides/ci.md): `check.yml`, stale job matrices, remote store roles, PR comments, and scheduled canary runs.
-- [Moving from mise](guides/mise.md): one-way migration with `urepo config import mise`.
+- [Moving from mise](guides/mise.md): one-way migration with `urepo-import mise`.
 
 ## Reference
 
