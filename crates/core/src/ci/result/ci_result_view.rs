@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::ci::ci_store::{CiStore, RunTrail, Unshared};
 use crate::ci::jobs::ci_jobs_view;
-use crate::ci::jobs::job::{self, JobId};
+use crate::ci::jobs::job::{self, JobId, JobKind};
 use crate::ci::result::pull_request_comment::PullRequestComment;
 use crate::ci::result::result_comment;
 use crate::error::{Error, ExitStatus, Exits};
@@ -153,7 +153,7 @@ pub async fn result(
         .plans
         .iter()
         .flat_map(|plan| &plan.jobs)
-        .filter(|job| JobId::parse(&job.id).is_ok_and(|id| id.check.is_none()))
+        .filter(|job| JobId::parse(&job.id).is_ok_and(|id| !matches!(id.kind, JobKind::Check(_))))
         .flat_map(|job| &job.stale)
         .filter(|task| shared(graph, task))
         .map(|task| task.project.clone())

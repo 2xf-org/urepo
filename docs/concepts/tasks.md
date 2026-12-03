@@ -49,7 +49,7 @@ Run `urepo task why <project>:<task>` to compare the current key document agains
 
 ## Scheduling and states
 
-The scheduler runs ready tasks in parallel up to the machine's CPU count (respecting `cpus` and `exclusive = true`). Every task finishes in one of five states: `ran`, `current`, `failed`, `blocked` (an upstream task failed or `--fail-fast` halted scheduling), or `not applicable` (a required tool has no archive for the host platform). Dry runs and `urepo task list` also report `stale` and `waiting`.
+The scheduler runs ready tasks in parallel up to the machine's CPU count (respecting `cpus` and `exclusive = true`). In continuous integration, a task with `exclusive = true` gets a job of its own, `<project>:<task>+<runner>`, so it also runs alone on its machine. Every task finishes in one of five states: `ran`, `current`, `failed`, `blocked` (an upstream task failed or `--fail-fast` halted scheduling), or `not applicable` (a required tool has no archive for the host platform). Dry runs and `urepo task list` also report `stale` and `waiting`.
 
 ## Local and remote stores
 

@@ -6,9 +6,9 @@ use urepo_core::run::{RunOutcome, TaskState};
 use urepo_core::{ExitStatus, Fault};
 use urepo_sys::sim::World;
 
-use crate::support::store;
 use crate::support::workflow::{self, Branch, FakeComments, OUTPUT};
 use crate::support::world;
+use crate::support::{cloud, store};
 
 /// A pull request machine whose bucket holds what the main branch recorded
 /// for the `cloud` workspace as it is, with `changes` made to its files.
@@ -240,4 +240,68 @@ fn a_job_of_no_top_level_project_is_refused() {
         .expect("the run is not killed")
         .expect_err("the job is refused");
     assert_eq!(error.exit_status(), ExitStatus::Invalid);
+}
+
+/// An exclusive task runs alone, so continuous integration gives it a
+/// machine of its own.
+#[test]
+fn an_exclusive_task_gets_a_job_of_its_own() {
+    let mut world = workflow::machine(12, Branch::PullRequest);
+    let hub = cloud::CLOUD
+        .iter()
+        .find(|(path, _)| *path == "apps/hub/urepo.toml")
+        .expect("the fixture has hub")
+        .1
+        .replace(
+            "run    = \"fake hub-test in=out/hub.txt\"\n",
+            "run    = \"fake hub-test in=out/hub.txt\"\nexclusive = true\n",
+        );
+    world::write(&mut world, &[("apps/hub/urepo.toml", &hub)]);
+    let view = world::finished(world.run(async |sys| workflow::jobs(sys).await));
+    assert!(
+        ids(&view).contains(&"hub:test+ubuntu-latest"),
+        "{:?}",
+        ids(&view)
+    );
+    let hub_job = view
+        .jobs
+        .iter()
+        .find(|job| job.id == "hub+ubuntu-latest")
+        .expect("hub's other tasks keep their job");
+    assert_eq!(hub_job.stale, ["hub:build".parse().expect("an address")]);
+    let alone =
+        world::finished(world.run(async |sys| workflow::run(sys, "hub:test+ubuntu-latest").await));
+    assert_eq!(alone.project.as_str(), "hub");
+    let ran: Vec<String> = alone
+        .run
+        .tasks
+        .iter()
+        .map(|report| report.task.to_string())
+        .collect();
+    assert_eq!(ran, ["core:build", "hub:build", "hub:test"]);
+    let mut world = workflow::machine(14, Branch::PullRequest);
+    world::write(&mut world, &[("apps/hub/urepo.toml", &hub)]);
+    workflow::run_every_job(&mut world);
+    let comments = FakeComments::default();
+    let result = world::finished(world.run(async |sys| workflow::result(sys, &comments).await));
+    assert_eq!(
+        result.outcome,
+        RunOutcome::Succeeded,
+        "{:?}",
+        result.failures
+    );
+}
+
+#[test]
+fn a_job_of_a_task_that_is_not_exclusive_is_refused() {
+    let mut world = workflow::machine(13, Branch::PullRequest);
+    let error = world
+        .run(async |sys| workflow::run(sys, "hub:test+ubuntu-latest").await)
+        .finished()
+        .expect("not killed")
+        .expect_err("hub:test runs in hub's job");
+    assert!(
+        error.to_string().contains("hub:test+ubuntu-latest"),
+        "{error}"
+    );
 }

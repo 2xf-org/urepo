@@ -206,13 +206,13 @@ Commands invoked by the generated GitHub Actions workflows (see [Continuous inte
 
 ### `urepo ci jobs`
 
-Plans the matrix of stale `<project>+<runner>` jobs (plus contract compatibility jobs on `main`) and appends `jobs=<json>` to `GITHUB_OUTPUT` when set.
+Plans the matrix of stale `<project>+<runner>` jobs, a `<project>:<task>+<runner>` job for each stale task with `exclusive = true`, and contract compatibility jobs on `main`, and appends `jobs=<json>` to `GITHUB_OUTPUT` when set.
 
 `--json`: `v`, `jobs`, `github_output`.
 
 ### `urepo ci run <job>`
 
-Re-evaluates staleness for `<project>+<runner>`, runs remaining stale tasks, and uploads a job summary when `UREPO_STORE_WRITE` is set.
+Re-evaluates staleness for the job (`<project>+<runner>`, `<project>:<task>+<runner>`, or a contract check), runs remaining stale tasks, and uploads a job summary when `UREPO_STORE_WRITE` is set.
 
 `--json`: `v`, `id`, `project`, `runner`, `run`.
 

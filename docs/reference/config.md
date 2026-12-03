@@ -146,7 +146,7 @@ Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` e
 | | `platform` | string | `"host"` | `"host"` or `"any"` |
 | | `runner` | string | none | CI runner label |
 | | `cpus` | int | `1` | Processors granted to the task |
-| | `exclusive` | bool | `false` | Runs alone without concurrent tasks |
+| | `exclusive` | bool | `false` | Runs alone without concurrent tasks, and in a CI job of its own |
 | `[image.N]` | `dockerfile`, `target`, `context` | | `"Dockerfile"`, none, `[".", "^"]` | Dockerfile path, optional stage, build context patterns |
 | `[stack]` | `compose`, `profiles`, `ports` | | `"compose.yaml"`, `[]`, `[]` | Compose file, profiles, published port names |
 | `[release.N]` | `use`, `apply`, `current`, `plan` | string | none | Extension name or inline commands (`apply` required without `use`) |

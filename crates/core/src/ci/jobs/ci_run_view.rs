@@ -5,7 +5,7 @@ use serde::Serialize;
 use crate::ci::ci_error::CiError;
 use crate::ci::ci_store::{CiStore, JobSummary, SummaryTask, Unshared};
 use crate::ci::jobs::contract_jobs;
-use crate::ci::jobs::job::{self, JobId};
+use crate::ci::jobs::job::{self, JobId, JobKind};
 use crate::ci::jobs::peer_commit;
 use crate::error::{Error, ExitStatus, Exits};
 use crate::model::{ProjectName, TaskAddress};
@@ -29,7 +29,8 @@ pub struct CiRunView {
 
 /// Runs the job `id`: every task of its top-level project and the projects
 /// nested in it whose runner label is the job's, each where it is still
-/// stale, with what they wait for. A check job runs the contract's `check`
+/// stale, with what they wait for. An exclusive task's job runs that task,
+/// with what it waits for. A check job runs the contract's `check`
 /// task instead, with `UREPO_PEER_COMMIT` set to the job's peer commit for this
 /// run alone. It resolves again rather than trusting
 /// `urepo ci jobs`, because another job may have recorded what it needed since.
@@ -52,25 +53,26 @@ pub async fn run(
     let scheduler = session.scheduler().await?;
     let job = JobId::parse(id)?;
     let graph = scheduler.graph;
-    let known = match &job.check {
-        None => job::is_top_level(graph, &job.project),
-        Some(check) => contract_jobs::is_check(graph, &check.task),
+    let owned: Vec<TaskAddress> = job::jobs_of(graph)?
+        .into_iter()
+        .filter(|(_, owner)| *owner == job)
+        .map(|(task, _)| task)
+        .collect();
+    let known = match &job.kind {
+        JobKind::Project => job::is_top_level(graph, &job.project),
+        JobKind::Exclusive(_) => !owned.is_empty(),
+        JobKind::Check(check) => contract_jobs::is_check(graph, &check.task),
     };
     if !known {
         return Err(CiError::UnknownJob { id: id.to_owned() }.into());
     }
     let ci = CiStore::open(sys, scheduler.store, Unshared::Refused)?;
     let options = TaskRunRequest::default();
-    let ran = match &job.check {
-        None => {
-            let tasks: Vec<TaskAddress> = job::jobs_of(graph)?
-                .into_iter()
-                .filter(|(_, owner)| *owner == job)
-                .map(|(task, _)| task)
-                .collect();
-            scheduler.run(sys, &tasks, &options, observer).await
+    let ran = match &job.kind {
+        JobKind::Project | JobKind::Exclusive(_) => {
+            scheduler.run(sys, &owned, &options, observer).await
         }
-        Some(check) => {
+        JobKind::Check(check) => {
             if let Some(error) = graph.checks_without_peer().into_iter().next() {
                 return Err(error.into());
             }
