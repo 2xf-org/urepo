@@ -1,5 +1,5 @@
 //! The `inputs` field of a key: patterns, trees, git's ignore rules, and
-//! what extensions add (§4.2).
+//! what extensions add.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

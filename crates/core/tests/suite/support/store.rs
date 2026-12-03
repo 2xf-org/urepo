@@ -1,6 +1,6 @@
 //! The store in a simulated world: the local store under the home folder,
 //! machines that reach one bucket with different credentials, and the
-//! invariants of Table 9 and §5.2 checked over the files and the bucket.
+//! store's invariants checked over the files and the bucket.
 
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -99,7 +99,7 @@ pub(crate) fn blob_is_whole(files: &Files, hash: &Hash) -> bool {
         .is_some()
 }
 
-/// Table 9 for the store's own writes: every record and failure is whole
+/// The invariant of the store's own writes: every record and failure is whole
 /// JSON, and each blob it names is present and whole. Writes are atomic and
 /// a record follows its blobs, so a kill or a failed write anywhere keeps
 /// this true.
@@ -144,7 +144,7 @@ pub(crate) const LAPTOP: &str = "AKIALAPTOPREAD";
 pub(crate) const SECRET: &str = "SECRETACCESSKEYVALUE";
 pub(crate) const TOKEN: &str = "SESSIONTOKENVALUE";
 
-/// The bucket of the tests, with the three grants of §5.2: every identity
+/// The bucket of the tests, with three grants: every identity
 /// reads, the main branch writes `trusted/`, a pull request writes `pr/`.
 pub(crate) fn bucket() -> Bucket {
     Bucket::new(BASE)
@@ -298,7 +298,7 @@ pub(crate) fn keys(bucket: &Bucket, prefix: &str) -> Vec<String> {
         .collect()
 }
 
-/// §5.2 for the bucket: every record parses, lives under its key, and
+/// The invariant of the bucket: every record parses, lives under its key, and
 /// names blobs that are present and whole.
 pub(crate) fn assert_readable(bucket: &Bucket) {
     for name in bucket.keys().filter(|name| name.contains("/v1/records/")) {

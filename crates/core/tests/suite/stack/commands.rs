@@ -1,4 +1,4 @@
-//! The commands of Table 8: dry runs, failures, down, status and logs.
+//! The stack commands: dry runs, failures, down, status and logs.
 
 use std::path::Path;
 
@@ -75,7 +75,7 @@ fn a_dry_run_of_down_lists_the_volumes_flag_and_stops_nothing() {
     assert_eq!(view.stacks[0].commands[0][1], "down --volumes");
 }
 
-/// §11: a stack that compose refuses to bring up is the user's stack
+/// A stack that compose refuses to bring up is the user's stack
 /// failing, a state of the view that exits 1, not urepo failing.
 #[test]
 fn a_failing_start_stops_the_sequence_and_reports_the_project_and_the_output() {

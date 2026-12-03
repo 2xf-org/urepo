@@ -1,4 +1,4 @@
-//! Each rule of §4.3, §4.5 and §4.6 on a one-project workspace.
+//! Each scheduler rule on a one-project workspace.
 
 use std::collections::BTreeMap;
 use std::path::Path;

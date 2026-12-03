@@ -1,5 +1,5 @@
 //! A kill at any step of a run that rewrites the cached answers leaves the
-//! old document or the new one, never a torn file (§4.1).
+//! old document or the new one, never a torn file.
 
 use std::path::Path;
 

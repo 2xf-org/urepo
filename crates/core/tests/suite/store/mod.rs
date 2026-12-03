@@ -1,5 +1,4 @@
-//! The store (§5): the local store, the remote store, and their invariants
-//! of Table 9.
+//! The store: the local store, the remote store, and their invariants.
 
 mod invariants;
 mod local;

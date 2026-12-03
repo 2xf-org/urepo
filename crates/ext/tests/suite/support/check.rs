@@ -1,5 +1,5 @@
 //! A workspace and a repository of the simulated GitHub in which every
-//! condition of §9 holds, and the call that checks.
+//! condition of `config check` holds, and the call that checks.
 
 use std::path::Path;
 
@@ -47,7 +47,7 @@ apply  = "deploy {project} {environment} {instance} {commit}"
 before = ["pause"]
 "#;
 
-/// The three conditions, in the order of the specification.
+/// The three conditions, in the order `config check` lists them.
 pub(crate) const CONDITIONS: [CheckName; 3] = [
     CheckName::DeploymentCredentials,
     CheckName::AgentIdentity,

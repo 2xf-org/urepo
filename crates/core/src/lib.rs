@@ -1,7 +1,6 @@
 //! The domain rules of urepo. Each public module owns one concept, and its
 //! `mod.rs` is that concept's public interface: call entry functions through
 //! their module (`release::plan`) and import types unqualified.
-//! `crates/core/modules.toml` enforces module layering.
 
 mod actions;
 pub mod check;

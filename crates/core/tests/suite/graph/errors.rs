@@ -1,5 +1,5 @@
 //! Each rule of the graph that a workspace can break is an error that
-//! names what breaks it (§4.1, §4.2).
+//! names what breaks it.
 
 use crate::support::discovery::{self, Fakes};
 use crate::support::world;

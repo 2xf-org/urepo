@@ -1,5 +1,5 @@
-//! The local extension, built from extension files: Listing 9, and commands
-//! that answer with the messages of Listing 13.
+//! The local extension, built from extension files: a declarative one, and
+//! commands that answer with the extension messages.
 
 use std::path::Path;
 
@@ -16,7 +16,7 @@ use urepo_sys::sim::{Behaviour, World};
 
 use crate::support::questions::{ROOT, commands, discover, inputs, tasks, world};
 
-/// Listing 9, `.urepo/extensions/cmake.toml`.
+/// `.urepo/extensions/cmake.toml`.
 const CMAKE: &str = r#"
 [extension]
 name   = "cmake"

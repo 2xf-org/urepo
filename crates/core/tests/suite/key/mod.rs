@@ -1,5 +1,4 @@
-//! Keys (§4.4): the key document, its inputs, and the keys' invariant of
-//! Table 9.
+//! Keys: the key document, its inputs, and the keys' invariant.
 
 mod document;
 mod inputs;

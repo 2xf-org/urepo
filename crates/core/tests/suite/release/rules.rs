@@ -1,4 +1,4 @@
-//! The rules of §8 and the release commands, one by one, in the simulator.
+//! The release rules and commands, one by one, in the simulator.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -1185,7 +1185,7 @@ fn list_shows_past_releases_newest_first() {
     assert!(list.releases.windows(2).all(|pair| pair[0].id > pair[1].id));
 }
 
-/// §2: `--instance` selects one instance of `release list` and `release plan`.
+/// `--instance` selects one instance of `release list` and `release plan`.
 #[test]
 fn an_instance_limits_the_list_and_the_plan_to_itself() {
     let (mut world, lab) = standard();
@@ -1305,7 +1305,7 @@ fn a_release_that_leaves_the_contract_files_alone_passes_the_contract_gate() {
     assert_eq!(contract.state, GateState::Absent, "no contract binds b");
 }
 
-/// W14's acceptance: a change to a contract file holds a release until its
+/// A change to a contract file holds a release until its
 /// peer targets a matching commit.
 #[test]
 fn a_change_to_a_contract_file_holds_a_release_until_its_peer_targets_a_matching_commit() {

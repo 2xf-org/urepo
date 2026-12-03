@@ -180,7 +180,7 @@ fn a_crate_has_build_test_lint_and_format_tasks_scoped_to_it() {
     assert_eq!(
         test.outputs.as_deref(),
         Some(&[][..]),
-        "target is not stored (§5.3)"
+        "target is not stored"
     );
     assert!(answer.tasks.values().all(|task| task.after.is_none()));
 }

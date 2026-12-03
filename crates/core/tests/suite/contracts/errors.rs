@@ -1,7 +1,7 @@
 //! `golden/errors.txt`: the sentence and the exit status of one instance of
 //! every error variant the core can return. The sentence is what the person
 //! reads, and the status (2 for a wrong command or configuration, 4 for a
-//! failure of urepo or the world) is a contract per variant (§11).
+//! failure of urepo or the world) is a contract per variant.
 
 use std::fmt::Debug;
 use std::fmt::Write as _;

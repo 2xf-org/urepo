@@ -50,7 +50,6 @@ globset = { version = "0.4", default-features = false }
 # database compiled into the binary, never from the machine's.
 jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 # Prints the parsed Rust of the policies back as text.
-quote = { version = "1.0", default-features = false }
 # The real world's HTTP client, on rustls with the system's certificates.
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 # Ends a process group on Unix without `unsafe`.
@@ -62,7 +61,7 @@ serde_json = "1.0"
 # Hashes the archives of tools; the lock file records SHA-256 because publishers do.
 sha2 = "0.10"
 # Parses Rust for the policies, the same `syn` that `serde_derive` builds with.
-syn = { version = "3.0", default-features = false, features = ["full", "parsing", "printing", "visit"] }
+syn = { version = "3.0", default-features = false, features = ["full", "parsing", "visit"] }
 # Reads the entries of a tool's tar archive without touching the file system.
 tar = { version = "0.4", default-features = false }
 tempfile = "3.27"

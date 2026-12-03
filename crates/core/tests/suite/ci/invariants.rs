@@ -1,5 +1,5 @@
-//! Two jobs polled together, as two machines sharing one bucket (§5.2,
-//! Table 9): each key ends with one readable record.
+//! Two jobs polled together, as two machines sharing one bucket:
+//! each key ends with one readable record.
 
 use std::path::PathBuf;
 

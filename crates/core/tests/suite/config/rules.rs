@@ -1,4 +1,4 @@
-//! The rules of §3 and §8 that a file, or a file against another, must keep,
+//! The rules that a file, or a file against another, must keep,
 //! one test each.
 
 use std::path::{Path, PathBuf};

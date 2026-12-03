@@ -1,4 +1,4 @@
-//! Tools (§6) in the simulated world: resolution, the lock, installation,
+//! Tools in the simulated world: resolution, the lock, installation,
 //! locking every platform, and what a task is given. A service serves small archives built here, and no
 //! test reaches the network.
 

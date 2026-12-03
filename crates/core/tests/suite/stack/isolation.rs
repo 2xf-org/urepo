@@ -1,5 +1,5 @@
-//! Two worktrees of one workspace on one machine (the acceptance test of
-//! W8), and the stability of ports across runs.
+//! Two worktrees of one workspace on one machine, and the stability of
+//! ports across runs.
 
 use std::collections::BTreeSet;
 use std::path::Path;

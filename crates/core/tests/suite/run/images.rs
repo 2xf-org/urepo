@@ -1,4 +1,4 @@
-//! Images in keys (§7, W9's core half): a task that names an image waits for
+//! Images in keys: a task that names an image waits for
 //! the task that builds it, and its key holds that task's key.
 
 use urepo_core::graph::Graph;
@@ -76,7 +76,7 @@ fn the_task_that_builds_an_image_runs_first() {
     );
 }
 
-/// W9's acceptance: editing a test does not rebuild its image, and editing
+/// Editing a test does not rebuild its image, and editing
 /// a dependency rebuilds the image and makes the test stale.
 #[test]
 fn a_test_edit_keeps_the_image_and_a_dependency_edit_rebuilds_it() {

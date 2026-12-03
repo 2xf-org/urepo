@@ -1,4 +1,4 @@
-//! W13's acceptance: in a test repository a project reaches a second
+//! In a test repository a project reaches a second
 //! environment while a sibling does not move.
 
 use std::time::Duration;

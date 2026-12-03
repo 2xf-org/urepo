@@ -1,11 +1,11 @@
-//! Every key of Appendix A, and of the files urepo designs beyond it, is
+//! Every key of every configuration file is
 //! refused with a value of the wrong type, and an unknown key beside it is
-//! refused with that key as the nearest known one (W2).
+//! refused with that key as the nearest known one.
 //!
-//! The table below is typed from Table 11, not taken from the parser, so a
+//! The table below is typed by hand, not taken from the parser, so a
 //! key the parser forgets or misspells fails here by name. Every key of a
 //! project file is checked twice: in a project file, and in a root file that
-//! makes the workspace root a project (§4.1).
+//! makes the workspace root a project.
 
 use toml_edit::{DocumentMut, Item, Table, Value};
 use urepo_core::config::{ExtensionFile, LockFile, Problem, ProblemKind, ProjectFile, RootFile};
@@ -21,7 +21,7 @@ enum File {
     Lock,
 }
 
-/// A type of Table 11, with a value of another type and the words a
+/// A type of a configuration key, with a value of another type and the words a
 /// problem uses for it.
 #[derive(Clone, Copy, Debug)]
 enum Type {
@@ -97,7 +97,7 @@ const fn free(file: File, table: &'static str, key: &'static str) -> Key {
     }
 }
 
-/// Table 11, then the extension file, the release file and the lock file.
+/// The root and project files, then the extension file, the release file and the lock file.
 const KEYS: &[Key] = &[
     key(File::Root, "workspace", "name", Type::String),
     key(File::Root, "workspace", "urepo", Type::String),

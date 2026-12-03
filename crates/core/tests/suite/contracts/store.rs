@@ -1,7 +1,7 @@
 //! `golden/store.txt` and `golden/archive.txt`: the layout of the local
 //! store and of `.urepo/local`, the bytes of a record, the names a shared
 //! run gives the bucket's objects, and the bytes of an outputs archive and
-//! of a blob (§5.1, §5.2, Listing 14).
+//! of a blob.
 
 use std::fmt::Write as _;
 use std::path::Path;

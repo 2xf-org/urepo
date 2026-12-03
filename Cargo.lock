@@ -2388,7 +2388,6 @@ dependencies = [
 name = "urepo-policies"
 version = "202612.3.8"
 dependencies = [
- "quote",
  "serde",
  "serde_json",
  "syn 3.0.10",

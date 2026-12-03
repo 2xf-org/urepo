@@ -1,4 +1,4 @@
-//! The trusted records of a commit (§8.5, §8.6, §8.9, Table 4): keys
+//! The trusted records of a commit: keys
 //! computed in the commit's own tree and looked up under `trusted` only.
 
 use std::path::Path;
@@ -312,7 +312,7 @@ fn a_kill_while_a_tree_exists_leaves_nothing_that_breaks_the_next_run() {
     }
 }
 
-/// §8.9: the contract's `check` task declared the change compatible only
+/// The contract's `check` task declared the change compatible only
 /// with the peer commit its trusted record was computed for.
 #[test]
 fn a_check_recorded_for_one_peer_commit_is_compatible_with_that_peer_only() {

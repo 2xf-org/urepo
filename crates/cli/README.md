@@ -2,7 +2,7 @@
 
 `urepo-cli` implements the `urepo` command. It parses arguments, wires `urepo-ext` into `urepo-core`, calls one core entry function per action, and renders the returned view as text, `--json`, or the full-screen terminal view. It holds no domain rules.
 
-The crate exports only `pub async fn main(sys: &dyn Sys) -> ExitCode`. Internal modules follow the 6-layer DAG in [`modules.toml`](modules.toml) with zero exceptions, enforced by `crates/policies/tests/modules.rs`.
+The crate exports only `pub async fn main(sys: &dyn Sys) -> ExitCode`.
 
 ## Command shape and global flags
 
@@ -39,7 +39,7 @@ Groups: `task`, `stack`, `project`, `tool`, `release`, `store`, `config`, and `c
 
 1. Create `src/<group>.rs` with `Arguments`, `Action`, `pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::Result<Report>`, and `impl View` for each view.
 2. Call one `urepo-core` entry function, pass the view to `context.report(&view)` (or `context.report_with_text`), and let `urepo_core::Error` propagate with `?` so its exit status stays intact. Use `Table` for columns and `context.confirmation()` for destructive prompts.
-3. Register the module in `src/cli.rs`, `src/lib.rs`, and `crates/cli/modules.toml`.
+3. Register the module in `src/cli.rs` and `src/lib.rs`.
 4. Add command integration tests under `tests/suite/command/<group>.rs` and document the new commands in `docs/reference/cli.md` (verified by `tests/suite/docs.rs`).
 
 ## The full-screen view

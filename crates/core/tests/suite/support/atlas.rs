@@ -1,5 +1,5 @@
 //! The `atlas` workspace: one fixture whose tasks between them assemble a
-//! key document in every way §4.4 and Table 2 allow, the scripted processes
+//! key document in every way the key rules allow, the scripted processes
 //! that run them, and the extension that supplies one of them.
 //!
 //! ```text

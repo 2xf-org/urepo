@@ -39,7 +39,7 @@ const WORKSPACE: &str = "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\n";
 const REGISTRY: &str = "[store]\nimages = \"registry.test/acme/\"\n";
 
 /// A workspace whose project `hub/backend` declares two images, one with the
-/// defaults of Table 11 and one with a Dockerfile, a target and a context.
+/// default keys and one with a Dockerfile, a target and a context.
 fn workspace(root_tail: &str) -> World {
     let mut world = world();
     let files = world.files_mut();

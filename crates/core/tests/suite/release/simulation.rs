@@ -1,7 +1,7 @@
-//! Table 9's release row: the guarantees of Table 4, with the process killed
-//! at every step of the reconciler.
+//! The release guarantees, with the process killed at every step of the
+//! reconciler.
 //!
-//! The world is the TLA+ model's configuration: three projects, two
+//! The world has three projects, two
 //! environments, two instances each. People push, pass checks, request,
 //! approve and request again between runs, and someone with write access
 //! forges release records the runs do not vouch for; the reconciler's jobs run
@@ -11,7 +11,7 @@
 //! and the `deploy` command check *independence*, *only tested commits*,
 //! *named approvers*, *no overlap* (every project's group, joint releases
 //! included), *no replay* and *bracket* as they happen, and *agreement* in
-//! the model's weakened form after every run; at the end, with no more
+//! its weakened form after every run; at the end, with no more
 //! faults, every release whose gates pass must be live.
 
 use std::sync::OnceLock;
