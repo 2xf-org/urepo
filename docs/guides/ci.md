@@ -45,7 +45,9 @@ Pin third-party actions in `check.yml` (such as `aws-actions/configure-aws-crede
 
 ## Pull request summary and canary
 
-`urepo ci result` reads the job plan and per-job summaries written under `v1/ci/<run>/<attempt>/` in the write prefix (or in the folder `UREPO_CI_TRAIL` names, see [Without a shared store](#without-a-shared-store)), re-evaluates staleness, and creates or edits one pull request comment summarizing ran tasks, current counts, failures, and environment impact. Any planned job that left no summary counts as failed and exits with status 1.
+`urepo ci result` reads the job plan and per-job summaries written under `v1/ci/<run>/<attempt>/` in the write prefix (or in the folder `UREPO_CI_TRAIL` names, see [Without a shared store](#without-a-shared-store)), re-evaluates staleness, and creates or edits one pull request comment. The comment opens with one line counting the tasks that ran and the tasks that were current, lists any failures below it, and folds the task durations and each environment's affected projects into a collapsed section. Any planned job that left no summary counts as failed and exits with status 1.
+
+The comment carries a hidden marker. Each run edits the latest comment with that marker. If the token cannot edit it, for example because someone ran `urepo ci result` with their own token, the run adds a new comment below it. Use the workflow's `GITHUB_TOKEN` with `pull-requests: write` so the comment comes from `github-actions[bot]`.
 
 To catch undeclared task inputs, schedule `urepo ci canary` on `main` with `UREPO_STORE_WRITE=trusted`:
 

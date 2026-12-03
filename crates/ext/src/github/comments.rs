@@ -5,7 +5,7 @@ use serde_json::json;
 use urepo_core::release::ReleaseError;
 use urepo_sys::Method;
 
-use crate::github::api::{Api, Call};
+use crate::github::api::{Api, ApiError, Call};
 use crate::github::wire::Comment;
 
 /// The line that marks the comment of `marker` and stays out of sight.
@@ -13,7 +13,9 @@ fn marker_line(marker: &str) -> String {
     format!("<!-- urepo:{marker} -->")
 }
 
-/// Writes `body` as the one comment of `pull_request` that carries `marker`.
+/// Writes `body` as the one comment of `pull_request` that carries `marker`:
+/// it edits the latest comment with the marker, or adds one when there is
+/// none or the token may not edit it, as when a person's token wrote it.
 pub(crate) async fn keep(
     api: &Api<'_>,
     pull_request: u64,
@@ -39,7 +41,7 @@ pub(crate) async fn keep(
     )
     .query("per_page", "100");
     let existing: Vec<Comment> = api.pages(&list).await?;
-    let found = existing.iter().find(|comment| {
+    let found = existing.iter().rev().find(|comment| {
         comment
             .body
             .as_deref()
@@ -52,8 +54,11 @@ pub(crate) async fn keep(
             "pull_requests: write",
         )
         .body(json!({"body": text}));
-        api.send(&edit).await?;
-        return Ok(());
+        match api.send(&edit).await {
+            Ok(_) => return Ok(()),
+            Err(ApiError::Forbidden { .. } | ApiError::Http { status: 404, .. }) => {}
+            Err(error) => return Err(error.into()),
+        }
     }
     let add = Call::new(
         Method::Post,

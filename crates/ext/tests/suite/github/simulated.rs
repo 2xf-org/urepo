@@ -293,6 +293,44 @@ fn the_comment_of_a_pull_request_is_created_once_and_then_edited() {
 }
 
 #[test]
+fn a_comment_the_token_may_not_edit_gets_a_new_one_after_it() {
+    let mut service = repository();
+    service.commit(sha('d'), "dave");
+    service.open_pull_request(7, "carol", "feature", sha('d'));
+    let mut world = served(service, 8);
+    let github = github();
+    world
+        .run(async |sys| github.keep(sys, 7, "ci-result", "a person's run").await)
+        .finished()
+        .expect("the run is not killed")
+        .expect("created");
+    world
+        .service_mut::<SimulatedGitHub>(PREFIX)
+        .expect("served")
+        .deny(Method::Patch, "/repos/acme/shop/issues/comments");
+    world
+        .run(async |sys| github.keep(sys, 7, "ci-result", "the workflow's run").await)
+        .finished()
+        .expect("the run is not killed")
+        .expect("added after the one it may not edit");
+    let service = world
+        .service_mut::<SimulatedGitHub>(PREFIX)
+        .expect("served");
+    let bodies: Vec<&str> = service
+        .comments()
+        .iter()
+        .map(|comment| comment.body.as_str())
+        .collect();
+    assert_eq!(
+        bodies,
+        [
+            "<!-- urepo:ci-result -->\na person's run",
+            "<!-- urepo:ci-result -->\nthe workflow's run"
+        ]
+    );
+}
+
+#[test]
 fn an_app_without_a_permission_is_told_which_one() {
     let mut service = repository();
     service.deny(Method::Post, "/repos/acme/shop/deployments");

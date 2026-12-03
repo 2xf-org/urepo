@@ -62,7 +62,7 @@ fn the_required_check_reports_when_nothing_was_stale() {
     assert!(
         kept[0]
             .body
-            .starts_with("### Tasks\n\nNo task ran; 7 tasks were current.\n"),
+            .starts_with("No task ran; 7 tasks were current.\n"),
         "{}",
         kept[0].body
     );
@@ -190,6 +190,13 @@ fn a_job_that_left_nothing_behind_is_reported_as_failed() {
                 task: "portal:test".parse().expect("an address")
             },
         ]
+    );
+    let body = &comments.kept()[0].body;
+    assert!(
+        body.starts_with("**The check failed.** ")
+            && body.contains("\n- The job `portal+ubuntu-latest` left no summary: it died, was cancelled or never started.\n")
+            && body.contains("\n- `portal:build` and `portal:test` have no record after the run, and no job ran them.\n"),
+        "{body}"
     );
 }
 
