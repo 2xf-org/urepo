@@ -57,12 +57,6 @@ the extension `rails` is enabled, but neither urepo nor .urepo/extensions has it
 ## Extension::Failed exit 4
 the extension `cargo` failed to answer `discover`: cargo metadata exited with status 101
 
-## Extension::Unstartable exit 2
-the extension `rails` cannot start its command for `tasks`, `.urepo/extensions/rails/run`: permission denied; its extension file names this command, so make the program it runs exist and be executable (`chmod +x`)
-
-## Extension::Malformed exit 4
-the extension `rails` answered `inputs` with a message urepo cannot read: missing field `v`
-
 ## Graph::Read exit 4
 cannot read /work/.urepo/urepo.toml: permission denied
 

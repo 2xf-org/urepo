@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use urepo_core::config::TaskTable;
-use urepo_core::extension::{Extension, ExtensionError, MessageVersion, TasksAnswer, TasksRequest};
+use urepo_core::extension::{Extension, ExtensionError, TasksAnswer, TasksRequest};
 use urepo_core::model::{ExtensionName, Pattern, PlatformScope};
 use urepo_ext::Docker;
 use urepo_sys::sim::World;
@@ -22,7 +22,6 @@ fn tasks(
     project: &str,
 ) -> Result<Option<TasksAnswer>, ExtensionError> {
     let request = TasksRequest {
-        v: MessageVersion,
         project: project.to_owned(),
     };
     world

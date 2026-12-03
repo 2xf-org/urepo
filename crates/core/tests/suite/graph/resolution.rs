@@ -751,8 +751,8 @@ fn adding_a_watched_manifest_in_a_subfolder_invalidates_the_discovery_cache() {
 
     use urepo_core::config::Configuration;
     use urepo_core::extension::{
-        DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, MessageVersion, ProjectTask,
-        Registry, Reply, TasksAnswer, TasksRequest,
+        DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, ProjectTask, Registry,
+        Reply, TasksAnswer, TasksRequest,
     };
     use urepo_core::model::ExtensionName;
 
@@ -813,11 +813,7 @@ fn adding_a_watched_manifest_in_a_subfolder_invalidates_the_discovery_cache() {
                         }],
                     });
                 }
-                Ok(Some(DiscoverAnswer {
-                    v: MessageVersion,
-                    read,
-                    projects,
-                }))
+                Ok(Some(DiscoverAnswer { read, projects }))
             })
         }
 
@@ -837,7 +833,6 @@ fn adding_a_watched_manifest_in_a_subfolder_invalidates_the_discovery_cache() {
             };
             Box::pin(async move {
                 Ok(Some(TasksAnswer {
-                    v: MessageVersion,
                     tasks: std::collections::BTreeMap::from([(task.parse().unwrap(), table)]),
                 }))
             })

@@ -168,13 +168,6 @@ const KEYS: &[Key] = &[
     key(File::Extension, "extension", "schema", Type::Integer),
     key(File::Extension, "detect", "file", Type::String),
     key(File::Extension, "task.build", "run", Type::StringOrList),
-    key(File::Extension, "commands", "discover", Type::String),
-    key(File::Extension, "commands", "tasks", Type::String),
-    key(File::Extension, "commands", "inputs", Type::String),
-    key(File::Extension, "commands", "instances", Type::String),
-    key(File::Extension, "commands", "current", Type::String),
-    key(File::Extension, "commands", "plan", Type::String),
-    key(File::Extension, "commands", "apply", Type::String),
     key(File::Lock, "", "v", Type::Integer),
     key(File::Lock, "urepo", "version", Type::String),
     key(File::Lock, "urepo", "checksums", Type::Table),
@@ -269,8 +262,6 @@ file = "CMakeLists.txt"
 
 [task.build]
 run = "cmake --build build"
-
-[commands]
 "#
         .to_owned(),
         File::Lock => r#"

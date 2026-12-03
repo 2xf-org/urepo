@@ -186,18 +186,19 @@ hash = "b3:7d19c04e55ab31f8e26c0d94a7b3f15e8c20d6a49b7e13f5c8a2d0e64b91f37a"
 ## Extension file
 
 ```toml
-# .urepo/extensions/platform.toml
+# .urepo/extensions/go.toml
 [extension]
-name   = "platform"
+name   = "go"
 schema = 1
 
-[commands]
-current = "tools/release/current.sh"
-plan    = "tools/release/plan.sh"
-apply   = "tools/release/apply.sh"
+[detect]
+file = "go.mod"
+
+[task.test]
+run = "go test ./..."
 ```
 
-`[extension] name` must match the file stem and cannot be a built-in name or `explicit`. `[detect] file` matches a filename without slashes; `[task.N]` attaches default tasks to detected projects; `[commands]` maps question names to shell commands.
+`[extension] name` must match the file stem and cannot be a built-in name or `explicit`. `[detect] file` matches a filename without slashes; `[task.N]` attaches default tasks to detected projects.
 
 ## Tool file
 

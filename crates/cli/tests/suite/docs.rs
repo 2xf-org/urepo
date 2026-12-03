@@ -1,6 +1,6 @@
 //! The docs against the code that reads them. Every complete configuration sample in `docs/` loads
-//! with the core's own functions, every message sample of the messages page parses as the message
-//! it shows, and every command in `urepo --help` appears in the command reference.
+//! with the core's own functions, every record sample of the messages page parses as a record, and
+//! every command in `urepo --help` appears in the command reference.
 //!
 //! A fenced `toml` block is a complete file when its first line is a marker, a comment that holds
 //! the path of the file:
@@ -14,19 +14,13 @@
 //! | `# .urepo/extensions/<name>.toml`               | An extension file, whose name is the file's |
 //!
 //! A block without a marker is a fragment, and nothing parses it. A `json` block of
-//! `docs/reference/messages.md` follows a comment line such as `<!-- message: discover request -->`
-//! or `<!-- message: record -->` that names the message it shows.
+//! `docs/reference/messages.md` follows the comment line `<!-- message: record -->`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde::de::DeserializeOwned;
 use urepo_core::config::{ExtensionFile, LockFile, Problem, ProjectFile, RootFile, ToolFile};
-use urepo_core::extension::{
-    ApplyAnswer, CurrentAnswer, DiscoverAnswer, InputsAnswer, InstancesAnswer, PlanAnswer,
-    Question, Request, TasksAnswer,
-};
 use urepo_core::store::Record;
 
 /// The page whose `json` blocks are messages.
@@ -202,46 +196,14 @@ fn all_toml_problems(pages: &[(String, String)]) -> Vec<String> {
         .collect()
 }
 
-/// Whether `json` reads as a `T`.
-fn reads_as<T: DeserializeOwned>(json: &str) -> Result<(), String> {
-    serde_json::from_str::<T>(json)
-        .map(drop)
-        .map_err(|error| error.to_string())
-}
-
-/// Whether `json` is the answer to `question`.
-fn reads_as_answer(question: &str, json: &str) -> Result<(), String> {
-    match question {
-        "discover" => reads_as::<DiscoverAnswer>(json),
-        "tasks" => reads_as::<TasksAnswer>(json),
-        "inputs" => reads_as::<InputsAnswer>(json),
-        "instances" => reads_as::<InstancesAnswer>(json),
-        "current" => reads_as::<CurrentAnswer>(json),
-        "plan" => reads_as::<PlanAnswer>(json),
-        "apply" => reads_as::<ApplyAnswer>(json),
-        other => Err(format!("`{other}` is no question")),
-    }
-}
-
 /// Why `json` is not the message `kind` names, or `None` when it is.
 fn message_problem(kind: &str, json: &str) -> Option<String> {
-    if kind == "record" {
-        return Record::parse(json.as_bytes())
-            .is_none()
-            .then(|| "it is not a record".to_owned());
+    if kind != "record" {
+        return Some(format!("`{kind}` names no message"));
     }
-    match kind.split_once(' ') {
-        Some((question, "request")) => match serde_json::from_str::<Request>(json) {
-            Ok(request) if request.question().as_str() == question => None,
-            Ok(request) => Some(format!(
-                "it asks `{}`, not `{question}`",
-                request.question()
-            )),
-            Err(error) => Some(error.to_string()),
-        },
-        Some((question, "answer")) => reads_as_answer(question, json).err(),
-        _ => Some(format!("`{kind}` names no message")),
-    }
+    Record::parse(json.as_bytes())
+        .is_none()
+        .then(|| "it is not a record".to_owned())
 }
 
 /// The message a block shows, from the comment line before its fence.
@@ -381,18 +343,12 @@ fn every_message_sample_parses_as_the_message_it_shows() {
 }
 
 #[test]
-fn the_messages_page_shows_a_request_and_an_answer_for_every_question_and_a_record() {
+fn the_messages_page_shows_a_record() {
     let (page, text) = pages()
         .into_iter()
         .find(|(page, _)| page == MESSAGES)
         .expect("the messages page exists");
     let (_, shown) = message_problems(&page, &text);
-    for question in Question::ALL {
-        for part in ["request", "answer"] {
-            let wanted = format!("{question} {part}");
-            assert!(shown.contains(&wanted), "no sample of `{wanted}`");
-        }
-    }
     assert!(
         shown.iter().any(|kind| kind == "record"),
         "no sample of a record"

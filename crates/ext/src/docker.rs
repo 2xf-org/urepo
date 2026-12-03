@@ -44,7 +44,7 @@ use std::path::{Path, PathBuf};
 use urepo_core::check::{ProjectChecks, ProjectFindings};
 use urepo_core::config::{Configuration, Problem, ProjectFile, RootFile, TaskTable};
 use urepo_core::extension::{
-    Extension, ExtensionError, MessageVersion, Question, Reply, TasksAnswer, TasksRequest,
+    Extension, ExtensionError, Question, Reply, TasksAnswer, TasksRequest,
 };
 use urepo_core::graph::Graph;
 use urepo_core::ignore::{EntryKind, IgnoreRules};
@@ -122,10 +122,7 @@ impl Extension for Docker {
                 let table = image_task(image, declared.registry.as_deref(), depth);
                 tasks.insert(task, table);
             }
-            Ok(Some(TasksAnswer {
-                v: MessageVersion,
-                tasks,
-            }))
+            Ok(Some(TasksAnswer { tasks }))
         })
     }
 }

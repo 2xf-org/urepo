@@ -10,7 +10,7 @@ use serde::de::IgnoredAny;
 use urepo_core::config::TaskTable;
 use urepo_core::extension::{
     DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, ExtensionError, InputsAnswer,
-    InputsRequest, MessageVersion, Question, Reply, TasksAnswer, TasksRequest,
+    InputsRequest, Question, Reply, TasksAnswer, TasksRequest,
 };
 use urepo_core::model::{ExtensionName, Hash, TaskName, relative_path};
 use urepo_sys::{Command, Error as SysError, Input, Output, Sys, Variables};
@@ -268,7 +268,6 @@ impl Extension for Cargo {
                 return Ok(None);
             };
             Ok(Some(TasksAnswer {
-                v: MessageVersion,
                 tasks: tasks(&package.name),
             }))
         })
@@ -290,7 +289,6 @@ impl Extension for Cargo {
                 files.extend(dev_folders(self, &asking, &request.project).await?);
             }
             Ok(Some(InputsAnswer {
-                v: MessageVersion,
                 files,
                 values: BTreeMap::new(),
                 present: Vec::new(),
@@ -378,11 +376,7 @@ async fn discover(cargo: &Cargo, asking: &Asking<'_>) -> Result<DiscoverAnswer, 
             }
         })
         .collect();
-    Ok(DiscoverAnswer {
-        v: MessageVersion,
-        read,
-        projects,
-    })
+    Ok(DiscoverAnswer { read, projects })
 }
 
 /// Computes the canonical path corresponding to the urepo workspace root

@@ -14,7 +14,7 @@ Seven extensions ship compiled into `urepo`:
 | `docker` | None (uses `[image.<name>]` in `urepo.toml`) | None | `image-<name>` per declared image | `context` patterns and Dockerfile |
 | `compose` | None (uses `[stack]` in `urepo.toml`) | None | None (supplies Docker Compose stack driver) | None |
 | `github` | None | None | None (supplies GitHub API for releases and PR comments) | None |
-| `pulumi` | None (named by `use = "pulumi"` in a release table) | None | None (supplies `current`, `plan`, and `apply` for a Pulumi project) | None |
+| `pulumi` | None (named by `use = "pulumi"` in a release table) | None | None (supplies `plan` and `apply` for a Pulumi project) | None |
 
 `cargo` runs `cargo metadata` with the folders a task's `PATH` has after its tools (rustup's `bin` folder, then the system's) ahead of your `PATH`, so it finds the `cargo` that tasks run before a shim earlier on your `PATH`.
 
@@ -52,18 +52,4 @@ description = "Run Go tests"
 run         = "go test ./..."
 ```
 
-For custom discovery, dynamic inputs, or release deployers (`use = "<name>"` in `[release.<env>]`), add a `[commands]` table naming shell commands for any of the seven extension questions (`discover`, `tasks`, `inputs`, `instances`, `current`, `plan`, `apply`):
-
-```toml
-# .urepo/extensions/platform.toml
-[extension]
-name   = "platform"
-schema = 1
-
-[commands]
-current = "tools/release/current.sh"
-plan    = "tools/release/plan.sh"
-apply   = "tools/release/apply.sh"
-```
-
-Each command runs via `sh -c` in the workspace root, the release's checkout for `plan` and `apply`, reads one JSON request on standard input, and writes one JSON answer on standard output. Cached queries (`discover`, `tasks`, `inputs`) receive a restricted environment so credentials never leak into cached answers; release queries (`instances`, `current`, `plan`, `apply`) receive the caller's environment, and `current`, `plan`, and `apply` also get the project's locked tools first on `PATH`. See [Messages](../reference/messages.md) for every JSON schema.
+A local extension answers only from its file. Built-in extensions are Rust code that answers five questions: `discover`, `tasks`, `inputs`, `plan`, and `apply`.

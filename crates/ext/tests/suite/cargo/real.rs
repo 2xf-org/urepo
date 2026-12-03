@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use urepo_core::extension::{DiscoverRequest, Extension, MessageVersion};
+use urepo_core::extension::{DiscoverRequest, Extension};
 use urepo_ext::Cargo;
 use urepo_sys::real::Real;
 use urepo_sys::{Command, Input, Output, Sys, Variables};
@@ -62,7 +62,6 @@ fn the_repository_has_its_crates_and_the_edge_from_core_to_sys() {
         .nth(2)
         .expect("this crate is two folders below the repository root");
     let request = DiscoverRequest {
-        v: MessageVersion,
         root: root.to_string_lossy().into_owned(),
     };
     let cargo = Cargo::new(root);

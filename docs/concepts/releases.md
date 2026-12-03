@@ -62,7 +62,7 @@ A project joins an environment by declaring `[release.<environment>]`. Inline co
 | `{from}` | The commit live on the instance before this release, empty when none is (`plan` and `apply`) |
 | `{image:NAME}` | The image's digest from the trusted records at the target commit (`apply`) |
 
-Set `use = "<extension>"` to delegate `current`, `plan`, and `apply` to an extension instead: `pulumi`, which is built in, or a local one.
+Set `use = "pulumi"` to delegate `plan` and `apply` to the built-in `pulumi` extension instead.
 
 Release commands and extensions see the caller's whole environment, with the tools the lock pins for the project (its `[tools]` over the root's) first on `PATH`, as `urepo tool run` gives them. A tool that `urepo tool install` has not installed stops the release before it creates a deployment record; the release workflow installs tools before `urepo ci apply`.
 
@@ -81,9 +81,8 @@ prepare = ["packages/railway:build"]
 
 `use = "pulumi"` releases the Pulumi project in the project's folder, whose stack for each environment has the environment's name. Every `pulumi` command runs without prompts and with the caller's environment, which names the backend (`PULUMI_BACKEND_URL`, such as an S3 bucket for a self-managed state) and holds the passphrase or key for secrets. Pin `pulumi` in `[tools]` so every release uses the same version, or put it on the `PATH`.
 
-- `current` is the commit the stack's `urepo:commit` tag names, or none when the stack or the tag does not exist.
 - `plan` runs `pulumi install`, `pulumi stack select <environment> --create`, and `pulumi preview --refresh`, with one step for each resource the preview changes, so a change made outside Pulumi shows as a step too.
-- `apply` runs the same two commands, `pulumi up --refresh`, and then sets the tag to the commit.
+- `apply` runs the same two commands and `pulumi up --refresh`.
 
 ```toml
 # infra/urepo.toml

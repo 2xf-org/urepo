@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use urepo_core::config::TaskTable;
 use urepo_core::extension::{
     DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, InputsAnswer, InputsRequest,
-    InstancesAnswer, InstancesRequest, MessageVersion, Reply, TasksAnswer, TasksRequest,
+    Reply, TasksAnswer, TasksRequest,
 };
-use urepo_core::model::{ExtensionName, InstanceName, TaskName};
+use urepo_core::model::{ExtensionName, TaskName};
 use urepo_sys::Sys;
 
 /// The answer to `inputs`, for the one project the request must name.
@@ -30,7 +30,6 @@ pub(crate) struct FakeExtension {
     projects: Option<Vec<DiscoveredProject>>,
     tasks: Option<BTreeMap<TaskName, TaskTable>>,
     inputs: Option<Inputs>,
-    instances: Option<Vec<InstanceName>>,
     asked: Arc<AtomicUsize>,
 }
 
@@ -43,7 +42,6 @@ impl FakeExtension {
             projects: None,
             tasks: None,
             inputs: None,
-            instances: None,
             asked: Arc::default(),
         }
     }
@@ -108,16 +106,6 @@ impl FakeExtension {
         self
     }
 
-    /// Answers `instances` with `instances`.
-    pub(crate) fn instances(mut self, instances: &[&str]) -> Self {
-        let names = instances
-            .iter()
-            .map(|name| name.parse().expect("the fixture names a valid instance"))
-            .collect();
-        self.instances = Some(names);
-        self
-    }
-
     /// Counts every question it is asked in `asked`, which outlives it.
     pub(crate) fn counted(mut self, asked: &Arc<AtomicUsize>) -> Self {
         self.asked = Arc::clone(asked);
@@ -150,7 +138,6 @@ impl Extension for FakeExtension {
     ) -> Reply<'call, DiscoverAnswer> {
         self.ask();
         let answer = self.projects.clone().map(|projects| DiscoverAnswer {
-            v: MessageVersion,
             read: Vec::new(),
             projects,
         });
@@ -163,10 +150,7 @@ impl Extension for FakeExtension {
         _: &'call TasksRequest,
     ) -> Reply<'call, TasksAnswer> {
         self.ask();
-        let answer = self.tasks.clone().map(|tasks| TasksAnswer {
-            v: MessageVersion,
-            tasks,
-        });
+        let answer = self.tasks.clone().map(|tasks| TasksAnswer { tasks });
         Box::pin(async move { Ok(answer) })
     }
 
@@ -182,24 +166,10 @@ impl Extension for FakeExtension {
                 "the request names the folder the project was found in"
             );
             InputsAnswer {
-                v: MessageVersion,
                 files: inputs.files,
                 values: inputs.values,
                 present: Vec::new(),
             }
-        });
-        Box::pin(async move { Ok(answer) })
-    }
-
-    fn instances<'call>(
-        &'call self,
-        _: &'call dyn Sys,
-        _: &'call InstancesRequest,
-    ) -> Reply<'call, InstancesAnswer> {
-        self.ask();
-        let answer = self.instances.clone().map(|instances| InstancesAnswer {
-            v: MessageVersion,
-            instances,
         });
         Box::pin(async move { Ok(answer) })
     }

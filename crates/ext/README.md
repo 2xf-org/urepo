@@ -38,7 +38,7 @@ Environment variables: `GITHUB_TOKEN` (else `GH_TOKEN`), `GITHUB_REPOSITORY` (fa
 
 ## `Local`
 
-`Local::new(file, root)` runs repository extensions in `.urepo/extensions/<name>.toml`. It detects `[detect] file` folders in one ignore-aware walk, merges `[task.N]` tables, and executes `[commands]` entries via `sh -c` in the workspace root, serializing `urepo_core::extension::Request` to stdin and deserializing strict `v: 1` JSON answers from stdout.
+`Local::new(file, root)` runs repository extensions in `.urepo/extensions/<name>.toml`. It detects `[detect] file` folders in one ignore-aware walk and supplies the `[task.N]` tables to each detected project.
 
 ## Tests
 

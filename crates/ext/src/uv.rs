@@ -9,7 +9,7 @@ use serde::de::IgnoredAny;
 use urepo_core::config::TaskTable;
 use urepo_core::extension::{
     DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, ExtensionError, InputsAnswer,
-    InputsRequest, MessageVersion, Question, Reply, TasksAnswer, TasksRequest,
+    InputsRequest, Question, Reply, TasksAnswer, TasksRequest,
 };
 use urepo_core::model::{ExtensionName, TaskName, relative_path};
 use urepo_sys::Sys;
@@ -208,7 +208,6 @@ impl Extension for Uv {
             };
             let tests = asking.is_folder(&relative_path::join(&request.project, "tests"));
             Ok(Some(TasksAnswer {
-                v: MessageVersion,
                 tasks: tasks(&pyproject.tool, tests),
             }))
         })
@@ -223,7 +222,6 @@ impl Extension for Uv {
             let asking = self.asking(sys, Question::Inputs);
             let files = asking.ancestor_files(&request.project, &SHARED_FILES);
             Ok(Some(InputsAnswer {
-                v: MessageVersion,
                 files,
                 values: BTreeMap::new(),
                 present: Vec::new(),
@@ -347,7 +345,6 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
 
     found.sort_by(|left, right| left.folder.cmp(&right.folder));
     Ok(DiscoverAnswer {
-        v: MessageVersion,
         read,
         projects: edges(&found, &workspace_sources),
     })

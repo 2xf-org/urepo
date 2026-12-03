@@ -9,7 +9,7 @@ use serde::Serialize;
 use urepo_sys::{Platform, Sys};
 
 use crate::error::Error;
-use crate::extension::{InputsRequest, MessageVersion, Registry};
+use crate::extension::{InputsRequest, Registry};
 use crate::graph::Graph;
 use crate::key::{After, InputCache, InputFile, InputFiles, Key, KeyDocument, KeyPlatform};
 use crate::model::{Hash, ImageName, Project, Supplier, Task, TaskAddress, ToolName, Version};
@@ -410,7 +410,6 @@ impl<'call> Keying<'call> {
         };
         let (project, _) = self.task(address);
         let request = InputsRequest {
-            v: MessageVersion,
             task: address.clone(),
             project: Graph::path_of(project),
         };

@@ -203,25 +203,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Extension::Unstartable",
-            ExtensionError::Unstartable {
-                extension: parse("rails"),
-                question: Question::Tasks,
-                command: ".urepo/extensions/rails/run".to_owned(),
-                reason: "permission denied".to_owned(),
-            }
-            .into(),
-        ),
-        (
-            "Extension::Malformed",
-            ExtensionError::Malformed {
-                extension: parse("rails"),
-                question: Question::Inputs,
-                reason: "missing field `v`".to_owned(),
-            }
-            .into(),
-        ),
-        (
             "Graph::Read",
             GraphError::Read {
                 path: path("/work/.urepo/local/graph.json"),

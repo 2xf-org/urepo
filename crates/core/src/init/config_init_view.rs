@@ -11,7 +11,7 @@ use crate::actions;
 use crate::config::{ConfigError, Configuration};
 use crate::error::Error;
 use crate::error::Exits;
-use crate::extension::{DiscoverRequest, MessageVersion};
+use crate::extension::DiscoverRequest;
 use crate::init::config_init_request::ConfigInitRequest;
 use crate::init::init_error::InitError;
 use crate::model::{DryRun, relative_path};
@@ -122,7 +122,6 @@ pub async fn workspace(
     let name = workspace_name(folder, request.name)?;
 
     let question = DiscoverRequest {
-        v: MessageVersion,
         root: folder.display().to_string(),
     };
     let answers = future::join_all(

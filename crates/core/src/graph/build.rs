@@ -38,7 +38,7 @@ impl Graph {
         let detect: BTreeMap<ExtensionName, String> = configuration
             .extensions
             .iter()
-            .filter(|file| registry.get(&file.name).is_some() && file.commands.discover.is_none())
+            .filter(|file| registry.get(&file.name).is_some())
             .filter_map(|file| Some((file.name.clone(), file.detect.as_ref()?.file.clone())))
             .collect();
         let watch: BTreeMap<ExtensionName, Vec<String>> = registry

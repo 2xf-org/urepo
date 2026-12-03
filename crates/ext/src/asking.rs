@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde::de::DeserializeOwned;
 use urepo_core::config::{Configuration, TaskTable};
-use urepo_core::extension::{DiscoverAnswer, ExtensionError, MessageVersion, Question};
+use urepo_core::extension::{DiscoverAnswer, ExtensionError, Question};
 use urepo_core::ignore::{EntryKind, IgnoreRules};
 use urepo_core::model::{ExtensionName, Pattern, relative_path};
 use urepo_sys::{Command, Entry, Error, Kind, OperatingSystem, Sys, Variables};
@@ -141,7 +141,6 @@ pub(crate) fn name(text: &str) -> ExtensionName {
 /// An empty `discover` answer recording the `read` files that determined it.
 pub(crate) fn empty_discover(read: Vec<String>) -> DiscoverAnswer {
     DiscoverAnswer {
-        v: MessageVersion,
         read,
         projects: Vec::new(),
     }
@@ -189,23 +188,12 @@ pub(crate) struct Answered {
     pub(crate) stdout: Vec<u8>,
     /// Why the process did not succeed, or `None` when it did.
     pub(crate) failure: Option<String>,
-    /// Its exit status, or `None` when a signal ended it.
-    pub(crate) status: Option<i32>,
 }
 
 impl Asking<'_> {
     /// The error for a question the extension tried and failed to answer.
     pub(crate) fn failed(&self, reason: impl Display) -> ExtensionError {
         ExtensionError::Failed {
-            extension: self.extension.clone(),
-            question: self.question,
-            reason: reason.to_string(),
-        }
-    }
-
-    /// The error for an answer that does not conform to the extension message schema.
-    pub(crate) fn malformed(&self, reason: impl Display) -> ExtensionError {
-        ExtensionError::Malformed {
             extension: self.extension.clone(),
             question: self.question,
             reason: reason.to_string(),
@@ -418,7 +406,6 @@ impl Asking<'_> {
         Ok(Answered {
             stdout: finished.stdout(),
             failure,
-            status: finished.exit.status,
         })
     }
 }

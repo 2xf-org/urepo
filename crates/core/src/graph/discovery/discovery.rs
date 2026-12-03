@@ -9,8 +9,8 @@ use urepo_sys::Sys;
 use crate::config::{Configuration, ExtensionFile, ProjectFile};
 use crate::error::Error;
 use crate::extension::{
-    DiscoverAnswer, DiscoverRequest, Extension, ExtensionError, MessageVersion, ProjectTask,
-    Question, Registry, TasksAnswer, TasksRequest,
+    DiscoverAnswer, DiscoverRequest, Extension, ExtensionError, ProjectTask, Question, Registry,
+    TasksAnswer, TasksRequest,
 };
 use crate::graph::discovery::answer_cache::{self, AnswerCache, Answers, Stamp};
 use crate::graph::discovery::walk::Walk;
@@ -88,9 +88,7 @@ pub(crate) async fn discover(
         .collect();
     let file_detected: Vec<bool> = local_files
         .iter()
-        .map(|local| {
-            local.is_some_and(|file| file.commands.discover.is_none() && file.detect.is_some())
-        })
+        .map(|local| local.is_some_and(|file| file.detect.is_some()))
         .collect();
     let project_configs = project_config_files(files);
     let empty_set = BTreeSet::new();
@@ -115,16 +113,15 @@ pub(crate) async fn discover(
         .filter(|index| answers[*index].is_none())
         .collect();
 
-    // Local extensions with `[detect]` and no `discover` command were already
-    // scanned by `walk::walk`; skipping `extension.discover` avoids walking
-    // the workspace a second time.
+    // Local extensions with `[detect]` were already scanned by `walk::walk`;
+    // skipping `extension.discover` avoids walking the workspace a second
+    // time.
     let to_discover: Vec<usize> = stale
         .iter()
         .copied()
         .filter(|index| !file_detected[*index])
         .collect();
     let request = DiscoverRequest {
-        v: MessageVersion,
         root: root.display().to_string(),
     };
     let discovered: Vec<Option<DiscoverAnswer>> = future::try_join_all(
@@ -185,7 +182,6 @@ pub(crate) async fn discover(
             };
             targets.into_iter().map(move |folder| {
                 let request = TasksRequest {
-                    v: MessageVersion,
                     project: relative_path::shown(folder).to_owned(),
                 };
                 (*index, folder.clone(), request)
@@ -380,7 +376,7 @@ fn normal_folder(extension: &ExtensionName, path: &str) -> Result<String, Extens
     if relative_path::check(trimmed).is_ok() {
         Ok(trimmed.to_owned())
     } else {
-        Err(ExtensionError::Malformed {
+        Err(ExtensionError::Failed {
             extension: extension.clone(),
             question: Question::Discover,
             reason: format!("`{path}` is not a folder inside the workspace"),

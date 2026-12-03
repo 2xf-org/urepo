@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use urepo_sys::Sys;
 
 use crate::error::Error;
-use crate::extension::{InstancesRequest, MessageVersion, Registry};
+use crate::extension::Registry;
 use crate::graph::Graph;
 use crate::model::{InstanceName, Instances, ReleaseAddress, RolloutEntry};
 use crate::release::release_error::ReleaseError;
@@ -24,9 +24,8 @@ pub(crate) struct Rollout {
 }
 
 impl Rollout {
-    /// The instances of `subject` and its waves: `instances` from the
-    /// extension `use` names when it answers, from the release table
-    /// otherwise, and `rollout` with `*` expanded.
+    /// The instances of `subject` and its waves: `instances` from the release
+    /// table, and `rollout` with `*` expanded.
     pub(crate) async fn of(
         sys: &dyn Sys,
         graph: &Graph,
@@ -131,22 +130,15 @@ async fn instances(
     registry: &Registry,
     subject: &Subject<'_>,
 ) -> Result<Vec<Instance>, Error> {
-    if let Some(name) = &subject.table.extension {
-        let extension = registry
-            .get(name)
-            .ok_or_else(|| ReleaseError::UnknownExtension {
-                project: subject.project.name.clone(),
-                environment: subject.environment.name.clone(),
-                extension: name.to_string(),
-            })?;
-        let request = InstancesRequest {
-            v: MessageVersion,
+    if let Some(name) = &subject.table.extension
+        && registry.get(name).is_none()
+    {
+        return Err(ReleaseError::UnknownExtension {
             project: subject.project.name.clone(),
             environment: subject.environment.name.clone(),
-        };
-        if let Some(answer) = extension.instances(sys, &request).await? {
-            return Ok(answer.instances.into_iter().map(Some).collect());
+            extension: name.to_string(),
         }
+        .into());
     }
     match &subject.table.instances {
         Instances::Unnamed => Ok(vec![None]),

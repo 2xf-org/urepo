@@ -26,9 +26,7 @@ use serde::Serialize;
 use urepo_sys::{Command, Sys, Variables};
 
 use crate::error::Error;
-use crate::extension::{
-    ApplyRequest, CurrentRequest, Extension, MessageVersion, PlanRequest, Registry, Step,
-};
+use crate::extension::{ApplyRequest, Extension, PlanRequest, Registry, Step};
 use crate::graph::Graph;
 use crate::model::{Commit, ImageName, InstanceName, relative_path};
 use crate::release::capabilities::capabilities::Reach;
@@ -220,7 +218,6 @@ pub(crate) async fn apply(
     let subject = placeholders.subject;
     if let Some(extension) = extension(registry, subject)? {
         let request = ApplyRequest {
-            v: MessageVersion,
             project: subject.project.name.clone(),
             root: root.to_string_lossy().into_owned(),
             path: path(subject),
@@ -260,7 +257,7 @@ pub(crate) async fn apply(
 
 /// The commit the platform reports live on one instance: `Some(None)` when
 /// it reports none, and `None` when the release table has no `current`
-/// command and its extension does not answer.
+/// command.
 pub(crate) async fn current(
     sys: &dyn Sys,
     graph: &Graph,
@@ -268,19 +265,7 @@ pub(crate) async fn current(
     subject: &Subject<'_>,
     instance: Option<&InstanceName>,
 ) -> Result<Option<Option<Commit>>, Error> {
-    if let Some(extension) = extension(registry, subject)? {
-        let request = CurrentRequest {
-            v: MessageVersion,
-            project: subject.project.name.clone(),
-            root: graph.workspace().folder.to_string_lossy().into_owned(),
-            path: path(subject),
-            environment: subject.environment.name.clone(),
-            instance: instance.cloned(),
-        };
-        if let Some(answer) = extension.current(sys, &request).await? {
-            return Ok(Some(answer.commit));
-        }
-    }
+    extension(registry, subject)?;
     let Some(template) = &subject.table.current else {
         return Ok(None);
     };
@@ -328,7 +313,6 @@ pub(crate) async fn plan(
 ) -> Result<Option<PlanOutput>, Error> {
     if let Some(extension) = extension(registry, subject)? {
         let request = PlanRequest {
-            v: MessageVersion,
             project: subject.project.name.clone(),
             root: root.to_string_lossy().into_owned(),
             path: path(subject),

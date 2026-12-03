@@ -14,8 +14,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use urepo_core::Error;
 use urepo_core::config::{Configuration, TaskTable};
 use urepo_core::extension::{
-    DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, ExtensionError, MessageVersion,
-    Question, Registry, Reply, TasksAnswer, TasksRequest,
+    DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, ExtensionError, Question,
+    Registry, Reply, TasksAnswer, TasksRequest,
 };
 use urepo_core::graph::Graph;
 use urepo_core::model::{ExtensionName, TaskName};
@@ -111,7 +111,6 @@ impl Extension for ManifestExtension {
                 })
                 .collect();
             Ok(Some(DiscoverAnswer {
-                v: MessageVersion,
                 read: vec![self.manifest.to_owned()],
                 projects,
             }))
@@ -143,10 +142,7 @@ impl Extension for ManifestExtension {
                     (task.name.parse().expect("the fixture is valid"), table)
                 })
                 .collect();
-            Ok(Some(TasksAnswer {
-                v: MessageVersion,
-                tasks,
-            }))
+            Ok(Some(TasksAnswer { tasks }))
         })
     }
 }

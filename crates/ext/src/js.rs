@@ -11,7 +11,7 @@ use serde_json::Value;
 use urepo_core::config::TaskTable;
 use urepo_core::extension::{
     DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, ExtensionError, InputsAnswer,
-    InputsRequest, MessageVersion, ProjectTask, Question, Reply, TasksAnswer, TasksRequest,
+    InputsRequest, ProjectTask, Question, Reply, TasksAnswer, TasksRequest,
 };
 use urepo_core::model::{ExtensionName, Pattern, TaskName, TaskReference, relative_path};
 use urepo_sys::Sys;
@@ -317,10 +317,7 @@ impl Extension for Js {
             };
             let tasks = build_tasks(package.as_ref(), manager, owns_install, has_lockfile)
                 .map_err(|reason| asking.failed(format!("{manifest}: {reason}")))?;
-            Ok(Some(TasksAnswer {
-                v: MessageVersion,
-                tasks,
-            }))
+            Ok(Some(TasksAnswer { tasks }))
         })
     }
 
@@ -337,7 +334,6 @@ impl Extension for Js {
             }
             let files = asking.ancestor_files(folder, &SHARED_FILES);
             Ok(Some(InputsAnswer {
-                v: MessageVersion,
                 files,
                 values: BTreeMap::new(),
                 present: Vec::new(),
@@ -395,7 +391,6 @@ fn install_inputs(asking: &Asking<'_>, folder: &str) -> Result<InputsAnswer, Ext
         Vec::new()
     };
     Ok(InputsAnswer {
-        v: MessageVersion,
         files,
         values,
         present,
@@ -539,11 +534,7 @@ fn discover(asking: &Asking<'_>) -> Result<DiscoverAnswer, ExtensionError> {
 
     found.sort_by(|left, right| left.folder.cmp(&right.folder));
     let projects = resolve_edges(&found);
-    Ok(DiscoverAnswer {
-        v: MessageVersion,
-        read,
-        projects,
-    })
+    Ok(DiscoverAnswer { read, projects })
 }
 
 /// Records every known lockfile path along `folder`'s ancestor chain so the

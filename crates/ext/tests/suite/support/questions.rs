@@ -3,7 +3,7 @@
 
 use urepo_core::extension::{
     DiscoverAnswer, DiscoverRequest, Extension, ExtensionError, InputsAnswer, InputsRequest,
-    MessageVersion, TasksAnswer, TasksRequest,
+    TasksAnswer, TasksRequest,
 };
 use urepo_core::model::TaskAddress;
 use urepo_sys::sim::World;
@@ -23,7 +23,6 @@ pub(crate) fn discover(
     extension: &dyn Extension,
 ) -> Result<Option<DiscoverAnswer>, ExtensionError> {
     let request = DiscoverRequest {
-        v: MessageVersion,
         root: ROOT.to_owned(),
     };
     world
@@ -38,7 +37,6 @@ pub(crate) fn tasks(
     project: &str,
 ) -> Result<Option<TasksAnswer>, ExtensionError> {
     let request = TasksRequest {
-        v: MessageVersion,
         project: project.to_owned(),
     };
     world
@@ -54,7 +52,6 @@ pub(crate) fn inputs(
 ) -> Result<Option<InputsAnswer>, ExtensionError> {
     let task: TaskAddress = task.parse().expect("the test names a task address");
     let request = InputsRequest {
-        v: MessageVersion,
         // Each test names its project after its folder.
         project: task.project.to_string(),
         task,

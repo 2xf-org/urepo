@@ -82,13 +82,9 @@ impl fmt::Debug for Registry {
 
 #[cfg(test)]
 mod tests {
-    use urepo_sys::Sys;
-
     use super::*;
-    use crate::extension::extension::Reply;
-    use crate::extension::message::{InstancesAnswer, InstancesRequest, MessageVersion};
 
-    /// An extension that answers only `instances`, with its own name.
+    /// An extension that answers no question, with its own name.
     struct Named(ExtensionName);
 
     impl Extension for Named {
@@ -98,18 +94,6 @@ mod tests {
 
         fn schema(&self) -> u32 {
             1
-        }
-
-        fn instances<'call>(
-            &'call self,
-            _: &'call dyn Sys,
-            _: &'call InstancesRequest,
-        ) -> Reply<'call, InstancesAnswer> {
-            let answer = InstancesAnswer {
-                v: MessageVersion,
-                instances: vec![self.0.as_str().parse().unwrap()],
-            };
-            Box::pin(async move { Ok(Some(answer)) })
         }
     }
 
