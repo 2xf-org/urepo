@@ -14,7 +14,7 @@ use crate::store::records::record_fields;
 ///
 /// ```json
 /// {"v":1,"key":"b3:7d19...","task":"hub/api:test","outputs":"b3:0000...","log":"b3:5c2e...",
-///  "seconds":112.4,"urepo":"202612.2.2","runner":"linux-8cpu","finished":"2026-12-01T14:02:11Z"}
+///  "seconds":112.4,"urepo":"202612.3.0","runner":"linux-8cpu","finished":"2026-12-01T14:02:11Z"}
 /// ```
 ///
 /// A record is readable only while both of its blobs are in the same store.

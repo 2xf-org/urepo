@@ -12,7 +12,7 @@ Environments in `.urepo/urepo.toml` form one linear chain. Exactly one environme
 # .urepo/urepo.toml
 [workspace]
 name       = "harbor"
-urepo      = "202612.2.2"
+urepo      = "202612.3.0"
 extensions = ["github"]
 
 [environment.dev]
