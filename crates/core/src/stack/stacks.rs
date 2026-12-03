@@ -1,7 +1,7 @@
 //! The stacks of one worktree: up, down, status and logs.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use futures::future;
 use urepo_sys::{Exit, Sys};
@@ -17,6 +17,7 @@ use crate::stack::commands::stack_status_view::{StackStatus, StackStatusView};
 use crate::stack::commands::stack_up_view::{FollowStep, NetworkSteps, StackFailure, StackUpView};
 use crate::stack::ports::{naming, port_assignment};
 use crate::stack::selection;
+use crate::stack::sharing;
 use crate::stack::stack_driver::{
     DriverError, StackAction, StackDriver, StackObserver, StackSpec, Volumes,
 };
@@ -26,12 +27,23 @@ use crate::stack::worktree::Worktree;
 /// The name of the extension that drives stacks.
 const COMPOSE: &str = "compose";
 
+/// The names compose looks for an override file under, beside its compose
+/// file, in its order.
+const OVERRIDES: [&str; 4] = [
+    "compose.override.yaml",
+    "compose.override.yml",
+    "docker-compose.override.yml",
+    "docker-compose.override.yaml",
+];
+
 /// The stacks of the workspace of a graph, in the worktree that holds it.
 pub struct Stacks<'call> {
     sys: &'call dyn Sys,
     graph: &'call Graph,
     driver: &'call dyn StackDriver,
     worktree: Worktree,
+    /// The compose project of each project's stack.
+    names: BTreeMap<ProjectName, String>,
 }
 
 impl<'call> Stacks<'call> {
@@ -50,11 +62,13 @@ impl<'call> Stacks<'call> {
         if !enabled.into_iter().any(|name| name.as_str() == COMPOSE) {
             return Err(StackError::ComposeNotEnabled.into());
         }
+        let worktree = Worktree::of(graph.workspace());
         Ok(Self {
             sys,
             graph,
             driver,
-            worktree: Worktree::of(graph.workspace()),
+            names: sharing::compose_projects(graph, &worktree),
+            worktree,
         })
     }
 
@@ -167,6 +181,10 @@ impl<'call> Stacks<'call> {
     /// stacks that require it. With [`Volumes::DeleteConfirmed`] the data of
     /// the stacks is deleted too.
     ///
+    /// A project whose stack shares its compose project stops with its own
+    /// profiles. Without a target, a shared compose project stops once, at its
+    /// first project, with the profiles of all of them.
+    ///
     /// # Errors
     ///
     /// When the target selects nothing, no selected project has a stack, or
@@ -200,8 +218,15 @@ impl<'call> Stacks<'call> {
         }
         let variables = self.recorded_variables()?;
         let mut stacks = Vec::with_capacity(projects.len());
+        let mut stopped: BTreeSet<String> = BTreeSet::new();
         for project in projects {
-            let spec = self.spec(project, &variables);
+            let mut spec = self.spec(project, &variables);
+            if target.is_none() {
+                if !stopped.insert(spec.name.clone()) {
+                    continue;
+                }
+                spec.profiles = self.shared_profiles(&spec.name);
+            }
             stacks.push(StackCommands {
                 project: spec.project.clone(),
                 compose_project: spec.name.clone(),
@@ -222,7 +247,9 @@ impl<'call> Stacks<'call> {
     }
 
     /// `urepo stack status`: the running services of every stack of this
-    /// worktree, with their health and the addresses they publish.
+    /// worktree, with their health and the addresses they publish. A service
+    /// of a shared compose project is listed under the first of its projects
+    /// that sees it.
     ///
     /// # Errors
     ///
@@ -244,10 +271,17 @@ impl<'call> Stacks<'call> {
                 services,
             })
         });
+        let mut stacks: Vec<StackStatus> = future::try_join_all(listings).await?;
+        let mut listed: BTreeSet<(String, String)> = BTreeSet::new();
+        for stack in &mut stacks {
+            stack.services.retain(|service| {
+                listed.insert((stack.compose_project.clone(), service.name.clone()))
+            });
+        }
         Ok(StackStatusView {
             v: 1,
             worktree: self.worktree.clone(),
-            stacks: future::try_join_all(listings).await?,
+            stacks,
         })
     }
 
@@ -358,15 +392,52 @@ impl<'call> Stacks<'call> {
             .as_ref()
             .expect("the caller checked that the project has a stack");
         let folder = self.worktree.folder.join(&project.folder);
+        let mut files: Vec<PathBuf> = stack.compose.iter().map(|file| folder.join(file)).collect();
+        let beside = files
+            .first()
+            .and_then(|first| first.parent())
+            .map(Path::to_path_buf);
+        let found = beside.and_then(|beside| {
+            OVERRIDES
+                .iter()
+                .map(|name| beside.join(name))
+                .find(|path| matches!(self.sys.metadata(path), Ok(Some(_))))
+        });
+        if let Some(found) = found
+            && !files.contains(&found)
+        {
+            files.push(found);
+        }
         StackSpec {
             project: project.name.clone(),
-            name: self.worktree.compose_project(&project.name),
+            name: self.names[&project.name].clone(),
             network: self.worktree.network.clone(),
-            file: folder.join(&stack.compose),
+            files,
             folder,
             profiles: stack.profiles.clone(),
+            build: stack.build,
             variables: variables.clone(),
         }
+    }
+
+    /// Every profile of the stacks whose compose project is `name`, each once,
+    /// in the order of their projects.
+    fn shared_profiles(&self, name: &str) -> Vec<String> {
+        let mut profiles: Vec<String> = Vec::new();
+        for project in self.graph.projects() {
+            let Some(stack) = &project.stack else {
+                continue;
+            };
+            if self.names.get(&project.name).map(String::as_str) != Some(name) {
+                continue;
+            }
+            for profile in &stack.profiles {
+                if !profiles.contains(profile) {
+                    profiles.push(profile.clone());
+                }
+            }
+        }
+        profiles
     }
 }
 
@@ -395,11 +466,8 @@ pub fn port_variables(
     let mut variables: BTreeMap<String, String> = port_assignment::assign(sys, graph, &worktree)?
         .map(|ports| ports.variables())
         .unwrap_or_default();
-    for project in graph.projects().filter(|project| project.stack.is_some()) {
-        variables.insert(
-            naming::stack_variable(&project.name),
-            worktree.compose_project(&project.name),
-        );
+    for (project, name) in sharing::compose_projects(graph, &worktree) {
+        variables.insert(naming::stack_variable(&project), name);
     }
     Ok(variables
         .into_iter()

@@ -32,8 +32,8 @@ pub struct CiApplyListView {
 /// `steps.urepo.outputs.releases`.
 const OUTPUT: &str = "releases";
 
-/// One matrix entry read by `release.yml` (`env`, `project`, `id`, and the
-/// concurrency `group`).
+/// One matrix entry read by `release.yml` (`env`, `project`, `id`, the
+/// concurrency `group`, and the `runner` label).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PendingRelease {
     /// The project whose release the job runs.
@@ -51,6 +51,9 @@ pub struct PendingRelease {
     /// The projects the release moves: the project, and the partners of a
     /// joint release, which get no entry of their own.
     pub projects: Vec<ProjectName>,
+    /// The runner label of the job that applies it, the release table's
+    /// `runner`.
+    pub runner: String,
 }
 
 /// The releases whose desired commit is not live on every instance, a joint
@@ -79,7 +82,7 @@ pub async fn ci_apply_list(
 ) -> Result<CiApplyListView, Error> {
     let sys = session.sys();
     let graph = session.graph().await?;
-    let capabilities = Reach::new(capabilities, session.registry()?);
+    let capabilities = Reach::of(capabilities, session, graph)?;
     let main = capabilities
         .github
         .branch_head(sys, subject::main_branch(graph)?)
@@ -116,6 +119,7 @@ pub async fn ci_apply_list(
             project: address.project,
             environment: address.environment,
             projects,
+            runner: subject.table.runner.clone(),
         });
     }
     let matrix = serde_json::to_string(&releases).expect("the matrix is JSON");

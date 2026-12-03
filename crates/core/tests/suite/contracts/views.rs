@@ -18,7 +18,7 @@ use urepo_core::run::{Confirmation, TaskRunRequest, Unobserved};
 use urepo_core::stack::{Stacks, Volumes};
 use urepo_core::store::{CleanScope, LocalStore};
 use urepo_core::tool;
-use urepo_core::tool::Shell;
+use urepo_core::tool::{Catalog, Shell};
 use urepo_core::{Error, import, init};
 use urepo_sys::sim::{Outcome, World};
 
@@ -153,9 +153,27 @@ fn the_views_of_tools() {
         &tool::list(loaded.graph.workspace(), &projects),
     );
     let install = world::finished(world.run(async |sys| {
-        tool::install(sys, loaded.graph.workspace(), &projects, DryRun::On).await
+        tool::install(
+            sys,
+            loaded.graph.workspace(),
+            &projects,
+            Catalog::bundled(),
+            DryRun::On,
+        )
+        .await
     }));
     golden("tool-install-dry-run", &install);
+    let lock = world::finished(world.run(async |sys| {
+        tool::lock(
+            sys,
+            loaded.graph.workspace(),
+            &projects,
+            Catalog::bundled(),
+            DryRun::On,
+        )
+        .await
+    }));
+    golden("tool-lock-dry-run", &lock);
     let shell = world::finished(world.run(async |sys| {
         let project = loaded
             .graph

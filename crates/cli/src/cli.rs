@@ -55,6 +55,6 @@ pub(crate) enum Group {
     Store(store::Arguments),
     /// Run tasks, say why one is stale, and list the tasks and the graph between them.
     Task(task::Arguments),
-    /// List, install and run the tools of the workspace.
+    /// List, lock, install and run the tools of the workspace.
     Tool(tool::Arguments),
 }

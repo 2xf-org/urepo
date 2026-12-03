@@ -25,10 +25,13 @@ pub struct StackSpec {
     pub network: String,
     /// The absolute folder of the project, where compose starts.
     pub folder: PathBuf,
-    /// The absolute path of the compose file.
-    pub file: PathBuf,
+    /// The absolute paths of the compose files, in the order compose reads
+    /// them: the stack's own, then compose's override file beside the first.
+    pub files: Vec<PathBuf>,
     /// The profiles the project owns in a shared file.
     pub profiles: Vec<String>,
+    /// Whether starting the stack builds its images first.
+    pub build: bool,
     /// The `UREPO_PORT_` variables of the worktree, which the compose file
     /// publishes ports with.
     pub variables: BTreeMap<String, String>,

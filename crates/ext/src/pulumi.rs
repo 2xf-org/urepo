@@ -5,7 +5,7 @@
 //! has the environment's name. Every command runs in the project's folder of
 //! the request's checkout, without prompts, with the caller's environment,
 //! which names the backend (`PULUMI_BACKEND_URL`) and holds the secrets
-//! passphrase or key.
+//! passphrase or key. The core puts the project's tools first on its `PATH`.
 //!
 //! - `current`: the commit the stack's `urepo:commit` tag names, or none when
 //!   the stack or the tag does not exist.

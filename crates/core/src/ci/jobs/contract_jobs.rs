@@ -14,7 +14,7 @@ use std::slice;
 use urepo_sys::Sys;
 
 use crate::ci::jobs::ci_jobs_view;
-use crate::ci::jobs::job::{self, JobId};
+use crate::ci::jobs::job::{self, JobId, JobKind};
 use crate::ci::jobs::peer_commit;
 use crate::error::Error;
 use crate::git;
@@ -60,7 +60,7 @@ pub(crate) async fn stale_checks(
             let id = JobId {
                 project: check.task.project.clone(),
                 runner: job::runner_of(task).to_owned(),
-                check: Some(check.clone()),
+                kind: JobKind::Check(check.clone()),
             };
             jobs.push((id, vec![check.task]));
         }

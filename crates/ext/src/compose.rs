@@ -4,7 +4,7 @@
 //! `[stack]` tables. What it supplies is the [`StackDriver`] that translates
 //! each core stack action into a `docker compose` process through the seam.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use urepo_core::extension::Extension;
@@ -59,6 +59,9 @@ impl StackDriver for Compose {
             StackAction::Up => {
                 let mut command = compose(stack);
                 command.extend(words(&["--file", "-", "up", "--wait"]));
+                if stack.build {
+                    command.push("--build".to_owned());
+                }
                 command
             }
             StackAction::Down(volumes) => {
@@ -158,7 +161,19 @@ impl StackDriver for Compose {
             command.extend(words(&["ps", "--format", "json"]));
             let finished = run(sys, stack, command, Input::Closed).await?;
             let listing = finished.into_result_with_output()?;
-            parse_services(&listing)
+            let mut services = parse_services(&listing)?;
+            // `ps` lists every container of the compose project, whatever the
+            // profiles, and stacks that share a compose file share its project, so
+            // the stack keeps the services its own profiles turn on.
+            if !stack.profiles.is_empty() {
+                let mut command = compose(stack);
+                command.extend(words(&["config", "--services"]));
+                let finished = run(sys, stack, command, Input::Closed).await?;
+                let enabled = finished.into_result_with_output()?;
+                let enabled: BTreeSet<&str> = enabled.lines().map(str::trim).collect();
+                services.retain(|service| enabled.contains(service.name.as_str()));
+            }
+            Ok(services)
         })
     }
 
@@ -185,11 +200,13 @@ impl StackDriver for Compose {
 }
 
 /// The start of every `docker compose` command of a stack: the compose
-/// project, the file, and the profiles.
+/// project, the files in order, and the profiles.
 fn compose(stack: &StackSpec) -> Vec<String> {
     let mut command = words(&["docker", "compose", "--project-name", &stack.name]);
-    command.push("--file".to_owned());
-    command.push(stack.file.to_string_lossy().into_owned());
+    for file in &stack.files {
+        command.push("--file".to_owned());
+        command.push(file.to_string_lossy().into_owned());
+    }
     for profile in &stack.profiles {
         command.push("--profile".to_owned());
         command.push(profile.clone());

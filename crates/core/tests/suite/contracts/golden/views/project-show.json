@@ -30,6 +30,7 @@
         ],
         "pass": [],
         "secrets": [],
+        "ambient": [],
         "images": [],
         "cache": true,
         "local": false,
@@ -56,6 +57,7 @@
         "outputs": [],
         "pass": [],
         "secrets": [],
+        "ambient": [],
         "images": [],
         "cache": true,
         "local": false,
@@ -90,6 +92,7 @@
         "secrets": [
           "API_TOKEN"
         ],
+        "ambient": [],
         "images": [],
         "cache": true,
         "local": false,

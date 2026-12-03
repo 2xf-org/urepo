@@ -190,7 +190,10 @@ fn a_file_outside_the_context_is_not_an_input_and_a_file_inside_it_is() {
                             .compile_matcher()
                             .is_match(file)
                 }
-                Pattern::Project | Pattern::Dependencies => included,
+                Pattern::Project
+                | Pattern::Dependencies
+                | Pattern::RootInclude(_)
+                | Pattern::RootExclude(_) => included,
             })
     };
     assert!(matches("src/main.rs"));
@@ -205,6 +208,18 @@ fn a_context_without_dependencies_is_built_from_the_project_folder() {
     let all = supplied(&mut world, "hub/backend");
     let build = &named(&all, "image-hub-backend-test").run[1];
     assert!(build.ends_with(" ."), "{build}");
+}
+
+#[test]
+fn a_context_with_a_workspace_root_pattern_is_built_from_the_workspace_root() {
+    let mut world = workspace("");
+    world.files_mut().write(
+        "/work/hub/backend/urepo.toml",
+        "[project]\n\n[image.hub-backend]\ncontext = [\".\", \"/compose.yaml\"]\n",
+    );
+    let all = supplied(&mut world, "hub/backend");
+    let build = &named(&all, "image-hub-backend").run[1];
+    assert!(build.ends_with(" ../.."), "{build}");
 }
 
 #[test]

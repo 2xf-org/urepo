@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use urepo_sys::Sys;
+use urepo_sys::{Overlay, Sys};
 
 use crate::error::Error;
 use crate::graph::Graph;
@@ -126,6 +126,7 @@ pub(crate) async fn reconcile(
         }
         return Ok(assemble(reports));
     }
+    let context = release_context(sys, &reports[0], subject, &plan.members[0].target);
     let mut before = Vec::new();
     let mut finally = Vec::new();
     for member in &plan.members {
@@ -141,6 +142,11 @@ pub(crate) async fn reconcile(
         )?);
     }
 
+    let tooled: Vec<Overlay<'_>> = plan
+        .members
+        .iter()
+        .map(|member| capabilities.tooled(sys, member.subject.project))
+        .collect::<Result<_, Error>>()?;
     let mut records: Vec<Vec<Option<DeploymentId>>> = Vec::with_capacity(reports.len());
     for (member, report) in plan.members.iter().zip(&reports) {
         let mut ids = vec![None; report.instances.len()];
@@ -168,8 +174,10 @@ pub(crate) async fn reconcile(
         .iter()
         .zip(&images)
         .zip(&checkouts)
-        .map(|((member, images), checkout)| Run {
+        .zip(&tooled)
+        .map(|(((member, images), checkout), tooled)| Run {
             sys,
+            tooled,
             capabilities,
             subject: &member.subject,
             target: &member.target,
@@ -179,7 +187,7 @@ pub(crate) async fn reconcile(
         .collect();
     let address = subject.address();
     let bracketed = async {
-        let started = match tasks.run(sys, &before).await {
+        let started = match tasks.run(&context, &before).await {
             Ok(started) => started,
             Err(error) => {
                 // Nothing was applied, so no record may stay in progress; the
@@ -215,7 +223,7 @@ pub(crate) async fn reconcile(
         Ok::<(), Error>(())
     };
     let result: Result<(), Error> = bracketed.await;
-    let finished = tasks.run(sys, &finally).await;
+    let finished = tasks.run(&context, &finally).await;
     drop(runs);
     for checkout in checkouts {
         checkout.close(sys, capabilities.history).await?;
@@ -223,6 +231,36 @@ pub(crate) async fn reconcile(
     result?;
     reports[0].finally = Some(finished.map_err(|error| tasks_error(&address, error))?);
     Ok(assemble(reports))
+}
+
+/// `sys` with the variables that tell the `before` and `finally` tasks of
+/// the release of `subject` to `target` which release runs them, which a task
+/// reads through `pass`: `UREPO_RELEASE_FROM` is the commit live on every
+/// instance the release moves, and empty when none is or they differ. In a
+/// joint release, the tasks of every member see the lead's values.
+fn release_context<'sys>(
+    sys: &'sys dyn Sys,
+    report: &ReleaseReport,
+    subject: &Subject<'_>,
+    target: &Commit,
+) -> Overlay<'sys> {
+    let mut lives = pending(report, target)
+        .into_iter()
+        .map(|index| report.instances[index].live.as_ref());
+    let first = lives.next().flatten();
+    let from = if lives.all(|live| live == first) {
+        first.map(ToString::to_string).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    Overlay::new(sys)
+        .with_variable(ReleaseAddress::PROJECT, subject.project.name.to_string())
+        .with_variable(
+            ReleaseAddress::ENVIRONMENT,
+            subject.environment.name.to_string(),
+        )
+        .with_variable(ReleaseAddress::COMMIT, target.to_string())
+        .with_variable(ReleaseAddress::FROM, from)
 }
 
 /// The error of tasks of `address` that could not be run, with the exit
@@ -289,10 +327,11 @@ async fn drifted(
     subject: &Subject<'_>,
     report: &mut ReleaseReport,
 ) -> Result<bool, Error> {
+    let tooled = capabilities.tooled(sys, subject.project)?;
     let mut drift = false;
     for entry in &mut report.instances {
         let current = table_commands::current(
-            sys,
+            &tooled,
             graph,
             capabilities.registry,
             subject,
@@ -317,6 +356,8 @@ async fn drifted(
 /// What every instance of one run shares.
 struct Run<'call> {
     sys: &'call dyn Sys,
+    /// `sys` with the tools of the project first on the `PATH`.
+    tooled: &'call dyn Sys,
     capabilities: Reach<'call>,
     subject: &'call Subject<'call>,
     target: &'call Commit,
@@ -347,10 +388,11 @@ impl Run<'_> {
                     subject: self.subject,
                     instance: entry.instance.as_ref(),
                     commit: Some(self.target),
+                    from: entry.live.as_ref(),
                     images: self.images,
                 };
                 let applied = table_commands::apply(
-                    self.sys,
+                    self.tooled,
                     self.capabilities.registry,
                     &placeholders,
                     self.root,

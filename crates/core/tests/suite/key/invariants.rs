@@ -14,7 +14,7 @@ use urepo_core::key::{InputFiles, Key, KeyDocument, KeyPlatform};
 use urepo_core::model::{
     Hash, Origin, Pattern, PlatformScope, Project, StoreSettings, Supplier, Workspace,
 };
-use urepo_core::tool::Toolbox;
+use urepo_core::tool::{Catalog, Toolbox};
 use urepo_sys::sim::{self, World};
 use urepo_sys::{Architecture, OperatingSystem, Platform, Sys};
 
@@ -169,7 +169,7 @@ fn key(world: &mut World, seed: u64, patterns: &[&str], reversed: bool) -> Key {
         .collect();
     world
         .run(async |sys: &dyn Sys| {
-            let toolbox = Toolbox::load(sys, &workspace, &lock, sys.platform())
+            let toolbox = Toolbox::load(sys, &workspace, &lock, Catalog::bundled(), sys.platform())
                 .expect("the machine has a home folder");
             let projects: Vec<PathBuf> = ["app", "app/plugin", "lib", "other"]
                 .iter()

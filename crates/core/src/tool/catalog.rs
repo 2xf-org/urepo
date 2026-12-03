@@ -8,6 +8,9 @@
 //! as a version, so Python lists the versions it knows with their tags, and
 //! asking for another version is [`ToolError::UnknownVersion`]. The other
 //! tools accept any version, and the address decides whether it exists.
+//!
+//! A workspace's catalog is the bundled one with each tool file of
+//! `.urepo/tools` added, which replaces a bundled tool of the same name.
 
 use std::collections::BTreeMap;
 use std::path::{Component, PathBuf};
@@ -16,8 +19,8 @@ use std::sync::OnceLock;
 use serde::Deserialize;
 use urepo_sys::Platform;
 
-use crate::model::{ToolName, Version};
-use crate::tool::archive::ArchiveFormat;
+use crate::config::ToolFile;
+use crate::model::{ArchiveFormat, ToolName, Version};
 use crate::tool::tool_error::ToolError;
 
 const BUNDLED: &str = include_str!("catalog.toml");
@@ -68,6 +71,38 @@ impl Catalog {
         CATALOG.get_or_init(|| {
             toml_edit::de::from_str(BUNDLED).expect("the bundled catalog is valid, a test reads it")
         })
+    }
+
+    /// The bundled catalog with each of `local`, the workspace's tool files,
+    /// in place of a bundled tool of the same name.
+    #[must_use]
+    pub fn with_local(local: &[ToolFile]) -> Self {
+        let mut catalog = Self::bundled().clone();
+        for file in local {
+            let platforms = file
+                .platforms
+                .iter()
+                .map(|(platform, build)| {
+                    (
+                        platform.clone(),
+                        CatalogPlatform {
+                            target: build.target.clone(),
+                            format: build.format,
+                            bin: build.bin.clone(),
+                        },
+                    )
+                })
+                .collect();
+            catalog.0.insert(
+                file.name.to_string(),
+                CatalogTool {
+                    url: file.url.clone(),
+                    tags: file.tags.clone(),
+                    platform: platforms,
+                },
+            );
+        }
+        catalog
     }
 
     /// The tools the catalog has, sorted.
@@ -130,6 +165,29 @@ impl Catalog {
                 .map(|folder| folder_of(&fill(folder)))
                 .collect(),
         })
+    }
+
+    /// The archive of `version` of `tool` on each platform the tool has one
+    /// for, in the order of [`Platform::ALL`].
+    ///
+    /// # Errors
+    ///
+    /// When the catalog has no such tool, or does not know a version of a
+    /// tool that needs a release tag.
+    pub(crate) fn sources(
+        &self,
+        tool: &ToolName,
+        version: &Version,
+    ) -> Result<Vec<(Platform, Source)>, ToolError> {
+        let mut sources = Vec::new();
+        for platform in Platform::ALL {
+            match self.source(tool, version, platform) {
+                Ok(source) => sources.push((platform, source)),
+                Err(ToolError::UnsupportedPlatform { .. }) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(sources)
     }
 }
 

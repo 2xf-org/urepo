@@ -14,7 +14,7 @@ use crate::run::Scheduler;
 use crate::session::outside::Outside;
 use crate::stack::Stacks;
 use crate::store::WorkspaceStore;
-use crate::tool::Toolbox;
+use crate::tool::{Catalog, Toolbox};
 
 /// The workspace that holds a folder, loaded in stages: its configuration, the extensions its
 /// root file enables, its graph, the tools of this machine and its store, with the scheduler
@@ -28,6 +28,7 @@ pub struct Session<'call> {
     configuration: OnceLock<Configuration>,
     registry: OnceLock<Registry>,
     graph: OnceLock<Graph>,
+    tool_catalog: OnceLock<Catalog>,
     toolbox: OnceLock<Toolbox>,
     store: OnceLock<WorkspaceStore<'call>>,
 }
@@ -50,6 +51,7 @@ impl<'call> Session<'call> {
             configuration: OnceLock::new(),
             registry: OnceLock::new(),
             graph: OnceLock::new(),
+            tool_catalog: OnceLock::new(),
             toolbox: OnceLock::new(),
             store: OnceLock::new(),
         }
@@ -172,6 +174,19 @@ impl<'call> Session<'call> {
         Ok(self.graph.get_or_init(|| loaded))
     }
 
+    /// The catalog of the workspace's tools: the bundled one and its tool files.
+    ///
+    /// # Errors
+    ///
+    /// When the configuration cannot be loaded.
+    pub fn tool_catalog(&self) -> Result<&Catalog, Error> {
+        if let Some(catalog) = self.tool_catalog.get() {
+            return Ok(catalog);
+        }
+        let built = Catalog::with_local(&self.configuration()?.tools);
+        Ok(self.tool_catalog.get_or_init(|| built))
+    }
+
     /// The tools of the workspace on this machine, as the lock pins them for its platform.
     ///
     /// # Errors
@@ -186,6 +201,7 @@ impl<'call> Session<'call> {
             self.sys,
             &configuration.workspace(),
             &configuration.lock,
+            self.tool_catalog()?,
             self.sys.platform(),
         )?;
         Ok(self.toolbox.get_or_init(|| loaded))

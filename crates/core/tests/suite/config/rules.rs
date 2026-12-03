@@ -743,3 +743,151 @@ fn a_project_depends_on_project_names() {
     let problems = project_problems("[project]\ndepends = [\"core\", \"bad name\"]\n");
     assert!(mentions(&problems, "`project.depends`"), "{problems:?}");
 }
+
+#[test]
+fn a_release_runner_is_a_plain_label_and_defaults_to_ubuntu_latest() {
+    let problems =
+        project_problems("[release.prod]\napply = \"deploy\"\nrunner = \"linux 8cpu\"\n");
+    assert!(mentions(&problems, "runner label"), "{problems:?}");
+    let file = ProjectFile::parse("[release.prod]\napply = \"deploy\"\nrunner = \"linux-8cpu\"\n")
+        .expect("a valid file");
+    assert_eq!(file.releases[0].runner.as_deref(), Some("linux-8cpu"));
+    let file = ProjectFile::parse("[release.prod]\napply = \"deploy\"\n").expect("a valid file");
+    assert_eq!(file.releases[0].runner, None);
+}
+
+#[test]
+fn ambient_is_a_list_of_variables_at_the_top_of_a_file_or_in_a_task() {
+    let file = ProjectFile::parse(
+        "ambient = [\"CI\"]\n\n[project]\nname = \"api\"\n\n[task.test]\nrun = \"t\"\nambient = [\"DOCKER_HOST\"]\n",
+    )
+    .expect("a valid file");
+    assert_eq!(file.ambient.len(), 1);
+    let problems = project_problems("ambient = [\"not a name\"]\n");
+    assert!(!problems.is_empty());
+    let problems = project_problems("[project]\nname = \"api\"\nambient = [\"CI\"]\n");
+    assert!(mentions(&problems, "ambient"), "{problems:?}");
+    let problems = root_problems("");
+    assert!(problems.is_empty(), "{problems:?}");
+    let root = RootFile::parse(&format!("ambient = [\"CI\"]\n{WORKSPACE}")).expect("valid");
+    assert_eq!(root.ambient.len(), 1);
+}
+
+#[test]
+fn a_tool_file_is_checked_like_every_file_with_its_lines() {
+    let tool = "url = \"https://example.com/{version}/t-{target}.{format}\"\n\n\
+                [platform.linux-x86_64]\ntarget = \"x86_64-unknown-linux-gnu\"\n\
+                format = \"tar.xz\"\nbins = [\"t\"]\n\n[platform.amiga]\ntarget = \"a\"\n\
+                format = \"zip\"\nbin = [\"t\"]\n";
+    in_world(
+        &[
+            ("/w/.urepo/urepo.toml", WORKSPACE),
+            ("/w/.urepo/tools/example-tool.toml", tool),
+            (
+                "/w/.urepo/tools/fine.toml",
+                "url = \"u\"\n[platform.linux-x86_64]\ntarget = \"t\"\nformat = \"zip\"\nbin = [\".\"]\n",
+            ),
+            ("/w/.urepo/tools/rust.toml", "url = \"u\"\n"),
+            ("/w/.urepo/tools/notes.md", "draft"),
+        ],
+        async |sys| {
+            let (files, configuration) =
+                Configuration::check_and_load(sys, Path::new("/w"), &builtins())
+                    .expect("the workspace reads");
+            let messages: Vec<String> = files
+                .iter()
+                .flat_map(|file| {
+                    file.problems.iter().map(move |problem| {
+                        format!(
+                            "{}:{}: {}",
+                            file.path.display(),
+                            problem.line.unwrap_or_default(),
+                            problem.message
+                        )
+                    })
+                })
+                .collect();
+            let joined = messages.join("\n");
+            assert!(
+                joined.contains(".urepo/tools/example-tool.toml:5:"),
+                "{joined}"
+            );
+            assert!(joined.contains("tar.xz"), "{joined}");
+            assert!(
+                joined.contains(".urepo/tools/example-tool.toml:6:"),
+                "{joined}"
+            );
+            assert!(joined.contains("amiga"), "{joined}");
+            assert!(
+                joined.contains(".urepo/tools/rust.toml:0: only a tool file"),
+                "{joined}"
+            );
+            assert!(
+                joined.contains(".urepo/tools/notes.md:0: only a tool file"),
+                "{joined}"
+            );
+            assert!(!joined.contains("fine.toml"), "{joined}");
+            assert!(
+                files
+                    .iter()
+                    .any(|file| file.path == Path::new(".urepo/tools/fine.toml"))
+            );
+            let configuration = configuration.expect("the root file reads");
+            let names: Vec<&str> = configuration
+                .tools
+                .iter()
+                .map(|tool| tool.name.as_str())
+                .collect();
+            assert_eq!(names, ["fine"]);
+        },
+    );
+}
+
+#[test]
+fn a_stack_names_one_compose_file_or_a_list_and_may_build() {
+    let one = ProjectFile::parse("[stack]\ncompose = \"compose.yaml\"\n").expect("valid");
+    let stack = one.stack.expect("a stack").to_stack();
+    assert_eq!(stack.compose, [PathBuf::from("compose.yaml")]);
+    assert!(!stack.build);
+    let many = ProjectFile::parse(
+        "[stack]\ncompose = [\"../compose.yaml\", \"compose.dev.yaml\"]\nbuild = true\n",
+    )
+    .expect("valid");
+    let stack = many.stack.expect("a stack").to_stack();
+    assert_eq!(
+        stack.compose,
+        [
+            PathBuf::from("../compose.yaml"),
+            PathBuf::from("compose.dev.yaml")
+        ]
+    );
+    assert!(stack.build);
+    let default = ProjectFile::parse("[stack]\n").expect("valid");
+    assert_eq!(
+        default.stack.expect("a stack").to_stack().compose,
+        [PathBuf::from("compose.yaml")]
+    );
+    assert!(mentions(
+        &project_problems("[stack]\ncompose = []\n"),
+        "at least one"
+    ));
+    assert!(!project_problems("[stack]\ncompose = 3\n").is_empty());
+    assert!(!project_problems("[stack]\nbuild = \"yes\"\n").is_empty());
+}
+
+#[test]
+fn after_false_is_for_a_projects_release_table_only() {
+    let file =
+        ProjectFile::parse("[release.qa]\napply = \"deploy\"\nafter = false\n").expect("valid");
+    let table = &file.releases[0];
+    assert!(table.gates.after.is_some());
+    assert!(mentions(
+        &project_problems("[release.qa]\napply = \"deploy\"\nafter = true\n"),
+        "`false`"
+    ));
+    let problems = root_problems("\n[environment.dev]\nsource = \"main\"\nafter = false\n");
+    assert!(
+        mentions(&problems, "only a project's release table"),
+        "{problems:?}"
+    );
+}

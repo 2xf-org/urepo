@@ -21,7 +21,7 @@ use crate::tool::tool_error::ToolError;
 /// as the `urepo` script reads it.
 const RELEASES: &str = "https://github.com/2xf-org/urepo/releases/download";
 
-/// What `urepo tool install` did with the pin of `urepo`.
+/// What `urepo tool install` or `urepo tool lock` did with the pin of `urepo`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct UrepoPin {
     /// The version `urepo` of the root file names.

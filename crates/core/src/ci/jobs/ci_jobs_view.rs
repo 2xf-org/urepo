@@ -89,7 +89,7 @@ struct MatrixEntry<'job> {
 pub async fn jobs(session: &Session<'_>, releases: Capabilities<'_>) -> Result<CiJobsView, Error> {
     let sys = session.sys();
     let scheduler = session.scheduler().await?;
-    let releases = Reach::new(releases, scheduler.registry);
+    let releases = Reach::new(releases, scheduler.registry, Some(scheduler.tools));
     let ci = CiStore::open(sys, scheduler.store, Unshared::Refused)?;
     if let Some(error) = scheduler.graph.checks_without_peer().into_iter().next() {
         return Err(error.into());

@@ -6,8 +6,8 @@ urepo replaces hand-maintained path filters and ad-hoc cache steps in GitHub Act
 
 `urepo config init` creates two starter workflows under `.github/workflows/`:
 
-1. `check.yml` runs on pull requests and pushes to `main`. The `jobs` job runs `./urepo ci jobs` to emit a matrix with one job per top-level project and runner label holding stale work (plus contract compatibility checks on `main`). Local-only setup tasks with no outputs (such as `js` `install`) do not create standalone jobs; they run automatically as prerequisites inside any job that depends on them. Each matrix job runs `./urepo ci run <job>` on its runner (`ubuntu-latest` by default). A final `result` job always runs `./urepo ci result` to serve as the single required branch check.
-2. `release.yml` handles `urepo ci request` on manual dispatch and `urepo ci apply --list` / `urepo ci apply` on pushes to `main` and a 15-minute schedule. See [Releases and contracts](../concepts/releases.md).
+1. `check.yml` runs on pull requests and pushes to `main`. The `jobs` job runs `./urepo ci jobs` to emit a matrix with one job per top-level project and runner label holding stale work, one job per stale task with `exclusive = true`, which runs alone on a machine of its own, and contract compatibility checks on `main`. Local-only setup tasks with no outputs (such as `js` `install`) do not create standalone jobs; they run automatically as prerequisites inside any job that depends on them. Each matrix job runs `./urepo ci run <job>` on its runner (`ubuntu-latest` by default). A final `result` job always runs `./urepo ci result` to serve as the single required branch check.
+2. `release.yml` handles `urepo ci request` on manual dispatch and `urepo ci apply --list` / `urepo ci apply` on pushes to `main` and a 15-minute schedule. Each apply job runs on its release table's `runner` and in the GitHub environment named after the urepo environment, which holds that environment's deployment secrets; leave required reviewers off it, since the `approvals` gate does that. See [Releases and contracts](../concepts/releases.md).
 
 Both call `./urepo`, so every runner executes the exact version pinned in `.urepo/urepo.toml`.
 
@@ -21,7 +21,15 @@ docs+ubuntu-latest  ubuntu-latest  docs:build
 lib+ubuntu-latest   ubuntu-latest  lib:build, lib:test
 ```
 
-With `GITHUB_OUTPUT` set, `urepo ci jobs` also appends `jobs=<json>` for the matrix. Each `urepo ci run <job>` re-checks staleness before running so work finished by an earlier job is reused immediately.
+Job identifiers take three forms:
+
+| Form | Example | Runs |
+| --- | --- | --- |
+| `<project>+<runner>` | `hub+linux-8cpu` | The stale tasks of a top-level project and the projects nested in it on that runner |
+| `<project>:<task>+<runner>` | `hub:e2e+ubuntu-latest` | One task with `exclusive = true` |
+| `<project>:<task>+<runner>+<commit>` | `hub:compat+ubuntu-latest+7c1e0d4a` | A contract's `check` against a peer's live commit |
+
+Each job also runs the stale tasks its tasks wait for. With `GITHUB_OUTPUT` set, `urepo ci jobs` also appends `jobs=<json>` for the matrix. Each `urepo ci run <job>` re-checks staleness before running so work finished by an earlier job is reused immediately.
 
 ## Repository variables and store roles
 

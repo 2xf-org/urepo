@@ -554,6 +554,34 @@ fn hidden_dot_folders_are_skipped_during_discovery() {
 }
 
 #[test]
+fn watching_and_cache_clearing_scripts_stay_local_whatever_their_prefix() {
+    let mut world = world();
+    world.files_mut().write(
+        "/work/apps/site/package.json",
+        r#"{
+          "name": "site",
+          "scripts": {
+            "test": "vitest run",
+            "watch": "tsc --watch",
+            "test:watch": "vitest",
+            "test:cache-clear": "vitest --clearCache",
+            "build:clean": "rm -rf dist"
+          }
+        }"#,
+    );
+    let answer = tasks(&mut world, &js(), "apps/site").unwrap().unwrap();
+    let test = &answer.tasks[&"test".parse().unwrap()];
+    assert_eq!(test.local, None);
+    assert_eq!(test.cache, Some(true));
+    for name in ["watch", "test-watch", "test-cache-clear", "build-clean"] {
+        let task = &answer.tasks[&name.parse().unwrap()];
+        assert_eq!(task.local, Some(true), "{name}");
+        assert_eq!(task.cache, Some(false), "{name}");
+        assert_eq!(task.after, None, "{name}");
+    }
+}
+
+#[test]
 fn non_check_scripts_stay_local_and_uncached_while_deploy_requires_confirmation() {
     let mut world = world();
     world.files_mut().write(

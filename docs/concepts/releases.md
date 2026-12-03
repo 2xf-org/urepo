@@ -45,13 +45,25 @@ reason       = ""
 
 ## Project release tables, instances, and waves
 
-A project joins an environment by declaring `[release.<environment>]`. Inline commands run via `sh -c` in the workspace root with `{project}`, `{environment}`, `{instance}`, `{commit}`, and `{image:NAME}` (substituted from trusted records at the target commit). Set `use = "<extension>"` to delegate `current`, `plan`, and `apply` to an extension instead: `pulumi`, which is built in, or a local one.
+A project joins an environment by declaring `[release.<environment>]`. Inline commands run via `sh -c` in the workspace root with these placeholders replaced:
+
+| Placeholder | Value |
+| --- | --- |
+| `{project}`, `{environment}` | The release's project and environment |
+| `{instance}` | The instance's name, empty for the unnamed instance |
+| `{commit}` | The target commit (`plan` and `apply`) |
+| `{from}` | The commit live on the instance before this release, empty when none is (`plan` and `apply`) |
+| `{image:NAME}` | The image's digest from the trusted records at the target commit (`apply`) |
+
+Set `use = "<extension>"` to delegate `current`, `plan`, and `apply` to an extension instead: `pulumi`, which is built in, or a local one.
+
+Release commands and extensions see the caller's whole environment, with the tools the lock pins for the project (its `[tools]` over the root's) first on `PATH`, as `urepo tool run` gives them. A tool that `urepo tool install` has not installed stops the release before it creates a deployment record; the release workflow installs tools before `urepo ci apply`.
 
 `plan` and `apply` deploy the target commit's files. When the workspace is checked out at the target commit they run in it; otherwise urepo checks the target commit out beside it, in `.urepo/local/trees/`, runs them there, and removes the tree afterwards, so a clone needs the whole history (`fetch-depth: 0`). `current` runs in the workspace.
 
 ### Pulumi
 
-`use = "pulumi"` releases the Pulumi project in the project's folder, whose stack for each environment has the environment's name. Every `pulumi` command runs without prompts and with the caller's environment, which names the backend (`PULUMI_BACKEND_URL`, such as an S3 bucket for a self-managed state) and holds the passphrase or key for secrets. Put `pulumi` on the `PATH`, such as by pinning it in `[tools]`.
+`use = "pulumi"` releases the Pulumi project in the project's folder, whose stack for each environment has the environment's name. Every `pulumi` command runs without prompts and with the caller's environment, which names the backend (`PULUMI_BACKEND_URL`, such as an S3 bucket for a self-managed state) and holds the passphrase or key for secrets. Pin `pulumi` in `[tools]` so every release uses the same version, or put it on the `PATH`.
 
 - `current` is the commit the stack's `urepo:commit` tag names, or none when the stack or the tag does not exist.
 - `plan` runs `pulumi install`, `pulumi stack select <environment> --create`, and `pulumi preview --refresh`, with one step for each resource the preview changes, so a change made outside Pulumi shows as a step too.
@@ -83,6 +95,8 @@ window    = { days = ["sat", "sun"], from = "01:00",
               to = "06:00", zone = "America/New_York" }
 ```
 
+`before` and `finally` tasks read the release they bracket through `pass`: `UREPO_RELEASE_PROJECT`, `UREPO_RELEASE_ENVIRONMENT`, `UREPO_RELEASE_COMMIT` (the target commit), and `UREPO_RELEASE_FROM`, the commit live on every instance the release moves, empty when none is live or the instances differ. In a joint release, every member's tasks see the values of the release `urepo ci apply` was run for.
+
 Instances run sequentially within each wave. Any failure stops later waves, marks unreached instances failed, and still runs `finally`. Because a killed runner cannot execute `finally`, paused external systems should enforce their own timeout.
 
 ## The five gates
@@ -99,7 +113,11 @@ Every configured gate must pass before a release applies (`checks` is always act
 
 `approvals`, `approvers`, and `window` are always read from the main branch, never from the PR under review.
 
+A project that takes no part in the preceding environment is held by `after` until its release table says what it follows: `after = "<environment>"` names an earlier environment it does release to, and `after = false` follows none, so the gate is absent, as for a project that releases to `qa` and `prod` but not `dev`. Only a project's release table sets `after = false`.
+
 Request a release with `urepo release request gateway@prod --commit <sha>` (omitting `--commit` uses the commit live in the preceding environment). That dispatches `release.yml`, which runs `urepo ci request` as the urepo GitHub App to open a release PR containing the plan. Once reviewed and merged, `release.yml` runs `urepo ci apply --list` and `urepo ci apply <project@environment>` on pushes to `main` and every 15 minutes until live.
+
+Each `urepo ci apply` job runs on the release table's `runner` (`ubuntu-latest` by default) inside the GitHub environment named after the urepo environment, so a release to `prod` reads the secrets of the GitHub environment `prod`. Put deployment credentials there. Leave required reviewers off those GitHub environments: the `approvals` gate already decides who approves a release, and a GitHub reviewer would hold the job a second time. The job sets `deployment: false`, so GitHub writes no deployment record beside urepo's `<environment>:<project>` records.
 
 Pass `--override <gate>` (`after`, `window`, or `contract`) with `--reason "<text>"` to waive a gate in the release file; `checks` and `approvals` cannot be waived. Rollbacks are ordinary release requests targeting an earlier commit.
 

@@ -53,7 +53,7 @@ pub async fn request(
 ) -> Result<ReleaseRequestView, Error> {
     let sys = session.sys();
     let graph = session.graph().await?;
-    let capabilities = Reach::new(capabilities, session.registry()?);
+    let capabilities = Reach::of(capabilities, session, graph)?;
     let subject = Subject::new(graph, address)?;
     check_waiver(&waiver.gates, waiver.reason.as_deref())?;
     let commit = match commit {

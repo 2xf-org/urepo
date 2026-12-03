@@ -111,6 +111,18 @@ pub(crate) fn serialize<S: Serializer>(path: &Path, serializer: S) -> Result<S::
     serializer.serialize_str(shown(&slashed(path)))
 }
 
+/// Writes each relative path of `paths` as [`serialize`] does.
+///
+/// # Errors
+///
+/// When the serializer refuses a string.
+pub(crate) fn serialize_all<S: Serializer>(
+    paths: &[PathBuf],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(paths.iter().map(|path| shown(&slashed(path)).to_owned()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

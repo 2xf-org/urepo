@@ -33,10 +33,10 @@
 //! project and change the key after the first build. [`ProjectChecks`]
 //! reports a project whose `.gitignore` files leave `.urepo/local` out.
 //!
-//! The build context is the project folder, unless `context` holds `^`: then
-//! the trees of the dependencies enter the image, and they lie outside the
-//! project folder, so the context is the workspace root and a Dockerfile
-//! copies paths from there.
+//! The build context is the project folder, unless `context` holds `^` or a
+//! pattern that starts with `/`: then files outside the project folder enter
+//! the image, so the context is the workspace root and a Dockerfile copies
+//! paths from there.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -263,7 +263,13 @@ fn describe(problems: &[Problem]) -> String {
 fn image_task(image: &Image, registry: Option<&str>, depth: usize) -> TaskTable {
     let name = image.name.as_str();
     let dockerfile = relative_path::slashed(&image.dockerfile);
-    let context_folder = if image.context.contains(&Pattern::Dependencies) && depth > 0 {
+    let rooted = image.context.iter().any(|pattern| {
+        matches!(
+            pattern,
+            Pattern::Dependencies | Pattern::RootInclude(_) | Pattern::RootExclude(_)
+        )
+    });
+    let context_folder = if rooted && depth > 0 {
         vec![".."; depth].join("/")
     } else {
         ".".to_owned()

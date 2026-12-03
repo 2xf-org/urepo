@@ -16,6 +16,11 @@
 //! - A port is exported as `UREPO_PORT_`, the project's name and the port's name
 //!   in upper case, with `/`, `-` and `.` written as `_`. Two names that give
 //!   one variable are an error.
+//! - Stacks whose first compose file is one file share one compose project,
+//!   named after the network and the file's folder joined by `_`, each
+//!   starting and stopping with its own profiles.
+//! - After the listed compose files, compose's own override file beside the
+//!   first one is read too, since naming files turns off compose's search.
 //! - Every stack of a worktree joins one network, which the driver creates
 //!   before the first stack comes up.
 //! - The core never names the program that runs a stack. A [`StackDriver`]
@@ -23,11 +28,12 @@
 //!
 //! `ports/` holds port leases, assignments and the variables that carry them, `commands/` the views
 //! of `urepo stack up`, `down`, `status` and `logs`, and the folder itself `Stacks`, the `StackDriver`
-//! trait, selection and worktrees.
+//! trait, selection, shared compose projects and worktrees.
 
 mod commands;
 mod ports;
 mod selection;
+mod sharing;
 mod stack_driver;
 mod stack_error;
 mod stacks;

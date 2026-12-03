@@ -1,8 +1,9 @@
 //! The gate keys that `[environment.N]` sets and `[release.N]` may replace.
 
-use serde::Serialize;
+use serde::{Serialize, Serializer};
+use toml_edit::Value;
 
-use crate::config::reader::{Reader, Section};
+use crate::config::reader::{Reader, STRING, Section};
 use crate::model::{EnvironmentName, Gates, Period, TimeOfDay, Weekday, Window};
 
 /// The keys of a window table.
@@ -11,8 +12,8 @@ const WINDOW_KEYS: [&str; 4] = ["days", "from", "to", "zone"];
 /// The gate keys as written; each one left out keeps the value it replaces.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct GateTable {
-    /// `after`: the preceding environment.
-    pub after: Option<EnvironmentName>,
+    /// `after`: the preceding environment, or `false` for none.
+    pub after: Option<After>,
     /// `soak`: the time live in the preceding environment.
     pub soak: Option<Period>,
     /// `window`: when a release may be applied.
@@ -23,6 +24,26 @@ pub struct GateTable {
     pub approvers: Option<Vec<String>>,
 }
 
+/// `after` as written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum After {
+    /// The environment a release follows.
+    Environment(EnvironmentName),
+    /// `false`: the release follows no environment, so its gate *after* is
+    /// absent.
+    Nothing,
+}
+
+/// Writes `after` as the file does: the environment's name, or `false`.
+impl Serialize for After {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Environment(name) => name.serialize(serializer),
+            Self::Nothing => serializer.serialize_bool(false),
+        }
+    }
+}
+
 impl GateTable {
     /// The keys this table reads.
     pub(crate) const KEYS: [&str; 5] = ["after", "soak", "window", "approvals", "approvers"];
@@ -31,7 +52,11 @@ impl GateTable {
     #[must_use]
     pub fn over(&self, base: &Gates) -> Gates {
         Gates {
-            after: self.after.clone().or_else(|| base.after.clone()),
+            after: match &self.after {
+                Some(After::Environment(name)) => Some(name.clone()),
+                Some(After::Nothing) => None,
+                None => base.after.clone(),
+            },
             soak: self.soak.or(base.soak),
             window: self.window.clone().or_else(|| base.window.clone()),
             approvals: self.approvals.unwrap_or(base.approvals),
@@ -39,6 +64,15 @@ impl GateTable {
                 .approvers
                 .clone()
                 .unwrap_or_else(|| base.approvers.clone()),
+        }
+    }
+
+    /// The environment `after` names, when it names one.
+    #[must_use]
+    pub fn preceding(&self) -> Option<&EnvironmentName> {
+        match &self.after {
+            Some(After::Environment(name)) => Some(name),
+            Some(After::Nothing) | None => None,
         }
     }
 
@@ -56,11 +90,31 @@ impl GateTable {
             );
         }
         Self {
-            after: reader.parsed(section, "after"),
+            after: read_after(reader, section),
             soak: reader.parsed(section, "soak"),
             window: read_window(reader, section),
             approvals: reader.integer(section, "approvals", 0),
             approvers,
+        }
+    }
+}
+
+/// Reads `after`: an environment's name, or `false`.
+fn read_after(reader: &mut Reader<'_>, section: &Section<'_>) -> Option<After> {
+    match reader.item(section, "after")?.as_value() {
+        Some(Value::Boolean(follows)) if !*follows.value() => Some(After::Nothing),
+        Some(Value::Boolean(_)) => {
+            reader.invalid(
+                section,
+                "after",
+                "`after` names an environment, or is `false` for none",
+            );
+            None
+        }
+        Some(Value::String(_)) => reader.parsed(section, "after").map(After::Environment),
+        _ => {
+            reader.wrong_type(section, "after", STRING);
+            None
         }
     }
 }
@@ -142,5 +196,10 @@ mod tests {
         assert_eq!(gates.approvers, ["felipe"]);
         assert_eq!(gates.after, base.after);
         assert_eq!(gates.soak, Some("1d".parse().unwrap()));
+        let none = GateTable {
+            after: Some(After::Nothing),
+            ..GateTable::default()
+        };
+        assert_eq!(none.over(&base).after, None);
     }
 }

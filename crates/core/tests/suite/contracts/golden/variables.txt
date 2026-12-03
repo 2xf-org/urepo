@@ -24,6 +24,7 @@ SHARED=workspace
 TERM=xterm-256color
 TMPDIR=/tmp
 UREPO_CPUS=1
+UREPO_ROOT=/work
 
 # `urepo run test` with UREPO_STORE_WRITE=pr/1042: variables read
 API_TOKEN

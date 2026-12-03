@@ -1,4 +1,4 @@
-//! `urepo tool list`, `urepo tool install`, `urepo tool run` and `urepo tool shell`.
+//! `urepo tool list`, `urepo tool install`, `urepo tool lock`, `urepo tool run` and `urepo tool shell`.
 
 use std::path::Path;
 
@@ -60,6 +60,26 @@ fn a_dry_run_install_prints_what_it_would_do() {
     let run = workspace.urepo(&["tool", "install", "--dry-run"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
     assert!(run.stdout.contains("would resolve"), "{}", run.stdout);
+}
+
+#[test]
+fn a_dry_run_lock_names_each_platform_and_writes_nothing() {
+    let workspace = explicit_workspace();
+    let run = workspace.urepo(&["tool", "lock", "--dry-run", "--json"]);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    let document: serde_json::Value = serde_json::from_str(&run.stdout).expect("one document");
+    assert_eq!(document["dry_run"], true);
+    let tools = document["tools"].as_array().expect("a list");
+    assert_eq!(tools.len(), 12, "two node versions on six platforms");
+    assert!(tools.iter().all(|entry| entry["outcome"] == "would_lock"));
+    assert!(!workspace.path().join(".urepo/urepo.lock").exists());
+    let text = workspace.urepo(&["tool", "lock", "--dry-run"]);
+    assert_eq!(text.status, 0, "{}", text.stderr);
+    assert!(
+        text.stdout.contains("windows-aarch64  would lock"),
+        "{}",
+        text.stdout
+    );
 }
 
 #[test]

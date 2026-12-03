@@ -95,7 +95,12 @@ impl View for ProjectShowView {
         }
         let mut owned = Vec::new();
         if let Some(stack) = &project.stack {
-            owned.push(("stack", stack.compose.display().to_string()));
+            let files: Vec<String> = stack
+                .compose
+                .iter()
+                .map(|file| file.display().to_string())
+                .collect();
+            owned.push(("stack", files.join(", ")));
         }
         if !project.images.is_empty() {
             let images: Vec<_> = project.images.keys().collect();

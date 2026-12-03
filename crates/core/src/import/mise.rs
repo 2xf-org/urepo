@@ -23,7 +23,6 @@ use crate::model::{
     DryRun, ProjectName, TaskAddress, TaskReference, ToolName, VariableName, Version, relative_path,
 };
 use crate::session::Session;
-use crate::tool::Catalog;
 
 /// The name of a mise file.
 const MISE_FILE: &str = "mise.toml";
@@ -40,8 +39,8 @@ const SCRIPT_FOLDERS: [&str; 4] = [
 const READ_TABLES: [&str; 4] = ["tools", "env", "tasks", "vars"];
 
 /// Translates every `mise.toml` of the workspace resolved by `session`
-/// (the root's and every project folder's that holds one) against the bundled
-/// tool catalog.
+/// (the root's and every project folder's that holds one) against the
+/// workspace's tool catalog.
 ///
 /// # Errors
 ///
@@ -68,7 +67,8 @@ pub async fn mise_workspace(
         })
         .cloned()
         .collect();
-    let known_tools: Vec<ToolName> = Catalog::bundled()
+    let known_tools: Vec<ToolName> = session
+        .tool_catalog()?
         .tools()
         .iter()
         .filter_map(|tool| tool.parse().ok())
@@ -623,19 +623,53 @@ fn problems(path: &Path, text: &str) -> Option<Vec<Problem>> {
     }
 }
 
-/// The `[vars]` of a `mise.toml` that are plain strings.
+/// The `[vars]` of a `mise.toml` that are strings, each with the variables
+/// of `[vars]` it names replaced, so `"{{vars.compose}} --profile hub"`
+/// holds the value of `compose`. A variable that holds another template, or
+/// names itself through others, is left out.
 fn plain_variables(mise: &DocumentMut) -> BTreeMap<String, String> {
-    let mut variables = BTreeMap::new();
+    let mut written = BTreeMap::new();
     let table = mise.get("vars").and_then(Item::as_table_like);
     for (key, item) in table.into_iter().flat_map(|table| table.iter()) {
-        if let Some(value) = item.as_str()
-            && !value.contains("{{")
-            && !value.contains("{%")
-        {
-            variables.insert(key.to_owned(), value.to_owned());
+        if let Some(value) = item.as_str() {
+            written.insert(key.to_owned(), value.to_owned());
         }
     }
-    variables
+    let mut resolved = BTreeMap::new();
+    for name in written.keys() {
+        resolve(name, &written, &mut resolved, &mut Vec::new());
+    }
+    resolved
+}
+
+/// The value of the variable `name` of `written` with the variables it
+/// names replaced, kept in `resolved`, or `None` when it cannot be: it holds
+/// another template, or it is among `visiting`, the variables whose values
+/// are being resolved, so it names itself.
+fn resolve(
+    name: &str,
+    written: &BTreeMap<String, String>,
+    resolved: &mut BTreeMap<String, String>,
+    visiting: &mut Vec<String>,
+) -> Option<String> {
+    if let Some(value) = resolved.get(name) {
+        return Some(value.clone());
+    }
+    let text = written.get(name)?;
+    if visiting.iter().any(|seen| seen == name) {
+        return None;
+    }
+    visiting.push(name.to_owned());
+    let mut named = BTreeMap::new();
+    for other in mise_template::variables_named(text) {
+        if let Some(value) = resolve(other, written, resolved, visiting) {
+            named.insert(other.to_owned(), value);
+        }
+    }
+    visiting.pop();
+    let value = mise_template::render(text, &named).ok()?;
+    resolved.insert(name.to_owned(), value.clone());
+    Some(value)
 }
 
 /// Whether `value` is a relative path with a folder in it.

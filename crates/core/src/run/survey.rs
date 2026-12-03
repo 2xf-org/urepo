@@ -15,7 +15,6 @@ use crate::run::commands::task_state::{Reason, TaskState};
 use crate::run::keys::keying::{self, Keying, TaskDocument};
 use crate::run::task_run_request::StoreUse;
 use crate::store::{Record, Records, StoreError};
-use crate::tool::Catalog;
 
 /// What the walk knows of one task without running it.
 #[derive(Clone, Debug)]
@@ -133,7 +132,7 @@ pub(crate) async fn survey(
     store: StoreUse,
     partial: &BTreeSet<TaskAddress>,
 ) -> Result<Vec<Surveyed>, Error> {
-    let catalog = Catalog::bundled();
+    let catalog = keying.toolbox.catalog();
     let workspace_root = &keying.graph.workspace().folder;
     let positions: BTreeMap<&TaskAddress, usize> = plan
         .iter()

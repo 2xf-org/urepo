@@ -29,11 +29,14 @@ python = "3.13.2"
 
 Version ranges and wildcards are refused. The built-in catalog covers `python`, `node`, `uv`, `pnpm`, `bun`, and the deploy tools `pulumi` and `railway` across Linux, macOS, and Windows (`x86_64` and `aarch64`). Rust is managed by rustup via `rust-toolchain.toml` (which the `cargo` extension includes in task inputs), so setting `rust` under `[tools]` is refused.
 
-Run `urepo tool install` to download, BLAKE3-verify, and unpack every locked tool under `~/.urepo/tools/` and record its URL and `b3:` hash in `.urepo/urepo.lock`. Commit `.urepo/urepo.lock` so every machine and CI runner gets identical binaries and task keys.
+A tool the catalog lacks gets a tool file, `.urepo/tools/<tool>.toml`, holding its address template and, for each platform, its archive format and the folders that go on `PATH` (see [Tool file](../reference/config.md#tool-file)). From then on, `[tools]` pins it, `urepo tool install` locks and installs it, and tasks find it on `PATH` like a catalog tool. A tool file named after a catalog tool takes its place.
+
+Run `urepo tool install` to download, BLAKE3-verify, and unpack every locked tool under `~/.urepo/tools/`. A tool the lock lacks is recorded with its URL and `b3:` hash, but only for this machine's platform. Run `urepo tool lock` to record the archive of every platform the tool's catalog entry or tool file defines, without installing anything, and commit `.urepo/urepo.lock` after it: every machine and CI runner then checks its download against the same hash and gets identical binaries and task keys. `urepo tool lock` keeps the entries it already holds without downloading them again and drops the entries no pin resolves.
 
 Useful tool commands:
 
 - `urepo tool list` shows root pins and per-project overrides.
+- `urepo tool lock` records every platform's archive in `.urepo/urepo.lock`.
 - `urepo tool run -- <command>` runs an interactive program with the current project's tools first on `PATH`.
 - `urepo tool shell` prints `export PATH=...` (or fish / PowerShell syntax) for shell integration.
 
@@ -56,7 +59,24 @@ compose = "compose.yaml"
 ports   = ["api"]
 ```
 
-Running `urepo up api` (alias for `urepo stack up api`) starts `db` first and then `api` with `docker compose up --wait`, then streams their logs. A one-shot service that exits with status 0, such as one that creates a bucket or runs a migration, leaves the stack up.
+Running `urepo up api` (alias for `urepo stack up api`) starts `db` first and then `api` with `docker compose up --wait`, then streams their logs. A one-shot service that exits with status 0, such as one that creates a bucket or runs a migration, leaves the stack up. With `build = true` in `[stack]`, `up` builds the stack's images first (`up --build`).
+
+`compose` names one file or a list, which urepo passes to Compose in order, each as `--file`. Naming files turns off Compose's own search for an override file, so urepo adds it after the listed files: the first of `compose.override.yaml`, `compose.override.yml`, `docker-compose.override.yml`, and `docker-compose.override.yaml` found in the folder of the first file.
+
+Projects whose stacks start from one compose file, such as a root `compose.yaml` that holds every service under profiles, share one Compose project, so a service's `depends_on` can name a service of another project's profile and a service in two profiles runs once:
+
+```toml
+# apps/web/urepo.toml
+[project]
+name     = "web"
+requires = ["api"]
+
+[stack]
+compose  = "../../compose.yaml"
+profiles = ["web"]
+```
+
+The shared Compose project is named after the worktree's network and the folder of that file relative to the workspace root, joined by `_` (the workspace's name for a file at the root), and `UREPO_STACK_<PROJECT>` of each of those projects is that name. Each project still starts with its own `profiles`. `urepo stack down <project>` stops the services of that project's profiles, and a service without a profile with it, while `urepo stack down` with no project stops the shared Compose project once, with every profile of its projects. `urepo stack status` lists each service once, under the first of its projects. Stacks whose first files differ keep a Compose project each.
 
 Each git worktree receives its own isolated Docker Compose project prefix, external Docker network, and leased block of 64 host ports under `~/.urepo/ports/` (saved in `.urepo/local/ports.toml`). Every named port is exposed to Compose and to workspace tasks as `UREPO_PORT_<PROJECT>_<PORT>` (upper case with `/`, `-`, and `.` replaced by `_`), so two worktrees can run full stacks side by side without port or volume collisions. Tasks also get `UREPO_STACK_<PROJECT>`, the stack's Compose project name, so a task can read a service's logs (`docker compose --project-name "$UREPO_STACK_API" logs db`) or run a container on the stack's network.
 
@@ -75,5 +95,7 @@ name = "api"
 dockerfile = "Dockerfile"
 context    = [".", "^"]
 ```
+
+`context` takes the same patterns as `inputs`. The build context is the project folder, or the workspace root when `context` holds `^` or a pattern starting with `/`.
 
 Other tasks can list `images = ["api"]` to wait for `image-api` and fold its key into theirs. When `[store] images` names a container registry, the build pushes the image and records its digest under `.urepo/local/image-<name>.digest` for [releases](releases.md). `urepo config check` inspects Dockerfiles and rejects base images without `@sha256:...` digests so floating tags cannot undermine task keys.

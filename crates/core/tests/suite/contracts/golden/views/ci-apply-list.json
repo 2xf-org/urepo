@@ -8,7 +8,8 @@
       "group": "urepo-staging-a+c",
       "projects": [
         "a"
-      ]
+      ],
+      "runner": "ubuntu-latest"
     },
     {
       "project": "b",
@@ -17,7 +18,8 @@
       "group": "urepo-staging-b",
       "projects": [
         "b"
-      ]
+      ],
+      "runner": "ubuntu-latest"
     },
     {
       "project": "c",
@@ -26,7 +28,8 @@
       "group": "urepo-staging-a+c",
       "projects": [
         "c"
-      ]
+      ],
+      "runner": "ubuntu-latest"
     }
   ],
   "github_output": null

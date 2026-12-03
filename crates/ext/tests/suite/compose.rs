@@ -38,8 +38,9 @@ fn spec() -> StackSpec {
         name: "urepo-cloud-ab12cd34-hub_2fdb".to_owned(),
         network: "urepo-cloud-ab12cd34".to_owned(),
         folder: PathBuf::from("/work/hub/db"),
-        file: PathBuf::from("/work/hub/db/compose.yaml"),
+        files: vec![PathBuf::from("/work/hub/db/compose.yaml")],
         profiles: vec!["data".to_owned(), "debug".to_owned()],
+        build: false,
         variables: [("UREPO_PORT_HUB_DB_DB".to_owned(), "20001".to_owned())].into(),
     }
 }
@@ -122,6 +123,33 @@ fn each_action_has_its_exact_command() {
     assert_eq!(
         compose.command(&spec, StackAction::Follow),
         words(format!("{base} logs --follow"))
+    );
+}
+
+#[test]
+fn several_files_are_passed_in_order_and_build_builds_on_up() {
+    let compose = Compose::new();
+    let spec = StackSpec {
+        files: vec![
+            PathBuf::from("/work/compose.yaml"),
+            PathBuf::from("/work/hub/db/compose.dev.yaml"),
+            PathBuf::from("/work/compose.override.yaml"),
+        ],
+        build: true,
+        ..spec()
+    };
+    let base = "docker compose --project-name urepo-cloud-ab12cd34-hub_2fdb \
+                --file /work/compose.yaml --file /work/hub/db/compose.dev.yaml \
+                --file /work/compose.override.yaml --profile data --profile debug";
+    let words =
+        |text: String| -> Vec<String> { text.split_whitespace().map(str::to_owned).collect() };
+    assert_eq!(
+        compose.command(&spec, StackAction::Up),
+        words(format!("{base} --file - up --wait --build"))
+    );
+    assert_eq!(
+        compose.command(&spec, StackAction::Down(Volumes::Keep)),
+        words(format!("{base} down"))
     );
 }
 
@@ -247,9 +275,23 @@ fn down_with_volumes_passes_volumes_to_compose() {
     );
 }
 
+/// Answers `config --services` with `services`, one per line, and every other
+/// command with `output`.
+fn listing(
+    output: &'static str,
+    services: &'static str,
+) -> impl Fn(&[String]) -> Option<Behaviour> {
+    move |arguments| {
+        if arguments.ends_with(&["config".to_owned(), "--services".to_owned()]) {
+            return Some(Behaviour::exit(0).stdout(services));
+        }
+        Some(Behaviour::exit(0).stdout(output))
+    }
+}
+
 #[test]
 fn services_read_the_lines_of_compose_ps() {
-    let (mut world, started) = docker(|_| Some(Behaviour::exit(0).stdout(PS_LINES)));
+    let (mut world, started) = docker(listing(PS_LINES, "idle\n"));
     let services = run(&mut world, async |compose, sys| {
         compose.services(sys, &spec()).await
     })
@@ -264,7 +306,7 @@ fn services_read_the_lines_of_compose_ps() {
 
 #[test]
 fn services_read_the_array_of_older_compose_and_each_published_port_once() {
-    let (mut world, _) = docker(|_| Some(Behaviour::exit(0).stdout(PS_ARRAY)));
+    let (mut world, _) = docker(listing(PS_ARRAY, "db\n"));
     let services = run(&mut world, async |compose, sys| {
         compose.services(sys, &spec()).await
     })
@@ -282,6 +324,36 @@ fn a_stack_that_is_not_up_has_no_services() {
     })
     .unwrap();
     assert!(services.is_empty());
+}
+
+/// Checks that a stack with profiles lists only the services its profiles
+/// turn on, since `ps` lists every container of a compose project that
+/// stacks of one compose file share.
+#[test]
+fn services_keep_those_the_profiles_turn_on() {
+    let (mut world, started) = docker(listing(PS_ARRAY, "cache\nqueue\n"));
+    let services = run(&mut world, async |compose, sys| {
+        compose.services(sys, &spec()).await
+    })
+    .unwrap();
+    assert!(services.is_empty());
+    let started = started.lock().unwrap();
+    assert!(lines(&started)[1].ends_with("--profile data --profile debug config --services"));
+}
+
+#[test]
+fn a_stack_without_profiles_lists_every_service_of_its_compose_project() {
+    let (mut world, started) = docker(listing(PS_ARRAY, ""));
+    let spec = StackSpec {
+        profiles: Vec::new(),
+        ..spec()
+    };
+    let services = run(&mut world, async |compose, sys| {
+        compose.services(sys, &spec).await
+    })
+    .unwrap();
+    assert_eq!(services.len(), 1);
+    assert_eq!(started.lock().unwrap().len(), 1);
 }
 
 #[test]

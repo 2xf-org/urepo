@@ -48,6 +48,8 @@ config config::ReleaseFile: tests
 config config::RootFile: ext
 config config::TaskEntry: tests
 config config::TaskTable: ext
+config config::ToolFile: tests
+config config::ToolPlatform: nothing
 error Error: cli
 error ExitStatus: cli
 error Exits: cli
@@ -112,6 +114,7 @@ key key::KeyDocument: tests
 key key::KeyError: tests
 key key::KeyPlatform: tests
 key key::ToolPin: tests
+model model::ArchiveFormat: nothing
 model model::Commit: ext cli
 model model::DryRun: cli
 model model::EnvironmentName: cli
@@ -259,15 +262,19 @@ store store::StoreStatusView: cli
 store store::WorkspaceStore: tests
 tool tool::Catalog: tests
 tool tool::InstallOutcome: cli
+tool tool::LockOutcome: cli
 tool tool::Shell: cli
 tool tool::ToolError: tests
 tool tool::ToolInstallView: cli
 tool tool::ToolListView: cli
+tool tool::ToolLockView: cli
 tool tool::ToolShellView: cli
 tool tool::Toolbox: tests
 tool tool::UREPO_SCRIPT: tests
+tool tool::UrepoPin: cli
 tool tool::UrepoPinOutcome: cli
 tool tool::install: cli
 tool tool::list: cli
+tool tool::lock: cli
 tool tool::shell: cli
-# 272 names: cli 107, ext 71, ext cli 8, nothing 3, tests 83
+# 279 names: cli 111, ext 71, ext cli 8, nothing 5, tests 84

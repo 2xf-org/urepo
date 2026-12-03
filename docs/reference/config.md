@@ -1,6 +1,6 @@
 # Configuration and variables
 
-urepo reads five TOML file kinds. Unknown keys are errors naming the file, line, and nearest valid key, and every problem across every file reports together. Paths are relative to the file that states them, except in `.urepo/urepo.toml` where paths are relative to the workspace root.
+urepo reads six TOML file kinds. Unknown keys are errors naming the file, line, and nearest valid key, and every problem across every file reports together. Paths are relative to the file that states them, except in `.urepo/urepo.toml` where paths are relative to the workspace root.
 
 | File | Path | Written by |
 | --- | --- | --- |
@@ -9,6 +9,7 @@ urepo reads five TOML file kinds. Unknown keys are errors naming the file, line,
 | Lock file | `.urepo/urepo.lock` | `urepo` |
 | Release file | `.urepo/releases/<environment>/<project>.toml` | `urepo ci request` |
 | Extension file | `.urepo/extensions/<name>.toml` | You |
+| Tool file | `.urepo/tools/<tool>.toml` | You |
 
 ## Value formats
 
@@ -62,6 +63,7 @@ check = "hub/api:compatibility"
 
 | Table | Key | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| top level | `ambient` | list | `[]` | Caller variables every task copies without hashing them (written before the first table) |
 | `[workspace]` | `name` | string | required | Workspace name (used in stack and network names) |
 | | `urepo` | string | required | Exact version of `urepo` |
 | | `extensions` | list | `[]` | Enabled built-in or local extensions |
@@ -127,6 +129,7 @@ Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` e
 
 | Table | Key | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| top level | `ambient` | list | `[]` | Caller variables every task of the project copies without hashing them (written before the first table) |
 | `[project]` | `name` | string | from path | Project name |
 | | `depends` | list | `[]` | Extra project dependencies |
 | | `requires` | list | `[]` | Projects whose stacks start with this project |
@@ -135,10 +138,11 @@ Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` e
 | `[task.N]` | `run` | string or list | required, unless the table extends an inferred task | Commands executed by `sh -c` in the project folder |
 | | `description` | string | none | Summary for `urepo task list` |
 | | `after` | list | `[]` | Prerequisite task references (`build`, `lib:build`, `^build`) |
-| | `inputs` | list | `[".", "^"]` | Input patterns (`.`, `^`, glob, `!glob`) |
+| | `inputs` | list | `[".", "^"]` | Input patterns (`.`, `^`, glob, `!glob`, `/glob`, `!/glob`) |
 | | `outputs` | list | `[]` | Output globs inside the project folder |
 | | `pass` | list | `[]` | Caller variables copied and hashed by value |
 | | `secrets` | list | `[]` | Caller variables copied, masked, and hashed by name (stays local) |
+| | `ambient` | list | `[]` | Caller variables copied and not hashed, added to the file-level `ambient` lists |
 | | `images` | list | `[]` | Image names folded into this task's key |
 | | `cache` | bool | `true` | `false` always runs and never records |
 | | `local` | bool | `false` | `true` keeps records local only |
@@ -146,13 +150,17 @@ Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` e
 | | `platform` | string | `"host"` | `"host"` or `"any"` |
 | | `runner` | string | none | CI runner label |
 | | `cpus` | int | `1` | Processors granted to the task |
-| | `exclusive` | bool | `false` | Runs alone without concurrent tasks |
-| `[image.N]` | `dockerfile`, `target`, `context` | | `"Dockerfile"`, none, `[".", "^"]` | Dockerfile path, optional stage, build context patterns |
-| `[stack]` | `compose`, `profiles`, `ports` | | `"compose.yaml"`, `[]`, `[]` | Compose file, profiles, published port names |
+| | `exclusive` | bool | `false` | Runs alone without concurrent tasks, and in a CI job of its own |
+| `[image.N]` | `dockerfile`, `target`, `context` | | `"Dockerfile"`, none, `[".", "^"]` | Dockerfile path, optional stage, build context patterns (the same forms as `inputs`) |
+| `[stack]` | `compose` | string or list | `"compose.yaml"` | Compose files, passed to Compose in order |
+| | `profiles`, `ports` | list | `[]` | Compose profiles, published port names |
+| | `build` | bool | `false` | `true` builds the images on `up` |
 | `[release.N]` | `use`, `apply`, `current`, `plan` | string | none | Extension name or inline commands (`apply` required without `use`) |
 | | `before`, `finally` | list | `[]` | Tasks bracketing the rollout |
 | | `instances`, `rollout` | | unnamed, one wave | Instance names (or JSON file path) and rollout waves (`*` for rest) |
-| | `after`, `soak`, `window`, `approvals`, `approvers` | | from environment | Project-specific gate overrides |
+| | `runner` | string | `"ubuntu-latest"` | CI runner label of the job that applies the release |
+| | `after` | string or `false` | from environment | An earlier environment this release follows, or `false` to follow none |
+| | `soak`, `window`, `approvals`, `approvers` | | from environment | Project-specific gate overrides |
 
 ## Lock file
 
@@ -171,7 +179,7 @@ url  = "https://nodejs.org/dist/v24.18.0/node-v24.18.0-linux-x64.tar.gz"
 hash = "b3:7d19c04e55ab31f8e26c0d94a7b3f15e8c20d6a49b7e13f5c8a2d0e64b91f37a"
 ```
 
-Platforms are `linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-aarch64`, `windows-x86_64`, and `windows-aarch64`. Tool archive hashes require `b3:`; `[urepo.checksums]` uses `sha256:`.
+`urepo tool install` records the archive of the platform it runs on; `urepo tool lock` records every platform's. Platforms are `linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-aarch64`, `windows-x86_64`, and `windows-aarch64`. Tool archive hashes require `b3:`; `[urepo.checksums]` uses `sha256:`.
 
 ## Release file
 
@@ -201,11 +209,41 @@ apply   = "tools/release/apply.sh"
 
 `[extension] name` must match the file stem and cannot be a built-in name or `explicit`. `[detect] file` matches a filename without slashes; `[task.N]` attaches default tasks to detected projects; `[commands]` maps question names to shell commands.
 
+## Tool file
+
+A tool file defines one tool for `[tools]` in the built-in catalog's form. Its name is the file stem, which must be a valid name other than `rust`.
+
+```toml
+# .urepo/tools/example-tool.toml
+url = "https://example.com/releases/download/v{version}/example-tool-v{version}-{target}.{format}"
+
+[platform.linux-x86_64]
+target = "x86_64-unknown-linux-gnu"
+format = "tar.gz"
+bin    = ["example-tool-v{version}-{target}"]
+
+[platform.windows-x86_64]
+target = "x86_64-pc-windows-msvc"
+format = "zip"
+bin    = ["example-tool-v{version}-{target}"]
+```
+
+| Table | Key | Type | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| top level | `url` | string | required | Address of an archive |
+| `[tags]` | version | string | none | Release tag of each version; with this table, only the listed versions are known |
+| `[platform.N]` | `target` | string | required | The platform's name in the vendor's addresses |
+| | `format` | string | required | `tar.gz` or `zip` |
+| | `bin` | list | required | Folders of the unpacked archive that go first on `PATH`, in order (`.` for its root) |
+
+`url` and each `bin` folder may use `{version}` (the version from `[tools]`), `{tag}` (its release tag), `{target}`, and `{format}`. `N` is a platform as the lock file writes it (`linux-x86_64`, `macos-aarch64`, ...); a tool runs only on the platforms its file lists. A tool file named after a built-in tool replaces that tool, such as to download it from a mirror.
+
 ## Environment variables
 
 | Variable | Role |
 | --- | --- |
-| `UREPO_CPUS`, `UREPO_PORT_<PROJECT>_<PORT>`, `UREPO_STACK_<PROJECT>`, `UREPO_PEER_COMMIT` | Set by `urepo` for tasks (granted CPUs, leased stack ports, stack Compose project names, live peer commit for contract checks) |
+| `UREPO_CPUS`, `UREPO_ROOT`, `UREPO_PORT_<PROJECT>_<PORT>`, `UREPO_STACK_<PROJECT>`, `UREPO_PEER_COMMIT` | Set by `urepo` for tasks (granted CPUs, absolute workspace root, leased stack ports, stack Compose project names, live peer commit for contract checks) |
+| `UREPO_RELEASE_PROJECT`, `UREPO_RELEASE_ENVIRONMENT`, `UREPO_RELEASE_COMMIT`, `UREPO_RELEASE_FROM` | Set by `urepo` for a release's `before` and `finally` tasks (project, environment, target commit, and the commit live before, empty when none) |
 | `UREPO_STORE_WRITE` | Remote store write prefix in CI (`trusted` or `pr/<number>`); omitted on laptops |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_ENDPOINT_URL` | S3-compatible remote store credentials, region (`us-east-1` default), and custom endpoint |
 | `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` | GitHub REST API authentication, `owner/name` (falls back to `origin`), and endpoint |

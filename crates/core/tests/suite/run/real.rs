@@ -15,7 +15,7 @@ use urepo_core::extension::Registry;
 use urepo_core::graph::Graph;
 use urepo_core::run::{Scheduler, TaskRunRequest, TaskRunView, TaskState, Unobserved};
 use urepo_core::store::{Disk, LocalStore, WorkspaceStore};
-use urepo_core::tool::Toolbox;
+use urepo_core::tool::{Catalog, Toolbox};
 use urepo_sys::Sys;
 use urepo_sys::real::Real;
 
@@ -30,6 +30,7 @@ fn run(real: &Real, root: &Path) -> TaskRunView {
             real,
             graph.workspace(),
             &configuration.lock,
+            Catalog::bundled(),
             real.platform(),
         )
         .expect("the fixture is valid");

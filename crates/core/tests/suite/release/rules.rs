@@ -119,7 +119,8 @@ fn a_change_to_a_dependency_moves_the_dependent() {
 }
 
 /// Three environments, where `b` skips `qa` by setting `after` in its own
-/// table.
+/// table, `c` releases to `qa` and `prod` only, following none, and `d`
+/// releases to `prod` alone without saying what it follows.
 fn skipping_lab() -> (World, Lab) {
     let root = r#"[workspace]
 name    = "skip"
@@ -151,13 +152,23 @@ after = "qa"
         table("dev", ""),
         table("prod", "after = \"dev\"\n")
     );
+    let c = format!(
+        "[project]\nname = \"c\"\n\n{}\n{}",
+        table("qa", "after = false\n"),
+        table("prod", "")
+    );
     let files = vec![
         (format!("{ROOT}/.urepo/urepo.toml"), root.to_owned()),
         (format!("{ROOT}/a/urepo.toml"), a),
         (format!("{ROOT}/b/urepo.toml"), b),
+        (format!("{ROOT}/c/urepo.toml"), c),
+        (
+            format!("{ROOT}/d/urepo.toml"),
+            format!("[project]\nname = \"d\"\n\n{}", table("prod", "")),
+        ),
     ];
     let mut world = World::new(1);
-    let lab = Lab::custom(files, &[("a", &[]), ("b", &[])]);
+    let lab = Lab::custom(files, &[("a", &[]), ("b", &[]), ("c", &[]), ("d", &[])]);
     lab.install(&mut world);
     (world, lab)
 }
@@ -179,6 +190,39 @@ fn a_project_skips_an_environment_with_after_in_its_own_table() {
         pending.releases.iter().all(|release| release.id != "b@qa"),
         "b takes no part in qa"
     );
+}
+
+#[test]
+fn after_false_makes_a_release_follow_no_environment() {
+    let (mut world, lab) = skipping_lab();
+    lab.ledger().pass_all();
+    let genesis = lab.ledger().head();
+    let path = ReleaseFile::path(&"qa".parse().unwrap(), &"c".parse().unwrap());
+    lab.ledger()
+        .write_release_file(&path, &format!("commit = \"{genesis}\"\n"));
+    let view = apply(&lab, &mut world, "c@qa");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
+    let after = gate(&view, Gate::After);
+    assert_eq!(after.state, GateState::Absent);
+    assert!(
+        after.reason.contains("follows no environment"),
+        "{}",
+        after.reason
+    );
+}
+
+#[test]
+fn a_project_missing_from_the_preceding_environment_is_held_with_the_way_out() {
+    let (mut world, lab) = skipping_lab();
+    lab.ledger().pass_all();
+    let genesis = lab.ledger().head();
+    let path = ReleaseFile::path(&"prod".parse().unwrap(), &"d".parse().unwrap());
+    lab.ledger()
+        .write_release_file(&path, &format!("commit = \"{genesis}\"\n"));
+    let view = apply(&lab, &mut world, "d@prod");
+    let after = gate(&view, Gate::After);
+    assert_eq!(after.state, GateState::Held, "{}", after.reason);
+    assert!(after.reason.contains("`false`"), "{}", after.reason);
 }
 
 #[test]
@@ -656,6 +700,32 @@ fn the_pending_list_names_each_release_with_its_group() {
     );
     let json = serde_json::to_value(&pending.releases[0]).unwrap();
     assert_eq!(json["env"], "staging");
+    assert_eq!(json["runner"], "ubuntu-latest");
+}
+
+#[test]
+fn a_pending_release_runs_on_its_tables_runner() {
+    let mut files = release::standard_files();
+    files[2].1 = files[2].1.replacen(
+        "[release.staging]\n",
+        "[release.staging]\nrunner    = \"deploy-arm\"\n",
+        1,
+    );
+    let mut world = World::new(5);
+    let lab = Lab::custom(files, &[("a", &[]), ("b", &["a"]), ("c", &[])]);
+    lab.install(&mut world);
+    lab.ledger().push(&["b"]);
+    lab.ledger().pass_all();
+    let pending = lab.list(&mut world).finished().unwrap().unwrap();
+    let runners: Vec<(&str, &str)> = pending
+        .releases
+        .iter()
+        .map(|release| (release.id.as_str(), release.runner.as_str()))
+        .collect();
+    assert!(
+        runners.contains(&("b@staging", "deploy-arm")),
+        "{runners:?}"
+    );
 }
 
 /// The release workflow reads the matrix from the step's outputs, which
@@ -1214,4 +1284,112 @@ fn a_joint_release_that_fails_on_one_project_leaves_a_legible_disagreement() {
         lab.ledger().violations.is_empty(),
         "a failure record is outside agreement"
     );
+}
+
+/// The lab with `pulumi` pinned for `a`, locked, and installed when
+/// `installed`; `a` ships with `ship {instance} {from}`, and each `ship`
+/// is recorded with the `PATH` it saw.
+fn tooled_lab(installed: bool) -> (World, Lab, Arc<Mutex<Vec<String>>>) {
+    const HASH: &str = "7d19c04e55ab31f8e26c0d94a7b3f15e8c20d6a49b7e13f5c8a2d0e64b91f37a";
+    let mut files = release::standard_files();
+    files[1].1 = files[1].1.replacen(
+        "apply     = \"deploy {project} {environment} {instance} {commit}\"",
+        "apply     = \"ship {instance} '{from}'\"",
+        1,
+    );
+    files[1].1.push_str("\n[tools]\npulumi = \"3.140.0\"\n");
+    files.push((
+        format!("{ROOT}/.urepo/urepo.lock"),
+        format!(
+            "v = 1\n\n[tools.pulumi.\"3.140.0\".linux-x86_64]\n\
+             url  = \"https://get.pulumi.com/releases/sdk/pulumi-v3.140.0-linux-x64.tar.gz\"\n\
+             hash = \"b3:{HASH}\"\n"
+        ),
+    ));
+    let mut world = World::new(4);
+    world.set_variable("PATH", "/usr/bin");
+    if installed {
+        world.files_mut().write(
+            format!("/home/user/.urepo/tools/pulumi-3.140.0-{HASH}/pulumi/pulumi"),
+            "",
+        );
+    }
+    let lab = Lab::custom(files, &[("a", &[]), ("b", &["a"]), ("c", &[])]);
+    let shipped = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&shipped);
+    world.process(move |invocation| {
+        let script = invocation.script()?;
+        script.starts_with("ship ").then(|| {
+            let path = invocation.variable("PATH").unwrap_or_default();
+            seen.lock()
+                .expect("no test panicked holding it")
+                .push(format!("{script} with {path}"));
+            Behaviour::exit(0)
+        })
+    });
+    lab.install(&mut world);
+    (world, lab, shipped)
+}
+
+#[test]
+fn a_release_command_finds_the_projects_tools_first_on_the_path() {
+    let (mut world, lab, shipped) = tooled_lab(true);
+    let first = lab.ledger().push(&["a"]);
+    lab.ledger().pass_all();
+    assert_eq!(
+        apply(&lab, &mut world, "a@staging").release.outcome,
+        ReleaseOutcome::Applied
+    );
+    let second = lab.ledger().push(&["a"]);
+    lab.ledger().pass_all();
+    assert_eq!(
+        apply(&lab, &mut world, "a@staging").release.outcome,
+        ReleaseOutcome::Applied
+    );
+    let path = "/home/user/.urepo/tools/pulumi-3.140.0-\
+                7d19c04e55ab31f8e26c0d94a7b3f15e8c20d6a49b7e13f5c8a2d0e64b91f37a/pulumi:/usr/bin";
+    assert_eq!(
+        *shipped.lock().unwrap(),
+        [
+            format!("ship east '' with {path}"),
+            format!("ship west '' with {path}"),
+            format!("ship east '{first}' with {path}"),
+            format!("ship west '{first}' with {path}"),
+        ],
+        "the second release, of {second}, runs from the first"
+    );
+}
+
+#[test]
+fn a_release_whose_tools_are_not_installed_stops_before_any_record() {
+    let (mut world, lab, shipped) = tooled_lab(false);
+    lab.ledger().push(&["a"]);
+    lab.ledger().pass_all();
+    let error = lab
+        .apply(&mut world, "a@staging", DryRun::Off)
+        .finished()
+        .expect("no faults")
+        .expect_err("pulumi is not installed");
+    assert!(error.to_string().contains("is not installed"), "{error}");
+    assert_eq!(error.exit_status(), ExitStatus::Invalid);
+    assert!(lab.ledger().records.is_empty());
+    assert!(shipped.lock().unwrap().is_empty());
+}
+
+#[test]
+fn before_and_finally_see_the_release_they_bracket() {
+    let (mut world, lab) = standard();
+    let first = in_staging(&lab, &mut world, "a");
+    let second = in_staging(&lab, &mut world, "a");
+    let contexts = lab.ledger().contexts.clone();
+    assert_eq!(
+        contexts,
+        [
+            format!("a staging {first} ''"),
+            format!("a staging {first} ''"),
+            format!("a staging {second} '{first}'"),
+            format!("a staging {second} '{first}'"),
+        ]
+    );
+    assert!(lab.ledger().violations.is_empty());
 }

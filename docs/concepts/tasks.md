@@ -14,7 +14,20 @@ A task's `run` value is a single shell string or a list of commands executed in 
 | `lib:build` | Task `build` in project `lib` |
 | `^build` | Task `build` in every project listed in this project's `depends` (projects without `build` are skipped) |
 
-Other task options include `inputs` (default `[".", "^"]`), `outputs` (globs inside the project folder; git-tracked files cannot be outputs), `cache = false` (always run, never record), `local = true` (record locally only), `confirm = "<prompt>"` (prompt before running unless `--yes` is passed), `platform = "any"` (share one key across OS and CPU platforms), `runner`, `cpus`, and `exclusive = true`.
+`inputs` (default `[".", "^"]`) lists patterns applied in order, each adding files to or removing them from the task's key:
+
+| Pattern | Selects |
+| --- | --- |
+| `.` | The project's tree |
+| `^` | The trees of every project it depends on |
+| `src/**/*.py` | Files of the project's tree, relative to the project folder |
+| `!docs/**` | Removes files under the project folder |
+| `/compose.yaml`, `/tools/testing/**` | Files relative to the workspace root, such as a shared script or configuration |
+| `!/tools/testing/fixtures/**` | Removes files relative to the workspace root |
+
+A pattern without wildcards that names a file adds it even when git ignores it. A `/` glob walks the tree of its folders before the first wildcard, which stops at nested projects as every tree does. No pattern may contain a `..` segment. The key records every selected path relative to the workspace root.
+
+Other task options include `outputs` (globs inside the project folder; git-tracked files cannot be outputs), `cache = false` (always run, never record), `local = true` (record locally only), `confirm = "<prompt>"` (prompt before running unless `--yes` is passed), `platform = "any"` (share one key across OS and CPU platforms), `runner`, `cpus`, and `exclusive = true`.
 
 ## Task environment variables
 
@@ -22,10 +35,14 @@ Tasks start from an empty environment so undeclared shell state cannot poison ca
 
 1. `PATH`: the project's locked tool folders followed by `$CARGO_HOME/bin` (or `$HOME/.cargo/bin`) and a fixed OS system path (`PATH` is excluded from keys).
 2. `HOME`, `TMPDIR`, `LANG`, `TERM`, `CARGO_HOME`, and `RUSTUP_HOME` copied from the caller when set (plus `SYSTEMROOT` on Windows). These are excluded from keys.
-3. `UREPO_CPUS`: processors granted to the task.
+3. `UREPO_CPUS`: processors granted to the task, and `UREPO_ROOT`: the absolute path of the workspace root, so a task can call a shared script as `"$UREPO_ROOT/tools/check.sh"` (excluded from keys, since it differs between machines and worktrees).
 4. `UREPO_PORT_<PROJECT>_<PORT>`: ports leased for the worktree's [stacks](tools-and-stacks.md#stacks), and `UREPO_STACK_<PROJECT>`: each stack's Docker Compose project name (both excluded from keys).
 5. Workspace `[env]` then project `[env]` (hashed by value).
-6. Caller variables named in `pass` (hashed by value) and `secrets` (hashed by name only; secret values are masked in output, and any task naming `secrets` stays local).
+6. Caller variables named in `pass` (hashed by value), `secrets` (hashed by name only; secret values are masked in output, and any task naming `secrets` stays local), and `ambient` (not hashed).
+
+`ambient` is for variables that change how a task runs but not what it produces, such as a build cache's endpoint and token (`ACTIONS_CACHE_URL`, `ACTIONS_RESULTS_URL`, `ACTIONS_RUNTIME_TOKEN`), `CI`, `DOCKER_HOST`, or a worker-count hint. A task lists them in `[task.N] ambient`, and a top-level `ambient = [...]` list, written before the first table, adds names to every task of a project file or, in the root file, of the workspace. Since no key holds them, a record made with one value is reused under another, so a variable that does change the outputs belongs in `pass`.
+
+A release's `before` and `finally` tasks can read which release runs them by naming these in `pass`: `UREPO_RELEASE_PROJECT`, `UREPO_RELEASE_ENVIRONMENT`, `UREPO_RELEASE_COMMIT` (the target commit), and `UREPO_RELEASE_FROM` (the commit live before the release, empty when none is). See [Releases](releases.md#project-release-tables-instances-and-waves).
 
 ## Keys and caching
 
@@ -47,7 +64,7 @@ Run `urepo task why <project>:<task>` to compare the current key document agains
 
 ## Scheduling and states
 
-The scheduler runs ready tasks in parallel up to the machine's CPU count (respecting `cpus` and `exclusive = true`). Every task finishes in one of five states: `ran`, `current`, `failed`, `blocked` (an upstream task failed or `--fail-fast` halted scheduling), or `not applicable` (a required tool has no archive for the host platform). Dry runs and `urepo task list` also report `stale` and `waiting`.
+The scheduler runs ready tasks in parallel up to the machine's CPU count (respecting `cpus` and `exclusive = true`). In continuous integration, a task with `exclusive = true` gets a job of its own, `<project>:<task>+<runner>`, so it also runs alone on its machine. Every task finishes in one of five states: `ran`, `current`, `failed`, `blocked` (an upstream task failed or `--fail-fast` halted scheduling), or `not applicable` (a required tool has no archive for the host platform). Dry runs and `urepo task list` also report `stale` and `waiting`.
 
 ## Local and remote stores
 

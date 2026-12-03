@@ -13,10 +13,11 @@ use crate::config::files::lock_file::LockFile;
 use crate::config::files::project_file::ProjectFile;
 use crate::config::files::release_file::ReleaseFile;
 use crate::config::files::root_file::RootFile;
+use crate::config::files::tool_file::ToolFile;
 use crate::config::problem::{FileCheck, FileProblems, Problem, ProblemKind, ProblemView};
 use crate::error::Error;
 use crate::model::{
-    EnvironmentName, ExtensionName, ProjectName, StoreSettings, Workspace, relative_path,
+    EnvironmentName, ExtensionName, ProjectName, StoreSettings, ToolName, Workspace, relative_path,
 };
 
 /// The name of every project file.
@@ -39,6 +40,8 @@ pub struct Configuration {
     pub releases: Vec<ReleaseFile>,
     /// Every local extension, sorted by name.
     pub extensions: Vec<ExtensionFile>,
+    /// Every local tool, sorted by name.
+    pub tools: Vec<ToolFile>,
 }
 
 impl Configuration {
@@ -309,6 +312,18 @@ fn load(sys: &dyn Sys, start: &Path, builtins: &[ExtensionName]) -> Result<Loade
     }
     extensions.sort_by(|left, right| left.name.cmp(&right.name));
 
+    let mut tools = Vec::new();
+    for (path, name) in tool_paths(sys, &folder, &mut record)? {
+        let source = read_text(sys, &folder.join(&path))?.unwrap_or_default();
+        match ToolFile::parse(&source, name) {
+            Ok(file) => {
+                record(path, Vec::new());
+                tools.push(file);
+            }
+            Err(found) => record(path, found),
+        }
+    }
+
     let mut releases = Vec::new();
     for (path, environment, project) in release_paths(sys, &folder, &mut record)? {
         let source = read_text(sys, &folder.join(&path))?.unwrap_or_default();
@@ -344,6 +359,7 @@ fn load(sys: &dyn Sys, start: &Path, builtins: &[ExtensionName]) -> Result<Loade
             lock,
             releases,
             extensions,
+            tools,
         }
     });
     Ok(Loaded {
@@ -365,6 +381,32 @@ fn extension_paths(
         match entry.name.strip_suffix(".toml") {
             Some(stem) if entry.kind != Kind::Folder => paths.push((path, stem.to_owned())),
             _ => record(path, vec![stray("an extension file named `<name>.toml`")]),
+        }
+    }
+    Ok(paths)
+}
+
+/// Every file in `.urepo/tools`, with the tool its name names. Anything else
+/// in the folder is a problem, except names that start with `.`.
+fn tool_paths(
+    sys: &dyn Sys,
+    folder: &Path,
+    record: &mut impl FnMut(PathBuf, Vec<Problem>),
+) -> Result<Vec<(PathBuf, ToolName)>, ConfigError> {
+    let mut paths = Vec::new();
+    for entry in list(sys, &folder.join(ToolFile::FOLDER))? {
+        let path = PathBuf::from(relative_path::join(ToolFile::FOLDER, &entry.name));
+        let name = entry
+            .name
+            .strip_suffix(".toml")
+            .and_then(|stem| stem.parse::<ToolName>().ok())
+            .filter(|name| name.as_str() != "rust");
+        match name {
+            Some(name) if entry.kind != Kind::Folder => paths.push((path, name)),
+            _ => record(
+                path,
+                vec![stray("a tool file named `<tool>.toml`, not `rust`")],
+            ),
         }
     }
     Ok(paths)

@@ -21,6 +21,16 @@ pub(crate) fn record(sys: &dyn Sys, folder: &Path, archive: LockedArchive) -> Re
     })
 }
 
+/// Replaces every archive in the lock file with `archives`, keeping the pin of
+/// `urepo`, and writes the file sorted.
+pub(crate) fn record_all(
+    sys: &dyn Sys,
+    folder: &Path,
+    archives: Vec<LockedArchive>,
+) -> Result<(), Error> {
+    rewrite(sys, folder, |lock| lock.archives = archives)
+}
+
 /// Replaces the pin of `urepo` in the lock file with `pin`.
 pub(crate) fn record_urepo(sys: &dyn Sys, folder: &Path, pin: LockedUrepo) -> Result<(), Error> {
     rewrite(sys, folder, |lock| lock.urepo = Some(pin))

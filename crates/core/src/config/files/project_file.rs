@@ -7,27 +7,27 @@ use serde::Serialize;
 use toml_edit::Value;
 
 use crate::config::problem::Problem;
-use crate::config::reader::{INSTANCES, Reader, Section};
+use crate::config::reader::{INSTANCES, RUN, Reader, Section};
 use crate::config::tables::gate_table::GateTable;
 use crate::config::tables::shared_tables;
 use crate::config::tables::task_table::TaskTable;
 use crate::model::{
     Environment, EnvironmentName, ExtensionName, Image, ImageName, InstanceName, Instances,
     Pattern, PortName, ProjectName, ReleaseTable, RolloutEntry, Stack, TaskName, TaskReference,
-    ToolName, VariableName, Version, Wave,
+    ToolName, VariableName, Version, Wave, runner_label,
 };
 
 /// The tables of a project file.
-const TOP_KEYS: [&str; 7] = [
-    "project", "tools", "env", "task", "image", "stack", "release",
+const TOP_KEYS: [&str; 8] = [
+    "ambient", "project", "tools", "env", "task", "image", "stack", "release",
 ];
 /// The tables of a project file that only a project holds; `[tools]` and
 /// `[env]` are the other two, which a root file holds as the workspace's.
 pub(crate) const PROJECT_TABLES: [&str; 5] = ["project", "task", "image", "stack", "release"];
 const PROJECT_KEYS: [&str; 3] = ["name", "depends", "requires"];
 const IMAGE_KEYS: [&str; 3] = ["dockerfile", "target", "context"];
-const STACK_KEYS: [&str; 3] = ["compose", "profiles", "ports"];
-const RELEASE_KEYS: [&str; 8] = [
+const STACK_KEYS: [&str; 4] = ["compose", "profiles", "ports", "build"];
+const RELEASE_KEYS: [&str; 9] = [
     "use",
     "apply",
     "current",
@@ -36,6 +36,7 @@ const RELEASE_KEYS: [&str; 8] = [
     "finally",
     "instances",
     "rollout",
+    "runner",
 ];
 
 /// A file named `urepo.toml` in a project folder, without a `[workspace]`
@@ -50,6 +51,9 @@ pub struct ProjectFile {
     pub tools: BTreeMap<ToolName, Version>,
     /// `[env]`: variables given to the project's tasks.
     pub variables: BTreeMap<VariableName, String>,
+    /// `ambient`: variables every task of the project copies from the caller
+    /// without hashing them.
+    pub ambient: Vec<VariableName>,
     /// Each `[task.N]`, or `task.N = false`.
     pub tasks: BTreeMap<TaskName, TaskEntry>,
     /// Each `[image.N]`.
@@ -112,22 +116,30 @@ impl ImageTable {
 /// `[stack]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct StackTable {
-    /// `compose`, relative to the project folder.
-    pub compose: Option<String>,
+    /// `compose`: one file or a list, relative to the project folder.
+    pub compose: Option<Vec<String>>,
     /// `profiles`: the profiles of a shared compose file.
     pub profiles: Option<Vec<String>>,
     /// `ports`: the names of the published ports.
     pub ports: Option<Vec<PortName>>,
+    /// `build`: whether `up` builds the images first.
+    pub build: Option<bool>,
 }
 
 impl StackTable {
-    /// The stack with default compose file and empty profiles and ports applied.
+    /// The stack with default compose file, empty profiles and ports, and no
+    /// build applied.
     #[must_use]
     pub fn to_stack(&self) -> Stack {
+        let compose = match &self.compose {
+            Some(files) => files.iter().map(PathBuf::from).collect(),
+            None => vec![PathBuf::from("compose.yaml")],
+        };
         Stack {
-            compose: PathBuf::from(self.compose.as_deref().unwrap_or("compose.yaml")),
+            compose,
             profiles: self.profiles.clone().unwrap_or_default(),
             ports: self.ports.clone().unwrap_or_default(),
+            build: self.build.unwrap_or(false),
         }
     }
 }
@@ -154,6 +166,8 @@ pub struct ProjectReleaseTable {
     pub instances: Option<Instances>,
     /// `rollout`: the waves.
     pub rollout: Option<Vec<Wave>>,
+    /// `runner`: the runner label of the job that applies the release.
+    pub runner: Option<String>,
     /// The gate keys that replace the environment's.
     #[serde(flatten)]
     pub gates: GateTable,
@@ -177,6 +191,10 @@ impl ProjectReleaseTable {
             finally: self.finally.clone().unwrap_or_default(),
             instances: self.instances.clone().unwrap_or_default(),
             rollout: self.rollout.clone().unwrap_or_else(Wave::single),
+            runner: self
+                .runner
+                .clone()
+                .unwrap_or_else(|| runner_label::DEFAULT.to_owned()),
             gates: self.gates.over(&environment.gates),
         }
     }
@@ -198,11 +216,12 @@ impl ProjectFile {
         let mut file = Self::read(&mut reader, &top);
         file.tools = shared_tables::read_tools(&mut reader, &top);
         file.variables = shared_tables::read_variables(&mut reader, &top);
+        file.ambient = shared_tables::read_ambient(&mut reader, &top);
         reader.finish(Some(file))
     }
 
     /// Reads the tables of [`PROJECT_TABLES`] at the top of a file, leaving
-    /// `tools` and `variables` empty.
+    /// `tools`, `variables` and `ambient` empty.
     pub(crate) fn read(reader: &mut Reader<'_>, top: &Section<'_>) -> Self {
         let project = reader
             .section(top, "project")
@@ -217,6 +236,7 @@ impl ProjectFile {
             project,
             tools: BTreeMap::new(),
             variables: BTreeMap::new(),
+            ambient: Vec::new(),
             tasks,
             images,
             stack,
@@ -294,10 +314,29 @@ fn read_images(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<ImageName
 /// Reads `[stack]`.
 fn read_stack(reader: &mut Reader<'_>, section: &Section<'_>) -> StackTable {
     reader.known_keys(section, &STACK_KEYS);
+    let compose = match reader.item(section, "compose") {
+        Some(item) if item.is_str() => item.as_str().map(|file| vec![file.to_owned()]),
+        Some(item) if item.is_array() => reader.strings(section, "compose"),
+        Some(_) => {
+            reader.wrong_type(section, "compose", RUN);
+            None
+        }
+        None => None,
+    };
+    if let Some(files) = &compose
+        && (files.is_empty() || files.iter().any(|file| file.trim().is_empty()))
+    {
+        reader.invalid(
+            section,
+            "compose",
+            "a compose file or a list of them, at least one, none empty",
+        );
+    }
     StackTable {
-        compose: reader.string(section, "compose"),
+        compose,
         profiles: reader.strings(section, "profiles"),
         ports: reader.parsed_list(section, "ports"),
+        build: reader.boolean(section, "build"),
     }
 }
 
@@ -320,6 +359,16 @@ fn read_releases(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<ProjectRelea
         let finally = reader.parsed_list(&section, "finally");
         let instances = read_instances(reader, &section);
         let rollout = read_rollout(reader, &section, instances.as_ref());
+        let runner = reader.string(&section, "runner");
+        if let Some(label) = &runner
+            && !runner_label::is_plain(label)
+        {
+            reader.invalid(
+                &section,
+                "runner",
+                "a runner label holds only letters, digits, `-`, `_` and `.`",
+            );
+        }
         let gates = GateTable::read(reader, &section);
         if let Some(environment) = environment {
             releases.push(ProjectReleaseTable {
@@ -332,6 +381,7 @@ fn read_releases(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<ProjectRelea
                 finally,
                 instances,
                 rollout,
+                runner,
                 gates,
                 line: section.line,
             });

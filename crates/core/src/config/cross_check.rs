@@ -123,7 +123,7 @@ pub(crate) fn project_file(root: &RootFile, file: &ProjectFile) -> Vec<Problem> 
             ));
             continue;
         };
-        if let Some(after) = &table.gates.after
+        if let Some(after) = table.gates.preceding()
             && !chain[..position]
                 .iter()
                 .any(|environment| environment.name == *after)

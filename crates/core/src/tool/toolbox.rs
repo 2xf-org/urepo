@@ -25,13 +25,14 @@ pub struct Toolbox {
     platform: Platform,
     folder: PathBuf,
     lock: LockFile,
-    catalog: &'static Catalog,
+    catalog: Catalog,
 }
 
 impl Toolbox {
     /// The tools of `workspace` as `lock`, the lock file
     /// [`Configuration`](crate::config::Configuration) read, pins them for
-    /// `platform`, and the folder of tools under the home folder.
+    /// `platform`, found in `catalog`, and the folder of tools under the home
+    /// folder.
     ///
     /// # Errors
     ///
@@ -40,6 +41,7 @@ impl Toolbox {
         sys: &dyn Sys,
         workspace: &Workspace,
         lock: &LockFile,
+        catalog: &Catalog,
         platform: Platform,
     ) -> Result<Self, Error> {
         Ok(Self {
@@ -47,8 +49,14 @@ impl Toolbox {
             platform,
             folder: tools_folder(sys)?,
             lock: lock.clone(),
-            catalog: Catalog::bundled(),
+            catalog: catalog.clone(),
         })
+    }
+
+    /// The catalog the tools are found in.
+    #[must_use]
+    pub fn catalog(&self) -> &Catalog {
+        &self.catalog
     }
 
     /// The same tools, as the lock pins them for `platform`.

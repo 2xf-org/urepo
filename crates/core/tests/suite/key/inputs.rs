@@ -340,3 +340,54 @@ fn the_urepo_folder_of_the_root_is_in_no_tree() {
         ["core/.urepo/notes.txt", "urepo"]
     );
 }
+
+#[test]
+fn a_slash_takes_files_from_the_workspace_root() {
+    let mut world = workspace(&[
+        ("hub/api/src/main.py", "print()"),
+        ("compose.yaml", "services: {}"),
+        ("tools/testing/run.mjs", "run"),
+        ("tools/testing/fixtures/a.json", "{}"),
+        ("tools/release/deploy.sh", "deploy"),
+        ("README.md", "root"),
+    ]);
+    assert_eq!(
+        Task::new(&[
+            ".",
+            "/compose.yaml",
+            "/tools/testing/**",
+            "!/tools/testing/fixtures/**"
+        ])
+        .select(&mut world),
+        [
+            "compose.yaml",
+            "hub/api/src/main.py",
+            "tools/testing/run.mjs",
+        ]
+    );
+    assert_eq!(
+        Task::new(&["/tools/testing"]).select(&mut world),
+        ["tools/testing/fixtures/a.json", "tools/testing/run.mjs"],
+        "a folder without wildcards adds its tree"
+    );
+    assert_eq!(Task::new(&["/*.md"]).select(&mut world), ["README.md"]);
+    assert_eq!(
+        Task::new(&[".", "!/hub/api/src/**"]).select(&mut world),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_change_to_a_root_file_a_slash_names_changes_the_hash() {
+    let mut world = workspace(&[("hub/api/main.py", "print()"), ("compose.yaml", "a")]);
+    let task = Task::new(&[".", "/compose.yaml"]);
+    let before = task.hash(&mut world);
+    world
+        .files_mut()
+        .write("/work/compose.yaml", "services: {}");
+    assert_ne!(task.hash(&mut world), before);
+    let without = Task::new(&["."]);
+    let unrelated = without.hash(&mut world);
+    world.files_mut().write("/work/compose.yaml", "b");
+    assert_eq!(without.hash(&mut world), unrelated);
+}

@@ -39,6 +39,23 @@ pub(crate) fn render(text: &str, variables: &BTreeMap<String, String>) -> Result
     Ok(rendered)
 }
 
+/// The name of each variable that `text` names as `{{vars.name}}`, in order.
+pub(crate) fn variables_named(text: &str) -> Vec<&str> {
+    let mut names = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            break;
+        };
+        if let Some(name) = after[..end].trim().strip_prefix("vars.") {
+            names.push(name);
+        }
+        rest = &after[end + 2..];
+    }
+    names
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +82,14 @@ mod tests {
         ] {
             assert!(render(text, &variables()).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn the_variables_a_text_names_are_listed_in_order() {
+        assert_eq!(
+            variables_named("{{vars.compose}} --profile {{ vars.profile }} {{ arg(name='x') }}"),
+            ["compose", "profile"]
+        );
     }
 
     #[test]

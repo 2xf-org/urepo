@@ -1,9 +1,11 @@
 //! Each rule of §4.3, §4.5 and §4.6 on a one-project workspace.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use urepo_core::key::Key;
 use urepo_core::model::TaskAddress;
 use urepo_core::run::{
     Confirmation, FailurePolicy, Reason, RunOutcome, StoreUse, TaskRunRequest, TaskState,
@@ -12,7 +14,8 @@ use urepo_core::store::LocalStore;
 use urepo_sys::sim;
 
 use crate::support::cloud::{self, Recorder};
-use crate::support::process::Started;
+use crate::support::loaded::Loaded;
+use crate::support::process::{self, Started};
 use crate::support::world;
 
 fn options() -> TaskRunRequest {
@@ -59,6 +62,7 @@ cpus    = 2
         ("LANG", "C.UTF-8"),
         ("TERM", "xterm"),
         ("UREPO_CPUS", "2"),
+        ("UREPO_ROOT", "/work"),
         ("SHARED", "workspace"),
         ("OWN", "project"),
         ("MODE", "fast"),
@@ -614,10 +618,9 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
                 };
                 let loaded = Loaded::new(sys, vec![Box::new(ext)]).await?;
                 let store = loaded.store(sys)?;
-                let target =
-                    loaded
-                        .graph
-                        .select_tasks("install", None, std::path::Path::new(ROOT))?;
+                let target = loaded
+                    .graph
+                    .select_tasks("install", None, Path::new(ROOT))?;
                 loaded
                     .scheduler(&store)
                     .run(sys, &target, &options(), &recorder)
@@ -641,7 +644,7 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
     // Deleting `app/node_modules` makes the recorded task stale with `Reason::Missing`.
     world
         .files_mut()
-        .remove(std::path::Path::new(ROOT).join("app/node_modules"));
+        .remove(Path::new(ROOT).join("app/node_modules"));
     let third = run_install(&mut world);
     assert_eq!(third.tasks[0].state, TaskState::Ran);
     assert_eq!(
@@ -650,4 +653,100 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
             path: "app/node_modules".to_owned()
         }
     );
+}
+
+/// The key and the `UREPO_ROOT` of `app:check` in a workspace whose root is
+/// `root`.
+fn checked_at(root: &str) -> (Option<Key>, String) {
+    let mut world = sim::World::new(7);
+    for (path, text) in [
+        (".urepo/urepo.toml", cloud::ROOT_FILE),
+        (
+            "app/urepo.toml",
+            "[project]\nname = \"app\"\n\n[task.check]\nrun = \"fake check\"\n",
+        ),
+        ("app/data.txt", "data\n"),
+    ] {
+        world.files_mut().write(Path::new(root).join(path), text);
+    }
+    let list = Arc::default();
+    process::serve_into(&mut world, Arc::clone(&list));
+    let view = world::finished(world.run(async |sys| {
+        let loaded = Loaded::at(sys, Path::new(root), Vec::new()).await?;
+        let store = loaded.store(sys)?;
+        loaded
+            .scheduler(&store)
+            .task_run(
+                sys,
+                "check",
+                None,
+                Path::new(root),
+                &options(),
+                &Recorder::default(),
+            )
+            .await
+    }));
+    let seen = started(&list)[0].variables["UREPO_ROOT"].clone();
+    (cloud::report(&view, "app:check").key, seen)
+}
+
+#[test]
+fn urepo_root_is_the_workspace_root_and_no_part_of_the_key() {
+    let (here, here_root) = checked_at("/work");
+    let (moved, moved_root) = checked_at("/home/ann/worktrees/feature");
+    assert_eq!(here_root, "/work");
+    assert_eq!(moved_root, "/home/ann/worktrees/feature");
+    assert!(here.is_some());
+    assert_eq!(here, moved);
+}
+
+#[test]
+fn ambient_variables_reach_the_task_and_stay_out_of_its_key() {
+    let (mut world, list) = cloud::app(
+        9,
+        "[task.check]\nrun     = \"fake check\"\nambient = [\"CI\"]\n",
+    );
+    let root = format!("ambient = [\"DOCKER_HOST\"]\n\n{}", cloud::ROOT_FILE);
+    world::write(
+        &mut world,
+        &[
+            (".urepo/urepo.toml", &root),
+            (
+                "app/urepo.toml",
+                "ambient = [\"TEST_MAX_WORKERS\"]\n\n[project]\nname = \"app\"\n\n\
+                 [task.check]\nrun     = \"fake check\"\nambient = [\"CI\"]\n",
+            ),
+        ],
+    );
+    let values = [
+        ("CI", "true"),
+        ("DOCKER_HOST", "unix:///a"),
+        ("TEST_MAX_WORKERS", "4"),
+    ];
+    for (name, value) in values {
+        world.set_variable(name, value);
+    }
+    let first = cloud::run(&mut world, "check", &options());
+    let seen = &started(&list)[0].variables;
+    for (name, value) in values {
+        assert_eq!(seen.get(name).map(String::as_str), Some(value), "{name}");
+    }
+    for (name, value) in [
+        ("CI", "1"),
+        ("DOCKER_HOST", "unix:///b"),
+        ("TEST_MAX_WORKERS", "8"),
+    ] {
+        world.set_variable(name, value);
+    }
+    let second = cloud::run(&mut world, "check", &options());
+    assert_eq!(
+        cloud::report(&second, "app:check").key,
+        cloud::report(&first, "app:check").key
+    );
+    assert_eq!(
+        cloud::report(&second, "app:check").state,
+        TaskState::Current
+    );
+    assert_eq!(started(&list).len(), 1, "the second run reuses the record");
+    assert!(!cloud::report(&first, "app:check").local);
 }

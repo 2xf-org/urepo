@@ -23,7 +23,9 @@ use std::process::Command;
 use std::str::FromStr;
 
 use serde::de::DeserializeOwned;
-use urepo_core::config::{ExtensionFile, LockFile, Problem, ProjectFile, ReleaseFile, RootFile};
+use urepo_core::config::{
+    ExtensionFile, LockFile, Problem, ProjectFile, ReleaseFile, RootFile, ToolFile,
+};
 use urepo_core::extension::{
     ApplyAnswer, CurrentAnswer, DiscoverAnswer, InputsAnswer, InstancesAnswer, PlanAnswer,
     Question, Request, TasksAnswer,
@@ -55,6 +57,9 @@ enum Kind {
         project: String,
     },
     Extension {
+        name: String,
+    },
+    Tool {
         name: String,
     },
 }
@@ -151,6 +156,14 @@ fn kind(path: &str) -> Result<Kind, String> {
             name: name.to_owned(),
         });
     }
+    if let Some(name) = path
+        .strip_prefix(".urepo/tools/")
+        .and_then(|rest| rest.strip_suffix(".toml"))
+    {
+        return Ok(Kind::Tool {
+            name: name.to_owned(),
+        });
+    }
     Err(format!("`{path}` is not the path of a file of urepo"))
 }
 
@@ -202,6 +215,12 @@ fn toml_problems(page: &str, block: &Block<'_>) -> Vec<String> {
                 "the extension is named `{}` and its file `{name}`",
                 file.name
             )),
+        },
+        Kind::Tool { name } => match name.parse() {
+            Ok(tool) => {
+                ToolFile::parse(&text, tool).map_or_else(|p| located(page, block, &p), |_| vec![])
+            }
+            Err(error) => at(format!("`{name}` is not a tool: {error}")),
         },
     }
 }
@@ -374,10 +393,11 @@ fn the_docs_hold_a_sample_of_each_kind_of_file() {
                 Kind::Lock => "lock",
                 Kind::Release { .. } => "release",
                 Kind::Extension { .. } => "extension",
+                Kind::Tool { .. } => "tool",
             }));
         }
     }
-    for wanted in ["root", "project", "lock", "release", "extension"] {
+    for wanted in ["root", "project", "lock", "release", "extension", "tool"] {
         assert!(kinds.contains(&wanted), "no sample of a {wanted} file");
     }
 }

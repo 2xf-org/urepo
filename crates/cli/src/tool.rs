@@ -4,7 +4,8 @@ use clap::{Args, Subcommand, ValueEnum};
 use urepo_core::model::Project;
 use urepo_core::tool;
 use urepo_core::tool::{
-    InstallOutcome, Shell, ToolInstallView, ToolListView, ToolShellView, UrepoPinOutcome,
+    InstallOutcome, LockOutcome, Shell, ToolInstallView, ToolListView, ToolLockView, ToolShellView,
+    UrepoPin, UrepoPinOutcome,
 };
 
 use crate::context::Context;
@@ -26,6 +27,8 @@ enum Action {
     List,
     /// Download, check and unpack the tools of every project.
     Install,
+    /// Lock the archive of every tool for every platform, without installing it.
+    Lock,
     /// Run a program with the tools of the project of the current folder first on the path.
     Run {
         /// The program and its arguments, after `--`.
@@ -72,7 +75,28 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
         }
         Action::Install => {
             let projects: Vec<&Project> = graph.projects().collect();
-            let view = tool::install(sys, graph.workspace(), &projects, context.dry_run()).await?;
+            let catalog = context.session().tool_catalog()?;
+            let view = tool::install(
+                sys,
+                graph.workspace(),
+                &projects,
+                catalog,
+                context.dry_run(),
+            )
+            .await?;
+            context.report(&view)
+        }
+        Action::Lock => {
+            let projects: Vec<&Project> = graph.projects().collect();
+            let catalog = context.session().tool_catalog()?;
+            let view = tool::lock(
+                sys,
+                graph.workspace(),
+                &projects,
+                catalog,
+                context.dry_run(),
+            )
+            .await?;
             context.report(&view)
         }
         Action::Run { command } => {
@@ -138,30 +162,62 @@ impl View for ToolListView {
 
 impl View for ToolInstallView {
     fn text(&self) -> String {
-        let pin = self.urepo.as_ref().map(|pin| {
-            let outcome = match pin.outcome {
-                UrepoPinOutcome::Recorded => "pinned",
-                UrepoPinOutcome::AlreadyRecorded => "already pinned",
-                UrepoPinOutcome::WouldRecord => "would pin",
-            };
-            if pin.platforms.is_empty() {
-                format!("urepo {}  {outcome}", pin.version)
-            } else {
-                format!(
-                    "urepo {}  {outcome} for {}",
-                    pin.version,
-                    pin.platforms.join(", ")
-                )
-            }
-        });
         let tools = match &self.empty {
             Some(empty) => empty.clone(),
             None => tools_table(self),
         };
-        match pin {
-            Some(pin) => format!("{pin}\n\n{tools}"),
-            None => tools,
-        }
+        with_pin(self.urepo.as_ref(), tools)
+    }
+}
+
+impl View for ToolLockView {
+    fn text(&self) -> String {
+        let tools = match &self.empty {
+            Some(empty) => empty.clone(),
+            None => {
+                let mut table = Table::new(["tool", "version", "platform", "outcome", "url"]);
+                for entry in &self.tools {
+                    let outcome = match entry.outcome {
+                        LockOutcome::Locked => "locked",
+                        LockOutcome::AlreadyLocked => "already locked",
+                        LockOutcome::WouldLock => "would lock",
+                        LockOutcome::Dropped => "dropped",
+                        LockOutcome::WouldDrop => "would drop",
+                    };
+                    table.push([
+                        entry.tool.to_string(),
+                        entry.version.to_string(),
+                        entry.platform.clone(),
+                        outcome.to_owned(),
+                        entry.url.clone(),
+                    ]);
+                }
+                table.render()
+            }
+        };
+        with_pin(self.urepo.as_ref(), tools)
+    }
+}
+
+/// `tools` under a line that says what happened to the pin of `urepo`, when
+/// the workspace has the `urepo` script.
+fn with_pin(pin: Option<&UrepoPin>, tools: String) -> String {
+    let Some(pin) = pin else {
+        return tools;
+    };
+    let outcome = match pin.outcome {
+        UrepoPinOutcome::Recorded => "pinned",
+        UrepoPinOutcome::AlreadyRecorded => "already pinned",
+        UrepoPinOutcome::WouldRecord => "would pin",
+    };
+    if pin.platforms.is_empty() {
+        format!("urepo {}  {outcome}\n\n{tools}", pin.version)
+    } else {
+        format!(
+            "urepo {}  {outcome} for {}\n\n{tools}",
+            pin.version,
+            pin.platforms.join(", ")
+        )
     }
 }
 

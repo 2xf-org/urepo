@@ -1,4 +1,9 @@
 mod urepo_core::model
+enum urepo_core::model::ArchiveFormat #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+variant urepo_core::model::ArchiveFormat::TarGz #[serde(rename = "tar.gz")]
+variant urepo_core::model::ArchiveFormat::Zip #[serde(rename = "zip")]
+const fn urepo_core::model::ArchiveFormat::extension(self) -> &'static str
+impl FromStr for urepo_core::model::ArchiveFormat
 struct urepo_core::model::Commit (private fields) #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 fn urepo_core::model::Commit::as_str(&self) -> &str
 impl Display for urepo_core::model::Commit
@@ -100,6 +105,8 @@ variant urepo_core::model::Pattern::Project
 variant urepo_core::model::Pattern::Dependencies
 variant urepo_core::model::Pattern::Include(String)
 variant urepo_core::model::Pattern::Exclude(String)
+variant urepo_core::model::Pattern::RootInclude(String)
+variant urepo_core::model::Pattern::RootExclude(String)
 fn urepo_core::model::Pattern::defaults() -> Vec<Self>
 impl Display for urepo_core::model::Pattern
 impl FromStr for urepo_core::model::Pattern
@@ -131,6 +138,10 @@ impl FromStr for urepo_core::model::ProjectName
 struct urepo_core::model::ReleaseAddress #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 field urepo_core::model::ReleaseAddress.project: ProjectName
 field urepo_core::model::ReleaseAddress.environment: EnvironmentName
+const urepo_core::model::ReleaseAddress::PROJECT: &'static str = "UREPO_RELEASE_PROJECT"
+const urepo_core::model::ReleaseAddress::ENVIRONMENT: &'static str = "UREPO_RELEASE_ENVIRONMENT"
+const urepo_core::model::ReleaseAddress::COMMIT: &'static str = "UREPO_RELEASE_COMMIT"
+const urepo_core::model::ReleaseAddress::FROM: &'static str = "UREPO_RELEASE_FROM"
 impl Display for urepo_core::model::ReleaseAddress
 impl FromStr for urepo_core::model::ReleaseAddress
 enum urepo_core::model::RolloutEntry #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -167,6 +178,7 @@ field urepo_core::model::Task.inputs: Vec<Pattern>
 field urepo_core::model::Task.outputs: Vec<String>
 field urepo_core::model::Task.pass: Vec<VariableName>
 field urepo_core::model::Task.secrets: Vec<VariableName>
+field urepo_core::model::Task.ambient: Vec<VariableName>
 field urepo_core::model::Task.images: Vec<ImageName>
 field urepo_core::model::Task.cache: bool
 field urepo_core::model::Task.local: bool
