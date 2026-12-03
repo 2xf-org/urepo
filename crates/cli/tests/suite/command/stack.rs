@@ -129,14 +129,6 @@ fn down_with_volumes_needs_a_confirmation_and_without_a_terminal_exits_2() {
 }
 
 #[test]
-fn a_dry_run_of_logs_prints_the_command_that_follows_the_stack() {
-    let workspace = stack_workspace(r#"["compose"]"#);
-    let run = workspace.urepo(&["stack", "logs", "api", "--dry-run"]);
-    assert_eq!(run.status, 0, "{}{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains("logs --follow"), "{}", run.stdout);
-}
-
-#[test]
 fn up_of_a_project_with_no_stack_among_what_it_requires_exits_2() {
     let workspace = stack_workspace(r#"["compose"]"#);
     workspace.write("docs/urepo.toml", "[project]\nname = \"docs\"\n");

@@ -19,8 +19,8 @@
 //!   exclude file, read through `Sys`, never from running git.
 //!
 //! `discovery/` holds the walk, the questions to the extensions and their cache, `commands/` the
-//! views of `config show`, `project list`, `project show` and `task graph` and the rows of `task
-//! list`, and the folder itself the `Graph`, its order and its error.
+//! views of `project list` and `project show` and the rows of `task list`, and the folder itself
+//! the `Graph`, its order and its error.
 
 mod build;
 mod commands;
@@ -30,10 +30,8 @@ mod graph_error;
 mod order;
 
 // Views.
-pub use commands::config_show_view::ConfigShowView;
 pub use commands::project_list_view::ProjectListView;
 pub use commands::project_show_view::ProjectShowView;
-pub use commands::task_graph_view::TaskGraphView;
 
 // The types the views and the requests carry.
 pub use commands::project_list_view::ProjectListEntry;

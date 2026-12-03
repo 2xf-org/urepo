@@ -15,10 +15,7 @@ Commands:
   help     Print this message or the help of the given subcommand(s)
 
 Options:
-      --json     Print one JSON document on standard output and everything else on standard error
-      --dry-run  Print what would happen and change nothing
-  -C <FOLDER>    Act in this folder instead of the current one
-      --quiet    Print only failures
-      --yes      Answer every confirmation with yes
-  -h, --help     Print help
+      --json   Print one JSON document on standard output and everything else on standard error
+  -C <FOLDER>  Act in this folder instead of the current one
+  -h, --help   Print help
 --- stderr

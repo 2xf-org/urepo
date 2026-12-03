@@ -105,13 +105,6 @@ fn the_views_of_the_graph_and_the_configuration() {
     let mut world = atlas();
     let loaded = world::finished(world.run(async |sys| atlas::load(sys).await));
     let graph = &loaded.graph;
-    let root = Path::new(ROOT);
-    golden(
-        "task-graph",
-        &graph
-            .task_graph(Some("hub"), root)
-            .expect("the scenario runs without faults"),
-    );
     golden("project-list", &graph.project_list());
     golden(
         "project-show",
@@ -119,7 +112,7 @@ fn the_views_of_the_graph_and_the_configuration() {
             .project_show("core")
             .expect("the scenario runs without faults"),
     );
-    golden("config-show", &graph.config_show(&loaded.configuration));
+    golden("config-show", &loaded.configuration.config_show());
 }
 
 #[test]

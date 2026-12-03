@@ -10,6 +10,7 @@ use urepo_core::tool::{
 
 use crate::context::Context;
 use crate::exit::Exit;
+use crate::flags::DryRunFlag;
 use crate::table::Table;
 use crate::view::{Report, View};
 
@@ -26,9 +27,15 @@ enum Action {
     /// List the version of each tool that each project resolves.
     List,
     /// Download, check and unpack the tools of every project.
-    Install,
+    Install {
+        #[command(flatten)]
+        dry_run: DryRunFlag,
+    },
     /// Lock the archive of every tool for every platform, without installing it.
-    Lock,
+    Lock {
+        #[command(flatten)]
+        dry_run: DryRunFlag,
+    },
     /// Run a program with the tools of the project of the current folder first on the path.
     Run {
         /// The program and its arguments, after `--`.
@@ -73,30 +80,18 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let projects: Vec<&Project> = graph.projects().collect();
             context.report(&tool::list(graph.workspace(), &projects))
         }
-        Action::Install => {
+        Action::Install { dry_run } => {
             let projects: Vec<&Project> = graph.projects().collect();
             let catalog = context.session().tool_catalog()?;
-            let view = tool::install(
-                sys,
-                graph.workspace(),
-                &projects,
-                catalog,
-                context.dry_run(),
-            )
-            .await?;
+            let view =
+                tool::install(sys, graph.workspace(), &projects, catalog, dry_run.get()).await?;
             context.report(&view)
         }
-        Action::Lock => {
+        Action::Lock { dry_run } => {
             let projects: Vec<&Project> = graph.projects().collect();
             let catalog = context.session().tool_catalog()?;
-            let view = tool::lock(
-                sys,
-                graph.workspace(),
-                &projects,
-                catalog,
-                context.dry_run(),
-            )
-            .await?;
+            let view =
+                tool::lock(sys, graph.workspace(), &projects, catalog, dry_run.get()).await?;
             context.report(&view)
         }
         Action::Run { command } => {

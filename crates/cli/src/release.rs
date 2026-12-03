@@ -7,6 +7,7 @@ use urepo_ext::Github;
 
 use crate::capabilities::ReleaseCapabilities;
 use crate::context::Context;
+use crate::flags::{DryRunFlag, YesFlag};
 use crate::progress::Progress;
 use crate::view::Report;
 
@@ -35,6 +36,8 @@ enum Action {
         /// Plan only this instance.
         #[arg(long)]
         instance: Option<InstanceName>,
+        #[command(flatten)]
+        yes: YesFlag,
     },
     /// Ask the release workflow to record a request; `--with` names partners, `--override` and `--reason` waive a gate.
     Request {
@@ -52,6 +55,8 @@ enum Action {
         /// Why the gates are waived, which a waiver requires.
         #[arg(long)]
         reason: Option<String>,
+        #[command(flatten)]
+        dry_run: DryRunFlag,
     },
     /// Ask the release workflow to record your approval of the newest request.
     Approve {
@@ -60,6 +65,8 @@ enum Action {
         /// A partner whose newest request, for the same commit, you approve too. Repeat it for each.
         #[arg(long = "with", value_name = "PROJECT")]
         with: Vec<ProjectName>,
+        #[command(flatten)]
+        dry_run: DryRunFlag,
     },
     /// Print past releases from the deployment records.
     List {
@@ -93,17 +100,18 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             target,
             commit,
             instance,
+            yes,
         } => {
             let capabilities = ReleaseCapabilities::open(session).await?;
             let graph = context.graph().await?;
             let address = graph.release_address(&target)?;
-            let progress = Progress::new(context);
+            let progress = Progress::new();
             let tasks = ReleaseTasks {
                 scheduler: context.scheduler().await?,
                 catalog: session.catalog(),
                 outside: session.outside(),
                 observer: &progress,
-                confirmation: context.confirmation(),
+                confirmation: yes.confirmation(),
             };
             let view = release::plan(
                 session,
@@ -123,6 +131,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             commit,
             overrides,
             reason,
+            dry_run,
         } => {
             let capabilities = ReleaseCapabilities::open(session).await?;
             let graph = context.graph().await?;
@@ -138,12 +147,16 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
                 &with,
                 commit.as_ref(),
                 &waiver,
-                context.dry_run(),
+                dry_run.get(),
             )
             .await?;
             context.report(&view)
         }
-        Action::Approve { target, with } => {
+        Action::Approve {
+            target,
+            with,
+            dry_run,
+        } => {
             let capabilities = ReleaseCapabilities::open(session).await?;
             let graph = context.graph().await?;
             let address = graph.release_address(&target)?;
@@ -152,7 +165,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
                 capabilities.borrow(),
                 &address,
                 &with,
-                context.dry_run(),
+                dry_run.get(),
             )
             .await?;
             context.report(&view)

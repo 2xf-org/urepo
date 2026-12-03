@@ -59,5 +59,5 @@ Inspect the resolved graph at any time:
 ```bash
 urepo project list
 urepo project show hub/api
-urepo config show
+urepo task list
 ```

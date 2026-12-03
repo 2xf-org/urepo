@@ -5,16 +5,17 @@ use std::path::Path;
 
 use clap::{Args, Subcommand};
 use urepo_core::check::{CheckStatus, ConfigCheckRequest, ConfigCheckView};
-use urepo_core::graph::ConfigShowView;
+use urepo_core::config::ConfigShowView;
 use urepo_core::init::{ConfigInitRequest, ConfigInitView, FileAction, StoreCredentials};
-use urepo_core::model::{DryRun, Instances, Version, relative_path, words};
+use urepo_core::model::{DryRun, Version, words};
 use urepo_core::{check, init};
 use urepo_ext::Docker;
 
 use crate::context::Context;
 use crate::exit::Exit;
+use crate::flags::DryRunFlag;
 use crate::names;
-use crate::table::Table;
+use crate::table::{self, Table};
 use crate::view::{Report, View};
 
 /// The arguments of `urepo config`.
@@ -27,7 +28,7 @@ pub(crate) struct Arguments {
 /// The commands of the `config` group.
 #[derive(Debug, Subcommand)]
 enum Action {
-    /// Print the configuration as urepo resolved it.
+    /// Print the workspace's name, its pinned urepo, its store and its environments.
     Show,
     /// Create the root file and the `.urepo` folder of a new workspace in this folder.
     Init {
@@ -38,6 +39,8 @@ enum Action {
         /// for a bucket that takes no AWS IAM role, such as Cloudflare R2.
         #[arg(long)]
         store_keys: bool,
+        #[command(flatten)]
+        dry_run: DryRunFlag,
     },
     /// Validate every file, the graph, the tools, the lock, and Dockerfiles, offline.
     Check,
@@ -46,11 +49,12 @@ enum Action {
 /// Runs the action of `arguments` and reports its view.
 pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::Result<Report> {
     match arguments.action {
-        Action::Show => {
-            let graph = context.graph().await?;
-            context.report(&graph.config_show(context.configuration()?))
-        }
-        Action::Init { name, store_keys } => {
+        Action::Show => context.report(&context.configuration()?.config_show()),
+        Action::Init {
+            name,
+            store_keys,
+            dry_run,
+        } => {
             let version = Version::urepo();
             let files = init::default_files(if store_keys {
                 StoreCredentials::Keys
@@ -61,7 +65,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
                 name: name.as_deref(),
                 version: &version,
                 files: &files,
-                dry_run: context.dry_run(),
+                dry_run: dry_run.get(),
             };
             let view = init::workspace(context.session(), &request).await?;
             context.report(&view)
@@ -81,33 +85,25 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
 
 impl View for ConfigShowView {
     fn text(&self) -> String {
-        let workspace = &self.workspace;
-        let mut lines = vec![
-            format!("workspace  {}", workspace.name),
-            format!("folder     {}", workspace.folder.display()),
-            format!("urepo      {}", workspace.urepo),
-            format!("extensions {}", names::list(&workspace.extensions)),
-            format!(
-                "store      keep {}{}",
-                workspace.store.keep,
-                workspace
-                    .store
-                    .remote
-                    .as_ref()
-                    .map_or_else(String::new, |remote| format!(", remote {remote}")),
+        let mut text = table::fields([
+            ("workspace", self.name.to_string()),
+            ("urepo", self.urepo.to_string()),
+            (
+                "store",
+                format!(
+                    "keep {}{}",
+                    self.store.keep,
+                    self.store
+                        .remote
+                        .as_ref()
+                        .map_or_else(String::new, |remote| format!(", remote {remote}")),
+                ),
             ),
-        ];
-        if !workspace.tools.is_empty() {
-            let mut table = Table::new(["tool", "version"]);
-            for (tool, version) in &workspace.tools {
-                table.push([tool.to_string(), version.to_string()]);
-            }
-            lines.push(format!("\n{}", table.render()));
-        }
-        if !workspace.environments.is_empty() {
-            let mut table = Table::new(["environment", "source", "after", "approvals"]);
-            for environment in &workspace.environments {
-                table.push([
+        ]);
+        if !self.environments.is_empty() {
+            let mut environments = Table::new(["environment", "source", "after", "auto"]);
+            for environment in &self.environments {
+                environments.push([
                     environment.name.to_string(),
                     environment.source.clone().unwrap_or_default(),
                     environment
@@ -116,92 +112,12 @@ impl View for ConfigShowView {
                         .as_ref()
                         .map(ToString::to_string)
                         .unwrap_or_default(),
-                    environment.gates.approvals.to_string(),
+                    if environment.auto { "yes" } else { "no" }.to_owned(),
                 ]);
             }
-            lines.push(format!("\n{}", table.render()));
+            text.push_str(&format!("\n\n{}", environments.render()));
         }
-        if !self.extensions.is_empty() {
-            let mut table = Table::new(["local extension"]);
-            for extension in &self.extensions {
-                table.push([extension.name.to_string()]);
-            }
-            lines.push(format!("\n{}", table.render()));
-        }
-        if !self.projects.is_empty() {
-            let mut table = Table::new(["project", "path", "origin"]);
-            for project in &self.projects {
-                table.push([
-                    project.name.to_string(),
-                    relative_path::shown(&relative_path::slashed(&project.folder)).to_owned(),
-                    project.origin.to_string(),
-                ]);
-            }
-            lines.push(format!("\n{}", table.render()));
-        }
-        let releases = release_tables(self);
-        if !releases.is_empty() {
-            lines.push(format!("\n{releases}"));
-        }
-        if !workspace.contracts.is_empty() {
-            let mut table = Table::new(["contract", "paths", "binds", "check"]);
-            for contract in workspace.contracts.values() {
-                table.push([
-                    contract.name.to_string(),
-                    contract.paths.join(", "),
-                    names::list(&contract.binds),
-                    contract
-                        .check
-                        .as_ref()
-                        .map_or_else(|| "none".to_owned(), ToString::to_string),
-                ]);
-            }
-            lines.push(format!("\n{}", table.render()));
-        }
-        lines.join("\n")
-    }
-}
-
-/// Each `[release.N]` table of each project: how it applies, its
-/// instances, and the gate settings it changes from its environment's.
-fn release_tables(view: &ConfigShowView) -> String {
-    let mut table = Table::new(["release", "apply", "instances", "gates of its own"]);
-    for project in &view.projects {
-        for release in project.releases.values() {
-            let apply = match (&release.extension, &release.apply) {
-                (Some(extension), _) => format!("use {extension}"),
-                (None, Some(command)) => command.clone(),
-                (None, None) => String::new(),
-            };
-            let instances = match &release.instances {
-                Instances::Unnamed => "1".to_owned(),
-                Instances::Names(names) => names.len().to_string(),
-                Instances::File(path) => format!("listed in {}", path.display()),
-            };
-            let environment = view
-                .workspace
-                .environments
-                .iter()
-                .find(|environment| environment.name == release.environment);
-            let own = environment.map_or_else(Vec::new, |environment| {
-                release.gates.differences(&environment.gates)
-            });
-            table.push([
-                format!("{}@{}", project.name, release.environment),
-                apply,
-                instances,
-                if own.is_empty() {
-                    "none".to_owned()
-                } else {
-                    own.join("; ")
-                },
-            ]);
-        }
-    }
-    if table.is_empty() {
-        String::new()
-    } else {
-        table.render()
+        text
     }
 }
 

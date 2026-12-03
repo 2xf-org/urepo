@@ -13,10 +13,9 @@ Arguments:
 Options:
       --all        Run every task again, ignoring the store; each success is still recorded
       --json       Print one JSON document on standard output and everything else on standard error
-      --dry-run    Print what would happen and change nothing
-      --fail-fast  Stop at the first failure and block every task that has not finished
   -C <FOLDER>      Act in this folder instead of the current one
-      --quiet      Print only failures
+      --fail-fast  Stop at the first failure and block every task that has not finished
+      --dry-run    Print what would happen and change nothing
       --yes        Answer every confirmation with yes
   -h, --help       Print help
 --- stderr

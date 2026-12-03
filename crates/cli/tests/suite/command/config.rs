@@ -15,7 +15,7 @@ fn config_show_json_prints_one_document_with_its_version() {
     assert_eq!(run.status, 0, "{}", run.stderr);
     let document: serde_json::Value = serde_json::from_str(&run.stdout).expect("one document");
     assert_eq!(document["v"], 1);
-    assert_eq!(document["workspace"]["name"], "cloud");
+    assert_eq!(document["name"], "cloud");
 }
 
 #[test]
@@ -24,16 +24,8 @@ fn config_show_prints_the_workspace_as_text() {
     let run = workspace.urepo(&["config", "show"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
     assert!(run.stdout.contains("workspace  cloud"), "{}", run.stdout);
-    assert!(run.stdout.contains("node"), "{}", run.stdout);
     assert!(run.stdout.contains("prod"), "{}", run.stdout);
-}
-
-#[test]
-fn quiet_silences_a_success() {
-    let workspace = Workspace::listing_2();
-    workspace.pin(LISTING_2_TOOLS);
-    let run = workspace.urepo(&["config", "check", "--quiet"]);
-    assert_eq!((run.status, run.stdout.as_str()), (0, ""));
+    assert!(!run.stdout.contains("node"), "{}", run.stdout);
 }
 
 #[test]
@@ -209,21 +201,6 @@ fn config_init_enables_the_extension_that_finds_projects() {
 }
 
 #[test]
-fn config_show_writes_the_folder_of_the_root_project_as_a_dot() {
-    let workspace = Workspace::with_root(
-        "[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n\n[project]\n",
-    );
-    let run = workspace.urepo(&["config", "show"]);
-    assert_eq!(run.status, 0, "{}", run.stderr);
-    let row = run
-        .stdout
-        .lines()
-        .find(|line| line.starts_with("site"))
-        .expect("the root project's row");
-    assert_eq!(row.split_whitespace().nth(1), Some("."), "{row}");
-}
-
-#[test]
 fn config_check_json_carries_the_checks_by_name_with_their_status() {
     let workspace = Workspace::listing_2();
     workspace.pin(LISTING_2_TOOLS);
@@ -243,36 +220,4 @@ fn config_check_json_carries_the_checks_by_name_with_their_status() {
         })
         .collect();
     assert!(statuses.contains(&("lock".to_owned(), "passed".to_owned())));
-}
-
-#[test]
-fn config_show_prints_release_tables_and_contracts() {
-    let workspace = Workspace::with_root(
-        "[workspace]\nname = \"shop\"\nurepo = \"0.1.0\"\nextensions = []\n\n[environment.prod]\nsource = \"main\"\napprovals = 1\napprovers = [\"ann\"]\n\n[contract.api]\npaths = [\"api/schema.json\"]\nbinds = [\"hub\", \"portal\"]\ncheck = \"hub:compat\"\n",
-    );
-    workspace.write(
-        "hub/urepo.toml",
-        "[project]\nname = \"hub\"\n\n[task.compat]\nrun = \"compat\"\npass = [\"UREPO_PEER_COMMIT\"]\n\n[release.prod]\napply = \"deploy hub {instance}\"\ninstances = [\"eu\", \"us\"]\napprovals = 2\n",
-    );
-    workspace.write(
-        "portal/urepo.toml",
-        "[project]\nname = \"portal\"\n\n[release.prod]\napply = \"deploy portal\"\n",
-    );
-    let run = workspace.urepo(&["config", "show"]);
-    assert_eq!(run.status, 0, "{}", run.stderr);
-    let line = |start: &str| {
-        run.stdout
-            .lines()
-            .find(|line| line.starts_with(start))
-            .unwrap_or_else(|| panic!("a line for {start} in {}", run.stdout))
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    assert_eq!(
-        line("hub@prod"),
-        "hub@prod deploy hub {instance} 2 approvals 2"
-    );
-    assert_eq!(line("portal@prod"), "portal@prod deploy portal 1 none");
-    assert_eq!(line("api "), "api api/schema.json hub, portal hub:compat");
 }

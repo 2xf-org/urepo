@@ -5,11 +5,10 @@ use std::path::Path;
 
 use crate::support::discovery::{self, Fakes};
 use crate::support::world;
-use urepo_core::config::Configuration;
-use urepo_core::graph::{ConfigShowView, Graph, GraphError};
+use urepo_core::graph::{Graph, GraphError};
 use urepo_core::model::{Origin, ProjectName, TaskAddress};
 use urepo_core::{Error, Fault};
-use urepo_sys::sim::{Outcome, World};
+use urepo_sys::sim::World;
 
 const SINGLE_CRATE: &str = include_str!("../../fixtures/single-crate.toml");
 
@@ -96,21 +95,6 @@ fn rooted(rest: &str) -> (World, Fakes, Graph) {
 /// A root file with one task of the root project.
 const ROOT_TASK: &str =
     "\n[task.check]\nrun = \"tools/check.sh\"\ndescription = \"Check the repository\"\n";
-
-/// The view of `urepo config show` of the world's workspace.
-fn config_show(world: &mut World, fakes: &Fakes) -> ConfigShowView {
-    let fakes = fakes.clone();
-    let outcome = world.run(async move |sys| {
-        let configuration = Configuration::load(sys, Path::new(world::ROOT), &Fakes::builtins())?;
-        let graph = Graph::load(sys, &configuration, &fakes.registry()).await?;
-        Ok::<ConfigShowView, Error>(graph.config_show(&configuration))
-    });
-    match outcome {
-        Outcome::Finished(Ok(view)) => view,
-        Outcome::Finished(Err(error)) => panic!("the graph does not load: {error}"),
-        Outcome::Killed => panic!("the run was killed"),
-    }
-}
 
 fn cloud() -> (World, Fakes, Graph) {
     let mut world = World::new(1);
@@ -436,8 +420,6 @@ fn without_a_target_the_root_folder_selects_the_root_project_and_every_other() {
         })
         .collect();
     assert_eq!(tasks, ["cloud:check", "core:build"]);
-    let nodes = graph.task_graph(None, Path::new("/work")).unwrap().nodes;
-    assert_eq!(nodes.len(), 2);
     assert_eq!(
         graph
             .select_tasks("check", None, Path::new("/work/docs"))
@@ -448,14 +430,12 @@ fn without_a_target_the_root_folder_selects_the_root_project_and_every_other() {
 
 #[test]
 fn the_views_show_the_root_project_at_dot() {
-    let (mut world, fakes, graph) = rooted(ROOT_TASK);
+    let (_, _, graph) = rooted(ROOT_TASK);
     let show = graph.project_show("cloud").unwrap();
     assert_eq!(show.path, ".");
     assert_eq!(show.tools[&"node".parse().unwrap()].to_string(), "24.18.0");
-    let view = config_show(&mut world, &fakes);
-    let names: Vec<String> = view
-        .projects
-        .iter()
+    let names: Vec<String> = graph
+        .projects()
         .map(|project| project.name.to_string())
         .collect();
     assert_eq!(names, ["cloud", "core"]);
@@ -698,7 +678,6 @@ fn a_release_address_needs_a_release_table() {
 #[test]
 fn the_views_carry_version_one_and_serialize() {
     let (_, _, graph) = cloud();
-    let here = Path::new("/work/apps/service/hub");
     let list = serde_json::to_value(graph.project_list()).unwrap();
     assert_eq!(list["v"], 1);
     assert_eq!(list["projects"][0]["origin"], "cargo");
@@ -728,21 +707,10 @@ fn the_views_carry_version_one_and_serialize() {
         [("hub/worker:test".to_owned(), Some("uv test".to_owned()))]
     );
 
-    let task_graph = graph.task_graph(Some("hub/api"), here).unwrap();
-    let nodes: Vec<(String, bool)> = task_graph
-        .nodes
-        .iter()
-        .map(|node| (node.task.to_string(), node.selected))
-        .collect();
-    assert_eq!(nodes[0], ("core:build".to_owned(), false));
-    assert!(nodes.contains(&("hub/api:test".to_owned(), true)));
-    let edges: Vec<String> = task_graph
-        .edges
-        .iter()
-        .map(|edge| format!("{} -> {}", edge.from, edge.to))
-        .collect();
-    assert!(edges.contains(&"core:pyext -> hub/api:test".to_owned()));
-    assert_eq!(serde_json::to_value(&task_graph).unwrap()["v"], 1);
+    let waits_for = graph
+        .predecessors(&address("hub/api:test"))
+        .expect("hub/api:test is a task");
+    assert!(waits_for.contains(&address("core:pyext")), "{waits_for:?}");
 }
 
 /// A folder whose `.urepo/urepo.toml` has `[workspace]` is another

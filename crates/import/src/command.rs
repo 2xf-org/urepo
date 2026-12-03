@@ -44,9 +44,6 @@ struct Arguments {
     /// Act in this folder instead of the current one.
     #[arg(short = 'C', value_name = "FOLDER", global = true)]
     folder: Option<PathBuf>,
-    /// Print only failures.
-    #[arg(long, global = true)]
-    quiet: bool,
     #[command(subcommand)]
     source: Source,
 }
@@ -90,8 +87,6 @@ pub async fn main(sys: &dyn Sys) -> u8 {
             let exit = view.exit_status();
             let body = if arguments.json {
                 serde_json::to_string_pretty(&view).expect("the view is JSON")
-            } else if arguments.quiet && exit == ExitStatus::Success {
-                return exit.code();
             } else {
                 text(&view)
             };

@@ -10,7 +10,7 @@ The crate exports only `pub async fn main(sys: &dyn Sys) -> ExitCode`. Internal 
 urepo <group> <action> [target] [flags] [-- arguments]
 ```
 
-Groups: `task`, `stack`, `project`, `tool`, `release`, `store`, `config`, and `ci`, plus the two shortcuts `urepo run` (`urepo task run`) and `urepo up` (`urepo stack up`). Global flags (`--json`, `--dry-run`, `-C <folder>`, `--quiet`, `--yes`) work before or after any action.
+Groups: `task`, `stack`, `project`, `tool`, `release`, `store`, `config`, and `ci`, plus the two shortcuts `urepo run` (`urepo task run`) and `urepo up` (`urepo stack up`). Global flags (`--json`, `-C <folder>`) work before or after any action; `--dry-run` and `--yes` belong to the commands that change something or may ask.
 
 | Exit status | Source |
 | --- | --- |

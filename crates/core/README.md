@@ -16,7 +16,7 @@
 | `git/` | 1 | Single git runner (`Repository`, `Tracked`, `CommitTree`, `GitError`) |
 | `extension/` | 2 | `Extension` trait, JSON messages (`Request` and 7 answers), `Registry`, `ExtensionCatalog` |
 | `key/` | 2 | Key documents, streaming canonical JSON and BLAKE3, `InputFiles`, short-lived `InputCache`, and tool pins |
-| `graph/` | 3 | Workspace discovery and cache (`discovery/`), graph assembly (`build.rs`, `graph.rs`), topological ordering, and `config show` / `project list` / `project show` / `task graph` views |
+| `graph/` | 3 | Workspace discovery and cache (`discovery/`), graph assembly (`build.rs`, `graph.rs`), topological ordering, and `project list` / `project show` views |
 | `tool/` | 3 | Bundled `OnceLock`-cached `Catalog`, single-pass `Archive` unpacking, lock writer, `./urepo` script/pin, `Toolbox`, and `tool install` / `list` / `shell` views |
 | `store/` | 3 | `records/`, `local/`, `remote/` (`Remote::objects(...) -> impl Objects + '_`), `layers.rs`, `WorkspaceStore`, and `store status` / `clean` views |
 | `stack/` | 4 | `Stacks`, `StackDriver`, worktree port leases (`ports/`), and `stack up` / `down` / `status` / `logs` views |

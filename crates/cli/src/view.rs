@@ -21,7 +21,8 @@ pub(crate) struct Report {
     pub(crate) body: String,
     /// The status the command ends with.
     pub(crate) exit: Exit,
-    /// Whether `--quiet` silences the body: a text rendering of a success.
+    /// Whether the body was already printed, as `urepo stack up` prints it
+    /// before it follows the stacks.
     pub(crate) silent: bool,
 }
 

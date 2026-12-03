@@ -11,6 +11,9 @@ $ urepo --json task list
         "id": "explicit",
         "schema": 1
       },
+      "after": [
+        "lib:build"
+      ],
       "state": "waiting",
       "reason": {
         "why": "waiting",
@@ -26,6 +29,9 @@ $ urepo --json task list
         "id": "explicit",
         "schema": 1
       },
+      "after": [
+        "app:build"
+      ],
       "state": "waiting",
       "reason": {
         "why": "waiting",
@@ -41,6 +47,9 @@ $ urepo --json task list
         "id": "explicit",
         "schema": 1
       },
+      "after": [
+        "lib:build"
+      ],
       "state": "waiting",
       "reason": {
         "why": "waiting",
@@ -56,6 +65,7 @@ $ urepo --json task list
         "id": "explicit",
         "schema": 1
       },
+      "after": [],
       "state": "stale",
       "reason": {
         "why": "unrecorded"
@@ -68,6 +78,9 @@ $ urepo --json task list
         "id": "explicit",
         "schema": 1
       },
+      "after": [
+        "lib:build"
+      ],
       "state": "waiting",
       "reason": {
         "why": "waiting",
@@ -83,6 +96,7 @@ $ urepo --json task list
         "id": "explicit",
         "schema": 1
       },
+      "after": [],
       "state": "stale",
       "reason": {
         "why": "unrecorded"

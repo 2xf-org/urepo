@@ -4,7 +4,7 @@ Every command follows `urepo <group> <action> [target] [flags] [-- arguments]`. 
 
 | Group | Actions |
 | --- | --- |
-| [`task`](#task) | `run`, `list`, `why`, `graph` |
+| [`task`](#task) | `run`, `list`, `why` |
 | [`stack`](#stack) | `up`, `down`, `status`, `logs` |
 | [`project`](#project) | `list`, `show` |
 | [`tool`](#tool) | `list`, `install`, `lock`, `run`, `shell` |
@@ -20,10 +20,16 @@ Global flags work before or after any subcommand:
 | Flag | Effect |
 | --- | --- |
 | `--json` | Prints one JSON view (`"v": 1` first) on stdout and progress on stderr; errors also emit `{"v": 1, "error": "..."}` on stdout |
-| `--dry-run` | Previews actions without changing files, stores, or remote state |
 | `-C <folder>` | Runs as if invoked in `<folder>` |
-| `--quiet` | Prints only failures |
-| `--yes` | Answers every confirmation prompt with `yes` |
+
+Two more flags go after the command that takes them:
+
+| Flag | Effect | Commands |
+| --- | --- | --- |
+| `--dry-run` | Previews actions without changing files, stores, or remote state | Every command that changes something: `task run`, `stack up`, `stack down`, `tool install`, `tool lock`, `store clean`, `config init`, `release request`, `ci apply` |
+| `--yes` | Answers every confirmation prompt with `yes` | Every command that may ask: `task run`, `stack down`, `release plan`, `ci apply` |
+
+`urepo` with no command prints its help and exits 0.
 
 Standard output receives the command view (text or JSON); standard error receives live task progress and prefixed output.
 
@@ -49,7 +55,7 @@ Flags: `--all` ignores the store and reruns every task (still recording successe
 
 ### `urepo task list [target]`
 
-Lists tasks with their description, supplier, and local state (`current`, `stale`, `waiting`, `failed`, or `not applicable`). Reads only the local store.
+Lists tasks with their description, supplier, the tasks each waits for (`after`), and local state (`current`, `stale`, `waiting`, `failed`, or `not applicable`). Reads only the local store.
 
 `--json`: `v`, `tasks`.
 
@@ -58,12 +64,6 @@ Lists tasks with their description, supplier, and local state (`current`, `stale
 Compares a task's current key document against its last local run and lists changed key fields and modified files, or shows the satisfying store record.
 
 `--json`: `v`, `task`, `state`, `reason`, `key`, `record`, `failure`, `previous`, `changes`, `files`.
-
-### `urepo task graph [target]`
-
-Lists tasks in topological order with `selected` and `after` columns.
-
-`--json`: `v`, `nodes`, `edges`.
 
 ## stack
 
@@ -91,7 +91,7 @@ Shows running Compose services (`project`, `service`, `state`, `health`, `addres
 
 Follows the log stream of one project's stack.
 
-`--json`: `v`, `dry_run`, `project`, `compose_project`, `command`, `ending`.
+`--json`: `v`, `dry_run`, `project`, `compose_project`, `command`, `ending`; `dry_run` is always `false`.
 
 ## project
 
@@ -195,9 +195,9 @@ Detects built-in extensions and creates `.urepo/urepo.toml`, `.urepo/extensions/
 
 ### `urepo config show`
 
-Displays the resolved workspace, environments, extensions, and projects.
+Displays the workspace header: its name, the pinned `urepo`, the store, and the environments. `urepo project list`, `urepo project show`, and `urepo task list` show the rest.
 
-`--json`: `v`, `workspace`, `extensions`, `releases`, `projects`.
+`--json`: `v`, `name`, `urepo`, `store`, `environments`.
 
 ### `urepo config check`
 
@@ -247,7 +247,7 @@ Reruns every cached task ignoring the store, deletes any record whose outputs or
 
 ## `urepo-import`
 
-`urepo-import` is a command of its own, installed with `cargo install --locked urepo-import` and not part of the `urepo` binary or its release archives. It takes `--json`, `--dry-run`, `-C <folder>`, and `--quiet` as `urepo` does, and ends with the same exit statuses.
+`urepo-import` is a command of its own, installed with `cargo install --locked urepo-import` and not part of the `urepo` binary or its release archives. It takes `--json`, `--dry-run`, and `-C <folder>`, and ends with the same exit statuses as `urepo`.
 
 ### `urepo-import mise`
 

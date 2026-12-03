@@ -151,16 +151,17 @@ docs:build  current
 
 ## Inspect the graph, uncached tasks, and root tasks
 
-View tasks in dependency order:
+List the tasks with what each waits for:
 
 ```bash
-$ urepo task graph
-task        selected  after
-lib:build   yes
-app:build   yes       lib:build
-app:show    yes       app:build
-docs:build  yes       lib:build
-lib:test    yes       lib:build
+$ urepo task list
+task        state    supplier  after      description
+app:build   current  explicit  lib:build  Count the words of the library
+app:show    stale    explicit  app:build  Print the report
+docs:build  current  explicit  lib:build  Join the page and the vocabulary
+lib:build   current  explicit             Sort the words and drop the repeats
+lib:test    stale    explicit  lib:build  Check that the vocabulary is not empty
+tally:lint  stale    explicit             Check that every script stops at its first error
 ```
 
 Run the uncached `show` task (`cache = false` always runs without recording, while its prerequisites stay `current`):

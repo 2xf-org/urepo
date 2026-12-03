@@ -1,9 +1,8 @@
-//! The `task` group: running tasks, saying why one is stale, listing them and
-//! the graph between them, and the shortcut `urepo run`.
+//! The `task` group: running tasks, saying why one is stale, listing them with
+//! what each waits for, and the shortcut `urepo run`.
 
 use clap::{Args, Subcommand};
 use serde_json::Value;
-use urepo_core::graph::TaskGraphView;
 use urepo_core::model::{DryRun, words};
 use urepo_core::run::{
     FailurePolicy, InputChangeKind, KeyChange, Reason, StoreUse, TaskListView, TaskRunRequest,
@@ -11,6 +10,7 @@ use urepo_core::run::{
 };
 
 use crate::context::Context;
+use crate::flags::{DryRunFlag, YesFlag};
 use crate::names;
 use crate::progress::{self, Progress};
 use crate::table::{self, Table};
@@ -39,6 +39,10 @@ pub(crate) struct RunArguments {
     /// Arguments for the last command of each named task, after `--`; the run records nothing.
     #[arg(last = true)]
     arguments: Vec<String>,
+    #[command(flatten)]
+    dry_run: DryRunFlag,
+    #[command(flatten)]
+    yes: YesFlag,
 }
 
 /// The commands of the `task` group.
@@ -51,13 +55,8 @@ enum Action {
         /// The task, such as `hub/api:test`.
         task: String,
     },
-    /// List the tasks of a project, of the projects below it, or of the current folder, with whether each is current.
+    /// List the tasks of a project, of the projects below it, or of the current folder, with whether each is current and what it waits for.
     List {
-        /// A project such as `hub/api`, or `hub` for it and everything below.
-        target: Option<String>,
-    },
-    /// Show which tasks wait for which.
-    Graph {
         /// A project such as `hub/api`, or `hub` for it and everything below.
         target: Option<String>,
     },
@@ -83,13 +82,6 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
                 .await?;
             context.report(&view)
         }
-        Action::Graph { target } => {
-            let view = context
-                .graph()
-                .await?
-                .task_graph(target.as_deref(), context.folder())?;
-            context.report(&view)
-        }
     }
 }
 
@@ -106,16 +98,16 @@ pub(crate) async fn run_task(
         } else {
             StoreUse::Use
         },
-        dry_run: context.dry_run(),
+        dry_run: arguments.dry_run.get(),
         arguments: arguments.arguments,
-        confirmation: context.confirmation(),
+        confirmation: arguments.yes.confirmation(),
         failure: if arguments.fail_fast {
             FailurePolicy::Stop
         } else {
             FailurePolicy::Continue
         },
     };
-    let progress = Progress::new(context);
+    let progress = Progress::new();
     let ran = scheduler
         .task_run(
             context.sys(),
@@ -314,12 +306,19 @@ fn shown(value: Option<&Value>) -> String {
 /// applicable or whose key is unknown, saying why.
 impl View for TaskListView {
     fn text(&self) -> String {
-        let mut table = Table::new(["task", "state", "supplier", "description"]);
+        let mut table = Table::new(["task", "state", "supplier", "after", "description"]);
         for status in &self.tasks {
             table.push([
                 status.entry.task.to_string(),
                 status.state.to_string(),
                 status.entry.supplier.id().to_owned(),
+                status
+                    .entry
+                    .after
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", "),
                 status.entry.description.clone().unwrap_or_default(),
             ]);
         }
@@ -339,29 +338,6 @@ impl View for TaskListView {
             sections.push(explained.join("\n"));
         }
         sections.join("\n\n")
-    }
-}
-
-/// One line for each task, after the tasks it waits for, so that reading
-/// down the page never meets a task before what it needs. A task a selected
-/// task waits for, which the target did not select, is marked `no`.
-impl View for TaskGraphView {
-    fn text(&self) -> String {
-        let mut table = Table::new(["task", "selected", "after"]);
-        for node in &self.nodes {
-            let waits_for: Vec<String> = self
-                .edges
-                .iter()
-                .filter(|edge| edge.to == node.task)
-                .map(|edge| edge.from.to_string())
-                .collect();
-            table.push([
-                node.task.to_string(),
-                if node.selected { "yes" } else { "no" }.to_owned(),
-                waits_for.join(", "),
-            ]);
-        }
-        table.render()
     }
 }
 

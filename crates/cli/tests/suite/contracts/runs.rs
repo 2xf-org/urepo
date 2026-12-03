@@ -19,10 +19,10 @@ fn the_same_two_runs_as_json() {
 #[test]
 fn a_dry_run() {
     let example = Example::new("tally");
-    example.freeze("dry-run-build", &["--dry-run", "run", "build"]);
+    example.freeze("dry-run-build", &["run", "build", "--dry-run"]);
     example.freeze(
         "dry-run-build-json",
-        &["--json", "--dry-run", "run", "build"],
+        &["--json", "run", "build", "--dry-run"],
     );
 }
 

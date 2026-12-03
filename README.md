@@ -87,11 +87,10 @@ ui       packages/ui      js
 web      apps/web         js
 worker   packages/worker  uv
 
-$ urepo task graph web
-task         selected  after
-ui:build     no
-web:install  yes
-web:build    yes       ui:build, web:install
+$ urepo task list web
+task         state    supplier  after                  description
+web:build    waiting  js        ui:build, web:install  bun script: vite build
+web:install  stale    js                               Install dependencies with bun
 ```
 
 ### Tasks and the cache

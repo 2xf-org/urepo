@@ -158,7 +158,7 @@ fn the_lint_of_the_root_runs_once_and_fails_on_a_script_that_does_not_stop() {
 #[test]
 fn a_dry_run_writes_nothing() {
     let example = Example::new("tally");
-    let run = example.urepo(&["--dry-run", "run", "build", "--json"]);
+    let run = example.urepo(&["run", "build", "--dry-run", "--json"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
     assert_eq!(run.document()["dry_run"], true);
     assert!(!example.path("lib/dist").exists());
@@ -166,18 +166,20 @@ fn a_dry_run_writes_nothing() {
 }
 
 #[test]
-fn the_graph_draws_the_three_forms_of_after() {
+fn the_task_list_names_the_three_forms_of_after() {
     let example = Example::new("tally");
-    let document = example.urepo(&["task", "graph", "--json"]).document();
-    let edges: Vec<(String, String)> = document["edges"]
+    let document = example.urepo(&["task", "list", "--json"]).document();
+    let edges: Vec<(String, String)> = document["tasks"]
         .as_array()
-        .expect("a list of edges")
+        .expect("a list of tasks")
         .iter()
-        .map(|edge| {
-            (
-                edge["from"].as_str().expect("a task").to_owned(),
-                edge["to"].as_str().expect("a task").to_owned(),
-            )
+        .flat_map(|task| {
+            let to = task["task"].as_str().expect("a task").to_owned();
+            task["after"]
+                .as_array()
+                .expect("a list of tasks")
+                .iter()
+                .map(move |from| (from.as_str().expect("a task").to_owned(), to.clone()))
         })
         .collect();
     for (from, to) in [
@@ -194,19 +196,16 @@ fn the_graph_draws_the_three_forms_of_after() {
 }
 
 #[test]
-fn the_release_example_names_a_chain_of_environments_and_a_contract() {
+fn the_release_example_names_a_chain_of_environments() {
     let example = Example::new("release");
     let document = example.urepo(&["config", "show", "--json"]).document();
-    let environments: Vec<&str> = document["workspace"]["environments"]
+    let environments: Vec<&str> = document["environments"]
         .as_array()
         .expect("a list")
         .iter()
         .map(|environment| environment["name"].as_str().expect("a name"))
         .collect();
     assert_eq!(environments, ["dev", "qa", "prod"]);
-    let contract = &document["workspace"]["contracts"]["ledger-gateway"];
-    assert_eq!(contract["binds"], serde_json::json!(["ledger", "gateway"]));
-    assert_eq!(contract["check"], "ledger:compatibility");
 }
 
 #[test]
@@ -236,7 +235,7 @@ fn the_release_table_of_the_gateway_has_instances_waves_a_window_and_brackets() 
 #[test]
 fn the_tests_of_the_release_example_run_in_a_dry_run_and_for_real() {
     let example = Example::new("release");
-    let dry = example.urepo(&["--dry-run", "run", "test"]);
+    let dry = example.urepo(&["run", "test", "--dry-run"]);
     assert_eq!(dry.status, 0, "{}", dry.stderr);
     let run = example.run("test");
     assert_eq!(run.states(), ["gateway:test ran", "ledger:test ran"]);

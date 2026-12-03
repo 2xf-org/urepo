@@ -8,6 +8,7 @@ use urepo_ext::Github;
 
 use crate::capabilities::ReleaseCapabilities;
 use crate::context::Context;
+use crate::flags::{DryRunFlag, YesFlag};
 use crate::names;
 use crate::progress::{self, Progress};
 use crate::table::Table;
@@ -37,7 +38,10 @@ enum Action {
     /// Summarize all jobs, update the pull request comment, and exit 1 if any task failed.
     Result,
     /// In the release workflow, record the request or approval of the workflow_dispatch event at GITHUB_EVENT_PATH.
-    Request,
+    Request {
+        #[command(flatten)]
+        dry_run: DryRunFlag,
+    },
     /// Run the reconciler for one pending release, or with --list print the pending ones.
     Apply {
         /// The release, `project@environment`, such as `hub/api@prod`.
@@ -46,9 +50,16 @@ enum Action {
         /// Print the pending releases as a matrix; with GITHUB_OUTPUT set, also write it there.
         #[arg(long, conflicts_with = "release")]
         list: bool,
+        #[command(flatten)]
+        dry_run: DryRunFlag,
+        #[command(flatten)]
+        yes: YesFlag,
     },
     /// Run the canary: every task again, ignoring the store, compared with its record.
-    Canary,
+    Canary {
+        #[command(flatten)]
+        yes: YesFlag,
+    },
 }
 
 /// Runs the action of `arguments` and reports its view.
@@ -61,7 +72,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             context.report(&view)
         }
         Action::Run { job } => {
-            let progress = Progress::new(context);
+            let progress = Progress::new();
             let ran = ci::run(session, &job, &progress).await;
             progress.finish();
             let view = ran?;
@@ -73,15 +84,19 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let view = ci::result(session, &github).await?;
             context.report(&view)
         }
-        Action::Request => {
+        Action::Request { dry_run } => {
             let request = ReleaseRequest::from_event(context.sys())?;
             let capabilities = ReleaseCapabilities::open(session).await?;
             let view =
-                release::ci_request(session, capabilities.borrow(), &request, context.dry_run())
-                    .await;
+                release::ci_request(session, capabilities.borrow(), &request, dry_run.get()).await;
             context.report(&view?)
         }
-        Action::Apply { release, list } => match (release, list) {
+        Action::Apply {
+            release,
+            list,
+            dry_run,
+            yes,
+        } => match (release, list) {
             (_, true) => {
                 let capabilities = ReleaseCapabilities::open(session).await?;
                 let view = release::ci_apply_list(session, capabilities.borrow()).await?;
@@ -91,20 +106,20 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
                 let scheduler = context.scheduler().await?;
                 let address = scheduler.graph().release_address(&target)?;
                 let capabilities = ReleaseCapabilities::open(session).await?;
-                let progress = Progress::new(context);
+                let progress = Progress::new();
                 let tasks = ReleaseTasks {
                     scheduler,
                     catalog: session.catalog(),
                     outside: session.outside(),
                     observer: &progress,
-                    confirmation: context.confirmation(),
+                    confirmation: yes.confirmation(),
                 };
                 let applied = release::ci_apply(
                     session,
                     capabilities.borrow(),
                     &tasks,
                     &address,
-                    context.dry_run(),
+                    dry_run.get(),
                 )
                 .await;
                 progress.finish();
@@ -112,11 +127,11 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             }
             (None, false) => unreachable!("clap requires a release unless --list is given"),
         },
-        Action::Canary => {
+        Action::Canary { yes } => {
             let scheduler = context.scheduler().await?;
-            let progress = Progress::new(context);
+            let progress = Progress::new();
             let ran = scheduler
-                .ci_canary(context.sys(), context.confirmation(), &progress)
+                .ci_canary(context.sys(), yes.confirmation(), &progress)
                 .await;
             progress.finish();
             let view = ran?;

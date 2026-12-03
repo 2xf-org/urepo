@@ -6,16 +6,13 @@ Show and check the configuration
 Usage: urepo config [OPTIONS] <COMMAND>
 
 Commands:
-  show   Print the configuration as urepo resolved it
+  show   Print the workspace's name, its pinned urepo, its store and its environments
   init   Create the root file and the `.urepo` folder of a new workspace in this folder
   check  Validate every file, the graph, the tools, the lock, and Dockerfiles, offline
   help   Print this message or the help of the given subcommand(s)
 
 Options:
-      --json     Print one JSON document on standard output and everything else on standard error
-      --dry-run  Print what would happen and change nothing
-  -C <FOLDER>    Act in this folder instead of the current one
-      --quiet    Print only failures
-      --yes      Answer every confirmation with yes
-  -h, --help     Print help
+      --json   Print one JSON document on standard output and everything else on standard error
+  -C <FOLDER>  Act in this folder instead of the current one
+  -h, --help   Print help
 --- stderr

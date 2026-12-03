@@ -8,8 +8,8 @@ use urepo_core::Error;
 use urepo_core::config::Configuration;
 use urepo_core::extension::ExtensionCatalog;
 use urepo_core::graph::Graph;
-use urepo_core::model::{DryRun, ExtensionName};
-use urepo_core::run::{Confirmation, Scheduler};
+use urepo_core::model::ExtensionName;
+use urepo_core::run::Scheduler;
 use urepo_core::session::{Outside, Session};
 use urepo_core::stack::Stacks;
 use urepo_ext::Compose;
@@ -65,22 +65,6 @@ impl<'sys> Context<'sys> {
     #[must_use]
     pub(crate) const fn flags(&self) -> &Flags {
         &self.flags
-    }
-
-    /// Whether the command changes anything, as `--dry-run` says.
-    #[must_use]
-    pub(crate) fn dry_run(&self) -> DryRun {
-        DryRun::from(self.flags.dry_run)
-    }
-
-    /// How actions that ask a person get an answer, as `--yes` says.
-    #[must_use]
-    pub(crate) const fn confirmation(&self) -> Confirmation {
-        if self.flags.yes {
-            Confirmation::Given
-        } else {
-            Confirmation::Ask
-        }
     }
 
     /// The folder the command acts in: `-C`, or the current folder.
@@ -155,18 +139,15 @@ impl<'sys> Context<'sys> {
         view: &impl View,
         text: impl FnOnce() -> String,
     ) -> anyhow::Result<Report> {
-        let exit = Exit::from(view.exit_status());
-        if self.flags.json {
-            return Ok(Report {
-                body: serde_json::to_string_pretty(view)?,
-                exit,
-                silent: false,
-            });
-        }
+        let body = if self.flags.json {
+            serde_json::to_string_pretty(view)?
+        } else {
+            text()
+        };
         Ok(Report {
-            body: text(),
-            exit,
-            silent: self.flags.quiet && exit == Exit::SUCCESS,
+            body,
+            exit: Exit::from(view.exit_status()),
+            silent: false,
         })
     }
 }
