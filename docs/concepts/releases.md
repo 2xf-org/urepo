@@ -136,3 +136,5 @@ The release protocol relies on three external repository conditions checked by `
 1. Deployment credentials exist only in continuous integration, never on developer laptops.
 2. Coding agents use their own GitHub identities and do not appear as human `approvers`.
 3. The main branch and `.urepo/` configuration files are protected by rulesets (or branch protection) and `CODEOWNERS`, with the urepo GitHub App installed with pull request, comment, and deployment permissions.
+
+A team that pushes to the main branch and opens pull requests only for releases sets `pushes = true` on the environment with `source`. `urepo config check` then asks for no rule on the branch and notes the cost: whoever can push to it can change the release files and the settings of the gates, `approvals` and `approvers` included, without review.

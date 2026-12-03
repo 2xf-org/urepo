@@ -152,6 +152,15 @@ fn the_first_environment_has_nothing_to_soak_in() {
 }
 
 #[test]
+fn only_the_environment_with_a_source_says_its_branch_takes_pushes() {
+    let problems = root_problems(
+        "[environment.dev]\nsource = \"main\"\npushes = true\n[environment.qa]\nafter = \"dev\"\npushes = true\n",
+    );
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(mentions(&problems, "environment.qa.pushes"), "{problems:?}");
+}
+
+#[test]
 fn an_environment_that_needs_approvals_names_its_approvers() {
     let problems = root_problems("[environment.dev]\nsource = \"main\"\napprovals = 2\n");
     assert!(

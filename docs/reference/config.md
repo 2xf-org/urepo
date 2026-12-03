@@ -76,6 +76,7 @@ check = "hub/api:compatibility"
 | `[environment.N]` | `source` | string | none | Source branch of the first environment (exactly one environment sets it) |
 | | `after` | string | none | Preceding environment in the chain |
 | | `auto` | bool | `false` | Release passing commits automatically without a release file |
+| | `pushes` | bool | `false` | The `source` branch takes pushes without a pull request, so `urepo config check` asks for no rule on it (only on the environment with `source`) |
 | | `soak` | string | none | Minimum soak period in the preceding environment |
 | | `approvals` | int | `0` | Required approving reviews (needs `approvers`) |
 | | `approvers` | list | `[]` | GitHub usernames or `org/team` entries |

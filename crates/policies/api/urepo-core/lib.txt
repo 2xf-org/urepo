@@ -1,3 +1,6 @@
+enum urepo_core::init::StoreCredentials #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+variant urepo_core::init::StoreCredentials::Roles
+variant urepo_core::init::StoreCredentials::Keys
 item urepo_core::Error (made by `errors!`)
 variant urepo_core::Error::Ci(CiError)
 variant urepo_core::Error::Config(ConfigError)

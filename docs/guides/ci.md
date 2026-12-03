@@ -43,6 +43,23 @@ Set `[store] remote = "s3://bucket"` in `.urepo/urepo.toml` and define three Git
 
 Pin third-party actions in `check.yml` (such as `aws-actions/configure-aws-credentials`) to full commit SHAs before enabling the workflow. Pull request jobs set `UREPO_STORE_WRITE=pr/<number>` and `main` jobs set `UREPO_STORE_WRITE=trusted`, with bucket IAM enforcing prefix boundaries.
 
+## Static keys instead of roles
+
+A bucket that takes no IAM role, such as Cloudflare R2, is reached with static keys. `urepo config init --store-keys` writes workflows whose jobs read them from secrets and set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` and `AWS_ENDPOINT_URL` on each `./urepo` step that reaches the store. Define:
+
+| Where | Name | Value |
+| --- | --- | --- |
+| Repository variable | `UREPO_STORE_REGION` | Bucket region (`auto` for R2) |
+| Repository variable | `UREPO_STORE_ENDPOINT` | The service's address, such as `https://<account>.r2.cloudflarestorage.com`; empty for Amazon S3 |
+| Repository secrets | `UREPO_STORE_ACCESS_KEY_ID`, `UREPO_STORE_SECRET_ACCESS_KEY` | The pull request key: reads the bucket and writes under `pr/` |
+| Secrets of the GitHub environment `urepo-trusted` | `UREPO_STORE_TRUSTED_ACCESS_KEY_ID`, `UREPO_STORE_TRUSTED_SECRET_ACCESS_KEY` | The trusted key: writes under `trusted` |
+
+The check jobs run in the GitHub environment `urepo-trusted` on `main` and in `urepo-pr`, which holds nothing, on pull requests; both use `deployment: false`. Limit the deployment branches of `urepo-trusted` to `main`. GitHub matches that rule against the run's ref, and a pull request's run has `refs/pull/<number>/merge`, so a pull request that edits the workflow to name `urepo-trusted` never gets the trusted key. A repository secret, by contrast, reaches any workflow that a pull request from a branch of this repository changes.
+
+That keeps the trusted key from pull requests, not the `trusted` prefix: a role's policy limits it to a prefix, and a static key reaches every prefix its provider lets it reach. Where the provider cannot limit a key to `pr/`, a pull request can write records under `trusted`, which the `checks` gate trusts. To close that, make the pull request key read-only and run pull requests as in [Without a shared store](#without-a-shared-store), with `UREPO_STORE_REMOTE` set to `off` only on pull requests.
+
+The release jobs read `trusted` with the pull request key. Every command a release runs sees the store's key in `AWS_ACCESS_KEY_ID`, as it sees a role's key in the generated `release.yml`, so a deployment to AWS sets its own variables.
+
 ## Pull request summary and canary
 
 `urepo ci result` reads the job plan and per-job summaries written under `v1/ci/<run>/<attempt>/` in the write prefix (or in the folder `UREPO_CI_TRAIL` names, see [Without a shared store](#without-a-shared-store)), re-evaluates staleness, and creates or edits one pull request comment summarizing ran tasks, current counts, failures, and environment impact. Any planned job that left no summary counts as failed and exits with status 1.

@@ -26,5 +26,5 @@ variant urepo_core::init::InitError::ProjectFile { path: PathBuf }
 variant urepo_core::init::InitError::Name { name: String, reason: String }
 variant urepo_core::init::InitError::Write { path: PathBuf, source: urepo_sys::Error }
 impl Fault for urepo_core::init::InitError
-fn urepo_core::init::default_files() -> Vec<FileToWrite>
+fn urepo_core::init::default_files(credentials: StoreCredentials) -> Vec<FileToWrite>
 async fn urepo_core::init::workspace(session: &Session<'_>, request: &ConfigInitRequest<'_>) -> Result<ConfigInitView, Error>

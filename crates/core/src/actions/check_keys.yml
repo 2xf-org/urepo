@@ -1,0 +1,121 @@
+# The check workflow of urepo. `urepo ci jobs` lists one job per top-level
+# project and runner label with stale work, each job runs on its runner, and
+# `urepo ci result` is the one check a ruleset requires.
+#
+# The store's bucket is reached with static keys. Repository variables:
+# UREPO_STORE_REGION, the bucket's region (`auto` for Cloudflare R2), and
+# UREPO_STORE_ENDPOINT, the service's address, empty for Amazon S3.
+# Repository secrets UREPO_STORE_ACCESS_KEY_ID and
+# UREPO_STORE_SECRET_ACCESS_KEY: the key of pull requests, which reads the
+# bucket and writes under `pr/`. Secrets UREPO_STORE_TRUSTED_ACCESS_KEY_ID
+# and UREPO_STORE_TRUSTED_SECRET_ACCESS_KEY of the GitHub environment
+# urepo-trusted, whose deployment branches are main alone: the key that
+# writes under `trusted`, which a pull request's run cannot read. To run
+# without the bucket, see "Without a shared store" in urepo's continuous
+# integration guide.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: check-${{ github.ref }}
+  # A newer push supersedes a pull request's run; runs on main always finish,
+  # so that every commit of main gets its trusted records.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # Jobs of a pull request write to its own prefix of the store, and jobs on
+  # the main branch write to trusted.
+  UREPO_STORE_WRITE: ${{ github.event_name == 'pull_request' && format('pr/{0}', github.event.pull_request.number) || 'trusted' }}
+
+jobs:
+  jobs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # On main, `urepo ci jobs` also reads what is live from the deployment
+    # records, and the contract files of those commits from git history, to
+    # plan each contract's check against each live peer.
+    # Runs on main take the trusted key from the environment urepo-trusted;
+    # pull requests run in urepo-pr, which holds no key.
+    environment:
+      name: ${{ github.event_name == 'pull_request' && 'urepo-pr' || 'urepo-trusted' }}
+      deployment: false
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      list: ${{ steps.urepo.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+          persist-credentials: false
+      - id: urepo
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ github.event_name == 'pull_request' && secrets.UREPO_STORE_ACCESS_KEY_ID || secrets.UREPO_STORE_TRUSTED_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ github.event_name == 'pull_request' && secrets.UREPO_STORE_SECRET_ACCESS_KEY || secrets.UREPO_STORE_TRUSTED_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ vars.UREPO_STORE_REGION }}
+          AWS_ENDPOINT_URL: ${{ vars.UREPO_STORE_ENDPOINT }}
+        run: ./urepo ci jobs
+
+  run:
+    needs: jobs
+    if: needs.jobs.outputs.list != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.jobs.outputs.list) }}
+    runs-on: ${{ matrix.job.runner }}
+    # Runs on main take the trusted key from the environment urepo-trusted;
+    # pull requests run in urepo-pr, which holds no key.
+    environment:
+      name: ${{ github.event_name == 'pull_request' && 'urepo-pr' || 'urepo-trusted' }}
+      deployment: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Checks each tool against the hash .urepo/urepo.lock holds for this runner's platform;
+      # `urepo tool lock` records every platform's.
+      - run: ./urepo tool install
+      - env:
+          JOB: ${{ matrix.job.id }}
+          AWS_ACCESS_KEY_ID: ${{ github.event_name == 'pull_request' && secrets.UREPO_STORE_ACCESS_KEY_ID || secrets.UREPO_STORE_TRUSTED_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ github.event_name == 'pull_request' && secrets.UREPO_STORE_SECRET_ACCESS_KEY || secrets.UREPO_STORE_TRUSTED_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ vars.UREPO_STORE_REGION }}
+          AWS_ENDPOINT_URL: ${{ vars.UREPO_STORE_ENDPOINT }}
+        run: ./urepo ci run "$JOB"
+
+  result:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Runs on main take the trusted key from the environment urepo-trusted;
+    # pull requests run in urepo-pr, which holds no key.
+    environment:
+      name: ${{ github.event_name == 'pull_request' && 'urepo-pr' || 'urepo-trusted' }}
+      deployment: false
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ github.event_name == 'pull_request' && secrets.UREPO_STORE_ACCESS_KEY_ID || secrets.UREPO_STORE_TRUSTED_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ github.event_name == 'pull_request' && secrets.UREPO_STORE_SECRET_ACCESS_KEY || secrets.UREPO_STORE_TRUSTED_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ vars.UREPO_STORE_REGION }}
+          AWS_ENDPOINT_URL: ${{ vars.UREPO_STORE_ENDPOINT }}
+        run: ./urepo ci result

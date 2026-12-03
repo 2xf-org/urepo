@@ -16,6 +16,10 @@ pub struct Environment {
     /// Whether every commit of the source branch that passes its checks is
     /// released without a release file and without approval.
     pub auto: bool,
+    /// Whether people push to the source branch without a pull request, set
+    /// only on the first environment. `urepo config check` then asks for no
+    /// rule on the branch and notes who can change the release files.
+    pub pushes: bool,
     /// The settings of its gates; `gates.after` is the preceding environment.
     pub gates: Gates,
 }

@@ -14,6 +14,7 @@ pub use file_to_write::default_files;
 pub use config_init_view::ConfigInitView;
 
 // The types the views and the requests carry.
+pub use crate::actions::StoreCredentials;
 pub use config_init_request::ConfigInitRequest;
 pub use config_init_view::FileAction;
 pub use file_to_write::FileToWrite;
