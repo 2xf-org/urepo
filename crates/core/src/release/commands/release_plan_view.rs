@@ -94,8 +94,9 @@ pub struct InstancePlan {
 /// default the commit live on every instance of the preceding environment;
 /// in an environment that follows none, the newest commit of the main
 /// branch that changes the project and passes its checks. `instance` limits
-/// the plan to one instance. The tasks of the table's `prepare` run in the
-/// checkout before its `plan` command, with `tasks`.
+/// the plan to one instance. With `tasks`, the tasks of the table's
+/// `prepare` run in the checkout before its `plan` command; without, neither
+/// runs, and no code of the target runs at all.
 ///
 /// # Errors
 ///
@@ -105,7 +106,7 @@ pub struct InstancePlan {
 pub async fn plan(
     session: &Session<'_>,
     capabilities: Capabilities<'_>,
-    tasks: &dyn TaskRunner,
+    tasks: Option<&dyn TaskRunner>,
     address: &ReleaseAddress,
     commit: Option<&Commit>,
     instance: Option<&InstanceName>,
@@ -152,31 +153,39 @@ pub async fn plan(
                     commits.push(commit);
                 }
             }
-            let root = match &checkout {
-                Some(open) => open,
-                None => {
-                    let opened =
-                        table_commands::Checkout::of(sys, graph, capabilities.history, &target)
+            match tasks {
+                None => None,
+                Some(tasks) => {
+                    let root = match &checkout {
+                        Some(open) => open,
+                        None => {
+                            let opened = table_commands::Checkout::of(
+                                sys,
+                                graph,
+                                capabilities.history,
+                                &target,
+                            )
                             .await?;
-                    let prepared = prepare(sys, graph, tasks, &subject, &opened.root).await;
-                    if let Err(error) = prepared {
-                        opened.close(sys, capabilities.history).await?;
-                        return Err(error);
-                    }
-                    checkout.insert(opened)
+                            let prepared = prepare(sys, graph, tasks, &subject, &opened.root).await;
+                            if let Err(error) = prepared {
+                                opened.close(sys, capabilities.history).await?;
+                                return Err(error);
+                            }
+                            checkout.insert(opened)
+                        }
+                    };
+                    table_commands::plan(
+                        &tooled,
+                        capabilities.registry,
+                        &subject,
+                        name.as_ref(),
+                        live.commit.as_ref(),
+                        &target,
+                        &root.root,
+                    )
+                    .await?
                 }
-            };
-            let root = &root.root;
-            table_commands::plan(
-                &tooled,
-                capabilities.registry,
-                &subject,
-                name.as_ref(),
-                live.commit.as_ref(),
-                &target,
-                root,
-            )
-            .await?
+            }
         };
         instances.push(InstancePlan {
             instance: name,

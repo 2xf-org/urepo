@@ -101,6 +101,52 @@ fn a_release_environment_that_anyone_may_deploy_to_breaks_the_first_condition() 
     assert!(problem.contains("`prod:hub`"), "{problem}");
 }
 
+/// A check workflow with store keys runs in `urepo-trusted` and `urepo-pr`,
+/// so each must exist, and `urepo-trusted` must limit its branches.
+#[test]
+fn a_check_workflow_with_keys_needs_its_two_environments() {
+    let mut world = world();
+    world::write(
+        &mut world,
+        &[(
+            ".github/workflows/check.yml",
+            "environment:\n  name: ${{ github.event_name == 'pull_request' && 'urepo-pr' || 'urepo-trusted' }}\n",
+        )],
+    );
+    let mut fake = FakeConditions::compliant();
+    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
+    let problems = &find(&view, CheckName::DeploymentCredentials).problems;
+    assert_eq!(problems.len(), 2, "{problems:#?}");
+    assert!(problems[0].contains("`urepo-trusted`, which does not exist"));
+    assert!(problems[1].contains("`urepo-pr`, which does not exist"));
+
+    let environment = |name: &str| DeploymentEnvironment {
+        name: name.to_owned(),
+        branch_policy: false,
+        reviewers: false,
+    };
+    fake.environments = Ok(vec![environment("urepo-trusted"), environment("urepo-pr")]);
+    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
+    let problem = only_problem(&view, CheckName::DeploymentCredentials);
+    assert!(
+        problem.contains("limits no deployment branches"),
+        "{problem}"
+    );
+
+    fake.environments = Ok(vec![
+        DeploymentEnvironment {
+            branch_policy: true,
+            ..environment("urepo-trusted")
+        },
+        environment("urepo-pr"),
+    ]);
+    let view = check(&mut world, &fake, VERSION, Strictness::Lenient);
+    assert_eq!(
+        status(&view, CheckName::DeploymentCredentials),
+        CheckStatus::Passed
+    );
+}
+
 #[test]
 fn an_approver_that_is_a_bot_breaks_the_second_condition() {
     let mut world = world();

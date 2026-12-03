@@ -7,6 +7,7 @@ use futures::future;
 use serde::Serialize;
 use urepo_sys::Sys;
 
+use crate::actions;
 use crate::config::{ConfigError, Configuration};
 use crate::error::Error;
 use crate::error::Exits;
@@ -32,6 +33,8 @@ pub struct ConfigInitView {
     pub detected: Vec<DetectedExtension>,
     /// Each file and folder, written or left alone.
     pub entries: Vec<InitEntry>,
+    /// What to set up in GitHub before the check workflow it writes can run.
+    pub github_setup: Vec<String>,
 }
 
 /// What one extension found.
@@ -98,7 +101,8 @@ struct PlannedFile<'a> {
 /// Detects the built-in extensions that find a project in the session's folder, and writes
 /// the root file, `.urepo/extensions`, `.urepo/releases`, a
 /// `.urepo/.gitignore` that ignores `local/`, and the files of
-/// `request.files`. A file that exists is left alone. With
+/// `request.files`. A file that exists is left alone. A check workflow it
+/// writes that needs GitHub environments names them in `github_setup`. With
 /// [`DryRun::On`] the view says the same and nothing is written.
 ///
 /// # Errors
@@ -170,6 +174,7 @@ pub async fn workspace(
         executable: file.executable,
     }));
 
+    let mut github_setup = Vec::new();
     let mut entries = Vec::new();
     for relative in FOLDERS {
         let path = PathBuf::from(relative);
@@ -187,6 +192,9 @@ pub async fn workspace(
     for file in files {
         let full = folder.join(file.path);
         let absent = absent(sys, &full)?;
+        if absent && file.path == Path::new(actions::CHECK_WORKFLOW_PATH) {
+            github_setup = actions::github_setup(&String::from_utf8_lossy(file.bytes));
+        }
         if absent && request.dry_run == DryRun::Off {
             sys.write_new(&full, file.bytes)
                 .and_then(|_| sys.set_executable(&full, file.executable))
@@ -205,6 +213,7 @@ pub async fn workspace(
         name: name.to_string(),
         detected,
         entries,
+        github_setup,
     })
 }
 

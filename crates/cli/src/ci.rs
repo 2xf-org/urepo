@@ -109,23 +109,9 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             };
             let request = ReleaseRequest::from_event(context.sys(), overrides)?;
             let capabilities = ReleaseCapabilities::open(session).await?;
-            let progress = Progress::new(context);
-            let tasks = ReleaseTasks {
-                scheduler: context.scheduler().await?,
-                catalog: session.catalog(),
-                outside: session.outside(),
-                observer: &progress,
-                confirmation: context.confirmation(),
-            };
-            let view = release::ci_request(
-                session,
-                capabilities.borrow(),
-                &tasks,
-                &request,
-                context.dry_run(),
-            )
-            .await;
-            progress.finish();
+            let view =
+                release::ci_request(session, capabilities.borrow(), &request, context.dry_run())
+                    .await;
             context.report(&view?)
         }
         Action::Apply { release, list } => match (release, list) {

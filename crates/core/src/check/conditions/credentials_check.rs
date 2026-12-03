@@ -8,6 +8,7 @@ use urepo_sys::Sys;
 use crate::actions;
 use crate::check::check::{Check, CheckName, Findings};
 use crate::check::github::conditions::Conditions;
+use crate::check::github::deployment_environment::DeploymentEnvironment;
 use crate::graph::Graph;
 use crate::model::Workspace;
 use crate::store::{SECRET_ACCESS_KEY, SESSION_TOKEN};
@@ -139,6 +140,7 @@ async fn environments(
             return;
         }
     };
+    store_environments(sys, workspace, &found, findings);
     let used: Vec<_> = found
         .iter()
         .filter(|environment| {
@@ -161,6 +163,42 @@ async fn environments(
         findings.problem(format!(
             "the deployment environment `{}` limits neither the branches nor the reviewers that may deploy to it",
             environment.name
+        ));
+    }
+}
+
+/// A check workflow that reaches the store with keys runs its jobs in the
+/// GitHub environment `urepo-trusted` on the main branch and `urepo-pr` on
+/// pull requests, and fails until both exist. `urepo-trusted` holds the
+/// trusted key, so it must limit its deployment branches.
+fn store_environments(
+    sys: &dyn Sys,
+    workspace: &Workspace,
+    found: &[DeploymentEnvironment],
+    findings: &mut Findings,
+) {
+    let Ok(workflow) = sys.read(&workspace.folder.join(actions::CHECK_WORKFLOW_PATH)) else {
+        return;
+    };
+    if !String::from_utf8_lossy(&workflow).contains(actions::TRUSTED_ENVIRONMENT) {
+        return;
+    }
+    let named = |name: &str| found.iter().find(|environment| environment.name == name);
+    match named(actions::TRUSTED_ENVIRONMENT) {
+        None => findings.problem(format!(
+            "the check workflow runs in the GitHub environment `{}`, which does not exist: create it, limit its deployment branches to the main branch, and give it the trusted key",
+            actions::TRUSTED_ENVIRONMENT
+        )),
+        Some(trusted) if !trusted.branch_policy => findings.problem(format!(
+            "the GitHub environment `{}` holds the trusted key but limits no deployment branches: limit them to the main branch",
+            actions::TRUSTED_ENVIRONMENT
+        )),
+        Some(_) => {}
+    }
+    if named(actions::PULL_REQUEST_ENVIRONMENT).is_none() {
+        findings.problem(format!(
+            "the check workflow runs pull requests in the GitHub environment `{}`, which does not exist: create it, with no secrets",
+            actions::PULL_REQUEST_ENVIRONMENT
         ));
     }
 }

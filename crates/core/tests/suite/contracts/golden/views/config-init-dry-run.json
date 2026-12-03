@@ -30,5 +30,6 @@
       "kind": "file",
       "action": "create"
     }
-  ]
+  ],
+  "github_setup": []
 }

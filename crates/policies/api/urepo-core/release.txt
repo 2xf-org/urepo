@@ -255,10 +255,10 @@ field urepo_core::release::Waiver.gates: Vec<Gate>
 field urepo_core::release::Waiver.reason: Option<String>
 async fn urepo_core::release::ci_apply(session: &Session<'_>, capabilities: Capabilities<'_>, tasks: &dyn TaskRunner, address: &ReleaseAddress, dry_run: DryRun) -> Result<CiApplyView, Error>
 async fn urepo_core::release::ci_apply_list(session: &Session<'_>, capabilities: Capabilities<'_>) -> Result<CiApplyListView, Error>
-async fn urepo_core::release::ci_request(session: &Session<'_>, capabilities: Capabilities<'_>, tasks: &dyn TaskRunner, request: &ReleaseRequest, dry_run: DryRun) -> Result<CiRequestView, Error>
+async fn urepo_core::release::ci_request(session: &Session<'_>, capabilities: Capabilities<'_>, request: &ReleaseRequest, dry_run: DryRun) -> Result<CiRequestView, Error>
 fn urepo_core::release::concurrency_group(graph: &Graph, address: &ReleaseAddress) -> String
 async fn urepo_core::release::list(session: &Session<'_>, github: &dyn GitHub, address: &ReleaseAddress, instance: Option<&InstanceName>) -> Result<ReleaseListView, Error>
 fn urepo_core::release::live_commit(records: &[DeploymentRecord]) -> Option<&Commit>
-async fn urepo_core::release::plan(session: &Session<'_>, capabilities: Capabilities<'_>, tasks: &dyn TaskRunner, address: &ReleaseAddress, commit: Option<&Commit>, instance: Option<&InstanceName>) -> Result<ReleasePlanView, Error>
+async fn urepo_core::release::plan(session: &Session<'_>, capabilities: Capabilities<'_>, tasks: Option<&dyn TaskRunner>, address: &ReleaseAddress, commit: Option<&Commit>, instance: Option<&InstanceName>) -> Result<ReleasePlanView, Error>
 async fn urepo_core::release::request(session: &Session<'_>, capabilities: Capabilities<'_>, address: &ReleaseAddress, commit: Option<&Commit>, waiver: &Waiver, dry_run: DryRun) -> Result<ReleaseRequestView, Error>
 async fn urepo_core::release::status(session: &Session<'_>, capabilities: Capabilities<'_>, projects: &[&Project]) -> Result<ReleaseStatusView, Error>

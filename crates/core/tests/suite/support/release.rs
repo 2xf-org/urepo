@@ -1449,7 +1449,6 @@ impl Lab {
             release::ci_request(
                 &self.session(sys),
                 fakes.capabilities(),
-                &fakes.tasks,
                 &request,
                 DryRun::Off,
             )
@@ -1482,7 +1481,7 @@ impl Lab {
                 release::plan(
                     &self.session(sys),
                     fakes.capabilities(),
-                    &fakes.tasks,
+                    Some(&fakes.tasks),
                     address,
                     commit,
                     instance,

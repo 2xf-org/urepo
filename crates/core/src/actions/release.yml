@@ -8,7 +8,8 @@
 # workflow on the main branch and which may read `trusted` and deploy.
 # Repository secret: UREPO_APP_PRIVATE_KEY. The deployment credentials of an
 # environment are secrets of the GitHub environment of the same name, which
-# has no required reviewers: the approvals gate decides who approves.
+# has no required reviewers: the approvals gate decides who approves. Only
+# `apply` gets them; a request runs no code of the commit it asks for.
 name: Release
 
 on:
@@ -44,6 +45,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,6 +59,12 @@ jobs:
         with:
           app-id: ${{ vars.UREPO_APP_ID }}
           private-key: ${{ secrets.UREPO_APP_PRIVATE_KEY }}
+      # The role reads `trusted` for the checks gate. Pin by commit before
+      # use.
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.UREPO_RELEASE_ROLE }}
+          aws-region: ${{ vars.UREPO_STORE_REGION }}
       # The inputs and the account that asked are read from the event at
       # GITHUB_EVENT_PATH, never pasted into the script.
       - env:

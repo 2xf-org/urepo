@@ -23,6 +23,32 @@ pub(crate) const RELEASE_WORKFLOW: &str = include_str!("release.yml");
 /// [`RELEASE_WORKFLOW`] reaching the store with static keys from secrets.
 pub(crate) const RELEASE_WORKFLOW_KEYS: &str = include_str!("release_keys.yml");
 
+/// Where the check workflow lives, relative to the workspace root.
+pub(crate) const CHECK_WORKFLOW_PATH: &str = ".github/workflows/check.yml";
+
+/// The GitHub environment whose secrets hold the trusted key of
+/// [`CHECK_WORKFLOW_KEYS`], limited to runs of the main branch.
+pub(crate) const TRUSTED_ENVIRONMENT: &str = "urepo-trusted";
+
+/// The empty GitHub environment the check jobs of [`CHECK_WORKFLOW_KEYS`]
+/// run in on a pull request.
+pub(crate) const PULL_REQUEST_ENVIRONMENT: &str = "urepo-pr";
+
+/// What GitHub needs before `check_workflow` runs, one step each: for a check
+/// workflow with store keys, the environments `urepo-trusted` and
+/// `urepo-pr`, without which every job fails.
+pub(crate) fn github_setup(check_workflow: &str) -> Vec<String> {
+    if !check_workflow.contains(TRUSTED_ENVIRONMENT) {
+        return Vec::new();
+    }
+    vec![
+        format!(
+            "create the GitHub environment `{TRUSTED_ENVIRONMENT}`, limit its deployment branches to the main branch, and give it the secrets UREPO_STORE_TRUSTED_ACCESS_KEY_ID and UREPO_STORE_TRUSTED_SECRET_ACCESS_KEY"
+        ),
+        format!("create the GitHub environment `{PULL_REQUEST_ENVIRONMENT}`, with no secrets"),
+    ]
+}
+
 /// Both workflows, each as its path relative to the workspace root and its
 /// text: `.github/workflows/check.yml` and `.github/workflows/release.yml`,
 /// reaching the store the way `credentials` says. The `github` extension
@@ -37,7 +63,7 @@ pub(crate) const fn workflow_files(
         StoreCredentials::Keys => (CHECK_WORKFLOW_KEYS, RELEASE_WORKFLOW_KEYS),
     };
     [
-        (".github/workflows/check.yml", check),
+        (CHECK_WORKFLOW_PATH, check),
         (".github/workflows/release.yml", release),
     ]
 }
@@ -68,7 +94,7 @@ mod tests {
             ),
             (
                 RELEASE_WORKFLOW_KEYS,
-                ["ci apply --list", "ci apply \""].as_slice(),
+                ["ci request", "ci apply --list", "ci apply \""].as_slice(),
             ),
         ] {
             assert!(!text.contains("configure-aws-credentials"));
@@ -83,6 +109,27 @@ mod tests {
         }
     }
 
+    /// The request job reaches the store, as the checks gate reads
+    /// `trusted`, and runs in no GitHub environment, so no deployment
+    /// credentials reach it.
+    #[test]
+    fn a_request_reaches_the_store_without_deployment_credentials() {
+        for (text, store) in [
+            (
+                RELEASE_WORKFLOW,
+                "role-to-assume: ${{ vars.UREPO_RELEASE_ROLE }}",
+            ),
+            (
+                RELEASE_WORKFLOW_KEYS,
+                "AWS_ACCESS_KEY_ID: ${{ secrets.UREPO_STORE_ACCESS_KEY_ID }}",
+            ),
+        ] {
+            let request = &text[text.find("  request:").unwrap()..text.find("  pending:").unwrap()];
+            assert!(request.contains(store));
+            assert!(!request.contains("environment:"));
+        }
+    }
+
     /// Only runs of the main branch, in the environment `urepo-trusted`, get
     /// the trusted key.
     #[test]
@@ -94,5 +141,11 @@ mod tests {
             3
         );
         assert!(!RELEASE_WORKFLOW_KEYS.contains("TRUSTED"));
+        for name in [TRUSTED_ENVIRONMENT, PULL_REQUEST_ENVIRONMENT] {
+            assert!(CHECK_WORKFLOW_KEYS.contains(&format!("'{name}'")));
+            assert!(!CHECK_WORKFLOW.contains(name));
+        }
+        assert_eq!(github_setup(CHECK_WORKFLOW_KEYS).len(), 2);
+        assert!(github_setup(CHECK_WORKFLOW).is_empty());
     }
 }
