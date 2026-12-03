@@ -766,13 +766,16 @@ fn a_release_runner_is_a_plain_label_and_defaults_to_ubuntu_latest() {
 }
 
 #[test]
-fn ambient_is_a_list_of_variables_at_the_top_of_a_file_or_in_a_task() {
+fn ambient_is_a_list_of_variables_at_the_top_of_the_root_file_or_in_a_task() {
     let file = ProjectFile::parse(
-        "ambient = [\"CI\"]\n\n[project]\nname = \"api\"\n\n[task.test]\nrun = \"t\"\nambient = [\"DOCKER_HOST\"]\n",
+        "[project]\nname = \"api\"\n\n[task.test]\nrun = \"t\"\nambient = [\"DOCKER_HOST\"]\n",
     )
     .expect("a valid file");
-    assert_eq!(file.ambient.len(), 1);
-    let problems = project_problems("ambient = [\"not a name\"]\n");
+    let TaskEntry::Defined(task) = &file.tasks[&"test".parse().expect("a task name")] else {
+        panic!("the file defines the task");
+    };
+    assert_eq!(task.ambient.as_ref().map(Vec::len), Some(1));
+    let problems = project_problems("[task.test]\nrun = \"t\"\nambient = [\"not a name\"]\n");
     assert!(!problems.is_empty());
     let problems = project_problems("[project]\nname = \"api\"\nambient = [\"CI\"]\n");
     assert!(mentions(&problems, "ambient"), "{problems:?}");
@@ -780,6 +783,18 @@ fn ambient_is_a_list_of_variables_at_the_top_of_a_file_or_in_a_task() {
     assert!(problems.is_empty(), "{problems:?}");
     let root = RootFile::parse(&format!("ambient = [\"CI\"]\n{WORKSPACE}")).expect("valid");
     assert_eq!(root.ambient.len(), 1);
+}
+
+#[test]
+fn a_project_file_with_a_top_level_ambient_says_to_move_it_to_its_tasks() {
+    let source = "ambient = [\"CI\"]\n\n[project]\nname = \"api\"\n";
+    let problems = ProjectFile::parse(source).expect_err("the file is refused");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].line, Some(1));
+    assert_eq!(
+        problems[0].to_string(),
+        "`ambient`: a project file names ambient variables only in its tasks: move these names to the `ambient` of each task that needs them"
+    );
 }
 
 #[test]

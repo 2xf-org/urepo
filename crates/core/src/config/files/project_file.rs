@@ -17,7 +17,8 @@ use crate::model::{
     ToolName, VariableName, Version, Wave, runner_label,
 };
 
-/// The tables of a project file.
+/// The tables of a project file, and `ambient`, which it refuses with its own
+/// message.
 const TOP_KEYS: [&str; 8] = [
     "ambient", "project", "tools", "env", "task", "image", "stack", "release",
 ];
@@ -52,9 +53,6 @@ pub struct ProjectFile {
     pub tools: BTreeMap<ToolName, Version>,
     /// `[env]`: variables given to the project's tasks.
     pub variables: BTreeMap<VariableName, String>,
-    /// `ambient`: variables every task of the project copies from the caller
-    /// without hashing them.
-    pub ambient: Vec<VariableName>,
     /// Each `[task.N]`, or `task.N = false`.
     pub tasks: BTreeMap<TaskName, TaskEntry>,
     /// Each `[image.N]`.
@@ -220,12 +218,18 @@ impl ProjectFile {
         let mut file = Self::read(&mut reader, &top);
         file.tools = shared_tables::read_tools(&mut reader, &top);
         file.variables = shared_tables::read_variables(&mut reader, &top);
-        file.ambient = shared_tables::read_ambient(&mut reader, &top);
+        if top.table.contains_key("ambient") {
+            reader.invalid(
+                &top,
+                "ambient",
+                "a project file names ambient variables only in its tasks: move these names to the `ambient` of each task that needs them",
+            );
+        }
         reader.finish(Some(file))
     }
 
     /// Reads the tables of [`PROJECT_TABLES`] at the top of a file, leaving
-    /// `tools`, `variables` and `ambient` empty.
+    /// `tools` and `variables` empty.
     pub(crate) fn read(reader: &mut Reader<'_>, top: &Section<'_>) -> Self {
         let project = reader
             .section(top, "project")
@@ -240,7 +244,6 @@ impl ProjectFile {
             project,
             tools: BTreeMap::new(),
             variables: BTreeMap::new(),
-            ambient: Vec::new(),
             tasks,
             images,
             stack,

@@ -86,7 +86,6 @@ struct urepo_core::config::ProjectFile #[derive(Clone, Debug, Default, PartialEq
 field urepo_core::config::ProjectFile.project: Option<ProjectTable>
 field urepo_core::config::ProjectFile.tools: BTreeMap<ToolName, Version>
 field urepo_core::config::ProjectFile.variables: BTreeMap<VariableName, String>
-field urepo_core::config::ProjectFile.ambient: Vec<VariableName>
 field urepo_core::config::ProjectFile.tasks: BTreeMap<TaskName, TaskEntry>
 field urepo_core::config::ProjectFile.images: BTreeMap<ImageName, ImageTable>
 field urepo_core::config::ProjectFile.stack: Option<StackTable>

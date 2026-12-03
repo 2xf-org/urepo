@@ -129,9 +129,10 @@ approvals = 1
 
 Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` extends the task an extension infers under that name: the keys it states replace the inferred task's, and the rest stay, so `[task.build] outputs = ["build"]` caches a `build` task whose outputs the extension cannot infer: stating `outputs` without `cache` caches the task. Without an inferred task of that name, the table is refused.
 
+A project file has no top-level `ambient`: urepo refuses one and asks to move its names to the `ambient` of each task that needs them. The root file's top-level `ambient` still adds names to every task of the workspace.
+
 | Table | Key | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| top level | `ambient` | list | `[]` | Caller variables every task of the project copies without hashing them (written before the first table) |
 | `[project]` | `name` | string | from path | Project name |
 | | `depends` | list | `[]` | Extra project dependencies |
 | | `requires` | list | `[]` | Projects whose stacks start with this project |
@@ -144,7 +145,7 @@ Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` e
 | | `outputs` | list | `[]` | Output globs inside the project folder |
 | | `pass` | list | `[]` | Caller variables copied and hashed by value |
 | | `secrets` | list | `[]` | Caller variables copied, masked, and hashed by name (stays local) |
-| | `ambient` | list | `[]` | Caller variables copied and not hashed, added to the file-level `ambient` lists |
+| | `ambient` | list | `[]` | Caller variables copied and not hashed, added to the root file's top-level `ambient` |
 | | `images` | list | `[]` | Image names folded into this task's key |
 | | `cache` | bool | `true` | `false` always runs and never records |
 | | `local` | bool | `false` | `true` keeps records local only |
