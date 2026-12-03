@@ -3,7 +3,7 @@ $ urepo config show
 --- stdout
 workspace  tally
 folder     $ROOT
-urepo      202612.3.7
+urepo      202612.3.8
 extensions none
 store      keep 20GB
 
