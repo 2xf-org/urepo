@@ -15,6 +15,9 @@ use crate::model::Hash;
 pub(crate) struct InputCache {
     /// Sorted workspace-relative files of each walked project folder.
     pub(crate) trees: BTreeMap<PathBuf, Vec<String>>,
+    /// Sorted workspace-relative files under each folder a pattern from the
+    /// workspace root walked, nested projects' files included.
+    pub(crate) whole_trees: BTreeMap<PathBuf, Vec<String>>,
     /// Executable bit and BLAKE3 hash of each read file, or `None` when the
     /// path is absent or is a link that does not resolve to a readable file.
     pub(crate) files: BTreeMap<String, Option<(bool, Hash)>>,
@@ -25,6 +28,7 @@ impl InputCache {
     /// changed.
     pub(crate) fn clear(&mut self) {
         self.trees.clear();
+        self.whole_trees.clear();
         self.files.clear();
     }
 }

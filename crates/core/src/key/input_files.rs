@@ -248,9 +248,11 @@ impl InputFiles<'_> {
                         selected.insert(literal.to_owned());
                         continue;
                     }
+                    // A pattern from the workspace root names workspace paths, so
+                    // its walk crosses into nested projects.
                     let base = PathSelector::fixed_prefix(glob);
                     let chosen = self
-                        .cached_tree(sys, Path::new(&base), cache)?
+                        .cached_whole_tree(sys, Path::new(&base), cache)?
                         .iter()
                         .filter(|path| selector.selects(path));
                     selected.extend(chosen.cloned());
@@ -313,9 +315,44 @@ impl InputFiles<'_> {
         Ok(cache.trees.get(folder).expect("the tree was just inserted"))
     }
 
+    /// Returns the sorted files under `folder`, nested projects' files
+    /// included, walking it at most once per `cache`.
+    fn cached_whole_tree<'cache>(
+        &self,
+        sys: &dyn Sys,
+        folder: &Path,
+        cache: &'cache mut InputCache,
+    ) -> Result<&'cache [String], KeyError> {
+        if !cache.whole_trees.contains_key(folder) {
+            let walked = self.walk(sys, folder, BTreeSet::new())?;
+            cache.whole_trees.insert(folder.to_path_buf(), walked);
+        }
+        Ok(cache
+            .whole_trees
+            .get(folder)
+            .expect("the tree was just inserted"))
+    }
+
     /// The files of the tree of `folder`, relative to the workspace root,
     /// sorted by path.
     fn tree(&self, sys: &dyn Sys, folder: &Path) -> Result<Vec<String>, KeyError> {
+        let nested = self
+            .projects
+            .iter()
+            .filter(|project| project.as_path() != folder && project.starts_with(folder))
+            .map(|project| relative_path::slashed(project))
+            .collect();
+        self.walk(sys, folder, nested)
+    }
+
+    /// The files under `folder` that git does not ignore, relative to the
+    /// workspace root and sorted, leaving out the folders in `nested`.
+    fn walk(
+        &self,
+        sys: &dyn Sys,
+        folder: &Path,
+        nested: BTreeSet<String>,
+    ) -> Result<Vec<String>, KeyError> {
         let root = self.workspace.join(folder);
         if !sys
             .metadata(&root)?
@@ -328,12 +365,7 @@ impl InputFiles<'_> {
         let walk = Walk {
             sys,
             workspace: self.workspace,
-            nested: self
-                .projects
-                .iter()
-                .filter(|project| project.as_path() != folder && project.starts_with(folder))
-                .map(|project| relative_path::slashed(project))
-                .collect(),
+            nested,
         };
         let mut files = Vec::new();
         let entries = sys.list(&root)?;
