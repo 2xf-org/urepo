@@ -15,9 +15,7 @@ use crate::config::files::root_file::RootFile;
 use crate::config::files::tool_file::ToolFile;
 use crate::config::problem::{FileCheck, FileProblems, Problem, ProblemKind, ProblemView};
 use crate::error::Error;
-use crate::model::{
-    ExtensionName, StoreSettings, ToolName, Workspace, relative_path,
-};
+use crate::model::{ExtensionName, StoreSettings, ToolName, Workspace, relative_path};
 
 /// The name of every project file.
 const FILE_NAME: &str = "urepo.toml";

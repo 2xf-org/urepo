@@ -8,7 +8,7 @@ A tool for managing large monorepos.
 
 urepo is a command-line tool that builds, tests and releases multi-language monorepos. It reads the `Cargo.toml`, `pyproject.toml` and `package.json` files a repository already has, works out how its Rust, Python and JavaScript projects depend on each other, and runs their tasks, such as `build` and `test`. It reruns only what changed and restores everything else from a cache on your machine or shared through S3.
 
-Around that, urepo pins Python, Node, uv, pnpm and bun so everyone runs the same versions, and gives each git worktree its own Docker Compose stacks on its own ports. It plans CI so only projects with stale work run, and moves releases through environments like `dev` and `prod` as GitHub pull requests, gated by approvals and release windows. Its configuration is one file at the repository root, `.urepo/urepo.toml`.
+Around that, urepo pins Python, Node, uv, pnpm and bun so everyone runs the same versions, and gives each git worktree its own Docker Compose stacks on its own ports. It plans CI so only projects with stale work run, and moves releases through environments like `dev` and `prod`, gated by approvals and release windows. Its configuration is one file at the repository root, `.urepo/urepo.toml`.
 
 ## Getting started
 
@@ -196,7 +196,7 @@ apply  = "sh deploy.sh {environment} {commit}"
 window = { days = ["mon", "tue", "wed", "thu"], from = "09:00", to = "16:00", zone = "America/New_York" }
 ```
 
-Each passing commit on `main` that touches `api` goes to `dev` on its own. `urepo release request api@prod` opens a release pull request for the commit live in `dev`. Once `mara` approves it and it merges, urepo runs `apply` inside the window. GitHub deployments record what is live, so there is no release server to run. [Releases and contracts](docs/concepts/releases.md)
+Each passing commit on `main` that touches `api` goes to `dev` on its own. `urepo release request api@prod` records a request for the commit live in `dev`. Once `mara` runs `urepo release approve api@prod`, urepo runs `apply` inside the window. GitHub deployments record what is live, so there is no release server to run. [Releases and contracts](docs/concepts/releases.md)
 
 ### Extensions and views
 

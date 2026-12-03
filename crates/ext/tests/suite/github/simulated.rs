@@ -18,7 +18,10 @@ fn repository() -> SimulatedGitHub {
     service.commit(sha('b'), "bob");
     service.commit(sha('c'), "cy");
     service.branch("main", sha('c'));
-    service.workflow("release.yml", ["action", "project", "environment", "commit"]);
+    service.workflow(
+        "release.yml",
+        ["action", "project", "environment", "commit"],
+    );
     service
 }
 

@@ -104,4 +104,3 @@ pub(crate) async fn is_member(
     let membership: Membership = api.decode(&read, &response)?;
     Ok(membership.state == "active")
 }
-

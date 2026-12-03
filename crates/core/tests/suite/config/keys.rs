@@ -8,9 +8,7 @@
 //! makes the workspace root a project (§4.1).
 
 use toml_edit::{DocumentMut, Item, Table, Value};
-use urepo_core::config::{
-    ExtensionFile, LockFile, Problem, ProblemKind, ProjectFile, RootFile,
-};
+use urepo_core::config::{ExtensionFile, LockFile, Problem, ProblemKind, ProjectFile, RootFile};
 
 /// A kind of file, with a valid file to change.
 #[derive(Clone, Copy, Debug)]

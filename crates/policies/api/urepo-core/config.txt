@@ -14,7 +14,6 @@ struct urepo_core::config::Configuration #[derive(Clone, Debug, PartialEq, Eq)]
 field urepo_core::config::Configuration.folder: PathBuf
 field urepo_core::config::Configuration.root: RootFile
 field urepo_core::config::Configuration.lock: LockFile
-field urepo_core::config::Configuration.releases: Vec<ReleaseFile>
 field urepo_core::config::Configuration.extensions: Vec<ExtensionFile>
 field urepo_core::config::Configuration.tools: Vec<ToolFile>
 const urepo_core::config::Configuration::FILE_NAME: &'static str
@@ -74,6 +73,7 @@ variant urepo_core::config::ProblemKind::UnknownKey { key: String, nearest: Opti
 variant urepo_core::config::ProblemKind::WrongType { key: String, wants: &'static str }
 variant urepo_core::config::ProblemKind::Missing { key: String }
 variant urepo_core::config::ProblemKind::Misplaced { belongs: String }
+variant urepo_core::config::ProblemKind::Retired { instead: String }
 variant urepo_core::config::ProblemKind::Invalid { key: String, reason: String }
 fn urepo_core::config::ProblemKind::key(&self) -> Option<&str>
 impl Display for urepo_core::config::ProblemKind
@@ -92,17 +92,6 @@ field urepo_core::config::ProjectFile.images: BTreeMap<ImageName, ImageTable>
 field urepo_core::config::ProjectFile.stack: Option<StackTable>
 field urepo_core::config::ProjectFile.releases: Vec<ProjectReleaseTable>
 fn urepo_core::config::ProjectFile::parse(source: &str) -> Result<Self, Vec<Problem>>
-struct urepo_core::config::ReleaseFile #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-field urepo_core::config::ReleaseFile.environment: EnvironmentName
-field urepo_core::config::ReleaseFile.project: ProjectName
-field urepo_core::config::ReleaseFile.commit: Commit
-field urepo_core::config::ReleaseFile.requested_by: Option<String>
-field urepo_core::config::ReleaseFile.overrides: Option<Vec<Gate>> #[serde(rename = "override")]
-field urepo_core::config::ReleaseFile.reason: Option<String>
-const urepo_core::config::ReleaseFile::FOLDER: &'static str = ".urepo/releases"
-fn urepo_core::config::ReleaseFile::path(environment: &EnvironmentName, project: &ProjectName) -> PathBuf
-fn urepo_core::config::ReleaseFile::parse(source: &str, environment: EnvironmentName, project: ProjectName) -> Result<Self, Vec<Problem>>
-fn urepo_core::config::ReleaseFile::to_toml(&self) -> String
 struct urepo_core::config::RootFile #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 field urepo_core::config::RootFile.workspace: WorkspaceTable
 field urepo_core::config::RootFile.tools: BTreeMap<ToolName, Version>

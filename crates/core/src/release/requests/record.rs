@@ -251,7 +251,9 @@ mod tests {
             joint.run_name(),
             "request ledger@prod 7c1e0d4a9b1f with gateway,hub/api override window,after"
         );
-        assert!(joint.named_by("request ledger@prod 7c1e0d4a9b1f with hub/api,gateway override after,window"));
+        assert!(joint.named_by(
+            "request ledger@prod 7c1e0d4a9b1f with hub/api,gateway override after,window"
+        ));
     }
 
     #[test]

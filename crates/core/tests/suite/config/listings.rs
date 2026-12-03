@@ -5,12 +5,10 @@
 use std::path::{Path, PathBuf};
 
 use crate::support::world::in_world;
-use urepo_core::config::{
-    Configuration, ExtensionFile, ProjectFile, RootFile, TaskEntry,
-};
+use urepo_core::config::{Configuration, ExtensionFile, ProjectFile, RootFile, TaskEntry};
 use urepo_core::model::{
-    ExtensionName, Instances, Pattern, PlatformScope, RolloutEntry, Size, Supplier,
-    TaskReference, Weekday,
+    ExtensionName, Instances, Pattern, PlatformScope, RolloutEntry, Size, Supplier, TaskReference,
+    Weekday,
 };
 use urepo_sys::Sys;
 

@@ -140,7 +140,10 @@ pub(crate) async fn create_release_record(
     record: &Record,
 ) -> Result<DeploymentId, ReleaseError> {
     let payload = serde_json::to_value(record).map_err(|error| ReleaseError::GitHub {
-        reason: format!("the record of run {} cannot be written: {error}", record.run),
+        reason: format!(
+            "the record of run {} cannot be written: {error}",
+            record.run
+        ),
         status: None,
     })?;
     let create = Call::new(

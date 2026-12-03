@@ -6,9 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use urepo_core::check;
 use urepo_core::check::{
     Account, AccountKind, Asked, Check, CheckName, CheckStatus, Conditions, ConfigCheckRequest,
-    ConfigCheckView, DeploymentEnvironment, Enforcement, ProjectChecks,
-    PullRequestRule, RefPatterns, RepositoryFacts, Ruleset, RulesetOrigin,
-    Strictness, Unanswered,
+    ConfigCheckView, DeploymentEnvironment, Enforcement, ProjectChecks, PullRequestRule,
+    RefPatterns, RepositoryFacts, Ruleset, RulesetOrigin, Strictness, Unanswered,
 };
 use urepo_core::config::{FileCheck, LockFile};
 use urepo_core::extension::ExtensionError;

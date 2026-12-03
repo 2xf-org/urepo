@@ -131,7 +131,10 @@ fn forge(lab: &Lab) {
     let (run, creator) = if ledger.next().is_multiple_of(2) {
         (ledger.dispatch(&inputs, "agent", "main"), "agent")
     } else {
-        (ledger.dispatch(&inputs, "agent", "feature"), ACTIONS_ACCOUNT)
+        (
+            ledger.dispatch(&inputs, "agent", "feature"),
+            ACTIONS_ACCOUNT,
+        )
     };
     let record = release::record_of(&inputs, project, "agent", run, None);
     ledger.write_record(&format!("prod:{project}"), record, creator);

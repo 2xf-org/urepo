@@ -123,7 +123,12 @@ impl Tracer<'_> {
 }
 
 /// Whether `run` vouches for `record`, which `found` holds.
-pub(crate) fn vouches(run: &ReleaseRun, found: &ReleaseRecord, record: &Record, main: &str) -> bool {
+pub(crate) fn vouches(
+    run: &ReleaseRun,
+    found: &ReleaseRecord,
+    record: &Record,
+    main: &str,
+) -> bool {
     let late = found
         .created
         .since_epoch()

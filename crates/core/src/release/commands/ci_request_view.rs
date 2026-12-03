@@ -63,7 +63,10 @@ impl ReleaseRequest {
             .into());
         };
         let event: DispatchEvent = serde_json::from_slice(&bytes).map_err(|error| {
-            setup(format!("the event at {} is not JSON: {error}", path.display()))
+            setup(format!(
+                "the event at {} is not JSON: {error}",
+                path.display()
+            ))
         })?;
         let run = actions::run_identity(sys)
             .map_err(|missing| setup(format!("{} is not a number", missing.name)))?

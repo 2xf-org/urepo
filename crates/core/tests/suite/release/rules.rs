@@ -171,8 +171,7 @@ fn a_project_skips_an_environment_with_after_in_its_own_table() {
     lab.ledger().pass_all();
     let genesis = lab.ledger().head();
     apply(&lab, &mut world, "b@dev");
-    lab.ledger()
-        .recorded("b", "prod", &genesis, "felipe", &[]);
+    lab.ledger().recorded("b", "prod", &genesis, "felipe", &[]);
     let view = apply(&lab, &mut world, "b@prod");
     assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
     assert!(gate(&view, Gate::After).reason.contains("live in dev"));
@@ -188,8 +187,7 @@ fn after_false_makes_a_release_follow_no_environment() {
     let (mut world, lab) = skipping_lab();
     lab.ledger().pass_all();
     let genesis = lab.ledger().head();
-    lab.ledger()
-        .recorded("c", "qa", &genesis, "felipe", &[]);
+    lab.ledger().recorded("c", "qa", &genesis, "felipe", &[]);
     let view = apply(&lab, &mut world, "c@qa");
     assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
     let after = gate(&view, Gate::After);
@@ -206,8 +204,7 @@ fn a_project_missing_from_the_preceding_environment_is_held_with_the_way_out() {
     let (mut world, lab) = skipping_lab();
     lab.ledger().pass_all();
     let genesis = lab.ledger().head();
-    lab.ledger()
-        .recorded("d", "prod", &genesis, "felipe", &[]);
+    lab.ledger().recorded("d", "prod", &genesis, "felipe", &[]);
     let view = apply(&lab, &mut world, "d@prod");
     let after = gate(&view, Gate::After);
     assert_eq!(after.state, GateState::Held, "{}", after.reason);
@@ -342,11 +339,7 @@ fn an_override_waives_after_and_window_with_its_reason() {
     world.set_wall(release::outside_window());
     let change = lab.ledger().push(&["a"]);
     lab.ledger().pass_all();
-    requested(&lab, "a",
-        &change,
-        &["after", "window"],
-        "alice",
-    );
+    requested(&lab, "a", &change, &["after", "window"], "alice");
     let view = apply(&lab, &mut world, "a@prod");
     assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
     for waived in [Gate::After, Gate::Window] {
@@ -387,7 +380,9 @@ fn approvals_count_only_named_people_whose_runs_vouch_for_them() {
         .unwrap()
         .unwrap_err();
     assert!(
-        refused.to_string().contains("agent is not among the approvers of a@prod"),
+        refused
+            .to_string()
+            .contains("agent is not among the approvers of a@prod"),
         "{refused}"
     );
     {
@@ -483,24 +478,24 @@ fn a_record_written_long_after_its_run_ended_is_a_replay() {
     let (mut world, lab) = standard();
     let change = in_staging(&lab, &mut world, "a");
     world.advance(Duration::from_secs(3600));
-    let run = lab
-        .ledger()
-        .recorded("a", "prod", &change, "alice", &[]);
+    let run = lab.ledger().recorded("a", "prod", &change, "alice", &[]);
     {
         let mut ledger = lab.ledger();
         let index = usize::try_from(run - 1).unwrap();
         ledger.runs[index].completed = true;
         let ended = ledger.runs[index].updated;
         ledger.release_records.clear();
-        ledger.wall = urepo_sys::Timestamp::from_unix(
-            ended.since_epoch() + Duration::from_secs(3600),
-        );
+        ledger.wall =
+            urepo_sys::Timestamp::from_unix(ended.since_epoch() + Duration::from_secs(3600));
         let inputs = release::inputs(Action::Request, "a", "prod", &change, &[], &[]);
         let record = release::record_of(&inputs, "a", "alice", run, None);
         ledger.write_record("prod:a", record, ACTIONS_ACCOUNT);
     }
     let view = apply(&lab, &mut world, "a@prod");
-    assert_eq!(view.release.desired, None, "the record replays a finished run");
+    assert_eq!(
+        view.release.desired, None,
+        "the record replays a finished run"
+    );
 }
 
 #[test]
@@ -554,8 +549,7 @@ fn a_held_release_writes_no_record_and_runs_no_task() {
     let (mut world, lab) = standard();
     let change = lab.ledger().push(&["a"]);
     lab.ledger().pass_all();
-    lab.ledger()
-        .recorded("a", "prod", &change, "felipe", &[]);
+    lab.ledger().recorded("a", "prod", &change, "felipe", &[]);
     let view = apply(&lab, &mut world, "a@prod");
     assert_eq!(view.release.outcome, ReleaseOutcome::Held);
     assert!(
@@ -1085,9 +1079,11 @@ fn ci_request_records_what_its_run_asks_for() {
     );
     assert!(view.plan.is_some());
     let ledger = lab.ledger();
-    assert_eq!(ledger.release_records.len(), 1);
-    assert_eq!(ledger.release_records[0].0, "prod:a");
-    assert_eq!(ledger.release_records[0].1.creator, ACTIONS_ACCOUNT);
+    let [(environment, found)] = ledger.release_records.as_slice() else {
+        panic!("one record is written");
+    };
+    assert_eq!(environment, "prod:a");
+    assert_eq!(found.creator, ACTIONS_ACCOUNT);
 }
 
 #[test]
@@ -1122,7 +1118,11 @@ fn ci_request_refuses_what_its_run_does_not_ask_for() {
         })
         .collect();
     assert!(refusals[0].contains("does not ask for"), "{}", refusals[0]);
-    assert!(refusals[1].contains("dispatch it on `main`"), "{}", refusals[1]);
+    assert!(
+        refusals[1].contains("dispatch it on `main`"),
+        "{}",
+        refusals[1]
+    );
     assert!(lab.ledger().release_records.is_empty());
 }
 
@@ -1130,8 +1130,7 @@ fn ci_request_refuses_what_its_run_does_not_ask_for() {
 fn status_shows_live_desired_and_the_gate_that_holds_each_instance() {
     let (mut world, lab) = standard();
     let change = in_staging(&lab, &mut world, "a");
-    lab.ledger()
-        .recorded("a", "prod", &change, "felipe", &[]);
+    lab.ledger().recorded("a", "prod", &change, "felipe", &[]);
     let projects: Vec<_> = lab
         .graph
         .projects()

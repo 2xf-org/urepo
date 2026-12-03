@@ -75,7 +75,14 @@ async fn inspect(
         .unwrap_or_else(|| repository.default_branch.clone());
     let rulesets = conditions.rulesets(sys, &branch).await?;
     rules(&rulesets, &branch, &repository.default_branch, findings);
-    owners(sys, conditions, &branch, &configuration_files(graph), findings).await
+    owners(
+        sys,
+        conditions,
+        &branch,
+        &configuration_files(graph),
+        findings,
+    )
+    .await
 }
 
 /// Whether the ruleset covers `branch`.

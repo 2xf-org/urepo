@@ -76,7 +76,10 @@ async fn counted_approvers(
         let mut named = false;
         for approver in approvers {
             named = if approver.contains('/') {
-                capabilities.github.team_member(sys, approver, person).await?
+                capabilities
+                    .github
+                    .team_member(sys, approver, person)
+                    .await?
             } else {
                 approver.eq_ignore_ascii_case(person)
             };

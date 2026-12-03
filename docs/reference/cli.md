@@ -8,7 +8,7 @@ Every command follows `urepo <group> <action> [target] [flags] [-- arguments]`. 
 | [`stack`](#stack) | `up`, `down`, `status`, `logs` |
 | [`project`](#project) | `list`, `show` |
 | [`tool`](#tool) | `list`, `install`, `lock`, `run`, `shell` |
-| [`release`](#release) | `status`, `plan`, `request`, `list` |
+| [`release`](#release) | `status`, `plan`, `request`, `approve`, `list` |
 | [`store`](#store) | `status`, `clean` |
 | [`config`](#config) | `init`, `show`, `check`, `import mise` |
 | [`ci`](#ci) | `jobs`, `run`, `result`, `request`, `apply`, `canary` |
@@ -154,9 +154,15 @@ Computes the target commit, intermediate commits, rollout steps, joint-release p
 
 `--json`: `v`, `project`, `environment`, `target`, `instances`, `commits`, `unaffected`, `gates`, `joint`, `held`.
 
-### `urepo release request <project@environment> [--commit <commit>] [--override <gate>]... [--reason <text>]`
+### `urepo release request <project@environment> [--with <project>]... [--commit <commit>] [--override <gate>]... [--reason <text>]`
 
-Dispatches the release workflow to open a release pull request. `--override` waives `after`, `window`, or `contract` (requiring `--reason`).
+Dispatches the release workflow to record a request. `--with` names a partner to release at the same commit, such as one a contract binds. `--override` waives `after`, `window`, or `contract` (requiring `--reason`).
+
+`--json`: `v`, `dry_run`, `inputs`.
+
+### `urepo release approve <project@environment> [--with <project>]...`
+
+Dispatches the release workflow to record your approval of the newest request, and of each partner's newest request, which must be for the same commit.
 
 `--json`: `v`, `dry_run`, `inputs`.
 
@@ -184,13 +190,13 @@ Evicts least-recently-used local entries down to `[store] keep`, or removes all 
 
 ### `urepo config init [--name <name>] [--store-keys]`
 
-Detects built-in extensions and creates `.urepo/urepo.toml`, `.urepo/extensions/`, `.urepo/releases/`, `.urepo/.gitignore`, `./urepo`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [Static keys instead of roles](../guides/ci.md#static-keys-instead-of-roles)), and the command lists the GitHub environments to create before the check workflow runs.
+Detects built-in extensions and creates `.urepo/urepo.toml`, `.urepo/extensions/`, `.urepo/.gitignore`, `./urepo`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [Static keys instead of roles](../guides/ci.md#static-keys-instead-of-roles)), and the command lists the GitHub environments to create before the check workflow runs.
 
 `--json`: `v`, `dry_run`, `folder`, `name`, `detected`, `entries`, `github_setup`.
 
 ### `urepo config show`
 
-Displays the resolved workspace, environments, extensions, release files, and projects.
+Displays the resolved workspace, environments, extensions, and projects.
 
 `--json`: `v`, `workspace`, `extensions`, `releases`, `projects`.
 
@@ -228,11 +234,11 @@ Aggregates the plan and job summaries from the trail (the folder `UREPO_CI_TRAIL
 
 `--json`: `v`, `outcome`, `ran`, `current`, `failures`, `environments`, `pull_request`, `comment`.
 
-### `urepo ci request [--project <p>] [--environment <e>] [--commit <c>] [--override <gates>] [--reason <text>] [--requested-by <account>]`
+### `urepo ci request`
 
-Creates a release branch, writes the release file, and opens the release pull request, defaulting unset flags from `GITHUB_EVENT_PATH`. The pull request's plan runs neither `prepare` nor the `plan` command, so it runs no code of the commit.
+In the release workflow, records the request or the approval that the `workflow_dispatch` event at `GITHUB_EVENT_PATH` asks for: one GitHub deployment per project it names, once the run (`GITHUB_RUN_ID`) vouches for it. A request's plan runs neither `prepare` nor the `plan` command, so it runs no code of the commit; an approval is refused from an account `approvers` does not name.
 
-`--json`: `v`, `dry_run`, `change`, `pull_request`, `plan`.
+`--json`: `v`, `dry_run`, `records`, `written`, `plan`.
 
 ### `urepo ci apply [project@environment] [--list]`
 

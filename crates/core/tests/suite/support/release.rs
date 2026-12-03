@@ -925,7 +925,10 @@ pub(crate) fn inputs(
     ReleaseInputs {
         action,
         project: project.parse().expect("a name"),
-        with: with.iter().map(|name| name.parse().expect("a name")).collect(),
+        with: with
+            .iter()
+            .map(|name| name.parse().expect("a name"))
+            .collect(),
         environment: environment.parse().expect("a name"),
         commit: target.clone(),
         reason: (!waived.is_empty()).then(|| "urgent".to_owned()),

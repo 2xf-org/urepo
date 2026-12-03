@@ -23,7 +23,6 @@ variant urepo_core::check::CheckName::Store
 variant urepo_core::check::CheckName::DeploymentCredentials
 variant urepo_core::check::CheckName::AgentIdentity
 variant urepo_core::check::CheckName::ProtectedMain
-variant urepo_core::check::CheckName::UrepoApp
 const fn urepo_core::check::CheckName::as_str(self) -> &'static str
 const fn urepo_core::check::CheckName::title(self) -> &'static str
 enum urepo_core::check::CheckStatus #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)] #[serde(rename_all = "snake_case")]
@@ -37,7 +36,6 @@ fn urepo_core::check::Conditions::team_exists<'call>(&'call self, sys: &'call dy
 fn urepo_core::check::Conditions::rulesets<'call>(&'call self, sys: &'call dyn Sys, branch: &'call str) -> Asked<'call, Vec<Ruleset>>
 fn urepo_core::check::Conditions::file<'call>(&'call self, sys: &'call dyn Sys, branch: &'call str, path: &'call str) -> Asked<'call, Option<String>>
 fn urepo_core::check::Conditions::environments<'call>(&'call self, sys: &'call dyn Sys) -> Asked<'call, Vec<DeploymentEnvironment>>
-fn urepo_core::check::Conditions::installation<'call>(&'call self, sys: &'call dyn Sys, app: &'call str) -> Asked<'call, Option<Installation>>
 struct urepo_core::check::ConfigCheckRequest<'call> #[derive(Clone, Copy)]
 field urepo_core::check::ConfigCheckRequest.running: &'call Version
 field urepo_core::check::ConfigCheckRequest.strictness: Strictness
@@ -60,10 +58,6 @@ enum urepo_core::check::Enforcement #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 variant urepo_core::check::Enforcement::Active
 variant urepo_core::check::Enforcement::Evaluate
 variant urepo_core::check::Enforcement::Disabled
-struct urepo_core::check::Installation #[derive(Clone, Debug, PartialEq, Eq)]
-field urepo_core::check::Installation.access: RepositoryAccess
-field urepo_core::check::Installation.permissions: BTreeMap<String, String>
-fn urepo_core::check::Installation::can_write(&self, permission: &str) -> bool
 trait urepo_core::check::ProjectChecks: Send + Sync
 fn urepo_core::check::ProjectChecks::check(&self, sys: &dyn Sys, project: &Project) -> Result<Vec<FileCheck>, ExtensionError>
 struct urepo_core::check::PullRequestRule #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,9 +66,6 @@ field urepo_core::check::PullRequestRule.code_owners: bool
 struct urepo_core::check::RefPatterns #[derive(Clone, Debug, Default, PartialEq, Eq)]
 field urepo_core::check::RefPatterns.include: Vec<String>
 field urepo_core::check::RefPatterns.exclude: Vec<String>
-enum urepo_core::check::RepositoryAccess #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-variant urepo_core::check::RepositoryAccess::All
-variant urepo_core::check::RepositoryAccess::Selected { includes_repository: bool }
 struct urepo_core::check::RepositoryFacts #[derive(Clone, Debug, PartialEq, Eq)]
 field urepo_core::check::RepositoryFacts.owner: String
 field urepo_core::check::RepositoryFacts.default_branch: String

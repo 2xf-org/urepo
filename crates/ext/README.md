@@ -31,9 +31,9 @@ Notes on specific extensions:
 
 `Github::new(root)` implements three core traits over GitHub's REST API through `Sys::http` (git history lives in `urepo_core::git::Repository`, not here):
 
-- `urepo_core::release::GitHub`: deployments, statuses (`auto_inactive: false`), branch heads, pull requests and latest decisive reviews, organization team membership, workflow dispatch, and opening release pull requests.
+- `urepo_core::release::GitHub`: deployments, statuses (`auto_inactive: false`), release records (deployments whose task is `urepo:request` or `urepo:approve`), runs of the release workflow, branch heads, organization team membership, and workflow dispatch.
 - `urepo_core::ci::PullRequestComment`: creates or updates one marker-tagged comment (`<!-- urepo:<marker> -->`) per pull request.
-- `urepo_core::check::Conditions`: reads repository metadata, accounts/teams, deployment environments, `CODEOWNERS`, app installations, branch protection, and rulesets (fetching ruleset details concurrently).
+- `urepo_core::check::Conditions`: reads repository metadata, accounts/teams, deployment environments, `CODEOWNERS`, branch protection, and rulesets (fetching ruleset details concurrently).
 
 Environment variables: `GITHUB_TOKEN` (else `GH_TOKEN`), `GITHUB_REPOSITORY` (falls back to `git remote get-url origin`, cached via `OnceLock`), `GITHUB_API_URL` (default `https://api.github.com`), and `UREPO_RELEASE_WORKFLOW` (default `release.yml`). Pagination enforces same-origin `Link` boundaries, visited-URL cycle detection, a 100-page cap, and a 60-second request timeout. Internal `ApiError` converts directly to `ReleaseError` and `Unanswered`, preserving 403 rate-limit handling.
 

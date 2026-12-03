@@ -153,7 +153,9 @@ impl GitHub for Github {
         sys: &'call dyn Sys,
         environment: &'call str,
     ) -> Answer<'call, Vec<ReleaseRecord>> {
-        Box::pin(async move { deployments::release_records(&self.api(sys).await?, environment).await })
+        Box::pin(
+            async move { deployments::release_records(&self.api(sys).await?, environment).await },
+        )
     }
 
     fn create_release_record<'call>(

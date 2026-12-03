@@ -1,8 +1,14 @@
 mod urepo_core::release
+const urepo_core::release::ACTIONS_ACCOUNT: &str = "github-actions[bot]"
+const urepo_core::release::APPROVE_TASK: &str = "urepo:approve"
+enum urepo_core::release::Action #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)] #[serde(rename_all = "snake_case")]
+variant urepo_core::release::Action::Request
+variant urepo_core::release::Action::Approve
+const fn urepo_core::release::Action::task(self) -> &'static str
+const fn urepo_core::release::Action::as_str(self) -> &'static str
+impl Display for urepo_core::release::Action
+impl FromStr for urepo_core::release::Action
 type urepo_core::release::Answer<'call, T> = BoxFuture<'call, Result<T, ReleaseError>>
-struct urepo_core::release::Approval #[derive(Clone, Debug, PartialEq, Eq)]
-field urepo_core::release::Approval.reviewer: String
-field urepo_core::release::Approval.commit: Commit
 struct urepo_core::release::Capabilities<'call> #[derive(Clone, Copy)]
 field urepo_core::release::Capabilities.github: &'call dyn GitHub
 field urepo_core::release::Capabilities.history: &'call dyn History
@@ -20,9 +26,9 @@ impl Exits for urepo_core::release::CiApplyView
 struct urepo_core::release::CiRequestView #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 field urepo_core::release::CiRequestView.v: u32
 field urepo_core::release::CiRequestView.dry_run: DryRun
-field urepo_core::release::CiRequestView.change: FileChange
-field urepo_core::release::CiRequestView.pull_request: Option<u64>
-field urepo_core::release::CiRequestView.plan: ReleasePlanView
+field urepo_core::release::CiRequestView.records: Vec<Record>
+field urepo_core::release::CiRequestView.written: Vec<DeploymentId>
+field urepo_core::release::CiRequestView.plan: Option<ReleasePlanView>
 impl Exits for urepo_core::release::CiRequestView
 struct urepo_core::release::DeploymentId #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 field urepo_core::release::DeploymentId.0: u64
@@ -50,13 +56,6 @@ field urepo_core::release::Disagreement.instance: Option<InstanceName>
 field urepo_core::release::Disagreement.projects: Vec<DisagreeingProject>
 field urepo_core::release::Disagreement.reason: String
 struct urepo_core::release::DispatchInputs (private fields) #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-struct urepo_core::release::FileChange #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-field urepo_core::release::FileChange.branch: String
-field urepo_core::release::FileChange.base: String
-field urepo_core::release::FileChange.path: PathBuf
-field urepo_core::release::FileChange.content: String
-field urepo_core::release::FileChange.title: String
-field urepo_core::release::FileChange.body: String
 struct urepo_core::release::GateReport #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 field urepo_core::release::GateReport.gate: Gate
 field urepo_core::release::GateReport.state: GateState
@@ -73,10 +72,11 @@ fn urepo_core::release::GitHub::deployment_records<'call>(&'call self, sys: &'ca
 fn urepo_core::release::GitHub::create_deployment_record<'call>(&'call self, sys: &'call dyn Sys, environment: &'call str, commit: &'call Commit) -> Answer<'call, DeploymentId>
 fn urepo_core::release::GitHub::set_deployment_state<'call>(&'call self, sys: &'call dyn Sys, record: DeploymentId, state: DeploymentState) -> Answer<'call, ()>
 fn urepo_core::release::GitHub::branch_head<'call>(&'call self, sys: &'call dyn Sys, branch: &'call str) -> Answer<'call, Commit>
-fn urepo_core::release::GitHub::pull_request<'call>(&'call self, sys: &'call dyn Sys, merged: &'call Commit) -> Answer<'call, Option<PullRequest>>
 fn urepo_core::release::GitHub::team_member<'call>(&'call self, sys: &'call dyn Sys, team: &'call str, account: &'call str) -> Answer<'call, bool>
 fn urepo_core::release::GitHub::dispatch_release<'call>(&'call self, sys: &'call dyn Sys, inputs: &'call ReleaseInputs) -> Answer<'call, ()>
-fn urepo_core::release::GitHub::open_pull_request<'call>(&'call self, sys: &'call dyn Sys, change: &'call FileChange) -> Answer<'call, u64>
+fn urepo_core::release::GitHub::release_records<'call>(&'call self, sys: &'call dyn Sys, environment: &'call str) -> Answer<'call, Vec<ReleaseRecord>>
+fn urepo_core::release::GitHub::create_release_record<'call>(&'call self, sys: &'call dyn Sys, environment: &'call str, record: &'call Record) -> Answer<'call, DeploymentId>
+fn urepo_core::release::GitHub::release_run<'call>(&'call self, sys: &'call dyn Sys, run: u64) -> Answer<'call, Option<ReleaseRun>>
 trait urepo_core::release::History: Send + Sync
 fn urepo_core::release::History::commits<'call>(&'call self, sys: &'call dyn Sys, from: Option<&'call Commit>, to: &'call Commit, paths: &'call[PathBuf]) -> Answer<'call, Vec<Commit>>
 fn urepo_core::release::History::is_ancestor<'call>(&'call self, sys: &'call dyn Sys, commit: &'call Commit, branch: &'call str) -> Answer<'call, bool>
@@ -121,12 +121,22 @@ fn urepo_core::release::PlanFormat::preformatted(&mut self, text: &str)
 enum urepo_core::release::PlanOutput #[derive(Clone, Debug, PartialEq, Eq, Serialize)] #[serde(tag = "kind", content = "content", rename_all = "snake_case")]
 variant urepo_core::release::PlanOutput::Text(String)
 variant urepo_core::release::PlanOutput::Steps(Vec<Step>)
-struct urepo_core::release::PullRequest #[derive(Clone, Debug, PartialEq, Eq)]
-field urepo_core::release::PullRequest.number: u64
-field urepo_core::release::PullRequest.author: String
-field urepo_core::release::PullRequest.head: Commit
-field urepo_core::release::PullRequest.head_author: String
-field urepo_core::release::PullRequest.approvals: Vec<Approval>
+const urepo_core::release::REQUEST_TASK: &str = "urepo:request"
+struct urepo_core::release::Record #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+field urepo_core::release::Record.action: Action
+field urepo_core::release::Record.project: ProjectName
+field urepo_core::release::Record.with: Vec<ProjectName> #[serde(default)]
+field urepo_core::release::Record.member: ProjectName
+field urepo_core::release::Record.environment: EnvironmentName
+field urepo_core::release::Record.commit: Commit
+field urepo_core::release::Record.overrides: Vec<Gate> #[serde(rename = "override", default)]
+field urepo_core::release::Record.reason: Option<String> #[serde(default)]
+field urepo_core::release::Record.actor: String
+field urepo_core::release::Record.run: u64
+field urepo_core::release::Record.request: Option<u64> #[serde(default)]
+fn urepo_core::release::Record::address(&self) -> ReleaseAddress
+fn urepo_core::release::Record::run_name(&self) -> String
+fn urepo_core::release::Record::named_by(&self, name: &str) -> bool
 enum urepo_core::release::ReleaseError #[derive(Clone, Debug, PartialEq, Eq, Error)]
 variant urepo_core::release::ReleaseError::NoEnvironment
 variant urepo_core::release::ReleaseError::Setup { reason: String }
@@ -143,12 +153,15 @@ variant urepo_core::release::ReleaseError::UnknownExtension { project: ProjectNa
 variant urepo_core::release::ReleaseError::Command { address: ReleaseAddress, key: &'static str, reason: String }
 variant urepo_core::release::ReleaseError::Override { reason: String }
 variant urepo_core::release::ReleaseError::Unwaivable { gate: Gate }
+variant urepo_core::release::ReleaseError::Refused { reason: String }
 variant urepo_core::release::ReleaseError::NotOnBranch { commit: Commit, branch: String }
 variant urepo_core::release::ReleaseError::NoTarget { address: ReleaseAddress, reason: String }
 variant urepo_core::release::ReleaseError::UnknownInstance { address: ReleaseAddress, instance: InstanceName }
 impl Fault for urepo_core::release::ReleaseError
 struct urepo_core::release::ReleaseInputs #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::release::ReleaseInputs.action: Action
 field urepo_core::release::ReleaseInputs.project: ProjectName
+field urepo_core::release::ReleaseInputs.with: Vec<ProjectName>
 field urepo_core::release::ReleaseInputs.environment: EnvironmentName
 field urepo_core::release::ReleaseInputs.commit: Commit
 field urepo_core::release::ReleaseInputs.overrides: Vec<Gate> #[serde(rename = "override")]
@@ -183,6 +196,11 @@ field urepo_core::release::ReleasePlanView.held: bool
 fn urepo_core::release::ReleasePlanView::write(&self, format: &mut dyn PlanFormat)
 fn urepo_core::release::ReleasePlanView::markdown(&self) -> String
 impl Exits for urepo_core::release::ReleasePlanView
+struct urepo_core::release::ReleaseRecord #[derive(Clone, Debug, PartialEq, Eq)]
+field urepo_core::release::ReleaseRecord.id: DeploymentId
+field urepo_core::release::ReleaseRecord.creator: String
+field urepo_core::release::ReleaseRecord.created: Timestamp
+field urepo_core::release::ReleaseRecord.record: Option<Record>
 struct urepo_core::release::ReleaseReport #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 field urepo_core::release::ReleaseReport.project: ProjectName
 field urepo_core::release::ReleaseReport.environment: EnvironmentName
@@ -197,13 +215,23 @@ field urepo_core::release::ReleaseReport.finally: Option<TasksOutcome>
 field urepo_core::release::ReleaseReport.partners: Vec<ReleaseReport>
 struct urepo_core::release::ReleaseRequest #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 field urepo_core::release::ReleaseRequest.inputs: ReleaseInputs
-field urepo_core::release::ReleaseRequest.requested_by: Option<String>
-fn urepo_core::release::ReleaseRequest::from_event(sys: &dyn Sys, overrides: RequestOverrides) -> Result<Self, Error>
+field urepo_core::release::ReleaseRequest.actor: String
+field urepo_core::release::ReleaseRequest.run: u64
+fn urepo_core::release::ReleaseRequest::from_event(sys: &dyn Sys) -> Result<Self, Error>
 struct urepo_core::release::ReleaseRequestView #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 field urepo_core::release::ReleaseRequestView.v: u32
 field urepo_core::release::ReleaseRequestView.dry_run: DryRun
 field urepo_core::release::ReleaseRequestView.inputs: ReleaseInputs
 impl Exits for urepo_core::release::ReleaseRequestView
+struct urepo_core::release::ReleaseRun #[derive(Clone, Debug, PartialEq, Eq)]
+field urepo_core::release::ReleaseRun.id: u64
+field urepo_core::release::ReleaseRun.branch: String
+field urepo_core::release::ReleaseRun.event: String
+field urepo_core::release::ReleaseRun.actor: String
+field urepo_core::release::ReleaseRun.name: String
+field urepo_core::release::ReleaseRun.created: Timestamp
+field urepo_core::release::ReleaseRun.updated: Timestamp
+field urepo_core::release::ReleaseRun.completed: bool
 struct urepo_core::release::ReleaseStatusRow #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 field urepo_core::release::ReleaseStatusRow.project: ProjectName
 field urepo_core::release::ReleaseStatusRow.environment: EnvironmentName
@@ -226,13 +254,6 @@ field urepo_core::release::ReleaseTasks.outside: Outside<'call>
 field urepo_core::release::ReleaseTasks.observer: &'call dyn RunObserver
 field urepo_core::release::ReleaseTasks.confirmation: Confirmation
 impl TaskRunner for urepo_core::release::ReleaseTasks
-struct urepo_core::release::RequestOverrides #[derive(Clone, Debug, Default, PartialEq, Eq)]
-field urepo_core::release::RequestOverrides.project: Option<ProjectName>
-field urepo_core::release::RequestOverrides.environment: Option<EnvironmentName>
-field urepo_core::release::RequestOverrides.commit: Option<Commit>
-field urepo_core::release::RequestOverrides.overrides: Vec<Gate>
-field urepo_core::release::RequestOverrides.reason: Option<String>
-field urepo_core::release::RequestOverrides.requested_by: Option<String>
 struct urepo_core::release::StatusGroup #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 field urepo_core::release::StatusGroup.project: ProjectName
 field urepo_core::release::StatusGroup.environment: EnvironmentName
@@ -253,6 +274,7 @@ fn urepo_core::release::Trusted::compatible<'call>(&'call self, sys: &'call dyn 
 struct urepo_core::release::Waiver #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 field urepo_core::release::Waiver.gates: Vec<Gate>
 field urepo_core::release::Waiver.reason: Option<String>
+async fn urepo_core::release::approve(session: &Session<'_>, capabilities: Capabilities<'_>, address: &ReleaseAddress, with: &[ProjectName], dry_run: DryRun) -> Result<ReleaseRequestView, Error>
 async fn urepo_core::release::ci_apply(session: &Session<'_>, capabilities: Capabilities<'_>, tasks: &dyn TaskRunner, address: &ReleaseAddress, dry_run: DryRun) -> Result<CiApplyView, Error>
 async fn urepo_core::release::ci_apply_list(session: &Session<'_>, capabilities: Capabilities<'_>) -> Result<CiApplyListView, Error>
 async fn urepo_core::release::ci_request(session: &Session<'_>, capabilities: Capabilities<'_>, request: &ReleaseRequest, dry_run: DryRun) -> Result<CiRequestView, Error>
@@ -260,5 +282,6 @@ fn urepo_core::release::concurrency_group(graph: &Graph, address: &ReleaseAddres
 async fn urepo_core::release::list(session: &Session<'_>, github: &dyn GitHub, address: &ReleaseAddress, instance: Option<&InstanceName>) -> Result<ReleaseListView, Error>
 fn urepo_core::release::live_commit(records: &[DeploymentRecord]) -> Option<&Commit>
 async fn urepo_core::release::plan(session: &Session<'_>, capabilities: Capabilities<'_>, tasks: Option<&dyn TaskRunner>, address: &ReleaseAddress, commit: Option<&Commit>, instance: Option<&InstanceName>) -> Result<ReleasePlanView, Error>
-async fn urepo_core::release::request(session: &Session<'_>, capabilities: Capabilities<'_>, address: &ReleaseAddress, commit: Option<&Commit>, waiver: &Waiver, dry_run: DryRun) -> Result<ReleaseRequestView, Error>
+async fn urepo_core::release::request(session: &Session<'_>, capabilities: Capabilities<'_>, address: &ReleaseAddress, with: &[ProjectName], commit: Option<&Commit>, waiver: &Waiver, dry_run: DryRun) -> Result<ReleaseRequestView, Error>
+fn urepo_core::release::run_name(action: Action, project: &ProjectName, environment: &EnvironmentName, commit: &Commit, with: &[ProjectName], overrides: &[Gate]) -> String
 async fn urepo_core::release::status(session: &Session<'_>, capabilities: Capabilities<'_>, projects: &[&Project]) -> Result<ReleaseStatusView, Error>

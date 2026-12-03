@@ -568,8 +568,10 @@ fn a_folder_of_release_files_is_retired() {
                 .collect();
             assert_eq!(
                 messages,
-                [".urepo/releases: urepo no longer reads this; delete it, and ask for a release \
-                  with `urepo release request`, which the release workflow records"]
+                [
+                    ".urepo/releases: urepo no longer reads this; delete it, and ask for a release \
+                  with `urepo release request`, which the release workflow records"
+                ]
             );
         },
     )

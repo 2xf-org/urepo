@@ -19,7 +19,7 @@ use crate::release::subject::{self, Subject};
 pub(crate) enum Desired {
     /// The newest request that a run of the release workflow recorded sets
     /// the commit.
-    Requested(Requested),
+    Requested(Box<Requested>),
     /// An automatic environment takes the newest commit of its source branch
     /// that changes the project or a project it depends on and passes its
     /// checks.
@@ -70,7 +70,7 @@ impl Desired {
         let main_branch = subject::main_branch(graph)?;
         Ok(
             match read::newest(sys, capabilities.github, subject, main_branch).await? {
-                Some(requested) => Self::Requested(requested),
+                Some(requested) => Self::Requested(Box::new(requested)),
                 None => Self::Nothing {
                     reason: format!("no request for {} is recorded", subject.address()),
                 },

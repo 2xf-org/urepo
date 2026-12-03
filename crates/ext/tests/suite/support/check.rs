@@ -14,9 +14,7 @@ use urepo_sys::sim::World;
 
 use super::ci;
 use super::github::{self, TOKEN};
-use super::github_sim::{
-    GitHub as SimulatedGitHub, GitHubEnvironment, GitHubRuleset,
-};
+use super::github_sim::{GitHub as SimulatedGitHub, GitHubEnvironment, GitHubRuleset};
 use super::questions::ROOT;
 
 pub(crate) const VERSION: &str = "0.1.0";

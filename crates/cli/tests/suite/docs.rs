@@ -22,9 +22,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::de::DeserializeOwned;
-use urepo_core::config::{
-    ExtensionFile, LockFile, Problem, ProjectFile, RootFile, ToolFile,
-};
+use urepo_core::config::{ExtensionFile, LockFile, Problem, ProjectFile, RootFile, ToolFile};
 use urepo_core::extension::{
     ApplyAnswer, CurrentAnswer, DiscoverAnswer, InputsAnswer, InstancesAnswer, PlanAnswer,
     Question, Request, TasksAnswer,
@@ -50,12 +48,8 @@ enum Kind {
     Root,
     Project,
     Lock,
-    Extension {
-        name: String,
-    },
-    Tool {
-        name: String,
-    },
+    Extension { name: String },
+    Tool { name: String },
 }
 
 fn docs_folder() -> PathBuf {
@@ -448,14 +442,6 @@ fn a_marker_that_names_no_kind_of_file_is_reported() {
     let problems = toml_problems("page.md", &block_of(text));
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].starts_with("page.md:2: "), "{problems:?}");
-}
-
-#[test]
-fn a_release_file_takes_its_environment_and_project_from_its_marker() {
-    let text = "```toml\n# .urepo/releases/prod/hub/api.toml\ncommit = \"7c1e0d4a9b1f\"\n```\n";
-    assert!(toml_problems("page.md", &block_of(text)).is_empty());
-    let text = "```toml\n# .urepo/releases/prod/hub.toml\nreason = \"x\"\n```\n";
-    assert_eq!(toml_problems("page.md", &block_of(text)).len(), 1);
 }
 
 #[test]

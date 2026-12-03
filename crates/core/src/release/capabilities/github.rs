@@ -89,8 +89,11 @@ pub trait GitHub: Send + Sync {
 
     /// The run `run` of the release workflow, or `None` when no run of that
     /// workflow has the number.
-    fn release_run<'call>(&'call self, sys: &'call dyn Sys, run: u64)
-    -> Answer<'call, Option<ReleaseRun>>;
+    fn release_run<'call>(
+        &'call self,
+        sys: &'call dyn Sys,
+        run: u64,
+    ) -> Answer<'call, Option<ReleaseRun>>;
 }
 
 /// The identifier GitHub gives a deployment record. Later records have

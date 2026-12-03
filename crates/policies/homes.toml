@@ -57,7 +57,6 @@ find = { variable = ["UREPO_", "GITHUB_", "GH_", "AWS_"] }
 crates = ["crates/sys", "crates/core", "crates/ext", "crates/cli"]
 home = [
     "crates/core/src/actions/environment.rs",
-    "crates/core/src/check/conditions/app_check.rs",
     "crates/core/src/ci/ci_store.rs",
     "crates/core/src/model/names/address.rs",
     "crates/core/src/model/workspace/contract.rs",

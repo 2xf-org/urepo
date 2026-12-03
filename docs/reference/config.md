@@ -1,13 +1,12 @@
 # Configuration and variables
 
-urepo reads six TOML file kinds. Unknown keys are errors naming the file, line, and nearest valid key, and every problem across every file reports together. Paths are relative to the file that states them, except in `.urepo/urepo.toml` where paths are relative to the workspace root.
+urepo reads five TOML file kinds. Unknown keys are errors naming the file, line, and nearest valid key, and every problem across every file reports together. Paths are relative to the file that states them, except in `.urepo/urepo.toml` where paths are relative to the workspace root.
 
 | File | Path | Written by |
 | --- | --- | --- |
 | Root file | `.urepo/urepo.toml` | You |
 | Project file | `<folder>/urepo.toml` | You |
 | Lock file | `.urepo/urepo.lock` | `urepo` |
-| Release file | `.urepo/releases/<environment>/<project>.toml` | `urepo ci request` |
 | Extension file | `.urepo/extensions/<name>.toml` | You |
 | Tool file | `.urepo/tools/<tool>.toml` | You |
 
@@ -75,7 +74,7 @@ check = "hub/api:compatibility"
 | | `keep` | string | `"20GB"` | Local store size cap |
 | `[environment.N]` | `source` | string | none | Source branch of the first environment (exactly one environment sets it) |
 | | `after` | string | none | Preceding environment in the chain |
-| | `auto` | bool | `false` | Release passing commits automatically without a release file |
+| | `auto` | bool | `false` | Release passing commits automatically, without a request |
 | | `pushes` | bool | `false` | The `source` branch takes pushes without a pull request, so `urepo config check` asks for no rule on it (only on the environment with `source`) |
 | | `soak` | string | none | Minimum soak period in the preceding environment |
 | | `approvals` | int | `0` | Required approving reviews (needs `approvers`) |
@@ -184,18 +183,6 @@ hash = "b3:7d19c04e55ab31f8e26c0d94a7b3f15e8c20d6a49b7e13f5c8a2d0e64b91f37a"
 
 `urepo tool install` records the archive of the platform it runs on; `urepo tool lock` records every platform's. Platforms are `linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-aarch64`, `windows-x86_64`, and `windows-aarch64`. Tool archive hashes require `b3:`; `[urepo.checksums]` uses `sha256:`.
 
-## Release file
-
-```toml
-# .urepo/releases/prod/hub.toml
-commit       = "7c1e0d4a9b1f"
-requested_by = "felipe"
-override     = []
-reason       = ""
-```
-
-`override` accepts `after`, `window`, or `contract` and requires a non-empty `reason`; `checks` and `approvals` cannot be waived.
-
 ## Extension file
 
 ```toml
@@ -253,5 +240,5 @@ bin    = ["example-tool-v{version}-{target}"]
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_ENDPOINT_URL` | S3-compatible remote store credentials, region (`us-east-1` default), and custom endpoint |
 | `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` | GitHub REST API authentication, `owner/name` (falls back to `origin`), and endpoint |
 | `GITHUB_ACTIONS`, `GITHUB_EVENT_PATH`, `GITHUB_OUTPUT`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` | GitHub Actions runner detection, dispatch payload, matrix outputs, and CI summary namespace |
-| `UREPO_RELEASE_WORKFLOW`, `UREPO_APP`, `UREPO_RELEASES` | Overrides for release workflow name (`release.yml`), GitHub App slug (`urepo`), and `./urepo` release download URL |
+| `UREPO_RELEASE_WORKFLOW`, `UREPO_RELEASES` | Overrides for release workflow name (`release.yml`) and `./urepo` release download URL |
 | `UREPO_SEEDS`, `UREPO_SEED`, `UREPO_BLESS` | Test controls for simulation seed count, single-seed trace replay, and snapshot/golden blessing |

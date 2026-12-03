@@ -8,7 +8,10 @@ use crate::github::wire::{self, Run};
 
 /// The run `run`, or `None` when no run has that number or it is a run of
 /// another workflow than the release workflow.
-pub(crate) async fn release_run(api: &Api<'_>, run: u64) -> Result<Option<ReleaseRun>, ReleaseError> {
+pub(crate) async fn release_run(
+    api: &Api<'_>,
+    run: u64,
+) -> Result<Option<ReleaseRun>, ReleaseError> {
     let read = Call::new(
         Method::Get,
         api.repository(&format!("/actions/runs/{run}")),
