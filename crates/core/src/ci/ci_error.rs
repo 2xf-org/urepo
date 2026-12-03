@@ -12,13 +12,13 @@ pub enum CiError {
     /// A job of continuous integration would share nothing with the others,
     /// since its event gives it no prefix of the remote store to write to.
     #[error(
-        "this run writes to no prefix of the remote store, so this job would share nothing through it: only a push, schedule or dispatch on the main branch and a pull request from a branch of this repository that Dependabot did not open write there; set UREPO_STORE_REMOTE=off for other runs, or set UREPO_CI_TRAIL to a folder to keep the jobs' trail there"
+        "this run writes to no prefix of the remote store, so this job would share nothing through it: only a push, schedule or dispatch on the main branch and a pull request from a branch of this repository that Dependabot did not open write there; set UREPO_STORE_REMOTE=off for other runs to keep the jobs' trail in .urepo/local/trail"
     )]
     NoWritePrefix,
-    /// `urepo ci result` has no trail to read: no folder, and no prefix of
-    /// the remote store.
+    /// `urepo ci result` reads the trail from the remote store, and the run's
+    /// event gives it no prefix there.
     #[error(
-        "urepo ci result reads the trail the jobs left: set UREPO_CI_TRAIL to the folder that holds it, or give the workspace `remote` in [store] and run it where the jobs could write to the store: on the main branch, or on a pull request from a branch of this repository"
+        "urepo ci result reads the trail the jobs left in the remote store, and this run has no prefix there: set UREPO_STORE_REMOTE=off to read the trail in .urepo/local/trail, or run it on the main branch or on a pull request from a branch of this repository"
     )]
     NoSharedStore,
     /// A variable of the workflow run is missing or is not a number.

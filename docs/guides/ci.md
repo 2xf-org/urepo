@@ -72,7 +72,7 @@ The release jobs read `trusted` with the pull request key: the request job for t
 
 ## Pull request summary and canary
 
-`urepo ci result` reads the job plan and per-job summaries written under `v1/ci/<run>/<attempt>/` in the job's prefix (or in the folder `UREPO_CI_TRAIL` names, see [Without a shared store](#without-a-shared-store)), re-evaluates staleness, and creates or edits one pull request comment. The comment opens with one line counting the tasks that ran and the tasks that were current, lists any failures below it, and folds the task durations and each environment's affected projects into a collapsed section. Any planned job that left no summary counts as failed and exits with status 1.
+`urepo ci result` reads the job plan and per-job summaries written under `v1/ci/<run>/<attempt>/` in the job's prefix (or in `.urepo/local/trail`, see [Without a shared store](#without-a-shared-store)), re-evaluates staleness, and creates or edits one pull request comment. The comment opens with one line counting the tasks that ran and the tasks that were current, lists any failures below it, and folds the task durations and each environment's affected projects into a collapsed section. Any planned job that left no summary counts as failed and exits with status 1.
 
 The comment carries a hidden marker. Each run edits the latest comment with that marker. If the token cannot edit it, for example because someone ran `urepo ci result` with their own token, the run adds a new comment below it. Use the workflow's `GITHUB_TOKEN` with `pull-requests: write` so the comment comes from `github-actions[bot]`.
 
@@ -105,12 +105,11 @@ When a rerun disagrees with its stored record, `urepo ci canary` reports the tas
 
 ## Without a shared store
 
-A workspace with `[store] remote` can still run the check workflow when a run cannot reach the bucket: before the bucket exists, or on pull requests from forks and Dependabot, which get no credentials for it. Two variables make that work:
+A workspace with `[store] remote` can still run the check workflow when a run cannot reach the bucket: before the bucket exists, or on pull requests from forks and Dependabot, which get no credentials for it and no prefix to write to. `UREPO_STORE_REMOTE=off` makes that work. It makes urepo ignore `[store] remote` for the process: it neither reads nor writes the bucket, and the local store works as usual. The job's event still names the pull request whose comment `urepo ci result` keeps.
 
-- `UREPO_STORE_REMOTE=off` makes urepo ignore `[store] remote` for the process: it neither reads nor writes the bucket, and the local store works as usual. The job's event still names the pull request whose comment `urepo ci result` keeps.
-- `UREPO_CI_TRAIL=<folder>` keeps the trail in a folder instead of the bucket, with the same layout: `v1/ci/<run>/<attempt>/jobs.json` for the plan and `v1/ci/<run>/<attempt>/jobs/<job>.json` for each summary. `<job>` is the job identifier percent-encoded (`hub:e2e+ubuntu-latest` becomes `hub%3Ae2e%2Bubuntu-latest`), so the names work on Linux, macOS and Windows and in artifacts. A relative folder is relative to the current folder. When the folder and a write prefix are both set, the trail goes to the folder and task records still go to the bucket.
+Without a remote store in use, either because of that variable or because `[store]` names no `remote`, the jobs keep their trail in `.urepo/local/trail` under the workspace root, with the same layout as in the bucket: `v1/ci/<run>/<attempt>/jobs.json` for the plan and `v1/ci/<run>/<attempt>/jobs/<job>.json` for each summary. `<job>` is the job identifier percent-encoded (`hub:e2e+ubuntu-latest` becomes `hub%3Ae2e%2Bubuntu-latest`), so the names work on Linux, macOS and Windows and in artifacts. With a remote store in use, a job whose event gives it no prefix is refused, since it would share nothing.
 
-Each job uploads its folder as an artifact, and the `result` job downloads them all into one folder before `urepo ci result`. Start from the generated `check.yml`, drop the `aws-actions/configure-aws-credentials` steps and the `id-token: write` permissions, and change the rest as below:
+Each job uploads that folder as an artifact, and the `result` job downloads them all into it before `urepo ci result`. Start from the generated `check.yml`, drop the `aws-actions/configure-aws-credentials` steps and the `id-token: write` permissions, and change the rest as below:
 
 ```yaml
 env:
@@ -125,12 +124,12 @@ jobs:
       - id: urepo
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          UREPO_CI_TRAIL: ${{ runner.temp }}/urepo-trail
         run: ./urepo ci jobs
       - uses: actions/upload-artifact@v4  # pin by commit SHA
         with:
           name: urepo-trail-jobs
-          path: ${{ runner.temp }}/urepo-trail
+          path: .urepo/local/trail
+          include-hidden-files: true
 
   run:
     # needs, if, strategy and runs-on as generated.
@@ -139,7 +138,6 @@ jobs:
       - run: ./urepo tool install
       - env:
           JOB: ${{ matrix.job.id }}
-          UREPO_CI_TRAIL: ${{ runner.temp }}/urepo-trail
         run: ./urepo ci run "$JOB"
       # An artifact name takes no `/` or `:`, which a job identifier may hold.
       - id: artifact
@@ -154,7 +152,8 @@ jobs:
         if: always()
         with:
           name: ${{ steps.artifact.outputs.name }}
-          path: ${{ runner.temp }}/urepo-trail
+          path: .urepo/local/trail
+          include-hidden-files: true
 
   result:
     # needs, if, runs-on and permissions as generated.
@@ -164,13 +163,12 @@ jobs:
         with:
           pattern: urepo-trail-*
           merge-multiple: true
-          path: ${{ runner.temp }}/urepo-trail
+          path: .urepo/local/trail
       - env:
           GITHUB_TOKEN: ${{ github.token }}
-          UREPO_CI_TRAIL: ${{ runner.temp }}/urepo-trail
         run: ./urepo ci result
 ```
 
-`UREPO_CI_TRAIL` is set on each step because a workflow's and a job's `env` cannot read the `runner` context. The upload in `run` has `if: always()`, so a job whose tasks failed still leaves its summary. Both variables treat an empty value as unset, so one workflow can turn the store off only where it has no credentials, for example `UREPO_STORE_REMOTE: ${{ github.event.pull_request.head.repo.fork && 'off' || '' }}`.
+The folder starts with `.`, so each upload sets `include-hidden-files`. The upload in `run` has `if: always()`, so a job whose tasks failed still leaves its summary. An empty `UREPO_STORE_REMOTE` leaves the store on, so one workflow can turn the store off only where it has no credentials, for example `UREPO_STORE_REMOTE: ${{ github.event.pull_request.head.repo.fork && 'off' || '' }}`.
 
 Without the store, tasks share nothing: each job builds what its tasks wait for again, and no record reaches `trusted`. A release's `checks` gate reads trusted records, so a workspace that releases needs the store on `main`.

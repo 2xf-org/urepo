@@ -212,7 +212,7 @@ Commands invoked by the generated GitHub Actions workflows (see [Continuous inte
 
 ### `urepo ci jobs`
 
-Plans the matrix of stale `<project>+<runner>` jobs, a `<project>:<task>+<runner>` job for each stale task with `exclusive = true`, and contract compatibility jobs on `main`, appends `jobs=<json>` to `GITHUB_OUTPUT` when set, and writes the plan to the trail: the folder `UREPO_CI_TRAIL` names, or else the job's prefix of the remote store. Under GitHub Actions it refuses to run with a remote store in use, no `UREPO_CI_TRAIL`, and an event that gives the job no prefix to write to.
+Plans the matrix of stale `<project>+<runner>` jobs, a `<project>:<task>+<runner>` job for each stale task with `exclusive = true`, and contract compatibility jobs on `main`, appends `jobs=<json>` to `GITHUB_OUTPUT` when set, and writes the plan to the trail: the job's prefix of the remote store, or `.urepo/local/trail` under the workspace root when no remote store is in use. Under GitHub Actions it refuses to run with a remote store in use and an event that gives the job no prefix to write to.
 
 `--json`: `v`, `jobs`, `github_output`.
 
@@ -224,7 +224,7 @@ Re-evaluates staleness for the job (`<project>+<runner>`, `<project>:<task>+<run
 
 ### `urepo ci result`
 
-Aggregates the plan and job summaries from the trail (the folder `UREPO_CI_TRAIL` names, or else the job's prefix of the remote store, which then needs an event that gives one), updates the pull request comment when the event is a pull request that writes to `pr/<number>`, and exits 1 if any task failed or any planned job left no summary.
+Aggregates the plan and job summaries from the trail (the job's prefix of the remote store, which then needs an event that gives one, or `.urepo/local/trail` when no remote store is in use), updates the pull request comment when the event is a pull request that writes to `pr/<number>`, and exits 1 if any task failed or any planned job left no summary.
 
 `--json`: `v`, `outcome`, `ran`, `current`, `failures`, `environments`, `pull_request`, `comment`.
 

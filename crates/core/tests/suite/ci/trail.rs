@@ -1,5 +1,5 @@
-//! The check workflow with its trail in a folder (`UREPO_CI_TRAIL`), and with
-//! the remote store turned off (`UREPO_STORE_REMOTE=off`).
+//! The check workflow with the remote store turned off
+//! (`UREPO_STORE_REMOTE=off`), which keeps its trail in `.urepo/local/trail`.
 
 use urepo_core::ci::CheckFailure;
 use urepo_core::run::RunOutcome;
@@ -11,17 +11,17 @@ use crate::support::store;
 use crate::support::workflow::{self, Branch, FakeComments};
 use crate::support::world;
 
-/// Where the trail of run 100, attempt 1, lands: `UREPO_CI_TRAIL` is
-/// relative to the current folder, `/runner`.
-const ATTEMPT: &str = "/runner/temp/trail/v1/ci/100/1";
+/// The trail in the workspace at `/work`.
+const TRAIL: &str = "/work/.urepo/local/trail";
+
+/// Where the trail of run 100, attempt 1, lands.
+const ATTEMPT: &str = "/work/.urepo/local/trail/v1/ci/100/1";
 
 /// A pull request runner with a remote store in `[store]` and credentials
-/// for it, the remote store turned off, and the trail in a folder.
+/// for it, and the remote store turned off.
 fn without_store(world: &mut World) {
     *world = workflow::machine(world.seed(), Branch::PullRequest);
-    world.set_current_folder("/runner");
     world.set_variable("UREPO_STORE_REMOTE", "off");
-    world.set_variable("UREPO_CI_TRAIL", "temp/trail");
 }
 
 /// The calls of every run of `world` that reached the network.
@@ -107,7 +107,6 @@ fn the_store_turned_off_accepts_only_off() {
 fn empty_values_change_nothing() {
     let mut world = workflow::machine(2, Branch::PullRequest);
     world.set_variable("UREPO_STORE_REMOTE", "");
-    world.set_variable("UREPO_CI_TRAIL", "");
     workflow::run_every_job(&mut world);
     let comments = FakeComments::default();
     let result = world::finished(world.run(async |sys| workflow::result(sys, &comments).await));
@@ -119,12 +118,7 @@ fn empty_values_change_nothing() {
             .object("pr/7/v1/ci/100/1/jobs/hub%2Bubuntu-latest.json")
             .is_some()
     );
-    assert!(
-        world
-            .files()
-            .paths()
-            .all(|path| !path.starts_with("/work/v1"))
-    );
+    assert!(world.files().paths().all(|path| !path.starts_with(TRAIL)));
 }
 
 /// A pull request from a fork writes to no prefix, and with the store turned
@@ -137,30 +131,35 @@ fn a_fork_with_the_store_turned_off_keeps_its_trail_in_the_folder() {
     let view = world::finished(world.run(async |sys| workflow::jobs(sys).await));
     assert_eq!(view.jobs.len(), 4);
     assert!(world.files().read(format!("{ATTEMPT}/jobs.json")).is_some());
-    world.set_variable("UREPO_CI_TRAIL", "");
-    world::finished(world.run(async |sys| workflow::run(sys, "core+ubuntu-latest").await));
-    assert_eq!(requests(&world), Vec::<String>::new());
-}
-
-/// With a folder, a job that writes no prefix of the store is not refused,
-/// and a job that writes one keeps its trail in the folder and its records
-/// in the store.
-#[test]
-fn the_folder_takes_the_trail_from_the_store() {
-    let mut world = workflow::machine(4, Branch::PullRequest);
-    world.set_current_folder("/runner");
-    world.set_variable("UREPO_CI_TRAIL", "temp/trail");
     world::finished(world.run(async |sys| workflow::run(sys, "core+ubuntu-latest").await));
     let summary = format!("{ATTEMPT}/jobs/core%2Bubuntu-latest.json");
     assert!(world.files().read(&summary).is_some());
-    let bucket = store::bucket_of(&mut world);
-    assert!(bucket.keys().all(|key| !key.contains("/v1/ci/")));
-    assert!(bucket.keys().any(|key| key.starts_with("pr/7/v1/records/")));
+    assert_eq!(requests(&world), Vec::<String>::new());
+}
 
+/// With the store on, a pull request from a fork has nowhere to keep its
+/// trail: its jobs and its result are refused, and say how to turn it off.
+#[test]
+fn a_fork_with_the_store_on_is_refused() {
+    let mut world = workflow::machine(4, Branch::PullRequest);
     store::from_fork(&mut world);
-    let view = world::finished(world.run(async |sys| workflow::jobs(sys).await));
-    assert!(!view.jobs.is_empty());
-    assert!(world.files().read(format!("{ATTEMPT}/jobs.json")).is_some());
+    let error = world
+        .run(async |sys| workflow::run(sys, "core+ubuntu-latest").await)
+        .finished()
+        .expect("not killed")
+        .expect_err("the job is refused");
+    assert!(
+        error.to_string().contains("UREPO_STORE_REMOTE=off"),
+        "{error}"
+    );
+    let comments = FakeComments::default();
+    let error = world
+        .run(async |sys| workflow::result(sys, &comments).await)
+        .finished()
+        .expect("not killed")
+        .expect_err("the result is refused");
+    assert_eq!(error.exit_status(), ExitStatus::Invalid);
+    assert!(error.to_string().contains(".urepo/local/trail"), "{error}");
 }
 
 #[test]

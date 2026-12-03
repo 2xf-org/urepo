@@ -14,10 +14,10 @@ no response from https://s3.test/bucket: timed out
 no home folder
 
 ## Ci::NoWritePrefix exit 2
-this run writes to no prefix of the remote store, so this job would share nothing through it: only a push, schedule or dispatch on the main branch and a pull request from a branch of this repository that Dependabot did not open write there; set UREPO_STORE_REMOTE=off for other runs, or set UREPO_CI_TRAIL to a folder to keep the jobs' trail there
+this run writes to no prefix of the remote store, so this job would share nothing through it: only a push, schedule or dispatch on the main branch and a pull request from a branch of this repository that Dependabot did not open write there; set UREPO_STORE_REMOTE=off for other runs to keep the jobs' trail in .urepo/local/trail
 
 ## Ci::NoSharedStore exit 2
-urepo ci result reads the trail the jobs left: set UREPO_CI_TRAIL to the folder that holds it, or give the workspace `remote` in [store] and run it where the jobs could write to the store: on the main branch, or on a pull request from a branch of this repository
+urepo ci result reads the trail the jobs left in the remote store, and this run has no prefix there: set UREPO_STORE_REMOTE=off to read the trail in .urepo/local/trail, or run it on the main branch or on a pull request from a branch of this repository
 
 ## Ci::RunVariable exit 2
 GITHUB_RUN_ID is `abc`, and urepo ci result needs the number GitHub Actions sets

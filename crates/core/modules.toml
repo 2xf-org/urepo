@@ -165,6 +165,7 @@ may_use = [
     "extension",
     "git",
     "graph",
+    "machine_state",
     "model",
     "release",
     "run",

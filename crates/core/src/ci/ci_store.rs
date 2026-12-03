@@ -1,6 +1,6 @@
 //! Where the jobs of one workflow run leave what they did, their trail: the
-//! folder `UREPO_CI_TRAIL` names, or else the prefix of the remote store that
-//! the run's GitHub Actions event gives it.
+//! prefix of the remote store that the run's GitHub Actions event gives it,
+//! or `.urepo/local/trail` in the workspace when no remote store is in use.
 //!
 //! Every job of a run writes under `v1/ci/<run>/<attempt>/` of the trail,
 //! with `<run>` and `<attempt>` from `GITHUB_RUN_ID` and
@@ -18,6 +18,7 @@
 //! written once, with a conditional write.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use urepo_sys::Sys;
@@ -25,29 +26,26 @@ use urepo_sys::Sys;
 use crate::actions::{self, RunIdentity};
 use crate::ci::ci_error::CiError;
 use crate::error::Error;
+use crate::machine_state;
 use crate::model::TaskAddress;
 use crate::run::TaskState;
 use crate::store::{Disk, Objects, RemotePrefix, WorkspaceStore};
-
-/// The variable that names a folder for the trail, in place of the remote
-/// store.
-const TRAIL: &str = "UREPO_CI_TRAIL";
 
 /// Whether a command refuses a run in continuous integration that would
 /// share nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Unshared {
     /// `ci jobs` and `ci run`: refused under `GITHUB_ACTIONS` with a remote
-    /// store, no prefix to write to and no `UREPO_CI_TRAIL`.
+    /// store in use and no prefix to write to.
     Refused,
-    /// `ci result`: `UREPO_CI_TRAIL`, or the remote store and a prefix to
-    /// write to, are required.
+    /// `ci result`: a trail is required, so a remote store in use needs a
+    /// prefix to read.
     Required,
 }
 
 /// Where the jobs of a run keep their trail.
 enum Trail<'store> {
-    /// The folder `UREPO_CI_TRAIL` names.
+    /// `.urepo/local/trail` in the workspace.
     Folder(Disk<'store>),
     /// The prefix of the remote store this machine writes to.
     Store(Box<dyn Objects + 'store>),
@@ -105,34 +103,31 @@ pub(crate) struct RunTrail {
 }
 
 impl<'store> CiStore<'store> {
-    /// Opens the trail of this workflow run: the folder `UREPO_CI_TRAIL`
-    /// names, relative to the current folder, or else the prefix of `store`
-    /// this machine writes to. It enforces the sharing policy and reads the
-    /// workflow run identity from `sys`.
+    /// Opens the trail of this workflow run: the prefix of `store` this
+    /// machine writes to, or `.urepo/local/trail` under `root`, the
+    /// workspace's folder, when `store` uses no remote store. It enforces the
+    /// sharing policy and reads the workflow run identity from `sys`.
     ///
     /// # Errors
     ///
-    /// As `unshared` says, when the current folder cannot be read, and when
-    /// a variable of the run is not a number.
+    /// As `unshared` says, and when a variable of the run is not a number.
     pub(crate) fn open(
         sys: &'store dyn Sys,
         store: &'store WorkspaceStore<'store>,
+        root: &Path,
         unshared: Unshared,
     ) -> Result<Self, Error> {
         let write = store.write_prefix();
-        let trail = match sys.variable(TRAIL).filter(|folder| !folder.is_empty()) {
-            Some(folder) => {
-                let root = sys.current_folder()?.join(folder);
-                Some(Trail::Folder(Disk::new(sys, root)))
-            }
-            None => store
+        let trail = if store.has_remote() {
+            store
                 .written_objects()
-                .map(|objects| Trail::Store(Box::new(objects))),
+                .map(|objects| Trail::Store(Box::new(objects)))
+        } else {
+            Some(Trail::Folder(Disk::new(sys, machine_state::trail(root))))
         };
-        let folder = matches!(trail, Some(Trail::Folder(_)));
         match unshared {
             Unshared::Refused => {
-                if actions::running(sys) && store.has_remote() && write.is_none() && !folder {
+                if actions::running(sys) && trail.is_none() {
                     return Err(CiError::NoWritePrefix.into());
                 }
             }
@@ -274,13 +269,14 @@ impl RunIdentity {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use urepo_sys::sim::{self, Bucket, World};
 
     use crate::model::StoreSettings;
 
     use super::*;
+
+    /// The workspace's folder.
+    const ROOT: &str = "/work";
 
     /// A job identifier of each form, with `/`, `:` and `+`.
     const IDS: [&str; 3] = [
@@ -302,14 +298,15 @@ mod tests {
         }
     }
 
-    /// The trail of run 42 as attempt `attempt` reads it from the folder.
+    /// The trail of run 42 as attempt `attempt` reads it from `.urepo/local/trail`.
     fn read_trail(world: &mut World, attempt: &str) -> RunTrail {
         world.set_variable("GITHUB_RUN_ATTEMPT", attempt);
         world
             .run(async |sys| {
                 let workspace = WorkspaceStore::open(sys, &StoreSettings::default(), "main")
                     .expect("workspace store");
-                let store = CiStore::open(sys, &workspace, Unshared::Required).expect("ci store");
+                let store = CiStore::open(sys, &workspace, Path::new(ROOT), Unshared::Required)
+                    .expect("ci store");
                 store.trail().await.expect("read trail")
             })
             .finished()
@@ -325,10 +322,8 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_trail_holds_the_plans_and_the_latest_summary_of_each_job() {
+    fn without_a_remote_store_the_trail_holds_the_plans_and_the_latest_summary_of_each_job() {
         sim::check(|world| {
-            world.set_current_folder("/runner");
-            world.set_variable("UREPO_CI_TRAIL", "temp/trail");
             world.set_variable("GITHUB_RUN_ID", "42");
             for (attempt, state) in [("1", TaskState::Failed), ("2", TaskState::Ran)] {
                 world.set_variable("GITHUB_RUN_ATTEMPT", attempt);
@@ -338,7 +333,8 @@ mod tests {
                             WorkspaceStore::open(sys, &StoreSettings::default(), "main")
                                 .expect("workspace store");
                         let store =
-                            CiStore::open(sys, &workspace, Unshared::Refused).expect("ci store");
+                            CiStore::open(sys, &workspace, Path::new(ROOT), Unshared::Refused)
+                                .expect("ci store");
                         if state == TaskState::Failed {
                             let jobs = IDS
                                 .iter()
@@ -383,7 +379,7 @@ mod tests {
                     (IDS[2], TaskState::Failed),
                 ]
             );
-            let folder = Path::new("/runner/temp/trail/v1/ci/42");
+            let folder = Path::new("/work/.urepo/local/trail/v1/ci/42");
             let mut names: Vec<String> = world
                 .files()
                 .paths()
@@ -440,7 +436,8 @@ mod tests {
             .run(async |sys| {
                 let workspace =
                     WorkspaceStore::open(sys, &settings, "main").expect("workspace store");
-                let store = CiStore::open(sys, &workspace, Unshared::Required).expect("ci store");
+                let store = CiStore::open(sys, &workspace, Path::new(ROOT), Unshared::Required)
+                    .expect("ci store");
                 store
                     .put_plan(&JobPlan {
                         v: 2,

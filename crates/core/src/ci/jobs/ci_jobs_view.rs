@@ -73,8 +73,8 @@ struct MatrixEntry<'job> {
 ///
 /// When `GITHUB_OUTPUT` is set, the line `jobs=<json>` is appended to it,
 /// the JSON being a list of `{"id", "runner"}`; in a workflow run that
-/// keeps a trail, in the folder `UREPO_CI_TRAIL` names or the prefix of the
-/// store it writes to, the jobs are also left there for `urepo ci result`.
+/// keeps a trail, in the prefix of the store it writes to or in
+/// `.urepo/local/trail`, the jobs are also left there for `urepo ci result`.
 ///
 /// # Errors
 ///
@@ -91,7 +91,12 @@ pub async fn jobs(session: &Session<'_>, releases: Capabilities<'_>) -> Result<C
     let sys = session.sys();
     let scheduler = session.scheduler().await?;
     let releases = Reach::new(releases, scheduler.registry, Some(scheduler.tools));
-    let ci = CiStore::open(sys, scheduler.store, Unshared::Refused)?;
+    let ci = CiStore::open(
+        sys,
+        scheduler.store,
+        &scheduler.graph.workspace().folder,
+        Unshared::Refused,
+    )?;
     if let Some(error) = scheduler.graph.checks_without_peer().into_iter().next() {
         return Err(error.into());
     }

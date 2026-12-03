@@ -66,7 +66,12 @@ pub async fn run(
     if !known {
         return Err(CiError::UnknownJob { id: id.to_owned() }.into());
     }
-    let ci = CiStore::open(sys, scheduler.store, Unshared::Refused)?;
+    let ci = CiStore::open(
+        sys,
+        scheduler.store,
+        &scheduler.graph.workspace().folder,
+        Unshared::Refused,
+    )?;
     let options = TaskRunRequest::default();
     let ran = match &job.kind {
         JobKind::Project | JobKind::Exclusive(_) => {

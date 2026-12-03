@@ -48,9 +48,9 @@ home = ["crates/core/src/git/process.rs"]
 
 # The name of a variable of the environment urepo reads or sets. Each name is written once, as a
 # named constant or the one read of it, in the file of its concern: GitHub Actions in the core's
-# `actions/environment.rs`, the check workflow's trail in `ci/ci_store.rs`, the remote store's in
-# the files that read them, a contract's peer
-# commit beside the contract, a release's variables beside its address, and each extension's or tool's beside its one reader.
+# `actions/environment.rs`, the remote store's in the files that read them, a contract's peer
+# commit beside the contract, a release's variables beside its address, and each extension's or
+# tool's beside its one reader.
 [[mechanism]]
 name = "variable names"
 find = { variable = ["UREPO_", "GITHUB_", "GH_", "AWS_"] }
@@ -58,7 +58,6 @@ crates = ["crates/sys", "crates/core", "crates/ext", "crates/cli"]
 home = [
     "crates/core/src/actions/environment.rs",
     "crates/core/src/check/conditions/app_check.rs",
-    "crates/core/src/ci/ci_store.rs",
     "crates/core/src/model/names/address.rs",
     "crates/core/src/model/workspace/contract.rs",
     "crates/core/src/run/execution/task_variables.rs",

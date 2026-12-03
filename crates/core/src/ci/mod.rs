@@ -11,8 +11,9 @@
 //! - "Stale" is a dry resolution against the local store, the pull
 //!   request's prefix and `trusted`, read in place without copying.
 //! - Jobs leave a plan and one summary each under `v1/ci/<run>/<attempt>/`
-//!   of the folder `UREPO_CI_TRAIL` names, or else of the prefix the run's
-//!   GitHub Actions event gives it; `ci result` reads them back and resolves
+//!   of the prefix the run's GitHub Actions event gives it, or of
+//!   `.urepo/local/trail` when no remote store is in use; `ci result` reads
+//!   them back and resolves
 //!   again, and a planned job with no summary has failed.
 //! - The gate *checks* covers every cached task whose result is shared; it
 //!   reads the commit's tree from a temporary `git worktree`.
