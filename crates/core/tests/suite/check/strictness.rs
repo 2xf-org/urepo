@@ -18,7 +18,7 @@ fn without_a_token_every_condition_is_not_checked_and_the_status_is_zero() {
         assert_eq!(status(&view, name), CheckStatus::NotChecked, "{name:?}");
     }
     assert_eq!(view.problems, 0);
-    assert!(view.unchecked >= 3);
+    assert!(view.unchecked >= 2);
 }
 
 #[test]

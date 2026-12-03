@@ -7,15 +7,14 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use urepo_core::ci::{CiJobsView, CiResultView, CiRunView, PullRequestComment, TrustedRecords};
-use urepo_core::release::{Answer, Capabilities};
+use urepo_core::ci::{CiJobsView, CiResultView, CiRunView, PullRequestComment};
+use urepo_core::release::Answer;
 use urepo_core::run::Unobserved;
 use urepo_core::{Error, ci};
 use urepo_sys::Sys;
 use urepo_sys::sim::{Behaviour, Bucket, Invocation, World};
 
 use super::process;
-use super::release::{FakeGitHub, FakeHistory, Shared};
 use super::session;
 use super::store::{self, BASE, MAIN, PULL_REQUEST};
 use super::world;
@@ -218,25 +217,7 @@ fn git(invocation: &Invocation<'_>, commits: &Commits) -> Behaviour {
 
 /// `urepo ci jobs`, with a GitHub on which nothing is live.
 pub(crate) async fn jobs(sys: &dyn Sys) -> Result<CiJobsView, Error> {
-    let shared = Shared::default();
-    let github = FakeGitHub::over(&shared);
-    let history = FakeHistory::over(&shared);
-    let session = session::empty(sys);
-    let trusted = TrustedRecords::new(&session)?;
-    let releases = Capabilities {
-        github: &github,
-        history: &history,
-        trusted: &trusted,
-    };
-    ci::jobs(&session, releases).await
-}
-
-/// `urepo ci jobs`, with what a release reads.
-pub(crate) async fn jobs_with(
-    sys: &dyn Sys,
-    releases: Capabilities<'_>,
-) -> Result<CiJobsView, Error> {
-    ci::jobs(&session::empty(sys), releases).await
+    ci::jobs(&session::empty(sys)).await
 }
 
 /// `urepo ci run <id>`.

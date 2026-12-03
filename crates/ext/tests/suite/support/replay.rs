@@ -225,15 +225,12 @@ fn every_fixture_says_it_was_not_recorded_from_the_real_system() {
         fixture!("branch_head"),
         fixture!("comment_created"),
         fixture!("comment_updated"),
-        fixture!("create_deployment"),
-        fixture!("create_release_record"),
-        fixture!("deployment_records"),
-        fixture!("deployment_records_empty"),
         fixture!("dispatch_release"),
         fixture!("failures"),
-        fixture!("release_records"),
-        fixture!("release_run"),
-        fixture!("team_member"),
+        fixture!("live_commit"),
+        fixture!("newest_request"),
+        fixture!("record_release"),
+        fixture!("releases"),
     ] {
         Replay::parse(text);
         assert!(

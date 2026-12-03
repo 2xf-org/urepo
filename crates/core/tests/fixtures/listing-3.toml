@@ -27,7 +27,5 @@ compose = "compose.yaml"
 ports   = ["api", "db"]
 
 [release.prod]
-apply     = "tools/release/deploy {project} {commit}"
-before    = []
-finally   = []
-approvals = 1
+apply   = "tools/release/deploy {project} {commit}"
+prepare = []

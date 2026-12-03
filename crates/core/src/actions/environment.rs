@@ -16,6 +16,9 @@ const ACTIONS: &str = "GITHUB_ACTIONS";
 /// The variable that names the file of the step's outputs.
 const OUTPUT: &str = "GITHUB_OUTPUT";
 
+/// The variable that names the file a step appends its Markdown summary to.
+const STEP_SUMMARY: &str = "GITHUB_STEP_SUMMARY";
+
 /// The variable that names the JSON file of the triggering GitHub event.
 const EVENT_PATH: &str = "GITHUB_EVENT_PATH";
 
@@ -233,6 +236,32 @@ pub(crate) fn append_output(
         bytes.push(b'\n');
     }
     bytes.extend_from_slice(format!("{name}={value}\n").as_bytes());
+    urepo_sys::replace(sys, &path, &bytes)?;
+    Ok(Some(path))
+}
+
+/// Appends `markdown` to the file that `GITHUB_STEP_SUMMARY` names, and
+/// returns that file, or `None` when the variable is not set.
+///
+/// # Errors
+///
+/// When the world refuses to read, write or rename the file.
+pub(crate) fn append_summary(sys: &dyn Sys, markdown: &str) -> urepo_sys::Result<Option<PathBuf>> {
+    let Some(path) = sys
+        .variable(STEP_SUMMARY)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+    else {
+        return Ok(None);
+    };
+    let mut bytes = match sys.metadata(&path)? {
+        Some(_) => sys.read(&path)?,
+        None => Vec::new(),
+    };
+    if !bytes.is_empty() && !bytes.ends_with(b"\n") {
+        bytes.push(b'\n');
+    }
+    bytes.extend_from_slice(markdown.as_bytes());
     urepo_sys::replace(sys, &path, &bytes)?;
     Ok(Some(path))
 }

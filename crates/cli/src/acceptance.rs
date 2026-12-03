@@ -119,7 +119,7 @@ fn the_view_shows_a_running_task_its_output_and_the_release_rows() {
     assert!(first.contains("compiling app"), "{first}");
     assert!(first.contains("linked app"), "{first}");
     assert!(first.contains("hub/api"), "{first}");
-    assert!(first.contains("window"), "{first}");
+    assert!(first.contains("after"), "{first}");
 
     assert!(settled.contains("> app:build  ran"), "{settled}");
 }

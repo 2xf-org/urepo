@@ -1,5 +1,5 @@
-//! The store's trusted records for the tree of a commit: the gate *checks*,
-//! `{image:NAME}` and a contract's compatible change.
+//! The store's trusted records for the tree of a commit: the gate *checks*
+//! and `{image:NAME}`.
 //!
 //! Every answer computes keys in the commit's own tree, with its own root
 //! file, lock and extensions, and looks them up under `trusted` only: never
@@ -21,7 +21,6 @@ use std::sync::Mutex;
 
 use urepo_sys::Sys;
 
-use crate::ci::jobs::peer_commit;
 use crate::ci::jobs::platforms;
 use crate::error::Error;
 use crate::extension::ExtensionCatalog;
@@ -248,27 +247,6 @@ impl<'call> TrustedRecords<'call> {
             .map(str::to_owned))
     }
 
-    async fn compute_compatible(
-        &self,
-        sys: &dyn Sys,
-        tree: &CommitTree,
-        check: &TaskAddress,
-        commit: &Commit,
-        peer: &Commit,
-    ) -> Result<bool, ReleaseError> {
-        let loaded = self.load(sys, tree, commit).await?;
-        if loaded.graph.task(check).is_none() {
-            return Err(ReleaseError::Trusted {
-                reason: format!("commit {commit} has no task {check}"),
-            });
-        }
-        let with_peer = peer_commit::with_peer(sys, peer);
-        let keys = loaded
-            .keys(&with_peer, commit, slice::from_ref(check))
-            .await?;
-        Ok(matches!(keys.get(check), Some(TaskKey::Recorded { .. })))
-    }
-
     /// Loads the workspace of `commit` from its tree.
     async fn load<'load>(
         &'load self,
@@ -361,22 +339,6 @@ impl Trusted for TrustedRecords<'_> {
         Box::pin(async move {
             self.with_tree(sys, commit, async |tree| {
                 self.compute_digest(sys, tree, image, commit).await
-            })
-            .await
-        })
-    }
-
-    fn compatible<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        check: &'call TaskAddress,
-        commit: &'call Commit,
-        peer: &'call Commit,
-    ) -> Answer<'call, bool> {
-        Box::pin(async move {
-            self.with_tree(sys, commit, async |tree| {
-                self.compute_compatible(sys, tree, check, commit, peer)
-                    .await
             })
             .await
         })

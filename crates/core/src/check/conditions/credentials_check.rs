@@ -71,28 +71,21 @@ fn variables(sys: &dyn Sys, workspace: &Workspace, graph: Option<&Graph>, findin
     let mut named: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for project in graph.projects() {
         for table in project.releases.values() {
-            let keys = [
-                ("prepare", &table.prepare),
-                ("before", &table.before),
-                ("finally", &table.finally),
-            ];
-            for (key, references) in keys {
-                for reference in references {
-                    let Ok(addresses) = graph.resolve(&project.name, reference) else {
+            for reference in &table.prepare {
+                let Ok(addresses) = graph.resolve(&project.name, reference) else {
+                    continue;
+                };
+                for address in addresses {
+                    let Some(task) = graph.task(&address) else {
                         continue;
                     };
-                    for address in addresses {
-                        let Some(task) = graph.task(&address) else {
-                            continue;
-                        };
-                        let lists = [("pass", &task.pass), ("secrets", &task.secrets)];
-                        for (list, variables) in lists {
-                            for variable in variables {
-                                named.entry(variable.to_string()).or_default().push(format!(
-                                    "`{list}` of task `{address}`, run by `release.{}.{key}` of {}",
-                                    table.environment, project.name
-                                ));
-                            }
+                    let lists = [("pass", &task.pass), ("secrets", &task.secrets)];
+                    for (list, variables) in lists {
+                        for variable in variables {
+                            named.entry(variable.to_string()).or_default().push(format!(
+                                "`{list}` of task `{address}`, run by `release.{}.prepare` of {}",
+                                table.environment, project.name
+                            ));
                         }
                     }
                 }

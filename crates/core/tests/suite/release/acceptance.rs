@@ -1,13 +1,11 @@
 //! W13's acceptance: in a test repository a project reaches a second
 //! environment while a sibling does not move.
 
-use std::time::Duration;
-
 use urepo_core::model::ReleaseAddress;
-use urepo_core::release::{DeploymentState, ReleaseOutcome};
+use urepo_core::release::ReleaseOutcome;
 use urepo_sys::sim::World;
 
-use crate::support::release::{self, Lab};
+use crate::support::release::{Lab, RunState};
 
 fn addresses(texts: &[&str]) -> Vec<ReleaseAddress> {
     texts
@@ -22,7 +20,6 @@ fn a_project_reaches_prod_while_its_sibling_stays_where_it_was() {
     let lab = Lab::standard(3);
     lab.install(&mut world);
     lab.ledger().oracle = true;
-    world.set_wall(release::inside_window());
 
     let change = lab.ledger().push(&["a", "c"]);
     lab.ledger().pass_all();
@@ -37,12 +34,7 @@ fn a_project_reaches_prod_while_its_sibling_stays_where_it_was() {
         assert_eq!(view.unwrap().release.outcome, ReleaseOutcome::Applied);
     }
 
-    world.advance(Duration::from_secs(3600));
-    lab.request(&mut world, "a", &change, &[], "felipe")
-        .finished()
-        .unwrap()
-        .unwrap();
-    lab.approve(&mut world, "a", "alice")
+    lab.request(&mut world, "a", None, None, "felipe")
         .finished()
         .unwrap()
         .unwrap();
@@ -58,37 +50,11 @@ fn a_project_reaches_prod_while_its_sibling_stays_where_it_was() {
         views[0].as_ref().unwrap().release.outcome,
         ReleaseOutcome::Applied
     );
+    lab.ledger().end_runs(RunState::Succeeded);
 
     let ledger = lab.ledger();
     assert!(ledger.violations.is_empty(), "{:?}", ledger.violations);
-    for instance in ["east", "west"] {
-        let live = ledger
-            .live(&format!("prod:a:{instance}"))
-            .map(|(commit, _)| commit);
-        assert_eq!(live.as_ref(), Some(&change), "a reached prod on {instance}");
-        let live = ledger
-            .live(&format!("staging:c:{instance}"))
-            .map(|(commit, _)| commit);
-        assert_eq!(
-            live.as_ref(),
-            Some(&change),
-            "c moved in staging on {instance}"
-        );
-    }
-    let sibling_in_prod = ledger
-        .records
-        .iter()
-        .filter(|record| record.environment.starts_with("prod:c"))
-        .count();
-    assert_eq!(sibling_in_prod, 0, "c never moved in prod");
-    let a_in_prod: Vec<DeploymentState> = ledger
-        .records
-        .iter()
-        .filter(|record| record.environment.starts_with("prod:"))
-        .map(|record| record.state)
-        .collect();
-    assert_eq!(
-        a_in_prod,
-        [DeploymentState::Success, DeploymentState::Success]
-    );
+    assert_eq!(ledger.live("a", "prod"), Some(change.clone()));
+    assert_eq!(ledger.live("c", "staging"), Some(change));
+    assert_eq!(ledger.live("c", "prod"), None, "c was never requested");
 }

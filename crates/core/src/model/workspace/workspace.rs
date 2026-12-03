@@ -6,11 +6,10 @@ use std::path::PathBuf;
 use serde::Serialize;
 
 use crate::model::names::name::{
-    ContractName, EnvironmentName, ExtensionName, ToolName, VariableName, WorkspaceName,
+    EnvironmentName, ExtensionName, ToolName, VariableName, WorkspaceName,
 };
 use crate::model::values::size::Size;
 use crate::model::values::version::Version;
-use crate::model::workspace::contract::Contract;
 use crate::model::workspace::environment::Environment;
 use crate::model::workspace::project::Project;
 
@@ -35,8 +34,6 @@ pub struct Workspace {
     pub store: StoreSettings,
     /// The environments in chain order, from the one with `source`.
     pub environments: Vec<Environment>,
-    /// The contracts, by name.
-    pub contracts: BTreeMap<ContractName, Contract>,
 }
 
 impl Workspace {

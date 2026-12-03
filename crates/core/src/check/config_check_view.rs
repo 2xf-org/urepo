@@ -5,7 +5,7 @@ use futures::future;
 use serde::Serialize;
 
 use crate::check::check::{Check, CheckName, Findings, Strictness};
-use crate::check::conditions::{agent_check, credentials_check, protection_check};
+use crate::check::conditions::{credentials_check, protection_check};
 use crate::check::configuration::graph_check::Resolved;
 use crate::check::configuration::lock_check::{LockCheck, UrepoScript};
 use crate::check::configuration::project_checks::ProjectChecks;
@@ -152,20 +152,15 @@ async fn checks(
     }
     let repository_checks = async {
         let repository = conditions.repository(sys).await;
-        let repository = repository.as_ref();
-        future::join(
-            agent_check::run(sys, &workspace, graph, conditions, repository),
-            protection_check::run(sys, &workspace, graph, conditions, repository),
-        )
-        .await
+        protection_check::run(sys, &workspace, graph, conditions, repository.as_ref()).await
     };
-    let (store, credentials, (agents, protection)) = future::join3(
+    let (store, credentials, protection) = future::join3(
         store_check::run(sys, &workspace.store),
         credentials_check::run(sys, &workspace, graph, conditions),
         repository_checks,
     )
     .await;
     checks.extend(store);
-    checks.extend([credentials, agents, protection]);
+    checks.extend([credentials, protection]);
     checks
 }

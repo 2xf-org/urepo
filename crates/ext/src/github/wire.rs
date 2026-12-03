@@ -11,32 +11,23 @@ use urepo_sys::Timestamp;
 pub(crate) struct Deployment {
     pub(crate) id: u64,
     pub(crate) sha: String,
-    pub(crate) environment: String,
     pub(crate) created_at: String,
-    #[serde(default)]
-    pub(crate) payload: serde_json::Value,
-    pub(crate) creator: Option<Account>,
 }
 
 #[derive(Deserialize)]
 pub(crate) struct Run {
     pub(crate) id: u64,
-    pub(crate) path: String,
-    pub(crate) head_branch: Option<String>,
-    pub(crate) event: String,
     pub(crate) display_title: String,
     pub(crate) status: Option<String>,
+    pub(crate) conclusion: Option<String>,
     pub(crate) actor: Option<Account>,
     pub(crate) triggering_actor: Option<Account>,
-    pub(crate) created_at: String,
-    pub(crate) updated_at: String,
 }
 
 #[derive(Deserialize)]
 pub(crate) struct Status {
     pub(crate) id: u64,
     pub(crate) state: String,
-    pub(crate) created_at: String,
 }
 
 #[derive(Deserialize)]
@@ -57,11 +48,6 @@ pub(crate) struct Branch {
 #[derive(Deserialize)]
 pub(crate) struct Object {
     pub(crate) sha: String,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Membership {
-    pub(crate) state: String,
 }
 
 #[derive(Deserialize)]

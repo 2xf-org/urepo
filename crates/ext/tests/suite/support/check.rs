@@ -31,9 +31,7 @@ source = "main"
 auto   = true
 
 [environment.prod]
-after     = "staging"
-approvals = 1
-approvers = ["ann", "acme/owners"]
+after = "staging"
 "#;
 
 const PROJECT_FILE: &str = r#"[project]
@@ -43,16 +41,13 @@ name = "hub"
 run = "pause hub"
 
 [release.prod]
-apply  = "deploy {project} {environment} {instance} {commit}"
-before = ["pause"]
+apply   = "deploy {project} {environment} {commit}"
+prepare = ["pause"]
 "#;
 
-/// The three conditions, in the order of the specification.
-pub(crate) const CONDITIONS: [CheckName; 3] = [
-    CheckName::DeploymentCredentials,
-    CheckName::AgentIdentity,
-    CheckName::ProtectedMain,
-];
+/// The conditions, in the order of the specification.
+pub(crate) const CONDITIONS: [CheckName; 2] =
+    [CheckName::DeploymentCredentials, CheckName::ProtectedMain];
 
 fn lock() -> String {
     let platform = "linux-x86_64"

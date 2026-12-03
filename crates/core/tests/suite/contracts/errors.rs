@@ -147,14 +147,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Graph::CheckWithoutPeer",
-            GraphError::CheckWithoutPeer {
-                contract: parse("api"),
-                task: parse("a:compat"),
-            }
-            .into(),
-        ),
-        (
             "Config::NoWorkspace",
             ConfigError::NoWorkspace {
                 start: path("/work/apps"),
@@ -478,24 +470,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Release::InstancesFile",
-            ReleaseError::InstancesFile {
-                address: parse("hub@prod"),
-                path: path(".urepo/instances/prod/hub.toml"),
-                reason: "not TOML".to_owned(),
-            }
-            .into(),
-        ),
-        (
-            "Release::Rollout",
-            ReleaseError::Rollout {
-                project: parse("hub"),
-                environment: parse("prod"),
-                reason: "`north` is not an instance".to_owned(),
-            }
-            .into(),
-        ),
-        (
             "Release::NoApply",
             ReleaseError::NoApply {
                 project: parse("hub"),
@@ -531,7 +505,7 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Release::Unwaivable",
             ReleaseError::Unwaivable {
-                gate: parse("approvals"),
+                gate: parse("checks"),
             }
             .into(),
         ),
@@ -548,14 +522,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             ReleaseError::NoTarget {
                 address: parse("hub@prod"),
                 reason: "staging runs nothing yet".to_owned(),
-            }
-            .into(),
-        ),
-        (
-            "Release::UnknownInstance",
-            ReleaseError::UnknownInstance {
-                address: parse("hub@prod"),
-                instance: parse("north"),
             }
             .into(),
         ),

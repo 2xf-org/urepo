@@ -13,14 +13,14 @@ use crate::session::Session;
 use crate::tool::Toolbox;
 
 /// What a release reads beyond the workspace's files, which the command
-/// builds and hands beside the session to every function of this folder that
-/// evaluates gates. [`list`](crate::release::list) reads only the
-/// records and takes GitHub alone, and [`ci_apply`](crate::release::ci_apply),
-/// the only function that runs tasks, takes a
-/// [`TaskRunner`](crate::release::TaskRunner) beside these.
+/// builds and hands beside the session to every release function but
+/// [`list`](crate::release::list), which takes GitHub alone.
+/// [`ci_apply`](crate::release::ci_apply) and [`plan`](crate::release::plan),
+/// which run tasks, take a [`TaskRunner`](crate::release::TaskRunner) beside
+/// these.
 #[derive(Clone, Copy)]
 pub struct Capabilities<'call> {
-    /// Deployment records, pull requests and the release workflow.
+    /// Deployments and the release workflow.
     pub github: &'call dyn GitHub,
     /// The repository's history.
     pub history: &'call dyn History,
@@ -32,7 +32,7 @@ pub struct Capabilities<'call> {
 /// the rules of this folder reach.
 #[derive(Clone, Copy)]
 pub(crate) struct Reach<'call> {
-    /// Deployment records, pull requests and the release workflow.
+    /// Deployments and the release workflow.
     pub(crate) github: &'call dyn GitHub,
     /// The repository's history.
     pub(crate) history: &'call dyn History,
@@ -97,15 +97,6 @@ impl<'call> Reach<'call> {
         match self.toolbox {
             Some(toolbox) => toolbox.overlay(sys, project),
             None => Ok(Overlay::new(sys)),
-        }
-    }
-
-    /// The capabilities without the registry.
-    pub(crate) const fn capabilities(self) -> Capabilities<'call> {
-        Capabilities {
-            github: self.github,
-            history: self.history,
-            trusted: self.trusted,
         }
     }
 }

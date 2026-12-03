@@ -21,6 +21,4 @@ auto   = true
 after = "dev"
 
 [environment.prod]
-after     = "qa"
-approvals = 1
-approvers = ["felipe"]
+after = "qa"

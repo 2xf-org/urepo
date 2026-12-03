@@ -8,8 +8,8 @@ use thiserror::Error;
 use crate::error::{ExitStatus, Fault};
 use crate::ignore::IgnoreFileError;
 use crate::model::{
-    ContractName, ExtensionName, ImageName, NameError, ProjectName, ReleaseAddress, TaskAddress,
-    TaskName, TaskReference,
+    ExtensionName, ImageName, NameError, ProjectName, ReleaseAddress, TaskAddress, TaskName,
+    TaskReference,
 };
 
 /// Why the graph cannot be resolved, or why a target selects nothing.
@@ -191,17 +191,6 @@ pub enum GraphError {
         /// The address as given.
         address: ReleaseAddress,
     },
-    /// A contract's `check` task does not pass `UREPO_PEER_COMMIT`, so its key
-    /// cannot tell one peer commit from another.
-    #[error(
-        "the check {task} of contract `{contract}` does not name UREPO_PEER_COMMIT in `pass`, so its record cannot say which peer commit it checked"
-    )]
-    CheckWithoutPeer {
-        /// The contract.
-        contract: ContractName,
-        /// Its check task.
-        task: TaskAddress,
-    },
 }
 
 impl Fault for GraphError {
@@ -226,8 +215,7 @@ impl Fault for GraphError {
             | Self::UnknownAddress { .. }
             | Self::NoOwner { .. }
             | Self::OutsideWorkspace { .. }
-            | Self::NoRelease { .. }
-            | Self::CheckWithoutPeer { .. } => ExitStatus::Invalid,
+            | Self::NoRelease { .. } => ExitStatus::Invalid,
         }
     }
 }

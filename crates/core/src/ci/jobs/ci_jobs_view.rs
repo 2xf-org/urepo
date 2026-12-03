@@ -9,15 +9,13 @@ use urepo_sys::Sys;
 
 use crate::actions;
 use crate::ci::ci_store::{CiStore, JobPlan, PlannedJob, Unshared};
-use crate::ci::jobs::contract_jobs;
 use crate::ci::jobs::job::{self, JobId};
 use crate::ci::jobs::platforms;
 use crate::error::{Error, Exits};
 use crate::model::{ProjectName, TaskAddress};
-use crate::release::{Capabilities, Reach};
 use crate::run::{self, Scheduler, TaskKey};
 use crate::session::Session;
-use crate::store::{Records, RemotePrefix};
+use crate::store::Records;
 
 /// The step output name read by `check.yml` as `steps.urepo.outputs.jobs`.
 const OUTPUT: &str = "jobs";
@@ -65,12 +63,6 @@ struct MatrixEntry<'job> {
 /// recorded when its key for any platform it may run on has a record (see
 /// `platforms`). A task that can run on no platform is left out.
 ///
-/// On the main branch, where the run writes to `trusted`, it also plans
-/// one job for each contract's `check` task and each peer commit it has not
-/// checked yet, which `releases` finds: a bound project live on a
-/// commit whose contract hash differs from this commit's. Elsewhere
-/// `releases` is not read, so a pull request makes no GitHub call.
-///
 /// When `GITHUB_OUTPUT` is set, the line `jobs=<json>` is appended to it,
 /// the JSON being a list of `{"id", "runner"}`; in a workflow run that
 /// keeps a trail, in the prefix of the store it writes to or in
@@ -79,27 +71,22 @@ struct MatrixEntry<'job> {
 /// # Errors
 ///
 /// When the run would share nothing in continuous integration, a runner
-/// label cannot be a job's, a contract's `check` does not pass
-/// `UREPO_PEER_COMMIT`, a key cannot be computed, git cannot name this commit,
-/// GitHub or the history cannot be read, or the store or the output file
-/// cannot be read or written, or the trail cannot be written.
+/// label cannot be a job's, a key cannot be computed, git cannot name this
+/// commit, or the store or the output file cannot be read or written, or the
+/// trail cannot be written.
 ///
 /// # Panics
 ///
 /// Never: the matrix is a list of strings, which is JSON.
-pub async fn jobs(session: &Session<'_>, releases: Capabilities<'_>) -> Result<CiJobsView, Error> {
+pub async fn jobs(session: &Session<'_>) -> Result<CiJobsView, Error> {
     let sys = session.sys();
     let scheduler = session.scheduler().await?;
-    let releases = Reach::new(releases, scheduler.registry, Some(scheduler.tools));
     let ci = CiStore::open(
         sys,
         scheduler.store,
         &scheduler.graph.workspace().folder,
         Unshared::Refused,
     )?;
-    if let Some(error) = scheduler.graph.checks_without_peer().into_iter().next() {
-        return Err(error.into());
-    }
     let jobs_of = job::jobs_of(scheduler.graph)?;
     let addresses: Vec<TaskAddress> = jobs_of.keys().cloned().collect();
     let keys = resolve(sys, scheduler, &addresses).await?;
@@ -108,9 +95,6 @@ pub async fn jobs(session: &Session<'_>, releases: Capabilities<'_>) -> Result<C
         if keys.get(task).is_some_and(is_stale) {
             grouped.entry(job.clone()).or_default().push(task.clone());
         }
-    }
-    if ci.write() == Some(RemotePrefix::Trusted) {
-        grouped.extend(contract_jobs::stale_checks(sys, scheduler, releases).await?);
     }
     let jobs: Vec<Job> = grouped
         .into_iter()

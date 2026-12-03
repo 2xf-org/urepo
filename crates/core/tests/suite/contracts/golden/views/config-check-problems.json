@@ -1,7 +1,7 @@
 {
   "v": 1,
-  "problems": 8,
-  "unchecked": 5,
+  "problems": 6,
+  "unchecked": 3,
   "strictness": "strict",
   "files": [
     {
@@ -62,17 +62,6 @@
       "not_checked": [
         "which variables the tasks of releases name in `pass` and `secrets`: needs the graph to resolve",
         "that the deployment environments of releases limit who may deploy: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN"
-      ],
-      "notes": []
-    },
-    {
-      "name": "agent_identity",
-      "title": "coding agents have their own GitHub identity",
-      "status": "not_checked",
-      "problems": [],
-      "not_checked": [
-        "the approvers of release tables in project files: needs the graph to resolve",
-        "that every approver is an account or a team of the organization, and none is a bot: there is no GitHub token; set GITHUB_TOKEN or GH_TOKEN"
       ],
       "notes": []
     },

@@ -46,7 +46,7 @@ fn builtins() -> Vec<ExtensionName> {
     ]
 }
 
-/// A root file with a chain dev, qa, prod, where prod needs one approval.
+/// A root file with a chain dev, qa, prod.
 const CHAIN: &str = r#"
 [environment.dev]
 source = "main"
@@ -57,8 +57,6 @@ after = "dev"
 
 [environment.prod]
 after = "qa"
-approvals = 1
-approvers = ["felipe"]
 "#;
 
 /// The messages of the problems of a project file checked against a root
@@ -146,65 +144,12 @@ fn environments_that_follow_each_other_form_a_cycle() {
 }
 
 #[test]
-fn the_first_environment_has_nothing_to_soak_in() {
-    let problems = root_problems("[environment.dev]\nsource = \"main\"\nsoak = \"1d\"\n");
-    assert!(mentions(&problems, "environment.dev.soak"), "{problems:?}");
-}
-
-#[test]
 fn only_the_environment_with_a_source_says_its_branch_takes_pushes() {
     let problems = root_problems(
         "[environment.dev]\nsource = \"main\"\npushes = true\n[environment.qa]\nafter = \"dev\"\npushes = true\n",
     );
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(mentions(&problems, "environment.qa.pushes"), "{problems:?}");
-}
-
-#[test]
-fn an_environment_that_needs_approvals_names_its_approvers() {
-    let problems = root_problems("[environment.dev]\nsource = \"main\"\napprovals = 2\n");
-    assert!(
-        mentions(
-            &problems,
-            "`environment.dev.approvers`: approvals need approvers"
-        ),
-        "{problems:?}"
-    );
-}
-
-#[test]
-fn approvals_without_approvers_are_reported_once_where_they_are_set() {
-    let problems = checked_root_problems(
-        "[environment.stage]\nafter = \"prod\"\napprovals = 2\n[release.stage]\napply = \"x\"\n",
-    );
-    let approvers: Vec<&String> = problems
-        .iter()
-        .filter(|problem| problem.contains("approvals need approvers"))
-        .collect();
-    assert_eq!(approvers.len(), 1, "{problems:?}");
-    assert!(
-        approvers[0].contains("environment.stage.approvers"),
-        "{problems:?}"
-    );
-    let own = checked_root_problems("[release.prod]\napply = \"x\"\napprovers = []\n");
-    assert!(mentions(&own, "release.prod.approvers"), "{own:?}");
-}
-
-#[test]
-fn a_contract_binds_at_least_two_projects() {
-    let one = root_problems("[contract.api]\npaths = [\"api/**\"]\nbinds = [\"hub\"]\n");
-    assert!(mentions(&one, "binds at least two projects"), "{one:?}");
-    let repeated =
-        root_problems("[contract.api]\npaths = [\"api/**\"]\nbinds = [\"hub\", \"hub\"]\n");
-    assert!(
-        mentions(&repeated, "binds at least two projects"),
-        "{repeated:?}"
-    );
-    let required = root_problems("[contract.api]\npaths = [\"api/**\"]\n");
-    assert!(
-        mentions(&required, "`contract.api.binds` is required"),
-        "{required:?}"
-    );
 }
 
 #[test]
@@ -230,46 +175,6 @@ fn an_extension_is_enabled_once() {
     let problems = root_problems("extensions = [\"cargo\", \"cargo\"]\n");
     assert!(
         mentions(&problems, "each extension is named once"),
-        "{problems:?}"
-    );
-}
-
-#[test]
-fn a_window_closes_at_another_time_than_it_opens() {
-    let window = "[environment.dev]\nsource = \"main\"\nwindow = { days = [\"sat\"], from = \"01:00\", to = \"01:00\", zone = \"UTC\" }\n";
-    let problems = root_problems(window);
-    assert!(
-        mentions(&problems, "environment.dev.window.to"),
-        "{problems:?}"
-    );
-}
-
-#[test]
-fn a_window_names_each_day_once_and_a_real_time() {
-    let window = "[environment.dev]\nsource = \"main\"\nwindow = { days = [\"sat\", \"sat\", \"caturday\"], from = \"25:00\", to = \"01:00\", zone = \"New York\" }\n";
-    let problems = root_problems(window);
-    assert!(
-        mentions(&problems, "`caturday` is not a valid day"),
-        "{problems:?}"
-    );
-    assert!(
-        mentions(&problems, "`25:00` is not a valid time"),
-        "{problems:?}"
-    );
-    assert!(mentions(&problems, "IANA time zone"), "{problems:?}");
-}
-
-#[test]
-fn a_window_states_all_four_keys() {
-    let window =
-        "[environment.dev]\nsource = \"main\"\nwindow = { days = [\"sat\"], from = \"01:00\" }\n";
-    let problems = root_problems(window);
-    assert!(
-        mentions(&problems, "`environment.dev.window.to` is required"),
-        "{problems:?}"
-    );
-    assert!(
-        mentions(&problems, "`environment.dev.window.zone` is required"),
         "{problems:?}"
     );
 }
@@ -313,31 +218,12 @@ fn false_removes_an_inferred_task_and_true_is_refused() {
 
 #[test]
 fn a_release_table_without_use_needs_apply() {
-    let problems = project_problems("[release.prod]\napprovals = 1\n");
+    let problems = project_problems("[release.prod]\nrunner = \"ubuntu-latest\"\n");
     assert!(
         mentions(&problems, "`release.prod.apply` is required"),
         "{problems:?}"
     );
     assert!(project_problems("[release.prod]\nuse = \"github\"\n").is_empty());
-}
-
-#[test]
-fn a_rollout_names_each_instance_once_among_the_instances() {
-    let unknown = project_problems(
-        "[release.prod]\napply = \"x\"\ninstances = [\"a\", \"b\"]\nrollout = [[\"a\"], [\"c\"]]\n",
-    );
-    assert!(
-        mentions(&unknown, "`c` is not one of `instances`"),
-        "{unknown:?}"
-    );
-    let twice = project_problems(
-        "[release.prod]\napply = \"x\"\ninstances = [\"a\"]\nrollout = [[\"a\"], [\"*\", \"a\"]]\n",
-    );
-    assert!(mentions(&twice, "more than one place"), "{twice:?}");
-    let unnamed = project_problems("[release.prod]\napply = \"x\"\nrollout = [[\"a\"]]\n");
-    assert!(mentions(&unnamed, "one unnamed instance"), "{unnamed:?}");
-    let empty = project_problems("[release.prod]\napply = \"x\"\nrollout = [[]]\n");
-    assert!(mentions(&empty, "every wave"), "{empty:?}");
 }
 
 #[test]
@@ -367,19 +253,6 @@ fn a_release_table_uses_an_enabled_extension() {
     assert!(
         mentions(&problems, "`uv` is not an enabled extension"),
         "{problems:?}"
-    );
-}
-
-#[test]
-fn a_release_table_that_empties_the_approvers_needs_no_approvals() {
-    let problems = checked_project_problems("[release.prod]\napply = \"x\"\napprovers = []\n");
-    assert!(
-        mentions(&problems, "`release.prod.approvers`"),
-        "{problems:?}"
-    );
-    assert!(
-        checked_project_problems("[release.prod]\napply = \"x\"\napprovals = 0\napprovers = []\n")
-            .is_empty()
     );
 }
 
@@ -545,39 +418,6 @@ fn an_enabled_extension_is_built_in_or_local() {
 }
 
 #[test]
-fn a_folder_of_release_files_is_retired() {
-    let root = format!("{WORKSPACE}{CHAIN}");
-    in_world(
-        &[
-            ("/w/.urepo/urepo.toml", root.as_str()),
-            (
-                "/w/.urepo/releases/prod/hub/api.toml",
-                "commit = \"7c1e0d4a9b1f\"\n",
-            ),
-        ],
-        async |sys| {
-            let (files, _) = Configuration::check_and_load(sys, Path::new("/w"), &builtins())
-                .expect("the workspace reads");
-            let messages: Vec<String> = files
-                .iter()
-                .flat_map(|file| {
-                    file.problems
-                        .iter()
-                        .map(move |problem| format!("{}: {}", file.path.display(), problem.message))
-                })
-                .collect();
-            assert_eq!(
-                messages,
-                [
-                    ".urepo/releases: urepo no longer reads this; delete it, and ask for a release \
-                  with `urepo release request`, which the release workflow records"
-                ]
-            );
-        },
-    )
-}
-
-#[test]
 fn a_root_file_without_project_tables_holds_no_project() {
     let root = RootFile::parse(&format!("{WORKSPACE}{CHAIN}")).unwrap();
     assert_eq!(root.project, None);
@@ -622,7 +462,7 @@ fn an_unknown_key_of_a_root_task_names_the_file_and_the_line() {
 
 #[test]
 fn a_release_table_of_the_root_follows_the_rules_of_any_release_table() {
-    let required = root_problems("[release.prod]\napprovals = 1\n");
+    let required = root_problems("[release.prod]\nrunner = \"ubuntu-latest\"\n");
     assert!(
         mentions(&required, "`release.prod.apply` is required"),
         "{required:?}"
@@ -638,7 +478,7 @@ fn a_release_table_of_the_root_follows_the_rules_of_any_release_table() {
     assert!(
         mentions(
             &problems,
-            ".urepo/urepo.toml:17: `release.staging`: `staging` names no environment"
+            ".urepo/urepo.toml:15: `release.staging`: `staging` names no environment"
         ),
         "{problems:?}"
     );
@@ -875,7 +715,7 @@ fn after_false_is_for_a_projects_release_table_only() {
     let file =
         ProjectFile::parse("[release.qa]\napply = \"deploy\"\nafter = false\n").expect("valid");
     let table = &file.releases[0];
-    assert!(table.gates.after.is_some());
+    assert!(table.after.is_some());
     assert!(mentions(
         &project_problems("[release.qa]\napply = \"deploy\"\nafter = true\n"),
         "`false`"

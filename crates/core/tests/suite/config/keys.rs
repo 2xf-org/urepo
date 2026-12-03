@@ -31,17 +31,14 @@ enum Type {
     Integer,
     Table,
     StringOrList,
-    ListOrPath,
-    ListOfLists,
 }
 
 impl Type {
     /// A value that is not of this type.
     const fn wrong(self) -> &'static str {
         match self {
-            Self::String | Self::Table | Self::StringOrList | Self::ListOrPath => "1",
+            Self::String | Self::Table | Self::StringOrList => "1",
             Self::List | Self::Boolean | Self::Integer => "\"1\"",
-            Self::ListOfLists => "[\"a\"]",
         }
     }
 
@@ -54,8 +51,6 @@ impl Type {
             Self::Integer => "an integer",
             Self::Table => "a table",
             Self::StringOrList => "a string or a list of strings",
-            Self::ListOrPath => "a list of strings or a path",
-            Self::ListOfLists => "a list of lists of strings",
         }
     }
 }
@@ -113,17 +108,6 @@ const KEYS: &[Key] = &[
     key(File::Root, "environment.dev", "source", Type::String),
     key(File::Root, "environment.prod", "after", Type::String),
     key(File::Root, "environment.dev", "auto", Type::Boolean),
-    key(File::Root, "environment.prod", "soak", Type::String),
-    key(File::Root, "environment.prod", "approvals", Type::Integer),
-    key(File::Root, "environment.prod", "approvers", Type::List),
-    key(File::Root, "environment.prod", "window", Type::Table),
-    key(File::Root, "environment.prod.window", "days", Type::List),
-    key(File::Root, "environment.prod.window", "from", Type::String),
-    key(File::Root, "environment.prod.window", "to", Type::String),
-    key(File::Root, "environment.prod.window", "zone", Type::String),
-    key(File::Root, "contract.api", "paths", Type::List),
-    key(File::Root, "contract.api", "binds", Type::List),
-    key(File::Root, "contract.api", "check", Type::String),
     key(File::Project, "project", "name", Type::String),
     key(File::Project, "project", "depends", Type::List),
     key(File::Project, "project", "requires", Type::List),
@@ -152,18 +136,10 @@ const KEYS: &[Key] = &[
     key(File::Project, "stack", "ports", Type::List),
     key(File::Project, "release.prod", "use", Type::String),
     key(File::Project, "release.prod", "apply", Type::String),
-    key(File::Project, "release.prod", "current", Type::String),
     key(File::Project, "release.prod", "plan", Type::String),
-    key(File::Project, "release.prod", "before", Type::List),
-    key(File::Project, "release.prod", "finally", Type::List),
-    key(File::Project, "release.prod", "instances", Type::ListOrPath),
-    key(File::Project, "release.prod", "rollout", Type::ListOfLists),
+    key(File::Project, "release.prod", "prepare", Type::List),
     key(File::Project, "release.prod", "runner", Type::String),
     key(File::Project, "release.prod", "after", Type::String),
-    key(File::Project, "release.prod", "soak", Type::String),
-    key(File::Project, "release.prod", "window", Type::Table),
-    key(File::Project, "release.prod", "approvals", Type::Integer),
-    key(File::Project, "release.prod", "approvers", Type::List),
     key(File::Extension, "extension", "name", Type::String),
     key(File::Extension, "extension", "schema", Type::Integer),
     key(File::Extension, "detect", "file", Type::String),
@@ -223,16 +199,6 @@ source = "main"
 
 [environment.prod]
 after = "dev"
-
-[environment.prod.window]
-days = ["sat"]
-from = "01:00"
-to = "06:00"
-zone = "UTC"
-
-[contract.api]
-paths = ["api/**"]
-binds = ["hub", "portal"]
 "#;
 
 /// The tables of a valid project file besides `[tools]` and `[env]`, each

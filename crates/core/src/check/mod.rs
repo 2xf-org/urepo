@@ -9,8 +9,6 @@
 //!   command unless the request asks for [`Strictness::Strict`].
 //! - The main branch is the `source` of the first environment, or the
 //!   repository's default branch when none names one.
-//! - Because no key lists coding agents, the identity check flags bot accounts
-//!   in `approvers` and verifies that every entry resolves.
 //!
 //! `configuration/` holds checks of the workspace configuration beyond file
 //! parsing (graph, tools and lock, images, store), `conditions/` holds the

@@ -52,7 +52,6 @@ fn workspace(tools: &[(&str, &str)]) -> Workspace {
         variables: BTreeMap::new(),
         store: StoreSettings::default(),
         environments: Vec::new(),
-        contracts: BTreeMap::new(),
     }
 }
 

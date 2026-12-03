@@ -7,7 +7,7 @@ use clap::{Args, Subcommand};
 use urepo_core::check::{CheckStatus, ConfigCheckRequest, ConfigCheckView, Strictness};
 use urepo_core::graph::ConfigShowView;
 use urepo_core::init::{ConfigInitRequest, ConfigInitView, FileAction, StoreCredentials};
-use urepo_core::model::{DryRun, Instances, Version, relative_path, words};
+use urepo_core::model::{DryRun, Version, relative_path, words};
 use urepo_core::{check, init};
 use urepo_ext::{Docker, Github};
 
@@ -117,18 +117,16 @@ impl View for ConfigShowView {
             lines.push(format!("\n{}", table.render()));
         }
         if !workspace.environments.is_empty() {
-            let mut table = Table::new(["environment", "source", "after", "approvals"]);
+            let mut table = Table::new(["environment", "source", "after"]);
             for environment in &workspace.environments {
                 table.push([
                     environment.name.to_string(),
                     environment.source.clone().unwrap_or_default(),
                     environment
-                        .gates
                         .after
                         .as_ref()
                         .map(ToString::to_string)
                         .unwrap_or_default(),
-                    environment.gates.approvals.to_string(),
                 ]);
             }
             lines.push(format!("\n{}", table.render()));
@@ -155,29 +153,14 @@ impl View for ConfigShowView {
         if !releases.is_empty() {
             lines.push(format!("\n{releases}"));
         }
-        if !workspace.contracts.is_empty() {
-            let mut table = Table::new(["contract", "paths", "binds", "check"]);
-            for contract in workspace.contracts.values() {
-                table.push([
-                    contract.name.to_string(),
-                    contract.paths.join(", "),
-                    names::list(&contract.binds),
-                    contract
-                        .check
-                        .as_ref()
-                        .map_or_else(|| "none".to_owned(), ToString::to_string),
-                ]);
-            }
-            lines.push(format!("\n{}", table.render()));
-        }
         lines.join("\n")
     }
 }
 
-/// Each `[release.N]` table of each project: how it applies, its
-/// instances, and the gate settings it changes from its environment's.
+/// Each `[release.N]` table of each project: how it applies and the
+/// environment it follows.
 fn release_tables(view: &ConfigShowView) -> String {
-    let mut table = Table::new(["release", "apply", "instances", "gates of its own"]);
+    let mut table = Table::new(["release", "apply", "after"]);
     for project in &view.projects {
         for release in project.releases.values() {
             let apply = match (&release.extension, &release.apply) {
@@ -185,28 +168,13 @@ fn release_tables(view: &ConfigShowView) -> String {
                 (None, Some(command)) => command.clone(),
                 (None, None) => String::new(),
             };
-            let instances = match &release.instances {
-                Instances::Unnamed => "1".to_owned(),
-                Instances::Names(names) => names.len().to_string(),
-                Instances::File(path) => format!("listed in {}", path.display()),
-            };
-            let environment = view
-                .workspace
-                .environments
-                .iter()
-                .find(|environment| environment.name == release.environment);
-            let own = environment.map_or_else(Vec::new, |environment| {
-                release.gates.differences(&environment.gates)
-            });
             table.push([
                 format!("{}@{}", project.name, release.environment),
                 apply,
-                instances,
-                if own.is_empty() {
-                    "none".to_owned()
-                } else {
-                    own.join("; ")
-                },
+                release
+                    .after
+                    .as_ref()
+                    .map_or_else(|| "none".to_owned(), ToString::to_string),
             ]);
         }
     }

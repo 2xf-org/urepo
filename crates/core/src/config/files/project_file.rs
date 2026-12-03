@@ -1,20 +1,19 @@
 //! A project's `urepo.toml`, as written.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::Serialize;
 use toml_edit::Value;
 
 use crate::config::problem::Problem;
-use crate::config::reader::{INSTANCES, RUN, Reader, Section};
-use crate::config::tables::gate_table::GateTable;
+use crate::config::reader::{RUN, Reader, Section};
+use crate::config::tables::after_key::{self, After};
 use crate::config::tables::shared_tables;
 use crate::config::tables::task_table::TaskTable;
 use crate::model::{
-    Environment, EnvironmentName, ExtensionName, Image, ImageName, InstanceName, Instances,
-    Pattern, PortName, ProjectName, ReleaseTable, RolloutEntry, Stack, TaskName, TaskReference,
-    ToolName, VariableName, Version, Wave, runner_label,
+    Environment, EnvironmentName, ExtensionName, Image, ImageName, Pattern, PortName, ProjectName,
+    ReleaseTable, Stack, TaskName, TaskReference, ToolName, VariableName, Version, runner_label,
 };
 
 /// The tables of a project file, and `ambient`, which it refuses with its own
@@ -28,18 +27,7 @@ pub(crate) const PROJECT_TABLES: [&str; 5] = ["project", "task", "image", "stack
 const PROJECT_KEYS: [&str; 3] = ["name", "depends", "requires"];
 const IMAGE_KEYS: [&str; 3] = ["dockerfile", "target", "context"];
 const STACK_KEYS: [&str; 4] = ["compose", "profiles", "ports", "build"];
-const RELEASE_KEYS: [&str; 10] = [
-    "use",
-    "apply",
-    "current",
-    "plan",
-    "prepare",
-    "before",
-    "finally",
-    "instances",
-    "rollout",
-    "runner",
-];
+const RELEASE_KEYS: [&str; 6] = ["use", "apply", "plan", "prepare", "runner", "after"];
 
 /// A file named `urepo.toml` in a project folder, without a `[workspace]`
 /// table. A folder whose file has a `[project]` table is a project; a file
@@ -151,27 +139,17 @@ pub struct ProjectReleaseTable {
     /// `use`: the extension that supplies the release commands.
     #[serde(rename = "use")]
     pub extension: Option<ExtensionName>,
-    /// `apply`: the command that releases one instance.
+    /// `apply`: the command that releases the project.
     pub apply: Option<String>,
-    /// `current`: the command that prints the live commit.
-    pub current: Option<String>,
     /// `plan`: the command that prints the steps.
     pub plan: Option<String>,
     /// `prepare`: tasks run in the release's checkout before `plan` and `apply`.
     pub prepare: Option<Vec<TaskReference>>,
-    /// `before`: tasks run before the release.
-    pub before: Option<Vec<TaskReference>>,
-    /// `finally`: tasks run after the release, whatever its outcome.
-    pub finally: Option<Vec<TaskReference>>,
-    /// `instances`: a list of names or the path of a JSON file.
-    pub instances: Option<Instances>,
-    /// `rollout`: the waves.
-    pub rollout: Option<Vec<Wave>>,
     /// `runner`: the runner label of the job that applies the release.
     pub runner: Option<String>,
-    /// The gate keys that replace the environment's.
-    #[serde(flatten)]
-    pub gates: GateTable,
+    /// `after`: the environment that replaces the environment's own, or
+    /// `false` for none.
+    pub after: Option<After>,
     /// The line of the table.
     #[serde(skip)]
     pub line: Option<usize>,
@@ -179,25 +157,23 @@ pub struct ProjectReleaseTable {
 
 impl ProjectReleaseTable {
     /// The release table for `environment`, with default values applied and
-    /// the environment's gate settings replaced where this table sets its own.
+    /// the environment's `after` replaced when this table sets its own.
     #[must_use]
     pub fn to_release_table(&self, environment: &Environment) -> ReleaseTable {
         ReleaseTable {
             environment: self.environment.clone(),
             extension: self.extension.clone(),
             apply: self.apply.clone(),
-            current: self.current.clone(),
             plan: self.plan.clone(),
             prepare: self.prepare.clone().unwrap_or_default(),
-            before: self.before.clone().unwrap_or_default(),
-            finally: self.finally.clone().unwrap_or_default(),
-            instances: self.instances.clone().unwrap_or_default(),
-            rollout: self.rollout.clone().unwrap_or_else(Wave::single),
             runner: self
                 .runner
                 .clone()
                 .unwrap_or_else(|| runner_label::DEFAULT.to_owned()),
-            gates: self.gates.over(&environment.gates),
+            after: match &self.after {
+                Some(after) => after.preceding().cloned(),
+                None => environment.after.clone(),
+            },
         }
     }
 }
@@ -349,24 +325,17 @@ fn read_stack(reader: &mut Reader<'_>, section: &Section<'_>) -> StackTable {
 
 /// Reads each `[release.N]`.
 fn read_releases(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<ProjectReleaseTable> {
-    let mut known: Vec<&str> = RELEASE_KEYS.to_vec();
-    known.extend(GateTable::KEYS);
     let mut releases = Vec::new();
     for (key, section) in reader.sections(top, "release") {
-        reader.known_keys(&section, &known);
+        reader.known_keys(&section, &RELEASE_KEYS);
         let environment: Option<EnvironmentName> = reader.parse_text(&section, key, key);
         let extension = reader.parsed(&section, "use");
         let apply = reader.string(&section, "apply");
         if reader.item(&section, "apply").is_none() && reader.item(&section, "use").is_none() {
             reader.missing(&section, "apply");
         }
-        let current = reader.string(&section, "current");
         let plan = reader.string(&section, "plan");
         let prepare = reader.parsed_list(&section, "prepare");
-        let before = reader.parsed_list(&section, "before");
-        let finally = reader.parsed_list(&section, "finally");
-        let instances = read_instances(reader, &section);
-        let rollout = read_rollout(reader, &section, instances.as_ref());
         let runner = reader.string(&section, "runner");
         if let Some(label) = &runner
             && !runner_label::is_plain(label)
@@ -377,111 +346,19 @@ fn read_releases(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<ProjectRelea
                 "a runner label holds only letters, digits, `-`, `_` and `.`",
             );
         }
-        let gates = GateTable::read(reader, &section);
+        let after = after_key::read(reader, &section);
         if let Some(environment) = environment {
             releases.push(ProjectReleaseTable {
                 environment,
                 extension,
                 apply,
-                current,
                 plan,
                 prepare,
-                before,
-                finally,
-                instances,
-                rollout,
                 runner,
-                gates,
+                after,
                 line: section.line,
             });
         }
     }
     releases
-}
-
-/// Reads `instances`: a list of names, or the path of a JSON file.
-fn read_instances(reader: &mut Reader<'_>, section: &Section<'_>) -> Option<Instances> {
-    let item = reader.item(section, "instances")?;
-    if let Some(path) = item.as_str() {
-        if path.is_empty() {
-            reader.invalid(section, "instances", "a path of instances is not empty");
-            return None;
-        }
-        let path = path.to_owned();
-        reader.check_path(section, "instances", &path, "the project folder");
-        return Some(Instances::File(PathBuf::from(path)));
-    }
-    if item.as_array().is_none() {
-        reader.wrong_type(section, "instances", INSTANCES);
-        return None;
-    }
-    let names: Vec<InstanceName> = reader.parsed_list(section, "instances")?;
-    let unique: BTreeSet<&InstanceName> = names.iter().collect();
-    if names.is_empty() || unique.len() != names.len() {
-        reader.invalid(
-            section,
-            "instances",
-            "a list of instances names at least one, each once",
-        );
-        return None;
-    }
-    Some(Instances::Names(names))
-}
-
-/// Reads `rollout` and checks it against `instances`: every wave has at
-/// least one entry, each instance and `*` appear at most once, and a listed
-/// instance is one of `instances` when they are named in the table.
-fn read_rollout(
-    reader: &mut Reader<'_>,
-    section: &Section<'_>,
-    instances: Option<&Instances>,
-) -> Option<Vec<Wave>> {
-    let lists = reader.string_lists(section, "rollout")?;
-    let mut waves = Vec::with_capacity(lists.len());
-    let mut seen: BTreeSet<RolloutEntry> = BTreeSet::new();
-    for list in &lists {
-        let mut wave = Vec::with_capacity(list.len());
-        for text in list {
-            let entry: RolloutEntry = reader.parse_text(section, "rollout", text)?;
-            if !seen.insert(entry.clone()) {
-                reader.invalid(
-                    section,
-                    "rollout",
-                    format!("`{entry}` is in more than one place of the rollout"),
-                );
-            }
-            if let RolloutEntry::Instance(name) = &entry {
-                match instances {
-                    None | Some(Instances::Unnamed) => {
-                        reader.invalid(
-                            section,
-                            "rollout",
-                            format!("`{name}` is named, but the project has one unnamed instance"),
-                        );
-                    }
-                    Some(Instances::Names(names)) if !names.contains(name) => {
-                        reader.invalid(
-                            section,
-                            "rollout",
-                            format!("`{name}` is not one of `instances`"),
-                        );
-                    }
-                    Some(_) => {}
-                }
-            }
-            wave.push(entry);
-        }
-        if wave.is_empty() {
-            reader.invalid(
-                section,
-                "rollout",
-                "every wave names at least one instance or `*`",
-            );
-        }
-        waves.push(Wave { instances: wave });
-    }
-    if waves.is_empty() {
-        reader.invalid(section, "rollout", "a rollout has at least one wave");
-    }
-    Some(waves)
 }

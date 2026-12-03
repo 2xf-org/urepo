@@ -2,7 +2,6 @@
 //! trusted records a release reads, in the simulator.
 
 mod check;
-mod contracts;
 mod invariants;
 mod platforms;
 mod trail;

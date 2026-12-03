@@ -45,17 +45,6 @@ fn list_of_an_environment_the_project_does_not_release_to_exits_2() {
 }
 
 #[test]
-fn list_of_an_instance_the_release_does_not_have_exits_2_and_names_it() {
-    let workspace = release_workspace();
-    let run = without_token(
-        &workspace,
-        &["release", "list", "api@prod", "--instance", "east"],
-    );
-    assert_eq!(run.status, 2, "{}", run.stderr);
-    assert!(run.stderr.contains("no instance `east`"), "{}", run.stderr);
-}
-
-#[test]
 fn list_without_a_token_says_what_is_missing() {
     let workspace = release_workspace();
     let run = without_token(&workspace, &["release", "list", "api@prod"]);

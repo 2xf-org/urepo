@@ -10,10 +10,6 @@ use urepo_sys::Sys;
 /// The address of GitHub's API when `GITHUB_API_URL` is not set.
 const PUBLIC_API: &str = "https://api.github.com";
 
-/// The workflow file that `dispatch_release` runs when
-/// `UREPO_RELEASE_WORKFLOW` is not set.
-const RELEASE_WORKFLOW: &str = "release.yml";
-
 /// A credential. It prints as nothing, so no error, trace or log can carry it.
 #[derive(Clone)]
 pub(crate) struct Token(String);
@@ -39,8 +35,6 @@ pub(crate) struct Settings {
     pub(crate) repository: String,
     /// The API's address without a trailing `/`.
     pub(crate) api: String,
-    /// The workflow file that the release workflow lives in.
-    pub(crate) release_workflow: String,
 }
 
 /// The variables that hold the caller's token, in the order they are read.
@@ -107,8 +101,6 @@ impl Settings {
             token: Token(token.trim().to_owned()),
             repository,
             api: api.trim_end_matches('/').to_owned(),
-            release_workflow: variable("UREPO_RELEASE_WORKFLOW")
-                .unwrap_or_else(|| RELEASE_WORKFLOW.to_owned()),
         })
     }
 }

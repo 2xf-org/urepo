@@ -16,8 +16,7 @@ $ urepo --json config show
       "images": null,
       "keep": "20GB"
     },
-    "environments": [],
-    "contracts": {}
+    "environments": []
   },
   "extensions": [],
   "projects": [

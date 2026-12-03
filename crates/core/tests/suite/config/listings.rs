@@ -1,21 +1,16 @@
-//! Every listing of the specification loads (W2): Listings 2, 3, 6, 7, 8 and
-//! 9, typed in from the PDF under `fixtures/`, and a root file that is also
-//! the project of a single-crate repository.
+//! Every listing loads (W2): Listings 2, 3, 7 and 9 under `fixtures/`, and a
+//! root file that is also the project of a single-crate repository.
 
 use std::path::{Path, PathBuf};
 
 use crate::support::world::in_world;
 use urepo_core::config::{Configuration, ExtensionFile, ProjectFile, RootFile, TaskEntry};
-use urepo_core::model::{
-    ExtensionName, Instances, Pattern, PlatformScope, RolloutEntry, Size, Supplier, TaskReference,
-    Weekday,
-};
+use urepo_core::model::{ExtensionName, Pattern, PlatformScope, Size, Supplier, TaskReference};
 use urepo_sys::Sys;
 
 const LISTING_2: &str = include_str!("../../fixtures/listing-2.toml");
 const LISTING_3: &str = include_str!("../../fixtures/listing-3.toml");
 const LISTING_7: &str = include_str!("../../fixtures/listing-7.toml");
-const LISTING_8: &str = include_str!("../../fixtures/listing-8.toml");
 const LISTING_9: &str = include_str!("../../fixtures/listing-9.toml");
 const SINGLE_CRATE: &str = include_str!("../../fixtures/single-crate.toml");
 
@@ -27,16 +22,10 @@ fn builtins() -> Vec<ExtensionName> {
         .collect()
 }
 
-/// Listing 2 with the contract of Listing 8, as one root file.
-fn root_source() -> String {
-    format!("{LISTING_2}\n{LISTING_8}")
-}
-
 /// Runs `program` on a workspace at `/work/cloud` with a file for every listing.
 fn cloud<T>(program: impl AsyncFnOnce(&dyn Sys) -> T) -> T {
-    let root = root_source();
     let files = [
-        ("/work/cloud/.urepo/urepo.toml", root.as_str()),
+        ("/work/cloud/.urepo/urepo.toml", LISTING_2),
         ("/work/cloud/.urepo/extensions/cmake.toml", LISTING_9),
         ("/work/cloud/apps/service/hub/api/urepo.toml", LISTING_3),
         ("/work/cloud/apps/service/portal/urepo.toml", LISTING_7),
@@ -75,7 +64,7 @@ fn listing_3_is_a_project_file() {
     };
     assert_eq!(seed.cache, Some(false));
     assert_eq!(file.stack.unwrap().to_stack().ports.len(), 2);
-    assert_eq!(file.releases[0].gates.approvals, Some(1));
+    assert_eq!(file.releases[0].prepare, Some(Vec::new()));
 }
 
 #[test]
@@ -127,27 +116,11 @@ fn listing_7_is_a_release_table() {
     let file = ProjectFile::parse(LISTING_7).unwrap();
     let table = &file.releases[0];
     assert_eq!(
-        table.instances,
-        Some(Instances::File(PathBuf::from("tools/release/portals.json")))
+        table.prepare.as_ref().unwrap()[0],
+        "hub:build-portals".parse::<TaskReference>().unwrap()
     );
-    let rollout = table.rollout.as_ref().unwrap();
-    assert_eq!(rollout[1].instances, [RolloutEntry::Rest]);
-    assert_eq!(
-        table.before.as_ref().unwrap()[0],
-        "hub:pause-portals".parse::<TaskReference>().unwrap()
-    );
-    let window = table.gates.window.as_ref().unwrap();
-    assert_eq!(window.days, [Weekday::Saturday, Weekday::Sunday]);
-    assert_eq!(window.zone, "America/New_York");
-}
-
-#[test]
-fn listing_8_is_a_contract_of_the_root_file() {
-    let root = RootFile::parse(&root_source()).unwrap();
-    let contract = root.contracts[0].to_contract();
-    assert_eq!(contract.name.as_str(), "hub-portal");
-    assert_eq!(contract.binds.len(), 2);
-    assert_eq!(contract.check.unwrap().to_string(), "hub/api:compatibility");
+    assert_eq!(table.runner.as_deref(), Some("ubuntu-24.04"));
+    assert!(table.plan.is_some());
 }
 
 #[test]
@@ -204,21 +177,30 @@ fn the_resolved_workspace_applies_defaults_and_orders_the_chain() {
         .collect();
     assert_eq!(names, ["dev", "qa", "prod"]);
     assert!(workspace.environments[0].auto);
-    assert_eq!(workspace.environments[2].gates.approvals, 1);
-    assert_eq!(workspace.contracts.len(), 1);
+    assert_eq!(
+        workspace.environments[2].after.as_ref().unwrap().as_str(),
+        "qa"
+    );
 }
 
 #[test]
-fn a_release_table_takes_the_environments_gates_it_does_not_replace() {
+fn a_release_table_follows_its_environments_after_unless_it_names_its_own() {
     let configuration =
         cloud(async |sys| Configuration::load(sys, Path::new("/work/cloud"), &builtins())).unwrap();
     let prod = configuration.workspace().environments[2].clone();
     let file = configuration.check_project(LISTING_3).unwrap();
     let table = file.releases[0].to_release_table(&prod);
-    assert_eq!(table.gates.approvers, ["felipe"]);
-    assert_eq!(table.gates.after.unwrap().as_str(), "qa");
-    assert_eq!(table.instances, Instances::Unnamed);
-    assert_eq!(table.rollout[0].instances, [RolloutEntry::Rest]);
+    assert_eq!(table.after.unwrap().as_str(), "qa");
+    assert_eq!(table.runner, "ubuntu-latest");
+    let own = configuration.check_project(LISTING_7).unwrap();
+    assert_eq!(
+        own.releases[0]
+            .to_release_table(&prod)
+            .after
+            .unwrap()
+            .as_str(),
+        "dev"
+    );
 }
 
 #[test]

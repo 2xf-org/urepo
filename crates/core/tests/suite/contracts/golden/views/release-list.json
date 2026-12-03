@@ -4,18 +4,9 @@
   "environment": "prod",
   "releases": [
     {
-      "id": 8,
-      "instance": "west",
-      "commit": "10000001",
-      "state": "success",
-      "updated": "2026-01-01T08:00:00Z"
-    },
-    {
-      "id": 7,
-      "instance": "east",
-      "commit": "10000001",
-      "state": "success",
-      "updated": "2026-01-01T08:00:00Z"
+      "id": 4,
+      "commit": "1000000100000000000000000000000000000000",
+      "created": "2026-01-01T00:00:00Z"
     }
   ]
 }

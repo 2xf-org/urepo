@@ -306,9 +306,7 @@ auto   = true
 after = "dev"
 
 [environment.prod]
-after     = "qa"
-approvals = 1
-approvers = ["felipe"]
+after = "qa"
 "#,
         names.join(", ")
     )
@@ -398,10 +396,8 @@ compose = "compose.yaml"
 ports   = ["api", "db"]
 
 [release.prod]
-apply     = "tools/release/deploy {project} {commit}"
-before    = ["hub/api:seed"]
-finally   = []
-approvals = 1
+apply   = "tools/release/deploy {project} {commit}"
+prepare = ["hub/api:seed"]
 "#,
             ),
             (

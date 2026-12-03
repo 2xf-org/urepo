@@ -130,11 +130,6 @@ segment_name!(
     "instance name"
 );
 segment_name!(
-    /// The name of a contract, such as `hub-portal`.
-    ContractName,
-    "contract name"
-);
-segment_name!(
     /// The name of an extension, such as `cargo` or `cmake`.
     ExtensionName,
     "extension name"

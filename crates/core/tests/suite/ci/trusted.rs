@@ -7,7 +7,7 @@ use std::time::Duration;
 use urepo_core::Error;
 use urepo_core::ci::TrustedRecords;
 use urepo_core::model::{Commit, ProjectName, TaskAddress};
-use urepo_core::release::{ReleaseError, Trusted};
+use urepo_core::release::Trusted;
 use urepo_sys::sim::{Bucket, Faults, Kill, Outcome, World};
 use urepo_sys::{Sys, Timestamp};
 
@@ -310,49 +310,6 @@ fn a_kill_while_a_tree_exists_leaves_nothing_that_breaks_the_next_run() {
             .collect();
         assert!(left.is_empty(), "after a kill at step {step}: {left:?}");
     }
-}
-
-/// §8.9: the contract's `check` task declared the change compatible only
-/// with the peer commit its trusted record was computed for.
-#[test]
-fn a_check_recorded_for_one_peer_commit_is_compatible_with_that_peer_only() {
-    let check = r#"[project]
-name = "web"
-
-[task.check]
-run  = "fake check in=Dockerfile"
-pass = ["UREPO_PEER_COMMIT"]
-"#;
-    let files = [
-        ("apps/web/urepo.toml", check),
-        ("apps/web/Dockerfile", "FROM base\n"),
-    ];
-    let mut commits = Commits::new();
-    commits.insert(TESTED.to_owned(), workflow::tree(&files));
-    let mut world = workflow::machine_with(8, Branch::Main, commits);
-    world::write(&mut world, &files);
-    world.set_variable("UREPO_PEER_COMMIT", "abcd1234");
-    workflow::run_every_job(&mut world);
-    world.set_variable("UREPO_PEER_COMMIT", "");
-    let task: TaskAddress = "web:check".parse().expect("an address");
-    let answers = world.run(async |sys| {
-        let session = session::empty(sys);
-        let records = TrustedRecords::new(&session).expect("the workspace loads");
-        let live = records
-            .compatible(sys, &task, &commit(TESTED), &commit("abcd1234"))
-            .await?;
-        let other = records
-            .compatible(sys, &task, &commit(TESTED), &commit("beef0000"))
-            .await?;
-        Ok::<_, ReleaseError>((live, other))
-    });
-    assert_eq!(
-        answers
-            .finished()
-            .expect("not killed")
-            .expect("the records can be read"),
-        (true, false)
-    );
 }
 
 /// A commit from before the root file moved into `.urepo` is refused with

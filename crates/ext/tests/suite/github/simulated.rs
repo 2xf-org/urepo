@@ -2,10 +2,8 @@
 
 use serde_json::json;
 use urepo_core::ci::PullRequestComment;
-use urepo_core::release;
-use urepo_core::release::{
-    ACTIONS_ACCOUNT, Action, DeploymentState, GitHub, Record, ReleaseError, ReleaseInputs,
-};
+use urepo_core::model::{EnvironmentName, Gate, ProjectName, ReleaseAddress};
+use urepo_core::release::{GitHub, ReleaseError, ReleaseInputs, Waiver};
 use urepo_sys::sim::{self, World};
 use urepo_sys::{Method, Timestamp};
 
@@ -18,10 +16,7 @@ fn repository() -> SimulatedGitHub {
     service.commit(sha('b'), "bob");
     service.commit(sha('c'), "cy");
     service.branch("main", sha('c'));
-    service.workflow(
-        "release.yml",
-        ["action", "project", "environment", "commit"],
-    );
+    service.workflow("release.yml", ["project", "environment", "commit"]);
     service
 }
 
@@ -32,58 +27,49 @@ fn served(service: SimulatedGitHub, seed: u64) -> World {
     world
 }
 
+fn project(name: &str) -> ProjectName {
+    name.parse().expect("a project")
+}
+
+fn environment(name: &str) -> EnvironmentName {
+    name.parse().expect("an environment")
+}
+
+/// The newest recorded release is live; a newer deployment that someone
+/// else set to failure is passed over, and a release of another project in
+/// the same environment hides no earlier success.
 #[test]
-fn a_release_writes_its_record_and_the_newest_success_is_live_on_every_seed() {
+fn a_recorded_release_is_live_and_another_projects_release_hides_nothing_on_every_seed() {
     sim::check(|world| {
         github::caller(world);
-        github::serve(world, repository());
+        let mut service = repository();
+        service.deployment_by(
+            "mallory",
+            "prod",
+            &sha('c'),
+            "urepo:hub",
+            json!({}),
+            Timestamp::default(),
+        );
+        github::serve(world, service);
         let github = github();
-        let (first, second, third) = (commit(&sha('a')), commit(&sha('b')), commit(&sha('c')));
-        let outcome = world
+        let (first, second) = (commit(&sha('a')), commit(&sha('b')));
+        let (prod, hub, portal) = (environment("prod"), project("hub"), project("portal"));
+        let lives = world
             .run(async |sys| {
-                let head = github.branch_head(sys, "main").await?;
-                assert_eq!(head, third);
-
-                let one = github
-                    .create_deployment_record(sys, "prod:hub", &first)
-                    .await?;
-                let during = github.deployment_records(sys, "prod:hub").await?;
-                assert_eq!(
-                    release::live_commit(&during),
-                    None,
-                    "in progress is not live"
-                );
-                github
-                    .set_deployment_state(sys, one, DeploymentState::Success)
-                    .await?;
-
-                let two = github
-                    .create_deployment_record(sys, "prod:hub", &second)
-                    .await?;
-                github
-                    .set_deployment_state(sys, two, DeploymentState::Success)
-                    .await?;
-                let three = github
-                    .create_deployment_record(sys, "prod:hub", &third)
-                    .await?;
-                github
-                    .set_deployment_state(sys, three, DeploymentState::Failure)
-                    .await?;
-                let other = github
-                    .create_deployment_record(sys, "prod:hub:clinic-a", &first)
-                    .await?;
-                github
-                    .set_deployment_state(sys, other, DeploymentState::Success)
-                    .await?;
-
-                let records = github.deployment_records(sys, "prod:hub").await?;
-                Ok::<_, ReleaseError>(records)
+                let before = github.live_commit(sys, &prod, &hub).await?;
+                github.record_release(sys, &prod, &hub, &first).await?;
+                github.record_release(sys, &prod, &hub, &second).await?;
+                github.record_release(sys, &prod, &portal, &first).await?;
+                let hub_live = github.live_commit(sys, &prod, &hub).await?;
+                let portal_live = github.live_commit(sys, &prod, &portal).await?;
+                let qa = github.live_commit(sys, &environment("qa"), &hub).await?;
+                Ok::<_, ReleaseError>((before, hub_live, portal_live, qa))
             })
             .finished()
             .expect("the run is not killed")
             .expect("the simulated GitHub answers");
-        assert_eq!(outcome.len(), 3, "the instance's record has its own name");
-        assert_eq!(release::live_commit(&outcome), Some(&second));
+        assert_eq!(lives, (None, Some(second), Some(first), None));
         let service = world
             .service_mut::<SimulatedGitHub>(PREFIX)
             .expect("served");
@@ -96,112 +82,62 @@ fn a_release_writes_its_record_and_the_newest_success_is_live_on_every_seed() {
                 "the client keeps GitHub from hiding earlier successes"
             );
         }
-        assert!(
-            outcome
-                .iter()
-                .all(|record| record.updated > Timestamp::default())
-        );
     });
 }
 
-fn request(run: u64) -> Record {
-    Record {
-        action: Action::Request,
-        project: "hub".parse().expect("a project"),
-        with: Vec::new(),
-        member: "hub".parse().expect("a project"),
-        environment: "prod".parse().expect("an environment"),
-        commit: commit(&sha('b')),
-        overrides: Vec::new(),
-        reason: None,
-        actor: "ann".to_owned(),
-        run,
-        request: None,
+fn run(id: u64, name: String, branch: &str, conclusion: Option<&str>) -> GitHubRun {
+    GitHubRun {
+        id,
+        workflow: "release.yml".to_owned(),
+        branch: branch.to_owned(),
+        event: "workflow_dispatch".to_owned(),
+        actor: format!("person{id}"),
+        name,
+        conclusion: conclusion.map(str::to_owned),
     }
 }
 
 #[test]
-fn a_release_record_written_by_the_workflow_reads_back_beside_records_of_other_tokens() {
-    let mut service = repository().acting_as(ACTIONS_ACCOUNT);
-    service.deployment_by(
-        "mallory",
-        "prod:hub",
-        &sha('a'),
-        "urepo:request",
-        json!({"action": "request"}),
-        Timestamp::default(),
-    );
-    service.team_member("acme/owners", "ann");
-    let mut world = served(service, 4);
-    let github = github();
-    let written = request(77);
-    let (created, records, live, member, stranger) = world
-        .run(async |sys| {
-            let created = github
-                .create_release_record(sys, "prod:hub", &written)
-                .await;
-            (
-                created,
-                github.release_records(sys, "prod:hub").await,
-                github.deployment_records(sys, "prod:hub").await,
-                github.team_member(sys, "acme/owners", "ann").await,
-                github.team_member(sys, "acme/owners", "bob").await,
-            )
-        })
-        .finished()
-        .expect("the run is not killed");
-    created.expect("written");
-    let mut records = records.expect("answers");
-    records.sort_by_key(|record| record.id);
-    assert_eq!(records.len(), 2);
-    assert_eq!(
-        (records[0].creator.as_str(), records[0].record.as_ref()),
-        ("mallory", None)
-    );
-    assert_eq!(records[1].creator, ACTIONS_ACCOUNT);
-    assert_eq!(records[1].record.as_ref(), Some(&written));
-    assert!(
-        live.expect("answers").is_empty(),
-        "a release record is not a deployment record"
-    );
-    assert!(member.expect("answers"));
-    assert!(!stranger.expect("answers"));
-}
-
-#[test]
-fn only_a_run_of_the_release_workflow_is_a_release_run() {
-    let mut service = repository();
-    let run = |id: u64, path: &str| GitHubRun {
-        id,
-        path: path.to_owned(),
-        branch: "main".to_owned(),
-        event: "workflow_dispatch".to_owned(),
-        actor: "ann".to_owned(),
-        name: request(id).run_name(),
-        created: Timestamp::default(),
-        updated: Timestamp::default(),
-        completed: false,
-    };
-    service.run(run(77, ".github/workflows/release.yml"));
-    service.run(run(78, ".github/workflows/check.yml"));
+fn the_newest_request_is_a_dispatched_run_on_main_that_did_not_fail() {
+    let mut service = repository().with_page_size(2);
+    let named = |digit: char| format!("release hub@prod {}", sha(digit));
+    service.run(run(70, named('a'), "main", Some("success")));
+    service.run(run(
+        71,
+        format!("{} override after because qa is down", named('b')),
+        "main",
+        Some("success"),
+    ));
+    let mut other = run(72, named('c'), "main", Some("success"));
+    other.workflow = "check.yml".to_owned();
+    service.run(other);
+    service.run(run(73, named('c'), "feature", None));
+    service.run(run(74, named('c'), "main", Some("failure")));
+    service.run(run(
+        75,
+        "release portal@prod ".to_owned() + &sha('c'),
+        "main",
+        None,
+    ));
     let mut world = served(service, 5);
     let github = github();
-    let (release, check, missing) = world
-        .run(async |sys| {
-            (
-                github.release_run(sys, 77).await,
-                github.release_run(sys, 78).await,
-                github.release_run(sys, 79).await,
-            )
-        })
+    let address: ReleaseAddress = "hub@prod".parse().expect("an address");
+    let found = world
+        .run(async |sys| github.newest_request(sys, &address, "main").await)
         .finished()
-        .expect("the run is not killed");
-    let release = release.expect("answers").expect("a release run");
-    assert_eq!((release.id, release.actor.as_str()), (77, "ann"));
-    assert!(request(77).named_by(&release.name));
-    assert!(!release.completed);
-    assert_eq!(check.expect("answers"), None);
-    assert_eq!(missing.expect("answers"), None);
+        .expect("the run is not killed")
+        .expect("the simulated GitHub answers")
+        .expect("a request");
+    assert_eq!(found.run, 71);
+    assert_eq!(found.actor, "person71");
+    assert_eq!(found.inputs.commit, commit(&sha('b')));
+    assert_eq!(
+        found.inputs.waiver,
+        Some(Waiver {
+            gate: Gate::After,
+            reason: "qa is down".to_owned()
+        })
+    );
 }
 
 #[test]
@@ -209,24 +145,19 @@ fn a_release_dispatch_reaches_the_workflow_and_an_undeclared_input_is_refused() 
     let mut world = served(repository(), 6);
     let github = github();
     let inputs = |waiving: bool| ReleaseInputs {
-        action: Action::Request,
-        project: "hub".parse().expect("a project"),
-        with: Vec::new(),
-        environment: "prod".parse().expect("an environment"),
+        address: "hub@prod".parse().expect("an address"),
         commit: commit(&sha('b')),
-        overrides: if waiving {
-            vec!["window".parse().expect("a gate")]
-        } else {
-            Vec::new()
-        },
-        reason: waiving.then(|| "incident".to_owned()),
+        waiver: waiving.then(|| Waiver {
+            gate: Gate::After,
+            reason: "incident".to_owned(),
+        }),
     };
     let (plain, waiving) = (inputs(false), inputs(true));
     let (sent, refused) = world
         .run(async |sys| {
             (
-                github.dispatch_release(sys, &plain).await,
-                github.dispatch_release(sys, &waiving).await,
+                github.dispatch_release(sys, "main", &plain).await,
+                github.dispatch_release(sys, "main", &waiving).await,
             )
         })
         .finished()
@@ -240,8 +171,8 @@ fn a_release_dispatch_reaches_the_workflow_and_an_undeclared_input_is_refused() 
     assert_eq!(service.dispatches().len(), 1);
     let dispatch = &service.dispatches()[0];
     assert_eq!(dispatch.branch, "main");
-    assert_eq!(dispatch.inputs["action"], "request");
     assert_eq!(dispatch.inputs["project"], "hub");
+    assert_eq!(dispatch.inputs["environment"], "prod");
     assert_eq!(dispatch.inputs["commit"], sha('b'));
 }
 
@@ -335,12 +266,9 @@ fn an_app_without_a_permission_is_told_which_one() {
     let mut world = served(service, 9);
     let github = github();
     let target = commit(&sha('a'));
+    let (prod, hub) = (environment("prod"), project("hub"));
     let error = world
-        .run(async |sys| {
-            github
-                .create_deployment_record(sys, "prod:hub", &target)
-                .await
-        })
+        .run(async |sys| github.record_release(sys, &prod, &hub, &target).await)
         .finished()
         .expect("the run is not killed")
         .expect_err("denied");

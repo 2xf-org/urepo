@@ -196,21 +196,14 @@ impl Graph {
                 predecessors.insert(address, before);
             }
             for release in project.releases.values() {
-                let keys = [
-                    ("prepare", &release.prepare),
-                    ("before", &release.before),
-                    ("finally", &release.finally),
-                ];
-                for (key, references) in keys {
-                    for reference in references {
-                        self.resolve(&project.name, reference).map_err(|_| {
-                            GraphError::UnknownTask {
-                                referrer: project.name.to_string(),
-                                key: format!("release.{}.{key}", release.environment),
-                                reference: reference.clone(),
-                            }
-                        })?;
-                    }
+                for reference in &release.prepare {
+                    self.resolve(&project.name, reference).map_err(|_| {
+                        GraphError::UnknownTask {
+                            referrer: project.name.to_string(),
+                            key: format!("release.{}.prepare", release.environment),
+                            reference: reference.clone(),
+                        }
+                    })?;
                 }
             }
         }

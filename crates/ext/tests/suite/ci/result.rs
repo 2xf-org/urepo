@@ -5,9 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use urepo_core::Error;
-use urepo_core::ci::{CiResultView, TrustedRecords};
-use urepo_core::git::Repository;
-use urepo_core::release::Capabilities;
+use urepo_core::ci::CiResultView;
 use urepo_core::run::{RunOutcome, Unobserved};
 use urepo_sys::Sys;
 use urepo_sys::sim::Behaviour;
@@ -20,15 +18,7 @@ use crate::support::questions::ROOT;
 /// Runs `urepo ci jobs`, `urepo ci run` for each job, and `urepo ci result`.
 async fn check(sys: &dyn Sys) -> Result<CiResultView, Error> {
     let session = ci::session(sys);
-    let github = github::github();
-    let history = Repository::new(Path::new(ROOT));
-    let trusted = TrustedRecords::new(&session)?;
-    let releases = Capabilities {
-        github: &github,
-        history: &history,
-        trusted: &trusted,
-    };
-    for job in urepo_core::ci::jobs(&session, releases).await?.jobs {
+    for job in urepo_core::ci::jobs(&session).await?.jobs {
         urepo_core::ci::run(&session, &job.id, &Unobserved).await?;
     }
     urepo_core::ci::result(&session, &github::github()).await

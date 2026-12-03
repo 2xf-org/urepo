@@ -4,51 +4,24 @@
   "release": {
     "project": "a",
     "environment": "staging",
-    "desired": "10000001",
+    "live": null,
+    "desired": "1000000100000000000000000000000000000000",
+    "requested_by": null,
     "outcome": "would_apply",
     "reason": null,
     "gates": [
       {
         "gate": "checks",
         "state": "passed",
-        "reason": "every task has a trusted record for 10000001"
+        "reason": "every task has a trusted record for 1000000100000000000000000000000000000000"
       },
       {
         "gate": "after",
         "state": "absent",
-        "reason": "staging follows no environment"
-      },
-      {
-        "gate": "window",
-        "state": "absent",
-        "reason": "no window is set"
-      },
-      {
-        "gate": "approvals",
-        "state": "absent",
-        "reason": "staging is automatic"
-      },
-      {
-        "gate": "contract",
-        "state": "passed",
-        "reason": "every bound project is live on the same contract hash"
-      }
-    ],
-    "instances": [
-      {
-        "instance": "east",
-        "live": null,
-        "outcome": "would_apply"
-      },
-      {
-        "instance": "west",
-        "live": null,
-        "outcome": "would_apply"
+        "reason": "a@staging follows no environment"
       }
     ],
     "prepare": null,
-    "before": null,
-    "finally": null,
-    "partners": []
+    "output": null
   }
 }

@@ -1,5 +1,5 @@
-//! Releases (W13, §8, §12): the rules one by one, the acceptance of W13, and
-//! the simulation of Table 9's release row, with faked GitHub, history,
+//! Releases (W13): the rules one by one, the acceptance of W13, and the
+//! simulation of the release invariants, with faked GitHub, history,
 //! trusted records and scheduler.
 
 mod acceptance;

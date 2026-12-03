@@ -12,10 +12,6 @@
 //! A task without a `runner` key defaults to `ubuntu-latest`. A task with
 //! `confirm` is never part of a job, because no person answers in continuous
 //! integration.
-//!
-//! On the main branch a contract's `check` task also gets one job per live
-//! commit of a bound peer whose contract hash differs, identified by
-//! the task, its runner label and the peer commit.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display};
@@ -24,13 +20,10 @@ use std::path::{Component, Path};
 use crate::ci::ci_error::CiError;
 use crate::graph::Graph;
 use crate::model::{Project, ProjectName, Task, TaskAddress, TaskName, runner_label};
-use crate::release::PeerCheck;
 
 /// The identifier of a job: `<project>+<runner>`, such as
-/// `hub+linux-8cpu`; for an exclusive task, `<project>:<task>+<runner>`, such
-/// as `hub:e2e+linux-8cpu`; or for a contract's check against a peer,
-/// `<project>:<task>+<runner>+<commit>`, such as
-/// `hub:compat+ubuntu-latest+7c1e0d4a`. No part may hold `+`, and every
+/// `hub+linux-8cpu`; or for an exclusive task, `<project>:<task>+<runner>`, such
+/// as `hub:e2e+linux-8cpu`. No part may hold `+`, and every
 /// character is one a shell and a URL take as it is, so it survives a GitHub
 /// matrix.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -50,13 +43,10 @@ pub(crate) enum JobKind {
     Project,
     /// One task with `exclusive = true` of the job's project.
     Exclusive(TaskName),
-    /// A contract's check against a peer commit.
-    Check(PeerCheck),
 }
 
 impl JobId {
-    /// Reads `<project>+<runner>`, `<project>:<task>+<runner>` or
-    /// `<project>:<task>+<runner>+<commit>`.
+    /// Reads `<project>+<runner>` or `<project>:<task>+<runner>`.
     ///
     /// # Errors
     ///
@@ -83,17 +73,6 @@ impl JobId {
                     kind: JobKind::Project,
                 })
             }
-            [task, runner, peer] if runner_label::is_plain(runner) => {
-                let task: TaskAddress = task.parse().map_err(|_| refuse())?;
-                Ok(Self {
-                    project: task.project.clone(),
-                    runner: (*runner).to_owned(),
-                    kind: JobKind::Check(PeerCheck {
-                        task,
-                        peer: peer.parse().map_err(|_| refuse())?,
-                    }),
-                })
-            }
             _ => Err(refuse()),
         }
     }
@@ -105,9 +84,6 @@ impl Display for JobId {
             JobKind::Project => write!(formatter, "{}+{}", self.project, self.runner),
             JobKind::Exclusive(task) => {
                 write!(formatter, "{}:{task}+{}", self.project, self.runner)
-            }
-            JobKind::Check(check) => {
-                write!(formatter, "{}+{}+{}", check.task, self.runner, check.peer)
             }
         }
     }
@@ -203,10 +179,6 @@ mod tests {
         assert_eq!(id.project.as_str(), "hub/api");
         assert_eq!(id.runner, "linux-8cpu");
         assert_eq!(id.to_string(), "hub/api+linux-8cpu");
-        let check = JobId::parse("hub:compat+ubuntu-latest+7c1e0d4a").expect("valid");
-        assert_eq!(check.project.as_str(), "hub");
-        assert!(matches!(check.kind, JobKind::Check(_)));
-        assert_eq!(check.to_string(), "hub:compat+ubuntu-latest+7c1e0d4a");
         let alone = JobId::parse("hub/api:e2e+linux-8cpu").expect("valid");
         assert_eq!(alone.project.as_str(), "hub/api");
         assert_eq!(alone.kind, JobKind::Exclusive("e2e".parse().unwrap()));

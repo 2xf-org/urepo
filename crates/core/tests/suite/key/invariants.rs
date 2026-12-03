@@ -139,7 +139,6 @@ fn workspace(tools: &BTreeMap<String, String>) -> (Workspace, Project) {
         variables: BTreeMap::new(),
         store: StoreSettings::default(),
         environments: Vec::new(),
-        contracts: BTreeMap::new(),
     };
     let project = Project {
         name: "app".parse().expect("a valid name"),

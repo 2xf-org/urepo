@@ -88,14 +88,30 @@ impl Repository {
         ran.text()?.lines().map(commit_of).collect()
     }
 
-    /// Whether `commit` is `branch`'s head or one of its ancestors, the
+    /// The full commit that `commit` names when it is `branch`'s head or one
+    /// of its ancestors, as
+    /// [`History::on_branch`](crate::release::History::on_branch) says, the
     /// branch read from `origin` first.
     ///
     /// # Errors
     ///
-    /// When git cannot run, or the clone has no such branch or lacks the
-    /// commit.
-    pub async fn is_ancestor(
+    /// When git cannot run, the clone has no such branch, or `commit` is an
+    /// ambiguous abbreviation.
+    pub async fn on_branch(
+        &self,
+        sys: &dyn Sys,
+        commit: &Commit,
+        branch: &str,
+    ) -> Result<Option<Commit>, GitError> {
+        let Some(full) = self.resolve(sys, commit.as_str()).await? else {
+            return Ok(None);
+        };
+        Ok(self.is_ancestor(sys, &full, branch).await?.then_some(full))
+    }
+
+    /// Whether `commit` is `branch`'s head or one of its ancestors, the
+    /// branch read from `origin` first.
+    async fn is_ancestor(
         &self,
         sys: &dyn Sys,
         commit: &Commit,
@@ -133,74 +149,6 @@ impl Repository {
                 "git could not compare the commits",
             )),
         }
-    }
-
-    /// Every file of the tree of `commit` under one of `folders`, sorted, as
-    /// [`History::files`](crate::release::History::files) says.
-    ///
-    /// # Errors
-    ///
-    /// When git cannot run or the clone lacks the commit.
-    pub async fn files(
-        &self,
-        sys: &dyn Sys,
-        commit: &Commit,
-        folders: &[PathBuf],
-    ) -> Result<Vec<PathBuf>, GitError> {
-        let mut arguments = vec!["ls-tree", "-r", "-z", "--name-only", commit.as_str()];
-        let folders: Vec<String> = folders
-            .iter()
-            .map(|path| relative_path::slashed(path))
-            .collect();
-        let whole_repository = folders.iter().any(String::is_empty);
-        if !whole_repository && !folders.is_empty() {
-            arguments.push("--");
-            arguments.extend(folders.iter().map(String::as_str));
-        }
-        let ran = self.run(sys, &arguments).await?;
-        if !ran.succeeded() {
-            return Err(failed(
-                &format!("`git ls-tree {commit}`"),
-                &ran.stderr,
-                "git could not list the files",
-            ));
-        }
-        let mut files: Vec<PathBuf> = ran
-            .text()?
-            .split('\0')
-            .filter(|path| !path.is_empty())
-            .map(PathBuf::from)
-            .collect();
-        files.sort();
-        Ok(files)
-    }
-
-    /// The text of the file at `path` as it is at `commit`, or `None` when
-    /// the commit has no such file.
-    ///
-    /// # Errors
-    ///
-    /// When git cannot run or the clone lacks the commit.
-    pub async fn file(
-        &self,
-        sys: &dyn Sys,
-        commit: &Commit,
-        path: &Path,
-    ) -> Result<Option<String>, GitError> {
-        let object = format!("{commit}:./{}", relative_path::slashed(path));
-        let ran = self.run(sys, &["show", &object]).await?;
-        if ran.succeeded() {
-            return Ok(Some(ran.text()?.to_owned()));
-        }
-        let absent = ["does not exist in", "exists on disk, but not in"];
-        if absent.iter().any(|phrase| ran.stderr.contains(phrase)) {
-            return Ok(None);
-        }
-        Err(failed(
-            &format!("`git show {object}`"),
-            &ran.stderr,
-            "git could not read the file",
-        ))
     }
 
     /// The workspace root in a tree of `commit` checked out beside the

@@ -20,11 +20,8 @@
 //! - The planner and the trusted lookups count a task as recorded when its
 //!   key for any supported platform whose lock pins its tools has a record;
 //!   a laptop's runs still ask for its own platform alone.
-//! - On the main branch, a contract's `check` gets a job per peer live
-//!   commit with another contract hash, run with `UREPO_PEER_COMMIT` set.
 //!
-//! `jobs/` holds planning and running the jobs of the check workflow and the jobs of a contract's
-//! check, `result/` `urepo ci result` and its pull request comment, and the folder itself the trail of
+//! `jobs/` holds planning and running the jobs of the check workflow, `result/` `urepo ci result` and its pull request comment, and the folder itself the trail of
 //! a workflow run, the trusted records and the workflow files.
 
 mod ci_error;

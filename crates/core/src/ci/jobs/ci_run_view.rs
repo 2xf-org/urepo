@@ -4,9 +4,7 @@ use serde::Serialize;
 
 use crate::ci::ci_error::CiError;
 use crate::ci::ci_store::{CiStore, JobSummary, SummaryTask, Unshared};
-use crate::ci::jobs::contract_jobs;
 use crate::ci::jobs::job::{self, JobId, JobKind};
-use crate::ci::jobs::peer_commit;
 use crate::error::{Error, ExitStatus, Exits};
 use crate::model::{ProjectName, TaskAddress};
 use crate::run::{RunObserver, TaskRunRequest, TaskRunView};
@@ -30,9 +28,7 @@ pub struct CiRunView {
 /// Runs the job `id`: every task of its top-level project and the projects
 /// nested in it whose runner label is the job's, each where it is still
 /// stale, with what they wait for. An exclusive task's job runs that task,
-/// with what it waits for. A check job runs the contract's `check`
-/// task instead, with `UREPO_PEER_COMMIT` set to the job's peer commit for this
-/// run alone. It resolves again rather than trusting
+/// with what it waits for. It resolves again rather than trusting
 /// `urepo ci jobs`, because another job may have recorded what it needed since.
 ///
 /// When the run ends, and in a workflow run that keeps a trail, the state
@@ -61,7 +57,6 @@ pub async fn run(
     let known = match &job.kind {
         JobKind::Project => job::is_top_level(graph, &job.project),
         JobKind::Exclusive(_) => !owned.is_empty(),
-        JobKind::Check(check) => contract_jobs::is_check(graph, &check.task),
     };
     if !known {
         return Err(CiError::UnknownJob { id: id.to_owned() }.into());
@@ -73,19 +68,7 @@ pub async fn run(
         Unshared::Refused,
     )?;
     let options = TaskRunRequest::default();
-    let ran = match &job.kind {
-        JobKind::Project | JobKind::Exclusive(_) => {
-            scheduler.run(sys, &owned, &options, observer).await
-        }
-        JobKind::Check(check) => {
-            if let Some(error) = graph.checks_without_peer().into_iter().next() {
-                return Err(error.into());
-            }
-            let with_peer = peer_commit::with_peer(sys, &check.peer);
-            let tasks = [check.task.clone()];
-            scheduler.run(&with_peer, &tasks, &options, observer).await
-        }
-    };
+    let ran = scheduler.run(sys, &owned, &options, observer).await;
     let summary = JobSummary {
         v: 1,
         id: job.to_string(),
