@@ -26,7 +26,7 @@ urepo reads five TOML file kinds. Unknown keys are errors naming the file, line,
 # .urepo/urepo.toml
 [workspace]
 name       = "cloud"
-urepo      = "202612.3.8"
+urepo      = "202612.3.9"
 roots      = ["apps/service", "apps/misc", "packages"]
 
 [tools]

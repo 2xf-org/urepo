@@ -1,7 +1,7 @@
 # .urepo/urepo.toml
 [workspace]
 name       = "tally"
-urepo      = "202612.3.8"
+urepo      = "202612.3.9"
 
 [task.lint]
 description = "Check that every script stops at its first error"
