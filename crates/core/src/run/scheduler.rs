@@ -36,7 +36,7 @@ use crate::tool::Toolbox;
 pub struct Scheduler<'call> {
     /// The resolved workspace.
     pub(crate) graph: &'call Graph,
-    /// The enabled extensions.
+    /// The extensions of the workspace.
     pub(crate) registry: &'call Registry,
     /// The tools of this machine.
     pub(crate) tools: &'call Toolbox,

@@ -70,7 +70,7 @@ the projects in `apps/hub` and `services/hub` are both named `hub`
 the extension `cargo` reports that `hub` depends on `crates/gone`, but that folder holds no project
 
 ## Graph::StrayProjectFile exit 2
-`apps/hub/urepo.toml` has no [project] table, and no enabled extension detects its folder
+`apps/hub/urepo.toml` has no [project] table, and no extension detects its folder
 
 ## Graph::ProjectCycle exit 2
 projects depend on each other in a cycle: a -> b -> a
@@ -166,7 +166,7 @@ the tasks of hub@prod: cannot read /work/.urepo/urepo.toml: permission denied
 `release.prod` of `hub` has no `apply` command and no `use`
 
 ## Release::UnknownExtension exit 2
-`release.prod` of `hub` uses `helm`, which is not enabled
+`release.prod` of `hub` uses `helm`, which this workspace does not have
 
 ## Release::Command exit 4
 the `apply` command of hub@prod: exited with status 1

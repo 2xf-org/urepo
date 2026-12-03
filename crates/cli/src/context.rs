@@ -91,8 +91,8 @@ impl<'sys> Context<'sys> {
     ///
     /// # Errors
     ///
-    /// When the configuration cannot be loaded, an enabled extension is not
-    /// available, or project discovery and graph validation fail.
+    /// When the configuration cannot be loaded, or project discovery and graph
+    /// validation fail.
     pub(crate) async fn graph(&self) -> Result<&Graph, Error> {
         self.session.graph().await
     }

@@ -159,7 +159,7 @@ fn a_project_file_without_a_project_table_that_nothing_detects_is_an_error() {
     let text = message(&[("a/urepo.toml", "[task.x]\nrun = \"x\"\n")]);
     assert_eq!(
         text,
-        "`a/urepo.toml` has no [project] table, and no enabled extension detects its folder"
+        "`a/urepo.toml` has no [project] table, and no extension detects its folder"
     );
 }
 

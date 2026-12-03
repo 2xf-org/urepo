@@ -22,7 +22,7 @@ pub type Reply<'call, T> = BoxFuture<'call, Result<Option<T>, ExtensionError>>;
 /// implements only the questions it answers. The core holds extensions as
 /// `&dyn Extension` and polls their replies; it never spawns them.
 pub trait Extension: Send + Sync {
-    /// The name the root file enables it by.
+    /// Its name, which `[workspace] skip` and a release table's `use` write.
     fn name(&self) -> &ExtensionName;
 
     /// The version of its key schema, which the key of each task it

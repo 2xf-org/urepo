@@ -63,10 +63,10 @@ pub enum GraphError {
         /// The folder it depends on, relative to the workspace root.
         folder: String,
     },
-    /// A project file's `[task.N]` without `run`, where no enabled extension
+    /// A project file's `[task.N]` without `run`, where no extension
     /// infers a task of that name to extend.
     #[error(
-        "`{project}` states [task.{task}] without `run`, and no enabled extension infers a `{task}` task for it to extend; add `run`"
+        "`{project}` states [task.{task}] without `run`, and no extension infers a `{task}` task for it to extend; add `run`"
     )]
     NothingToExtend {
         /// The project.
@@ -77,7 +77,7 @@ pub enum GraphError {
     /// A project file without a `[project]` table in a folder no extension
     /// detects, so nothing would read it.
     #[error(
-        "`{}` has no [project] table, and no enabled extension detects its folder",
+        "`{}` has no [project] table, and no extension detects its folder",
         path.display()
     )]
     StrayProjectFile {

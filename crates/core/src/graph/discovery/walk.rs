@@ -69,7 +69,7 @@ pub(crate) fn walk(sys: &dyn Sys, root: &Path) -> Result<Walk, GraphError> {
     Ok(found)
 }
 
-/// The folders of the workspace at `root` that [`walk`] enters, which the
+/// The folders of the workspace at `root` that the one walk enters, which the
 /// extensions are asked to discover projects in. Exported for the suite,
 /// which asks extensions directly.
 ///
