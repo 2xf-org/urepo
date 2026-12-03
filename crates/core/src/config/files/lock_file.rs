@@ -6,7 +6,7 @@
 //! v = 1
 //!
 //! [urepo]
-//! version = "202612.2.2"
+//! version = "202612.3.0"
 //!
 //! [urepo.checksums]
 //! linux-x86_64 = "sha256:<64 hexadecimal digits>"
