@@ -838,3 +838,34 @@ fn the_view_serializes_with_its_version_first() {
     assert!(json.starts_with("{\"v\":1,\"dry_run\":false"), "{json}");
     assert!(json.contains("\"outcome\":\"translated\""));
 }
+
+#[test]
+fn a_variable_of_vars_may_name_others_and_a_cycle_is_not_replaced() {
+    let mise = r#"
+[vars]
+docker = "docker"
+compose = "{{vars.docker}} compose"
+hub = "{{vars.compose}} --profile hub"
+first = "{{vars.second}}"
+second = "{{vars.first}}"
+
+[env]
+HUB = "{{vars.hub}}"
+LOOP = "{{vars.first}}"
+"#;
+    let mut world = world(mise);
+    let view = import(&mut world, mise, DryRun::Off);
+    let variable = |name: &str| {
+        &view
+            .variables
+            .iter()
+            .find(|item| item.variable == name)
+            .expect("the test set it up")
+            .outcome
+    };
+    assert!(matches!(variable("HUB"), Outcome::Translated { .. }));
+    assert!(matches!(variable("LOOP"), Outcome::ToPort { .. }));
+    assert!(
+        text(&mut world, "/w/.urepo/urepo.toml").contains("HUB = \"docker compose --profile hub\"")
+    );
+}

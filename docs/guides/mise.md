@@ -22,15 +22,16 @@ Existing comments and keys are preserved, `mise.toml` files are never modified o
 
 ## What translates automatically
 
-- Catalog tools (`python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`) pinned to exact versions.
+- Catalog tools (`python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`) and the tools of `.urepo/tools` files, pinned to exact versions.
 - Plain string entries in `[env]`.
+- `{{vars.name}}` templates in task commands and `[env]`, replaced with the value of the variable of `[vars]`, which may itself name other variables of `[vars]` (`compose = "{{vars.docker}} compose"`); a variable that names itself through others is not replaced.
 - Tasks whose semantics match urepo: `depends` and leading `mise run` steps map to `after`, `sources` maps to `inputs`, and dependency-only tasks become `run = "true"` with `cache = false`. A task named `a:b:c` moves to project `a/b` as task `c` when that project exists, or to the root project with `:` replaced by `-`.
 
 ## What to port by hand
 
 | mise construct | How to port to urepo |
 | --- | --- |
-| Tools outside the catalog (such as `terraform`) | Install externally or add the tool to the catalog |
+| Tools outside the catalog (such as `terraform`) | Define the tool in a [tool file](../reference/config.md#tool-file), `.urepo/tools/<tool>.toml`, and import again |
 | `rust` in `[tools]` | Pin the Rust toolchain in `rust-toolchain.toml` for rustup and the `cargo` extension |
 | Structured `[env]` tables or `_` directives | Write plain strings in `[env]` and adjust `PATH` inside commands that need extra directories |
 | Shell lines calling `mise run` | Move prerequisites into `after` or call `urepo task run <address>` |
