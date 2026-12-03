@@ -264,7 +264,7 @@ impl<'call> Keying<'call> {
         address: &TaskAddress,
         earlier: Earlier,
     ) -> Result<TaskDocument, Error> {
-        let mut cache = InputCache::default();
+        let mut cache = pass(self.registry);
         self.document_cached(sys, address, earlier, &mut cache)
             .await
     }
@@ -316,7 +316,7 @@ impl<'call> Keying<'call> {
                 task,
                 &extra.files,
                 &extra.values,
-                &mut InputCache::default(),
+                &mut pass(self.registry),
             )?,
         };
         self.assemble(sys, address, earlier, files, extra.values, extra.present)
@@ -423,6 +423,15 @@ impl<'call> Keying<'call> {
             None => ExtraInputs::default(),
         })
     }
+}
+
+/// The cache of one pass over keys, which begins with every extension
+/// checking its cached answers again.
+pub(crate) fn pass(registry: &Registry) -> InputCache {
+    for extension in registry.iter() {
+        extension.recheck();
+    }
+    InputCache::default()
 }
 
 /// Extension-supplied input files, values, and required on-disk paths.

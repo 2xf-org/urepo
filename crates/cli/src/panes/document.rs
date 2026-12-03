@@ -116,16 +116,6 @@ impl Document {
         self.tasks.iter_mut().find(|row| row.address() == task)
     }
 
-    /// The tasks that are stale and that a view may start: those without
-    /// `confirm`.
-    pub(crate) fn startable_stale(&self) -> Vec<TaskAddress> {
-        self.tasks
-            .iter()
-            .filter(|row| row.state() == TaskState::Stale && !row.confirm)
-            .map(|row| row.address().clone())
-            .collect()
-    }
-
     /// Whether a run is going on.
     pub(crate) const fn running(&self) -> bool {
         matches!(self.run, RunState::Running)
@@ -300,16 +290,6 @@ mod tests {
             fixture::row("hub/api:test", TaskState::Stale),
         ]);
         assert_eq!(document.tasks[1].state(), TaskState::Stale);
-    }
-
-    #[test]
-    fn only_stale_tasks_without_a_confirmation_are_startable() {
-        let mut document = fixture::document();
-        document.tasks.push(fixture::confirming("hub/api:deploy"));
-        assert_eq!(
-            document.startable_stale(),
-            [fixture::address("hub/api:test")]
-        );
     }
 
     #[test]

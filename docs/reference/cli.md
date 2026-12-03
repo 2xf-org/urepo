@@ -242,9 +242,9 @@ Reruns every cached task ignoring the store, deletes any record whose outputs or
 
 ## The full-screen view and `urepo ui`
 
-Running `urepo` without arguments on a terminal opens a three-pane view backed by one serializable document (`v`, `tasks`, `run`, `release`, `problem`) showing tasks, live task output, and release status. Without a terminal, `urepo` prints help and exits 2.
+Running `urepo` without arguments on a terminal opens a three-pane view backed by one serializable document (`v`, `tasks`, `run`, `release`, `problem`) showing tasks, live task output, and release status. The view draws at once and fills in the state of each task once it has read them. An address too long for the tasks pane loses its start to `…`, and the release pane is only as tall as its lines, up to two fifths of the screen. Without a terminal, `urepo` prints help and exits 2.
 
-Keys: `up`/`down`/`k`/`j` move selection or scroll, `enter`/`r` runs the selected task, `a` runs all stale tasks without `confirm`, `tab` switches panes, and `q`/`esc`/`Ctrl-C` exits.
+Keys: `up`/`down`/`k`/`j` move selection or scroll, `enter`/`r` runs the selected task, `a` runs every listed stale task without `confirm`, `tab` switches panes, and `q`/`esc`/`Ctrl-C` exits. `/` starts a filter: the tasks pane then lists only tasks whose address contains what you type, `enter` keeps the filter, and `esc` clears it. With no filter, `esc` exits. Keys work while the states are being read.
 
 ### `urepo ui [--port <port>]`
 

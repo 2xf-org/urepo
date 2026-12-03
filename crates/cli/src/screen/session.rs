@@ -35,8 +35,7 @@ const TICK: Duration = Duration::from_millis(100);
 )]
 pub(crate) async fn run(context: &Context<'_>) -> anyhow::Result<Report> {
     let scheduler = context.scheduler().await?;
-    let rows = panes::states(&scheduler, context.sys(), context.folder()).await?;
-    let recorder = Recorder::new(Document::new(rows));
+    let recorder = Recorder::new(Document::new(Vec::new()));
     let mut screen = Screen {
         terminal: ratatui::try_init()?,
     };
@@ -83,7 +82,8 @@ enum Event {
 }
 
 /// Draws the document on `terminal` and reacts to `keys` until the person
-/// leaves or the keys end.
+/// leaves or the keys end. The states of the tasks are read again first, so
+/// the view is drawn before they arrive.
 ///
 /// The keys, the run the person started, the reload of the states after it,
 /// the release status and a tick that redraws are futures polled together
@@ -103,7 +103,11 @@ pub(crate) async fn follow<B: Backend>(
     let unattended: &dyn Sys = &unattended;
     let mut state = State::new();
     let mut run: Fuse<LocalBoxFuture<'_, Result<TaskRunView, Error>>> = Fuse::terminated();
-    let mut reload: Fuse<LocalBoxFuture<'_, Result<Vec<TaskRow>, Error>>> = Fuse::terminated();
+    let mut reload: Fuse<LocalBoxFuture<'_, Result<Vec<TaskRow>, Error>>> =
+        panes::states(&scheduler, sys, context.folder())
+            .boxed_local()
+            .fuse();
+    state.reading = true;
     let mut release = panes::release(context.session()).boxed_local().fuse();
     loop {
         terminal
@@ -126,12 +130,13 @@ pub(crate) async fn follow<B: Backend>(
                     Action::Nothing => Vec::new(),
                     Action::Quit => return Ok(()),
                     Action::Run(task) => vec![task],
-                    Action::RunStale => recorder.with(|document| document.startable_stale()),
+                    Action::RunStale(tasks) => tasks,
                 };
                 if !tasks.is_empty() {
                     // Drop any in-flight reload from the previous run so stale
                     // states cannot overwrite the newly running tasks.
                     reload = Fuse::terminated();
+                    state.reading = false;
                     recorder.with(Document::begin_run);
                     run = async move {
                         scheduler
@@ -149,9 +154,14 @@ pub(crate) async fn follow<B: Backend>(
                 reload = panes::states(&scheduler, sys, context.folder())
                     .boxed_local()
                     .fuse();
+                state.reading = true;
             }
-            Event::Reloaded(Ok(rows)) => recorder.with(|document| document.reload(rows)),
+            Event::Reloaded(Ok(rows)) => {
+                state.reading = false;
+                recorder.with(|document| document.reload(rows));
+            }
             Event::Reloaded(Err(error)) => {
+                state.reading = false;
                 recorder.with(|document| document.problem = Some(format!("{error:#}")));
             }
             Event::Release(pane) => recorder.with(|document| document.set_release(pane)),

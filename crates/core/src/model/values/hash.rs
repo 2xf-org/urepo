@@ -44,6 +44,12 @@ impl Hash {
         Some(Self(*hash.as_bytes()))
     }
 
+    /// The 64 lowercase hexadecimal digits, without the prefix or an
+    /// allocation.
+    pub(crate) fn digits(&self) -> impl std::ops::Deref<Target = str> {
+        blake3::Hash::from_bytes(self.0).to_hex()
+    }
+
     /// The 64 lowercase hexadecimal digits, without the prefix.
     #[must_use]
     pub fn hex(&self) -> String {

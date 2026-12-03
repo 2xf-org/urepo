@@ -50,7 +50,8 @@ pub struct InputFiles<'a> {
     /// selects them.
     pub outputs: &'a [String],
     /// Workspace files the task's extension adds, such as lock files,
-    /// relative to the workspace root. A missing one is left out.
+    /// relative to the workspace root. A folder adds the files of its tree,
+    /// and a missing path is left out.
     pub files: &'a [String],
     /// Values the task's extension adds, by name.
     pub values: &'a BTreeMap<String, String>,
@@ -97,7 +98,8 @@ impl InputFiles<'_> {
             } else {
                 b"{\"executable\":false,\"hash\":\""
             });
-            let _ = write!(writer, "{}", file.hash);
+            let _ = writer.write_all(Hash::PREFIX.as_bytes());
+            let _ = writer.write_all(file.hash.digits().as_bytes());
             let _ = writer.write_all(b"\",\"path\":");
             canonical::write_json_str(&mut writer, &file.path);
             let _ = writer.write_all(b"}");
@@ -244,10 +246,15 @@ impl InputFiles<'_> {
                 }
                 continue;
             }
-            if let Some(metadata) = sys.metadata(&self.workspace.join(file))?
-                && metadata.kind != Kind::Folder
-            {
-                selected.insert(slashed);
+            match sys.metadata(&self.workspace.join(file))? {
+                Some(metadata) if metadata.kind == Kind::Folder => {
+                    let tree = self.cached_tree(sys, Path::new(&slashed), cache)?;
+                    selected.extend(tree.iter().cloned());
+                }
+                Some(_) => {
+                    selected.insert(slashed);
+                }
+                None => {}
             }
         }
         for glob in self.outputs {

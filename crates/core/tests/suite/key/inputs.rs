@@ -244,6 +244,22 @@ fn extension_files_and_values_join_the_inputs() {
 }
 
 #[test]
+fn an_extension_folder_adds_the_files_of_its_tree() {
+    let mut world = workspace(&[
+        ("hub/api/src/main.py", "print()"),
+        ("docs/index.md", "docs"),
+        ("docs/.gitignore", "build/\n"),
+        ("docs/build/page.html", "built"),
+    ]);
+    let mut task = Task::new(&["."]);
+    task.files = vec!["docs".to_owned()];
+    assert_eq!(
+        task.select(&mut world),
+        ["docs/.gitignore", "docs/index.md", "hub/api/src/main.py"]
+    );
+}
+
+#[test]
 fn a_pattern_that_is_not_a_glob_is_refused() {
     let mut world = workspace(&TREE);
     let error = Task::new(&["src/[a"]).run(&mut world, |inputs, sys| inputs.hash(sys).unwrap_err());

@@ -39,6 +39,7 @@ fn key_of(event: Event) -> Option<Key> {
         KeyCode::Enter => Some(Key::Enter),
         KeyCode::Tab => Some(Key::Tab),
         KeyCode::Esc => Some(Key::Escape),
+        KeyCode::Backspace => Some(Key::Backspace),
         _ => None,
     }
 }
@@ -68,6 +69,7 @@ mod tests {
         assert_eq!(key_of(press(KeyCode::Enter)), Some(Key::Enter));
         assert_eq!(key_of(press(KeyCode::Tab)), Some(Key::Tab));
         assert_eq!(key_of(press(KeyCode::Esc)), Some(Key::Escape));
+        assert_eq!(key_of(press(KeyCode::Backspace)), Some(Key::Backspace));
         assert_eq!(key_of(press(KeyCode::Char('j'))), Some(Key::Char('j')));
         assert_eq!(key_of(press(KeyCode::F(1))), None);
     }

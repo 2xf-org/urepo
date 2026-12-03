@@ -352,31 +352,6 @@ impl Asking<'_> {
         })
     }
 
-    /// Walks the non-ignored files under `folder`, relative to the workspace
-    /// root, with the ignore files of every folder above it applied.
-    pub(crate) fn walk_files(&self, folder: &str) -> Result<Vec<String>, ExtensionError> {
-        let mut files = Vec::new();
-        let mut rules = IgnoreRules::default();
-        rules
-            .push_exclude(self.sys, self.root)
-            .map_err(|error| self.failed(error))?;
-        let mut above = String::new();
-        for part in folder
-            .split('/')
-            .filter(|part| !part.is_empty() && *part != ".")
-        {
-            rules
-                .push_folder(self.sys, self.root, &above)
-                .map_err(|error| self.failed(error))?;
-            above = relative_path::join(&above, part);
-        }
-        if !above.is_empty() && rules.ignores(&above, EntryKind::Folder) {
-            return Ok(files);
-        }
-        self.visit_files(&above, &mut rules, &mut files)?;
-        Ok(files)
-    }
-
     fn visit_folders(
         &self,
         relative: &str,
@@ -417,51 +392,6 @@ impl Asking<'_> {
                 continue;
             }
             self.visit_folders(&child, rules, tree)?;
-        }
-        rules.truncate(mark);
-        Ok(())
-    }
-
-    fn visit_files(
-        &self,
-        relative: &str,
-        rules: &mut IgnoreRules,
-        files: &mut Vec<String>,
-    ) -> Result<(), ExtensionError> {
-        let entries = self
-            .sys
-            .list(&self.root.join(relative))
-            .map_err(|error| self.failed(error))?;
-        if !relative.is_empty()
-            && has_entry(&entries, ".urepo")
-            && Configuration::holds_workspace(self.sys, &self.root.join(relative))
-        {
-            return Ok(());
-        }
-        let mark = rules.mark();
-        if has_entry(&entries, ".gitignore") {
-            rules
-                .push_folder(self.sys, self.root, relative)
-                .map_err(|error| self.failed(error))?;
-        }
-        for entry in entries {
-            if SKIPPED.contains(&entry.name.as_str()) {
-                continue;
-            }
-            let child = relative_path::join(relative, &entry.name);
-            match entry.kind {
-                Kind::Folder => {
-                    if !rules.ignores_entry(&child, EntryKind::Folder) {
-                        self.visit_files(&child, rules, files)?;
-                    }
-                }
-                Kind::File => {
-                    if !rules.ignores_entry(&child, EntryKind::File) {
-                        files.push(child);
-                    }
-                }
-                Kind::Link => {}
-            }
         }
         rules.truncate(mark);
         Ok(())
@@ -560,23 +490,6 @@ mod tests {
             .expect("the folders are readable");
         assert_eq!(tree.folders, ["", "apps", "apps/web", "examples"]);
         assert_eq!(tree.ignore_files, ["examples/tally/.urepo/urepo.toml"]);
-    }
-
-    #[test]
-    fn a_folder_only_ignore_rule_does_not_skip_a_regular_file_of_the_same_name() {
-        let mut world = World::new(0);
-        world.files_mut().write("/work/.gitignore", "cache/\n");
-        world.files_mut().write("/work/pkg/cache", "regular file");
-        world
-            .files_mut()
-            .write("/work/pkg/sub/cache/a.txt", "ignored");
-        let ext_name = name("cargo");
-        let files = world
-            .run(async |sys| asking(sys, &ext_name).walk_files("pkg"))
-            .finished()
-            .expect("the run is not killed")
-            .expect("the files are readable");
-        assert_eq!(files, ["pkg/cache"]);
     }
 
     #[test]

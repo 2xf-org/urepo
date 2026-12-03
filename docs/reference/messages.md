@@ -53,7 +53,7 @@ A local extension answers questions via commands listed in `[commands]`. `urepo`
 {"v": 1, "files": ["Cargo.lock"], "values": {"features": "a,b"}, "present": []}
 ```
 
-`present` is optional (default `[]`). It lists workspace-relative paths that must exist on disk for a cached record to count as current; if any listed path is missing, `urepo` marks the task stale and reruns it.
+`files` names workspace-relative files whose contents join the key; a folder adds every file of its tree, which stops at nested projects and follows git's ignore rules like a project's own. `present` is optional (default `[]`). It lists workspace-relative paths that must exist on disk for a cached record to count as current; if any listed path is missing, `urepo` marks the task stale and reruns it.
 
 ## instances
 

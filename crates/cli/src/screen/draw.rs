@@ -17,15 +17,22 @@ const ACCENT: Color = Color::Cyan;
 const FAILURE: Color = Color::Red;
 
 /// The keys, as the footer lists them.
-const KEYS: &str = "up/down select  enter run  a run stale  tab pane  q quit";
+const KEYS: &str = "up/down select  enter run  a run stale  / filter  tab pane  q quit";
+
+/// The keys while a filter is typed, as the footer lists them.
+const TYPING_KEYS: &str = "type to filter  enter keep  esc clear";
 
 /// Draws the whole view: the tasks and their output side by side above the
-/// release status, and the footer under them.
+/// release status, and the footer under them. The release pane is as tall as
+/// its lines, up to two fifths of the screen.
 pub(crate) fn draw(frame: &mut Frame<'_>, document: &Document, state: &mut State) {
     let [body, footer_area] =
         Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(frame.area());
+    let release_height = u16::try_from(document.release_lines().len() + 2)
+        .unwrap_or(u16::MAX)
+        .min(body.height.saturating_mul(2) / 5);
     let [top, release_area] =
-        Layout::vertical([Constraint::Percentage(60), Constraint::Percentage(40)]).areas(body);
+        Layout::vertical([Constraint::Min(0), Constraint::Length(release_height)]).areas(body);
     let [tasks_area, output_area] =
         Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).areas(top);
     tasks(frame, tasks_area, document, state);
@@ -49,28 +56,51 @@ fn pane(state: &State, which: Pane, title: &str) -> Block<'static> {
     }
 }
 
-/// The tasks, each with its state; the selected one has a `>` and the accent.
+/// The listed tasks, each with its state; the selected one has a `>` and the
+/// accent. A filter shows in the title with how many tasks it lists.
 fn tasks(frame: &mut Frame<'_>, area: Rect, document: &Document, state: &mut State) {
-    let block = pane(state, Pane::Tasks, Pane::Tasks.title());
-    let height = usize::from(block.inner(area).height);
+    let listed = state.listed(document);
+    let title = if state.filter.is_empty() && !state.typing {
+        Pane::Tasks.title().to_owned()
+    } else {
+        format!(
+            "{} /{} ({} of {})",
+            Pane::Tasks.title(),
+            state.filter,
+            listed.len(),
+            document.tasks.len()
+        )
+    };
+    let block = pane(state, Pane::Tasks, &title);
+    let inner = block.inner(area);
+    let height = usize::from(inner.height);
     let selected = state.index(document);
-    let first = adjust_viewport(state.tasks_top, selected, height, document.tasks.len());
+    let first = adjust_viewport(state.tasks_top, selected, height, listed.len());
     state.tasks_top = first;
-    let addresses: Vec<String> = document
-        .tasks
+    let addresses: Vec<String> = listed.iter().map(|row| row.address().to_string()).collect();
+    let words = listed
         .iter()
-        .map(|row| row.address().to_string())
-        .collect();
+        .map(|row| row.word().len())
+        .max()
+        .unwrap_or_default();
+    // The marker and two spaces of gaps leave the rest to the address.
+    let room = usize::from(inner.width).saturating_sub(words + 4);
     let width = addresses
         .iter()
         .map(|address| address.chars().count())
         .max()
-        .unwrap_or_default();
-    let lines: Vec<Line<'_>> = if document.tasks.is_empty() {
-        vec![Line::from("no tasks here")]
+        .unwrap_or_default()
+        .min(room);
+    let lines: Vec<Line<'_>> = if listed.is_empty() {
+        vec![Line::from(if state.reading {
+            "reading the tasks"
+        } else if document.tasks.is_empty() {
+            "no tasks here"
+        } else {
+            "no task matches the filter"
+        })]
     } else {
-        document
-            .tasks
+        listed
             .iter()
             .zip(&addresses)
             .enumerate()
@@ -99,9 +129,11 @@ fn adjust_viewport(top: usize, selected: usize, height: usize, len: usize) -> us
     }
 }
 
-/// One row: its marker, address, and the word for its state.
+/// One row: its marker, address, and the word for its state. An address
+/// longer than `width` loses its start to `…`, so the state stays in view.
 fn task_line(row: &TaskRow, address: &str, selected: bool, width: usize) -> Line<'static> {
     let marker = if selected { '>' } else { ' ' };
+    let address = fitted(address, width);
     let text = format!("{marker} {address:<width$}  {}", row.word());
     let mut style = Style::new();
     if !row.running && matches!(row.state(), TaskState::Failed | TaskState::Blocked) {
@@ -114,6 +146,19 @@ fn task_line(row: &TaskRow, address: &str, selected: bool, width: usize) -> Line
         }
     }
     Line::styled(text, style)
+}
+
+/// `address` in at most `width` characters, keeping its end.
+fn fitted(address: &str, width: usize) -> String {
+    let length = address.chars().count();
+    if length <= width {
+        return address.to_owned();
+    }
+    if width == 0 {
+        return String::new();
+    }
+    let kept: String = address.chars().skip(length + 1 - width).collect();
+    format!("…{kept}")
 }
 
 /// The output of the selected task, ending at its last line unless scrolled.
@@ -161,6 +206,9 @@ pub(crate) fn footer(document: &Document, state: &State) -> String {
     if let Some(problem) = &document.problem {
         parts.push(problem.clone());
     }
+    if state.reading {
+        parts.push("reading the states of the tasks".to_owned());
+    }
     match document.run {
         RunState::Idle => {}
         RunState::Running => parts.push("running".to_owned()),
@@ -174,7 +222,7 @@ pub(crate) fn footer(document: &Document, state: &State) -> String {
     if state.row(document).is_some_and(|row| row.confirm) {
         parts.push("this task needs a confirmation: run it with urepo task run".to_owned());
     }
-    parts.push(KEYS.to_owned());
+    parts.push(if state.typing { TYPING_KEYS } else { KEYS }.to_owned());
     parts.join(" | ")
 }
 
@@ -287,6 +335,76 @@ mod tests {
             .unwrap();
         let cell = &buffer.content()[index * width + drawn[index].find("hub/api:build").unwrap()];
         assert_ne!(cell.fg, FAILURE);
+    }
+
+    #[test]
+    fn a_long_address_loses_its_start_so_that_the_state_stays_in_view() {
+        let mut document = fixture::document();
+        let long = "platform/apps/service/delivery/internal/handlers:format";
+        document.tasks[0] = fixture::row(long, TaskState::Stale);
+        let drawn = screen(&document, &State::new());
+        let row = row_with(&drawn, "handlers:format");
+        assert!(row.contains("…"), "{row}");
+        assert!(row.contains("handlers:format  stale"), "{row}");
+        assert!(!row.contains("platform/apps"), "{row}");
+    }
+
+    #[test]
+    fn a_filter_lists_the_matching_tasks_and_says_how_many_of_all() {
+        let document = fixture::document();
+        let filtered = State {
+            filter: "test".to_owned(),
+            typing: true,
+            ..State::new()
+        };
+        let drawn = screen(&document, &filtered);
+        assert!(drawn.contains("tasks /test (1 of 2)"), "{drawn}");
+        assert!(drawn.contains("> hub/api:test"), "{drawn}");
+        assert!(!drawn.contains("hub/api:build "), "{drawn}");
+        assert!(drawn.contains("type to filter"), "{drawn}");
+        let nothing = State {
+            filter: "zzz".to_owned(),
+            ..State::new()
+        };
+        assert!(screen(&document, &nothing).contains("no task matches the filter"));
+    }
+
+    #[test]
+    fn fitted_keeps_the_end_of_an_address() {
+        assert_eq!(fitted("hub/api:build", 20), "hub/api:build");
+        assert_eq!(fitted("hub/api:build", 8), "…i:build");
+        assert_eq!(fitted("hub/api:build", 0), "");
+    }
+
+    #[test]
+    fn the_view_says_it_is_reading_the_tasks_until_they_arrive() {
+        let document = Document::new(Vec::new());
+        let reading = State {
+            reading: true,
+            ..State::new()
+        };
+        let drawn = screen(&document, &reading);
+        assert!(drawn.contains("reading the tasks"), "{drawn}");
+        assert!(drawn.contains("reading the states of the tasks"), "{drawn}");
+        assert!(screen(&document, &State::new()).contains("no tasks here"));
+    }
+
+    #[test]
+    fn a_short_release_status_takes_a_short_pane() {
+        let mut document = fixture::document();
+        document.set_release(ReleasePane::Unavailable {
+            reason: "the root file names no environment".to_owned(),
+        });
+        let drawn = buffer_lines(&render(&document, &State::new()));
+        let title = drawn
+            .iter()
+            .position(|line| line.contains("release status"))
+            .unwrap();
+        assert_eq!(
+            title,
+            24 - 1 - 3,
+            "one line and its borders above the footer"
+        );
     }
 
     #[test]
@@ -418,7 +536,7 @@ mod tests {
         let mut document = fixture::document();
         assert_eq!(
             footer(&document, &State::new()),
-            "up/down select  enter run  a run stale  tab pane  q quit"
+            "up/down select  enter run  a run stale  / filter  tab pane  q quit"
         );
         document.tasks.push(fixture::confirming("hub/api:deploy"));
         let footer_text = footer(
