@@ -29,6 +29,8 @@ python = "3.13.2"
 
 Version ranges and wildcards are refused. The built-in catalog covers `python`, `node`, `uv`, `pnpm`, `bun`, and the deploy tools `pulumi` and `railway` across Linux, macOS, and Windows (`x86_64` and `aarch64`). Rust is managed by rustup via `rust-toolchain.toml` (which the `cargo` extension includes in task inputs), so setting `rust` under `[tools]` is refused.
 
+A tool the catalog lacks gets a tool file, `.urepo/tools/<tool>.toml`, holding its address template and, for each platform, its archive format and the folders that go on `PATH` (see [Tool file](../reference/config.md#tool-file)). From then on, `[tools]` pins it, `urepo tool install` locks and installs it, and tasks find it on `PATH` like a catalog tool. A tool file named after a catalog tool takes its place.
+
 Run `urepo tool install` to download, BLAKE3-verify, and unpack every locked tool under `~/.urepo/tools/` and record its URL and `b3:` hash in `.urepo/urepo.lock`. Commit `.urepo/urepo.lock` so every machine and CI runner gets identical binaries and task keys.
 
 Useful tool commands:

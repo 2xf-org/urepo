@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
-use urepo_core::config::{Checksum, LockFile};
+use urepo_core::config::{Checksum, LockFile, ToolFile};
 use urepo_core::model::{
     DryRun, Origin, PlatformScope, Project, StoreSettings, ToolName, Workspace,
 };
@@ -186,7 +186,9 @@ fn install(
     projects: &[&Project],
     dry_run: DryRun,
 ) -> Result<ToolInstallView, Error> {
-    match world.run(async |sys| tool::install(sys, workspace, projects, dry_run).await) {
+    match world
+        .run(async |sys| tool::install(sys, workspace, projects, Catalog::bundled(), dry_run).await)
+    {
         Outcome::Finished(result) => result,
         Outcome::Killed => panic!("the run was killed"),
     }
@@ -209,7 +211,7 @@ fn toolbox(sys: &dyn Sys, workspace: &Workspace) -> Result<Toolbox, Error> {
             .expect("a valid lock file"),
         Err(_) => LockFile::default(),
     };
-    Toolbox::load(sys, workspace, &lock, sys.platform())
+    Toolbox::load(sys, workspace, &lock, Catalog::bundled(), sys.platform())
 }
 
 /// The paths of installed tools, without the temporary `.partial` folders.
@@ -575,8 +577,9 @@ fn a_kill_at_every_step_leaves_nothing_or_a_whole_tool_and_the_next_run_finishes
             kill: Kill::AtStep(step as u64),
             ..Faults::NONE
         });
-        let outcome =
-            world.run(async |sys| tool::install(sys, &workspace, &[&hub], DryRun::Off).await);
+        let outcome = world.run(async |sys| {
+            tool::install(sys, &workspace, &[&hub], Catalog::bundled(), DryRun::Off).await
+        });
         assert!(
             matches!(outcome, Outcome::Killed),
             "step {step} did not kill"
@@ -623,8 +626,8 @@ fn two_installations_polled_together_leave_one_tool() {
         });
         let outcome = world.run(async |sys| {
             let projects = [&hub];
-            let first = tool::install(sys, &workspace, &projects, DryRun::Off);
-            let second = tool::install(sys, &workspace, &projects, DryRun::Off);
+            let first = tool::install(sys, &workspace, &projects, Catalog::bundled(), DryRun::Off);
+            let second = tool::install(sys, &workspace, &projects, Catalog::bundled(), DryRun::Off);
             futures::future::join(first, second).await
         });
         let (first, second) = outcome.finished().expect("not killed");
@@ -976,4 +979,120 @@ fn without_the_script_install_leaves_urepo_unpinned_and_asks_nothing() {
     let view = install(&mut world, &workspace(&[]), &[], DryRun::Off).unwrap();
     assert_eq!(view.urepo, None);
     assert_eq!(count(&requests), 0);
+}
+
+/// A tool the catalog lacks, as `.urepo/tools/example-tool.toml` defines it.
+const EXAMPLE_TOOL: &str = r#"url = "https://example.com/releases/download/v{version}/example-tool-v{version}-{target}.{format}"
+
+[platform.linux-x86_64]
+target = "x86_64-unknown-linux-gnu"
+format = "tar.gz"
+bin    = ["example-tool-v{version}-{target}"]
+
+[platform.windows-x86_64]
+target = "x86_64-pc-windows-msvc"
+format = "zip"
+bin    = ["example-tool-v{version}-{target}"]
+"#;
+
+fn local_catalog(files: &[(&str, &str)]) -> Catalog {
+    let tools: Vec<ToolFile> = files
+        .iter()
+        .map(|(tool, source)| ToolFile::parse(source, name(tool)).expect("a valid tool file"))
+        .collect();
+    Catalog::with_local(&tools)
+}
+
+#[test]
+fn a_local_tool_installs_and_locks_like_a_catalog_tool() {
+    let workspace = workspace(&[("example-tool", "1.2.0")]);
+    let hub = project("hub", &[]);
+    let catalog = local_catalog(&[("example-tool", EXAMPLE_TOOL)]);
+    let url = "https://example.com/releases/download/v1.2.0/\
+               example-tool-v1.2.0-x86_64-unknown-linux-gnu.tar.gz";
+    let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+    let mut header = tar::Header::new_gnu();
+    header.set_size(4);
+    header.set_mode(0o755);
+    builder
+        .append_data(
+            &mut header,
+            "example-tool-v1.2.0-x86_64-unknown-linux-gnu/example-tool",
+            &b"tool"[..],
+        )
+        .expect("an entry in memory");
+    let archive = builder
+        .into_inner()
+        .expect("a finished archive")
+        .finish()
+        .expect("a finished stream");
+    let (mut world, requests) = world(15, vec![(url.to_owned(), archive)]);
+    let view = world
+        .run(async |sys| tool::install(sys, &workspace, &[&hub], &catalog, DryRun::Off).await)
+        .finished()
+        .expect("not killed")
+        .expect("installs");
+    assert!(
+        view.tools
+            .iter()
+            .all(|tool| tool.outcome == InstallOutcome::Installed),
+        "{view:?}"
+    );
+    assert!(
+        requests
+            .lock()
+            .expect("a test's lock")
+            .contains(&url.to_owned())
+    );
+    let recorded = lock(&mut world);
+    assert_eq!(recorded.archives.len(), 1);
+    assert_eq!(recorded.archives[0].tool.as_str(), "example-tool");
+    assert_eq!(recorded.archives[0].url, url);
+    let hash = digits(&recorded.archives[0].hash);
+    let path = world
+        .run(async |sys| {
+            let toolbox = Toolbox::load(sys, &workspace, &recorded, &catalog, sys.platform())?;
+            Ok::<_, Error>(toolbox.search_path(sys, &hub)?)
+        })
+        .finished()
+        .expect("not killed")
+        .expect("installed");
+    assert_eq!(
+        path,
+        [PathBuf::from(format!(
+            "{HOME_TOOLS}/example-tool-1.2.0-{hash}/example-tool-v1.2.0-x86_64-unknown-linux-gnu"
+        ))]
+    );
+}
+
+#[test]
+fn a_local_tool_replaces_the_catalogs_tool_of_its_name() {
+    let mirror = "url = \"https://mirror.example.com/uv/{version}/uv-{target}.{format}\"\n\n\
+                  [platform.linux-x86_64]\ntarget = \"x86_64-unknown-linux-gnu\"\n\
+                  format = \"tar.gz\"\nbin = [\"uv-{target}\"]\n";
+    let catalog = local_catalog(&[("uv", mirror)]);
+    let source = catalog
+        .source(
+            &name("uv"),
+            &"0.6.0".parse().expect("a version"),
+            platform(),
+        )
+        .expect("the local file defines it");
+    assert_eq!(
+        source.url,
+        "https://mirror.example.com/uv/0.6.0/uv-x86_64-unknown-linux-gnu.tar.gz"
+    );
+    assert_eq!(source.bin, [PathBuf::from("uv-x86_64-unknown-linux-gnu")]);
+    let error = catalog
+        .source(
+            &name("uv"),
+            &"0.6.0".parse().expect("a version"),
+            "macos-aarch64".parse().expect("a platform"),
+        )
+        .expect_err("the local file has no macOS archive");
+    assert!(
+        matches!(error, ToolError::UnsupportedPlatform { .. }),
+        "{error}"
+    );
+    assert!(catalog.tools().contains(&"python".to_owned()));
 }

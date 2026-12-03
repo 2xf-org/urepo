@@ -23,7 +23,6 @@ use crate::model::{
     DryRun, ProjectName, TaskAddress, TaskReference, ToolName, VariableName, Version, relative_path,
 };
 use crate::session::Session;
-use crate::tool::Catalog;
 
 /// The name of a mise file.
 const MISE_FILE: &str = "mise.toml";
@@ -40,8 +39,8 @@ const SCRIPT_FOLDERS: [&str; 4] = [
 const READ_TABLES: [&str; 4] = ["tools", "env", "tasks", "vars"];
 
 /// Translates every `mise.toml` of the workspace resolved by `session`
-/// (the root's and every project folder's that holds one) against the bundled
-/// tool catalog.
+/// (the root's and every project folder's that holds one) against the
+/// workspace's tool catalog.
 ///
 /// # Errors
 ///
@@ -68,7 +67,8 @@ pub async fn mise_workspace(
         })
         .cloned()
         .collect();
-    let known_tools: Vec<ToolName> = Catalog::bundled()
+    let known_tools: Vec<ToolName> = session
+        .tool_catalog()?
         .tools()
         .iter()
         .filter_map(|tool| tool.parse().ok())

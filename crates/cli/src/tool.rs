@@ -72,7 +72,15 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
         }
         Action::Install => {
             let projects: Vec<&Project> = graph.projects().collect();
-            let view = tool::install(sys, graph.workspace(), &projects, context.dry_run()).await?;
+            let catalog = context.session().tool_catalog()?;
+            let view = tool::install(
+                sys,
+                graph.workspace(),
+                &projects,
+                catalog,
+                context.dry_run(),
+            )
+            .await?;
             context.report(&view)
         }
         Action::Run { command } => {

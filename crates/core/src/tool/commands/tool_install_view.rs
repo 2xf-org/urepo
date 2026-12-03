@@ -16,8 +16,8 @@ use urepo_sys::{Created, Method, Platform, Request, Sys};
 
 use crate::config::{Checksum, Configuration, LockFile, LockedArchive};
 use crate::error::{Error, Exits};
-use crate::model::{DryRun, Hash, Project, ToolName, Version, Workspace};
-use crate::tool::archive::{self, ArchiveFormat, UnpackError};
+use crate::model::{ArchiveFormat, DryRun, Hash, Project, ToolName, Version, Workspace};
+use crate::tool::archive::{self, UnpackError};
 use crate::tool::catalog::Catalog;
 use crate::tool::lock_store;
 use crate::tool::tool_error::ToolError;
@@ -103,6 +103,7 @@ pub async fn install(
     sys: &dyn Sys,
     workspace: &Workspace,
     projects: &[&Project],
+    catalog: &Catalog,
     dry_run: DryRun,
 ) -> Result<ToolInstallView, Error> {
     let mut wanted: BTreeSet<(ToolName, Version)> = BTreeSet::new();
@@ -126,7 +127,6 @@ pub async fn install(
         lock
     };
     let tools = toolbox::tools_folder(sys)?;
-    let catalog = Catalog::bundled();
     if dry_run == DryRun::Off {
         urepo_sys::remove_stale_partials(sys, &tools);
     }

@@ -12,6 +12,7 @@ const fn urepo_core::session::Session::outside(&self) -> Outside<'call>
 fn urepo_core::session::Session::configuration(&self) -> Result<&Configuration, Error>
 fn urepo_core::session::Session::registry(&self) -> Result<&Registry, Error>
 async fn urepo_core::session::Session::graph(&self) -> Result<&Graph, Error>
+fn urepo_core::session::Session::tool_catalog(&self) -> Result<&Catalog, Error>
 fn urepo_core::session::Session::toolbox(&self) -> Result<&Toolbox, Error>
 fn urepo_core::session::Session::store(&self) -> Result<&WorkspaceStore<'call>, Error>
 async fn urepo_core::session::Session::scheduler(&self) -> Result<Scheduler<'_>, Error>

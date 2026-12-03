@@ -48,6 +48,8 @@ config config::ReleaseFile: tests
 config config::RootFile: ext
 config config::TaskEntry: tests
 config config::TaskTable: ext
+config config::ToolFile: tests
+config config::ToolPlatform: nothing
 error Error: cli
 error ExitStatus: cli
 error Exits: cli
@@ -112,6 +114,7 @@ key key::KeyDocument: tests
 key key::KeyError: tests
 key key::KeyPlatform: tests
 key key::ToolPin: tests
+model model::ArchiveFormat: nothing
 model model::Commit: ext cli
 model model::DryRun: cli
 model model::EnvironmentName: cli
@@ -270,4 +273,4 @@ tool tool::UrepoPinOutcome: cli
 tool tool::install: cli
 tool tool::list: cli
 tool tool::shell: cli
-# 272 names: cli 107, ext 71, ext cli 8, nothing 3, tests 83
+# 275 names: cli 107, ext 71, ext cli 8, nothing 5, tests 84

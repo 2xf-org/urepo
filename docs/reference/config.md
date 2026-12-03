@@ -1,6 +1,6 @@
 # Configuration and variables
 
-urepo reads five TOML file kinds. Unknown keys are errors naming the file, line, and nearest valid key, and every problem across every file reports together. Paths are relative to the file that states them, except in `.urepo/urepo.toml` where paths are relative to the workspace root.
+urepo reads six TOML file kinds. Unknown keys are errors naming the file, line, and nearest valid key, and every problem across every file reports together. Paths are relative to the file that states them, except in `.urepo/urepo.toml` where paths are relative to the workspace root.
 
 | File | Path | Written by |
 | --- | --- | --- |
@@ -9,6 +9,7 @@ urepo reads five TOML file kinds. Unknown keys are errors naming the file, line,
 | Lock file | `.urepo/urepo.lock` | `urepo` |
 | Release file | `.urepo/releases/<environment>/<project>.toml` | `urepo ci request` |
 | Extension file | `.urepo/extensions/<name>.toml` | You |
+| Tool file | `.urepo/tools/<tool>.toml` | You |
 
 ## Value formats
 
@@ -204,6 +205,35 @@ apply   = "tools/release/apply.sh"
 ```
 
 `[extension] name` must match the file stem and cannot be a built-in name or `explicit`. `[detect] file` matches a filename without slashes; `[task.N]` attaches default tasks to detected projects; `[commands]` maps question names to shell commands.
+
+## Tool file
+
+A tool file defines one tool for `[tools]` in the built-in catalog's form. Its name is the file stem, which must be a valid name other than `rust`.
+
+```toml
+# .urepo/tools/example-tool.toml
+url = "https://example.com/releases/download/v{version}/example-tool-v{version}-{target}.{format}"
+
+[platform.linux-x86_64]
+target = "x86_64-unknown-linux-gnu"
+format = "tar.gz"
+bin    = ["example-tool-v{version}-{target}"]
+
+[platform.windows-x86_64]
+target = "x86_64-pc-windows-msvc"
+format = "zip"
+bin    = ["example-tool-v{version}-{target}"]
+```
+
+| Table | Key | Type | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| top level | `url` | string | required | Address of an archive |
+| `[tags]` | version | string | none | Release tag of each version; with this table, only the listed versions are known |
+| `[platform.N]` | `target` | string | required | The platform's name in the vendor's addresses |
+| | `format` | string | required | `tar.gz` or `zip` |
+| | `bin` | list | required | Folders of the unpacked archive that go first on `PATH`, in order (`.` for its root) |
+
+`url` and each `bin` folder may use `{version}` (the version from `[tools]`), `{tag}` (its release tag), `{target}`, and `{format}`. `N` is a platform as the lock file writes it (`linux-x86_64`, `macos-aarch64`, ...); a tool runs only on the platforms its file lists. A tool file named after a built-in tool replaces that tool, such as to download it from a mirror.
 
 ## Environment variables
 

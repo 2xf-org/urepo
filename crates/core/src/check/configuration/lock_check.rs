@@ -38,7 +38,7 @@ pub(crate) enum UrepoScript {
 impl LockCheck<'_> {
     /// The check of the tools and the check of the lock.
     pub(crate) fn run(&self) -> [Check; 2] {
-        let catalog = Catalog::bundled();
+        let catalog = &Catalog::with_local(&self.configuration.tools);
         let wanted = self.wanted();
         let mut tools = Findings::default();
         let mut lock = Findings::default();

@@ -17,6 +17,7 @@ pub use names::address::TaskAddress;
 pub use names::name::{
     EnvironmentName, ExtensionName, InstanceName, ProjectName, TaskName, ToolName,
 };
+pub use values::archive_format::ArchiveFormat;
 pub use values::commit::Commit;
 pub use values::dry_run::DryRun;
 pub use values::gate::Gate;

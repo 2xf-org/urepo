@@ -772,3 +772,73 @@ fn ambient_is_a_list_of_variables_at_the_top_of_a_file_or_in_a_task() {
     let root = RootFile::parse(&format!("ambient = [\"CI\"]\n{WORKSPACE}")).expect("valid");
     assert_eq!(root.ambient.len(), 1);
 }
+
+#[test]
+fn a_tool_file_is_checked_like_every_file_with_its_lines() {
+    let tool = "url = \"https://example.com/{version}/t-{target}.{format}\"\n\n\
+                [platform.linux-x86_64]\ntarget = \"x86_64-unknown-linux-gnu\"\n\
+                format = \"tar.xz\"\nbins = [\"t\"]\n\n[platform.amiga]\ntarget = \"a\"\n\
+                format = \"zip\"\nbin = [\"t\"]\n";
+    in_world(
+        &[
+            ("/w/.urepo/urepo.toml", WORKSPACE),
+            ("/w/.urepo/tools/example-tool.toml", tool),
+            (
+                "/w/.urepo/tools/fine.toml",
+                "url = \"u\"\n[platform.linux-x86_64]\ntarget = \"t\"\nformat = \"zip\"\nbin = [\".\"]\n",
+            ),
+            ("/w/.urepo/tools/rust.toml", "url = \"u\"\n"),
+            ("/w/.urepo/tools/notes.md", "draft"),
+        ],
+        async |sys| {
+            let (files, configuration) =
+                Configuration::check_and_load(sys, Path::new("/w"), &builtins())
+                    .expect("the workspace reads");
+            let messages: Vec<String> = files
+                .iter()
+                .flat_map(|file| {
+                    file.problems.iter().map(move |problem| {
+                        format!(
+                            "{}:{}: {}",
+                            file.path.display(),
+                            problem.line.unwrap_or_default(),
+                            problem.message
+                        )
+                    })
+                })
+                .collect();
+            let joined = messages.join("\n");
+            assert!(
+                joined.contains(".urepo/tools/example-tool.toml:5:"),
+                "{joined}"
+            );
+            assert!(joined.contains("tar.xz"), "{joined}");
+            assert!(
+                joined.contains(".urepo/tools/example-tool.toml:6:"),
+                "{joined}"
+            );
+            assert!(joined.contains("amiga"), "{joined}");
+            assert!(
+                joined.contains(".urepo/tools/rust.toml:0: only a tool file"),
+                "{joined}"
+            );
+            assert!(
+                joined.contains(".urepo/tools/notes.md:0: only a tool file"),
+                "{joined}"
+            );
+            assert!(!joined.contains("fine.toml"), "{joined}");
+            assert!(
+                files
+                    .iter()
+                    .any(|file| file.path == Path::new(".urepo/tools/fine.toml"))
+            );
+            let configuration = configuration.expect("the root file reads");
+            let names: Vec<&str> = configuration
+                .tools
+                .iter()
+                .map(|tool| tool.name.as_str())
+                .collect();
+            assert_eq!(names, ["fine"]);
+        },
+    );
+}

@@ -110,7 +110,7 @@ impl Walk<'_> {
     /// Settles every task of the plan.
     pub(crate) async fn run(&self) -> Result<Vec<Settled>, Error> {
         let processors = self.sys.processors().max(1);
-        let catalog = Catalog::bundled();
+        let catalog = self.keying.toolbox.catalog();
         let positions: BTreeMap<&TaskAddress, usize> = self
             .plan
             .iter()

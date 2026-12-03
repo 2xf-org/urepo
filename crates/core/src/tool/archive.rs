@@ -10,33 +10,12 @@ use std::io::{Cursor, Read};
 use std::path::{Component, Path, PathBuf};
 
 use flate2::read::GzDecoder;
-use serde::Deserialize;
 use tar::EntryType;
 use thiserror::Error;
 use urepo_sys::{Created, Sys};
 use zip::ZipArchive;
 
-/// How an archive is packed.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-pub enum ArchiveFormat {
-    /// A tar archive compressed with gzip.
-    #[serde(rename = "tar.gz")]
-    TarGz,
-    /// A zip archive.
-    #[serde(rename = "zip")]
-    Zip,
-}
-
-impl ArchiveFormat {
-    /// The format as an address ends: `tar.gz` or `zip`.
-    #[must_use]
-    pub const fn extension(self) -> &'static str {
-        match self {
-            Self::TarGz => "tar.gz",
-            Self::Zip => "zip",
-        }
-    }
-}
+use crate::model::ArchiveFormat;
 
 /// What went wrong while unpacking.
 #[derive(Debug, Error)]

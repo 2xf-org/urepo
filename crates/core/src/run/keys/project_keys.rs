@@ -15,7 +15,7 @@ use crate::run::keys::keying::{self, Keying};
 use crate::run::survey::{self, Freshness, Surveyed};
 use crate::run::task_run_request::StoreUse;
 use crate::store::{Record, Records};
-use crate::tool::{Catalog, ToolError, Toolbox};
+use crate::tool::{ToolError, Toolbox};
 
 /// What the walk knows of one task's key without running anything.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -197,7 +197,6 @@ pub(crate) async fn task_keys_on_any_platform(
     records: Records<'_>,
     tasks: &[TaskAddress],
 ) -> Result<BTreeMap<TaskAddress, TaskKey>, Error> {
-    let catalog = Catalog::bundled();
     let plan = graph.task_order(tasks);
     let mut found: BTreeMap<TaskAddress, TaskKey> = BTreeMap::new();
     let mut unlocked = Unlocked::default();
@@ -233,7 +232,7 @@ pub(crate) async fn task_keys_on_any_platform(
                 toolbox,
             };
             let (project, task) = keying.task(address);
-            if let Some(missing) = keying.unsupported(catalog, address) {
+            if let Some(missing) = keying.unsupported(toolbox.catalog(), address) {
                 unsupported.get_or_insert(Reason::Unsupported(missing));
                 continue;
             }

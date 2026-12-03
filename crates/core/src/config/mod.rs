@@ -21,6 +21,7 @@ pub use configuration::Configuration;
 pub use files::extension_file::ExtensionFile;
 pub use files::project_file::ProjectFile;
 pub use files::root_file::RootFile;
+pub use files::tool_file::{ToolFile, ToolPlatform};
 pub use problem::{FileCheck, Problem, ProblemKind};
 pub use tables::task_table::TaskTable;
 

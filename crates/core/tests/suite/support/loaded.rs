@@ -10,7 +10,7 @@ use urepo_core::graph::Graph;
 use urepo_core::model::ExtensionName;
 use urepo_core::run::Scheduler;
 use urepo_core::store::WorkspaceStore;
-use urepo_core::tool::Toolbox;
+use urepo_core::tool::{Catalog, Toolbox};
 use urepo_sys::Sys;
 
 use super::world::ROOT;
@@ -46,7 +46,13 @@ impl Loaded {
         let configuration = Configuration::load(sys, root, &names)?;
         let registry = Registry::new(&configuration.workspace().extensions, available)?;
         let graph = Graph::load(sys, &configuration, &registry).await?;
-        let tools = Toolbox::load(sys, graph.workspace(), &configuration.lock, sys.platform())?;
+        let tools = Toolbox::load(
+            sys,
+            graph.workspace(),
+            &configuration.lock,
+            &Catalog::with_local(&configuration.tools),
+            sys.platform(),
+        )?;
         Ok(Self {
             configuration,
             graph,

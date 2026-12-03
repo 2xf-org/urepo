@@ -154,7 +154,7 @@ may_use = ["actions", "config", "extension", "model", "session", "tool"]
 name = "import"
 layer = 7
 responsibility = "`urepo config import mise`: translating a `mise.toml` into tools, variables and tasks, once."
-may_use = ["config", "model", "session", "tool"]
+may_use = ["config", "model", "session"]
 
 [[module]]
 name = "ci"

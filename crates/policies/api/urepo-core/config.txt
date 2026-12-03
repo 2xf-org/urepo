@@ -16,6 +16,7 @@ field urepo_core::config::Configuration.root: RootFile
 field urepo_core::config::Configuration.lock: LockFile
 field urepo_core::config::Configuration.releases: Vec<ReleaseFile>
 field urepo_core::config::Configuration.extensions: Vec<ExtensionFile>
+field urepo_core::config::Configuration.tools: Vec<ToolFile>
 const urepo_core::config::Configuration::FILE_NAME: &'static str
 const urepo_core::config::Configuration::ROOT_FILE: &'static str
 fn urepo_core::config::Configuration::find_workspace(sys: &dyn Sys, start: &Path) -> Result<PathBuf, ConfigError>
@@ -137,3 +138,14 @@ field urepo_core::config::TaskTable.cpus: Option<u32> #[serde(default, skip_seri
 field urepo_core::config::TaskTable.exclusive: Option<bool> #[serde(default, skip_serializing_if = "Option::is_none")]
 fn urepo_core::config::TaskTable::to_task(&self, name: TaskName, supplier: Supplier) -> Task
 fn urepo_core::config::TaskTable::extend(&self, task: Task) -> Task
+struct urepo_core::config::ToolFile #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::config::ToolFile.name: ToolName
+field urepo_core::config::ToolFile.url: String
+field urepo_core::config::ToolFile.tags: BTreeMap<String, String>
+field urepo_core::config::ToolFile.platforms: BTreeMap<String, ToolPlatform>
+const urepo_core::config::ToolFile::FOLDER: &'static str = ".urepo/tools"
+fn urepo_core::config::ToolFile::parse(source: &str, name: ToolName) -> Result<Self, Vec<Problem>>
+struct urepo_core::config::ToolPlatform #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+field urepo_core::config::ToolPlatform.target: String
+field urepo_core::config::ToolPlatform.format: ArchiveFormat #[serde(serialize_with = "serialize_format")]
+field urepo_core::config::ToolPlatform.bin: Vec<String>

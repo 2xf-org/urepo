@@ -1,4 +1,9 @@
 mod urepo_core::model
+enum urepo_core::model::ArchiveFormat #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+variant urepo_core::model::ArchiveFormat::TarGz #[serde(rename = "tar.gz")]
+variant urepo_core::model::ArchiveFormat::Zip #[serde(rename = "zip")]
+const fn urepo_core::model::ArchiveFormat::extension(self) -> &'static str
+impl FromStr for urepo_core::model::ArchiveFormat
 struct urepo_core::model::Commit (private fields) #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 fn urepo_core::model::Commit::as_str(&self) -> &str
 impl Display for urepo_core::model::Commit
