@@ -164,7 +164,8 @@ pub(crate) fn settings() -> StoreSettings {
 }
 
 /// A machine: a new world with the bucket served, whose caller has the key
-/// `access_key_id` and, when `write` is set, `UREPO_STORE_WRITE`.
+/// `access_key_id` and, when `write` is set, the GitHub Actions event that
+/// writes to that prefix.
 pub(crate) fn machine(seed: u64, access_key_id: &str, write: Option<&str>) -> World {
     let mut world = World::new(seed);
     world.serve(BASE, bucket());
@@ -172,15 +173,55 @@ pub(crate) fn machine(seed: u64, access_key_id: &str, write: Option<&str>) -> Wo
     world
 }
 
-/// Gives the caller of `world` a key and `UREPO_STORE_WRITE`.
+/// Gives the caller of `world` a key and, when `write` is set, the GitHub
+/// Actions event that writes to that prefix.
 pub(crate) fn configure(world: &mut World, access_key_id: &str, write: Option<&str>) {
     world.set_variable("AWS_ENDPOINT_URL", "https://s3.test");
     world.set_variable("AWS_ACCESS_KEY_ID", access_key_id);
     world.set_variable("AWS_SECRET_ACCESS_KEY", SECRET);
     world.set_variable("AWS_SESSION_TOKEN", TOKEN);
     if let Some(write) = write {
-        world.set_variable("UREPO_STORE_WRITE", write);
+        write_to(world, write);
     }
+}
+
+/// The event file of a pull request's run.
+const EVENT: &str = "/runner/event.json";
+
+/// Makes the caller of `world` a job of GitHub Actions in `acme/shop` whose
+/// event writes to `prefix`: a push to `main` for `trusted`, and pull request
+/// `<number>` from a branch of `acme/shop` for `pr/<number>`.
+pub(crate) fn write_to(world: &mut World, prefix: &str) {
+    world.set_variable("GITHUB_ACTIONS", "true");
+    world.set_variable("GITHUB_REPOSITORY", "acme/shop");
+    if prefix == "trusted" {
+        world.set_variable("GITHUB_EVENT_NAME", "push");
+        world.set_variable("GITHUB_REF", "refs/heads/main");
+        return;
+    }
+    let number = prefix
+        .strip_prefix("pr/")
+        .expect("the test writes `trusted` or `pr/<number>`");
+    pull_request(world, number, "acme/shop");
+}
+
+/// Makes the caller of `world` a job of GitHub Actions for pull request 7 of
+/// `acme/shop` from a fork, which writes to no prefix.
+pub(crate) fn from_fork(world: &mut World) {
+    world.set_variable("GITHUB_ACTIONS", "true");
+    world.set_variable("GITHUB_REPOSITORY", "acme/shop");
+    pull_request(world, "7", "mallory/shop");
+}
+
+/// The `pull_request` event of pull request `number` from a branch of `head`.
+fn pull_request(world: &mut World, number: &str, head: &str) {
+    world.set_variable("GITHUB_EVENT_NAME", "pull_request");
+    world.set_variable("GITHUB_REF", format!("refs/pull/{number}/merge"));
+    world.set_variable("GITHUB_EVENT_PATH", EVENT);
+    let event = format!(
+        r#"{{"pull_request":{{"number":{number},"head":{{"repo":{{"full_name":"{head}"}}}},"user":{{"login":"alice"}}}}}}"#
+    );
+    world.files_mut().write(EVENT, event);
 }
 
 /// Moves the bucket's objects from the world of one machine to another, as
@@ -208,14 +249,14 @@ pub(crate) fn outputs(log: &str) -> Archive {
 
 /// The store of `sys` over its own home folder.
 pub(crate) fn open<'sys>(sys: &'sys dyn Sys) -> WorkspaceStore<'sys> {
-    WorkspaceStore::open(sys, &settings()).expect("the settings are valid")
+    WorkspaceStore::open(sys, &settings(), "main").expect("the settings are valid")
 }
 
 /// A store whose local store is in `home`, so that two machines can share one
 /// world and race.
 pub(crate) fn open_at<'sys>(sys: &'sys dyn Sys, home: &str) -> WorkspaceStore<'sys> {
     let local = LocalStore::new(Disk::new(sys, format!("{home}/store").into()));
-    WorkspaceStore::new(sys, local, &settings()).expect("the settings are valid")
+    WorkspaceStore::new(sys, local, &settings(), "main").expect("the settings are valid")
 }
 
 /// Records the success of the task under `key(number)`, which printed

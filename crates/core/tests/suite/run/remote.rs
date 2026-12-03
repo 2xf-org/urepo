@@ -11,6 +11,7 @@ use urepo_sys::sim::{Bucket, World};
 use crate::support::cloud::{self, Recorder};
 use crate::support::loaded::Loaded;
 use crate::support::process;
+use crate::support::store;
 use crate::support::world::{self, ROOT};
 
 const BASE: &str = "https://s3.test/bucket";
@@ -42,8 +43,8 @@ run   = "fake private"
 local = true
 "#;
 
-/// A machine with the key `access_key_id` and, on the main branch,
-/// `UREPO_STORE_WRITE=trusted`.
+/// A machine with the key `access_key_id` and, on the main branch, the push
+/// that writes to `trusted`.
 fn machine(seed: u64, access_key_id: &str, main: bool) -> World {
     let mut world = World::new(seed);
     world.serve(
@@ -58,7 +59,7 @@ fn machine(seed: u64, access_key_id: &str, main: bool) -> World {
     world.set_variable("AWS_SECRET_ACCESS_KEY", "SECRET");
     world.set_variable("TOKEN", "hunter2");
     if main {
-        world.set_variable("UREPO_STORE_WRITE", "trusted");
+        store::write_to(&mut world, "trusted");
     }
     world::write(
         &mut world,

@@ -123,7 +123,7 @@ fn result_without_a_shared_store_says_what_it_needs() {
     let workspace = running_workspace();
     let run = workspace.urepo(&["ci", "result"]);
     assert_eq!(run.status, 2, "{}", run.stdout);
-    assert!(run.stderr.contains("UREPO_STORE_WRITE"), "{}", run.stderr);
+    assert!(run.stderr.contains("UREPO_CI_TRAIL"), "{}", run.stderr);
 }
 
 /// A workspace with an environment chain and a project with release tables.

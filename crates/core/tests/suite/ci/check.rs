@@ -210,22 +210,9 @@ fn a_run_with_no_plan_fails_the_check() {
 }
 
 #[test]
-fn a_ci_job_without_a_write_prefix_is_refused() {
+fn a_ci_job_of_a_pull_request_from_a_fork_is_refused() {
     let mut world = workflow::machine(10, Branch::PullRequest);
-    world.set_variable("UREPO_STORE_WRITE", "");
-    let outcome = world.run(async |sys| workflow::jobs(sys).await);
-    let error = outcome
-        .finished()
-        .expect("the run is not killed")
-        .expect_err("the job is refused");
-    assert_eq!(error.exit_status(), ExitStatus::Invalid);
-    assert!(error.to_string().contains("UREPO_STORE_WRITE"), "{error}");
-}
-
-#[test]
-fn a_ci_job_with_a_write_prefix_that_is_not_one_is_refused() {
-    let mut world = workflow::machine(12, Branch::PullRequest);
-    world.set_variable("UREPO_STORE_WRITE", "main");
+    store::from_fork(&mut world);
     let outcome = world.run(async |sys| workflow::jobs(sys).await);
     let error = outcome
         .finished()
@@ -233,7 +220,27 @@ fn a_ci_job_with_a_write_prefix_that_is_not_one_is_refused() {
         .expect_err("the job is refused");
     assert_eq!(error.exit_status(), ExitStatus::Invalid);
     assert!(
-        error.to_string().contains("UREPO_STORE_WRITE is `main`"),
+        error
+            .to_string()
+            .starts_with("this run writes to no prefix of the remote store"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_ci_job_whose_event_cannot_be_read_is_refused() {
+    let mut world = workflow::machine(12, Branch::PullRequest);
+    world.files_mut().write("/runner/event.json", "not json");
+    let outcome = world.run(async |sys| workflow::jobs(sys).await);
+    let error = outcome
+        .finished()
+        .expect("the run is not killed")
+        .expect_err("the job is refused");
+    assert_eq!(error.exit_status(), ExitStatus::Invalid);
+    assert!(
+        error
+            .to_string()
+            .starts_with("the GitHub event of this pull request's run cannot be read"),
         "{error}"
     );
 }

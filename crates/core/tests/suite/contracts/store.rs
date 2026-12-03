@@ -13,6 +13,7 @@ use urepo_sys::sim::{Bucket, World};
 
 use crate::support::atlas::{self, LINUX};
 use crate::support::golden;
+use crate::support::store;
 use crate::support::world::ROOT;
 
 /// The bucket's address.
@@ -39,7 +40,7 @@ pub(crate) fn shared_world(seed: u64) -> World {
     world.set_variable("AWS_ENDPOINT_URL", "https://s3.test");
     world.set_variable("AWS_ACCESS_KEY_ID", PULL_REQUEST);
     world.set_variable("AWS_SECRET_ACCESS_KEY", "SECRET");
-    world.set_variable("UREPO_STORE_WRITE", "pr/1042");
+    store::write_to(&mut world, "pr/1042");
     world
 }
 
@@ -80,7 +81,7 @@ fn the_layout_of_the_stores_and_a_record() {
     let bucket = shared
         .service_mut::<Bucket>(BASE)
         .expect("the bucket is served");
-    text.push_str("\n# the bucket's objects after `urepo run build` and `urepo run test` with UREPO_STORE_WRITE=pr/1042\n");
+    text.push_str("\n# the bucket's objects after `urepo run build` and `urepo run test` on pull request 1042\n");
     let mut keys: Vec<&str> = bucket.keys().collect();
     keys.sort_unstable();
     for key in keys {

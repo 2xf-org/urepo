@@ -105,12 +105,12 @@ pub struct EnvironmentImpact {
 /// it is a cached task whose result is shared, it still has no record, and
 /// no job reported it. A job of the plan that left nothing behind fails the
 /// check, as does a run that left no plan. The comment is kept only when
-/// `UREPO_STORE_WRITE` names a pull request's prefix.
+/// the run's event is a pull request's that writes to its prefix.
 ///
 /// # Errors
 ///
 /// When there is no trail to read (no `UREPO_CI_TRAIL`, and no remote store
-/// or no `UREPO_STORE_WRITE`), `GITHUB_RUN_ID` is not set, a key cannot be
+/// or no prefix to write to), `GITHUB_RUN_ID` is not set, a key cannot be
 /// computed, the trail or the store cannot be read, or the comment cannot
 /// be kept.
 pub async fn result(

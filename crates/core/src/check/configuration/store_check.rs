@@ -1,47 +1,22 @@
-//! The remote store: that it answers, and that a laptop is not set to write
-//! to it.
+//! The remote store: that it answers.
 
 use urepo_sys::Sys;
 
-use crate::actions;
 use crate::check::check::{Check, CheckName, Findings};
 use crate::model::StoreSettings;
 use crate::store::{ACCESS_KEY_ID, Credentials, Remote, RemotePrefix, SECRET_ACCESS_KEY};
 
-/// The check of the store, or `None` when the workspace has no remote and
-/// the caller sets no prefix to write to.
+/// The check of the store, or `None` when the workspace has no remote.
 pub(crate) async fn run(sys: &dyn Sys, store: &StoreSettings) -> Option<Check> {
-    let write = RemotePrefix::from_caller(sys);
-    if store.remote.is_none() && matches!(write, Ok(None)) {
-        return None;
-    }
+    let address = store.remote.as_ref()?;
     let mut findings = Findings::default();
-    match write {
+    match Remote::turned_off(sys) {
         Err(error) => findings.problem(error.to_string()),
-        Ok(Some(prefix)) => {
-            let variable = RemotePrefix::VARIABLE;
-            if !actions::running(sys) {
-                findings.problem(format!(
-                    "{variable} names `{prefix}` outside continuous integration; a laptop never writes to the remote store, so unset it"
-                ));
-            }
-            if store.remote.is_none() {
-                findings.problem(format!(
-                    "{variable} names `{prefix}` and [store] sets no remote"
-                ));
-            }
-        }
-        Ok(None) => {}
-    }
-    if let Some(address) = &store.remote {
-        match Remote::turned_off(sys) {
-            Err(error) => findings.problem(error.to_string()),
-            Ok(true) => findings.note(format!(
-                "{} is `off`, so {address} is not asked",
-                Remote::VARIABLE
-            )),
-            Ok(false) => answers(sys, address, &mut findings).await,
-        }
+        Ok(true) => findings.note(format!(
+            "{} is `off`, so {address} is not asked",
+            Remote::VARIABLE
+        )),
+        Ok(false) => answers(sys, address, &mut findings).await,
     }
     Some(findings.into_check(CheckName::Store))
 }

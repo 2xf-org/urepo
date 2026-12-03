@@ -127,13 +127,13 @@ fn empty_values_change_nothing() {
     );
 }
 
-/// An empty `UREPO_STORE_WRITE` is unset too, also with the store turned
-/// off, where a job keeps its trail in the folder and writes nothing else.
+/// A pull request from a fork writes to no prefix, and with the store turned
+/// off a job keeps its trail in the folder and writes nothing else.
 #[test]
-fn an_empty_write_prefix_with_the_store_turned_off_is_unset() {
+fn a_fork_with_the_store_turned_off_keeps_its_trail_in_the_folder() {
     let mut world = World::new(3);
     without_store(&mut world);
-    world.set_variable("UREPO_STORE_WRITE", "");
+    store::from_fork(&mut world);
     let view = world::finished(world.run(async |sys| workflow::jobs(sys).await));
     assert_eq!(view.jobs.len(), 4);
     assert!(world.files().read(format!("{ATTEMPT}/jobs.json")).is_some());
@@ -157,7 +157,7 @@ fn the_folder_takes_the_trail_from_the_store() {
     assert!(bucket.keys().all(|key| !key.contains("/v1/ci/")));
     assert!(bucket.keys().any(|key| key.starts_with("pr/7/v1/records/")));
 
-    world.set_variable("UREPO_STORE_WRITE", "");
+    store::from_fork(&mut world);
     let view = world::finished(world.run(async |sys| workflow::jobs(sys).await));
     assert!(!view.jobs.is_empty());
     assert!(world.files().read(format!("{ATTEMPT}/jobs.json")).is_some());
@@ -169,7 +169,7 @@ fn the_status_says_the_variable_turned_the_remote_off() {
     without_store(&mut world);
     let view = world
         .run(async |sys| {
-            WorkspaceStore::open(sys, &store::settings())
+            WorkspaceStore::open(sys, &store::settings(), "main")
                 .expect("the settings are valid")
                 .status(store::settings().keep)
                 .await

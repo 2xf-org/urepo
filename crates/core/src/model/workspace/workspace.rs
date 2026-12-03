@@ -40,6 +40,16 @@ pub struct Workspace {
 }
 
 impl Workspace {
+    /// The branch the first environment takes commits from, `main` when the
+    /// workspace has no environment.
+    #[must_use]
+    pub fn main_branch(&self) -> &str {
+        self.environments
+            .first()
+            .and_then(|environment| environment.source.as_deref())
+            .unwrap_or("main")
+    }
+
     /// The environment named `name`.
     #[must_use]
     pub fn environment(&self, name: &EnvironmentName) -> Option<&Environment> {

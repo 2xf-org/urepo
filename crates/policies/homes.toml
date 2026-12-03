@@ -65,7 +65,6 @@ home = [
     "crates/core/src/stack/ports/naming.rs",
     "crates/core/src/store/remote/credentials.rs",
     "crates/core/src/store/remote/remote.rs",
-    "crates/core/src/store/remote/remote_prefix.rs",
     "crates/core/src/tool/urepo_pin.rs",
     "crates/ext/src/github/settings.rs",
     "crates/sys/src/sim/check.rs",

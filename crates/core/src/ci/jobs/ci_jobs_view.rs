@@ -60,12 +60,12 @@ struct MatrixEntry<'job> {
 /// runner label that has a task whose key has no record, that waits for
 /// such a task, or that sets `cache = false`.
 ///
-/// Records are read from the local store, then the prefix `UREPO_STORE_WRITE`
-/// names when it is a pull request's, then `trusted`, and a task counts as
+/// Records are read from the local store, then the pull request's prefix
+/// when the run writes there, then `trusted`, and a task counts as
 /// recorded when its key for any platform it may run on has a record (see
 /// `platforms`). A task that can run on no platform is left out.
 ///
-/// On the main branch, where `UREPO_STORE_WRITE` is `trusted`, it also plans
+/// On the main branch, where the run writes to `trusted`, it also plans
 /// one job for each contract's `check` task and each peer commit it has not
 /// checked yet, which `releases` finds: a bound project live on a
 /// commit whose contract hash differs from this commit's. Elsewhere

@@ -256,6 +256,7 @@ field urepo_core::model::Workspace.variables: BTreeMap<VariableName, String>
 field urepo_core::model::Workspace.store: StoreSettings
 field urepo_core::model::Workspace.environments: Vec<Environment>
 field urepo_core::model::Workspace.contracts: BTreeMap<ContractName, Contract>
+fn urepo_core::model::Workspace::main_branch(&self) -> &str
 fn urepo_core::model::Workspace::environment(&self, name: &EnvironmentName) -> Option<&Environment>
 fn urepo_core::model::Workspace::variables_of(&self, project: &Project) -> BTreeMap<VariableName, String>
 fn urepo_core::model::Workspace::tools_of(&self, project: &Project) -> BTreeMap<ToolName, Version>

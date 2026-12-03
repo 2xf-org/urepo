@@ -1,6 +1,6 @@
 //! Where the jobs of one workflow run leave what they did, their trail: the
 //! folder `UREPO_CI_TRAIL` names, or else the prefix of the remote store that
-//! `UREPO_STORE_WRITE` names.
+//! the run's GitHub Actions event gives it.
 //!
 //! Every job of a run writes under `v1/ci/<run>/<attempt>/` of the trail,
 //! with `<run>` and `<attempt>` from `GITHUB_RUN_ID` and
@@ -38,10 +38,10 @@ const TRAIL: &str = "UREPO_CI_TRAIL";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Unshared {
     /// `ci jobs` and `ci run`: refused under `GITHUB_ACTIONS` with a remote
-    /// store, no `UREPO_STORE_WRITE` and no `UREPO_CI_TRAIL`.
+    /// store, no prefix to write to and no `UREPO_CI_TRAIL`.
     Refused,
-    /// `ci result`: `UREPO_CI_TRAIL`, or the remote store and
-    /// `UREPO_STORE_WRITE`, are required.
+    /// `ci result`: `UREPO_CI_TRAIL`, or the remote store and a prefix to
+    /// write to, are required.
     Required,
 }
 
@@ -54,7 +54,7 @@ enum Trail<'store> {
 }
 
 /// The trail of a workflow run as the commands of the check workflow write
-/// and read it, with the prefix `UREPO_STORE_WRITE` names.
+/// and read it, with the prefix of the run's event.
 pub(crate) struct CiStore<'store> {
     trail: Option<Trail<'store>>,
     write: Option<RemotePrefix>,
@@ -133,7 +133,7 @@ impl<'store> CiStore<'store> {
         match unshared {
             Unshared::Refused => {
                 if actions::running(sys) && store.has_remote() && write.is_none() && !folder {
-                    return Err(CiError::StoreWriteUnset.into());
+                    return Err(CiError::NoWritePrefix.into());
                 }
             }
             Unshared::Required => {
@@ -156,7 +156,8 @@ impl<'store> CiStore<'store> {
         Ok(Self { trail, write, run })
     }
 
-    /// The prefix `UREPO_STORE_WRITE` names.
+    /// The prefix of the run's event, whether or not the remote store is in
+    /// use.
     pub(crate) const fn write(&self) -> Option<RemotePrefix> {
         self.write
     }
@@ -306,8 +307,8 @@ mod tests {
         world.set_variable("GITHUB_RUN_ATTEMPT", attempt);
         world
             .run(async |sys| {
-                let workspace =
-                    WorkspaceStore::open(sys, &StoreSettings::default()).expect("workspace store");
+                let workspace = WorkspaceStore::open(sys, &StoreSettings::default(), "main")
+                    .expect("workspace store");
                 let store = CiStore::open(sys, &workspace, Unshared::Required).expect("ci store");
                 store.trail().await.expect("read trail")
             })
@@ -333,8 +334,9 @@ mod tests {
                 world.set_variable("GITHUB_RUN_ATTEMPT", attempt);
                 world
                     .run(async |sys| {
-                        let workspace = WorkspaceStore::open(sys, &StoreSettings::default())
-                            .expect("workspace store");
+                        let workspace =
+                            WorkspaceStore::open(sys, &StoreSettings::default(), "main")
+                                .expect("workspace store");
                         let store =
                             CiStore::open(sys, &workspace, Unshared::Refused).expect("ci store");
                         if state == TaskState::Failed {
@@ -424,7 +426,9 @@ mod tests {
         world.set_variable("AWS_ENDPOINT_URL", "https://s3.test");
         world.set_variable("AWS_ACCESS_KEY_ID", "MAIN");
         world.set_variable("AWS_SECRET_ACCESS_KEY", "SECRET");
-        world.set_variable("UREPO_STORE_WRITE", "trusted");
+        world.set_variable("GITHUB_ACTIONS", "true");
+        world.set_variable("GITHUB_EVENT_NAME", "push");
+        world.set_variable("GITHUB_REF", "refs/heads/main");
         world.set_variable("GITHUB_RUN_ID", "42");
         world.set_variable("GITHUB_RUN_ATTEMPT", "1");
         let settings = StoreSettings {
@@ -434,7 +438,8 @@ mod tests {
         };
         let trail = world
             .run(async |sys| {
-                let workspace = WorkspaceStore::open(sys, &settings).expect("workspace store");
+                let workspace =
+                    WorkspaceStore::open(sys, &settings, "main").expect("workspace store");
                 let store = CiStore::open(sys, &workspace, Unshared::Required).expect("ci store");
                 store
                     .put_plan(&JobPlan {

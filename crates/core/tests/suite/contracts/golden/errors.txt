@@ -13,11 +13,11 @@ no response from https://s3.test/bucket: timed out
 ## Sys::Host exit 4
 no home folder
 
-## Ci::StoreWriteUnset exit 2
-UREPO_STORE_WRITE is not set, so this job would share nothing through the remote store: set it to `pr/<number>` on a pull request and `trusted` on the main branch, or set UREPO_CI_TRAIL to a folder to keep the jobs' trail there
+## Ci::NoWritePrefix exit 2
+this run writes to no prefix of the remote store, so this job would share nothing through it: only a push, schedule or dispatch on the main branch and a pull request from a branch of this repository that Dependabot did not open write there; set UREPO_STORE_REMOTE=off for other runs, or set UREPO_CI_TRAIL to a folder to keep the jobs' trail there
 
 ## Ci::NoSharedStore exit 2
-urepo ci result reads the trail the jobs left: set UREPO_CI_TRAIL to the folder that holds it, or give the workspace `remote` in [store] and set UREPO_STORE_WRITE to the prefix the jobs wrote to
+urepo ci result reads the trail the jobs left: set UREPO_CI_TRAIL to the folder that holds it, or give the workspace `remote` in [store] and run it where the jobs could write to the store: on the main branch, or on a pull request from a branch of this repository
 
 ## Ci::RunVariable exit 2
 GITHUB_RUN_ID is `abc`, and urepo ci result needs the number GitHub Actions sets
@@ -268,7 +268,10 @@ cannot ask git which files it tracks in /work: exited with status 128
 git could not be started to list the files it tracks in /work (not found); install git and put it on the PATH
 
 ## Store::RemoteSetting exit 2
-UREPO_STORE_WRITE is `main`, which is not valid: it is `trusted` or `pr/<number>`
+UREPO_STORE_REMOTE is `on`, which is not valid: it is `off`, or unset
+
+## Store::Event exit 2
+the GitHub event of this pull request's run cannot be read: GITHUB_EVENT_PATH is not set
 
 ## Store::Remote exit 4
 the remote store s3://bucket cannot read v1/records: no answer

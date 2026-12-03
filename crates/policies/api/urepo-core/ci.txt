@@ -6,7 +6,7 @@ variant urepo_core::ci::CheckFailure::Lost { job: String }
 variant urepo_core::ci::CheckFailure::Unrecorded { task: TaskAddress }
 variant urepo_core::ci::CheckFailure::NoPlan
 enum urepo_core::ci::CiError #[derive(Clone, Debug, PartialEq, Eq, Error)]
-variant urepo_core::ci::CiError::StoreWriteUnset
+variant urepo_core::ci::CiError::NoWritePrefix
 variant urepo_core::ci::CiError::NoSharedStore
 variant urepo_core::ci::CiError::RunVariable { name: String, value: Option<String> }
 variant urepo_core::ci::CiError::JobId { id: String }

@@ -83,7 +83,7 @@ remote = "s3://nv-urepo"
 keep   = "40GB"
 ```
 
-The remote bucket separates writes under two prefixes: `pr/<number>/` for pull request jobs and `trusted/` for jobs on `main`. Lookups check the local store, then the active write prefix if set, then `trusted/`, copying remote hits locally and restoring outputs atomically without touching git-tracked files. Laptops never set `UREPO_STORE_WRITE` and never write to the remote bucket.
+The remote bucket separates writes under two prefixes: `pr/<number>/` for pull request jobs and `trusted/` for jobs on `main`. urepo reads a job's prefix from its GitHub Actions event (see [Continuous integration](../guides/ci.md#repository-variables-and-store-roles)); a pull request from a fork or Dependabot gets none. Lookups check the local store, then the job's prefix if it has one, then `trusted/`, copying remote hits locally and restoring outputs atomically without touching git-tracked files. Outside GitHub Actions urepo never writes to the remote bucket.
 
 `UREPO_STORE_REMOTE=off` turns the remote store off for one process: urepo neither reads nor writes the bucket, as if `[store]` named no `remote`, and uses the local store alone. Use it for runs that have no credentials for the bucket, such as pull requests from forks. Any value other than `off` or empty is an error.
 

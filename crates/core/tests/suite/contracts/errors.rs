@@ -107,7 +107,7 @@ fn every_error() -> Vec<(&'static str, Error)> {
             }
             .into(),
         ),
-        ("Ci::StoreWriteUnset", CiError::StoreWriteUnset.into()),
+        ("Ci::NoWritePrefix", CiError::NoWritePrefix.into()),
         ("Ci::NoSharedStore", CiError::NoSharedStore.into()),
         (
             "Ci::RunVariable",
@@ -751,9 +751,16 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Store::RemoteSetting",
             StoreError::RemoteSetting {
-                name: "UREPO_STORE_WRITE".to_owned(),
-                value: "main".to_owned(),
-                reason: "it is `trusted` or `pr/<number>`".to_owned(),
+                name: "UREPO_STORE_REMOTE".to_owned(),
+                value: "on".to_owned(),
+                reason: "it is `off`, or unset".to_owned(),
+            }
+            .into(),
+        ),
+        (
+            "Store::Event",
+            StoreError::Event {
+                reason: "GITHUB_EVENT_PATH is not set".to_owned(),
             }
             .into(),
         ),

@@ -41,7 +41,17 @@ Set `[store] remote = "s3://bucket"` in `.urepo/urepo.toml` and define three Git
 | `UREPO_STORE_PR_ROLE` | IAM role permitted to write under `pr/` (trust policy scoped to pull requests) |
 | `UREPO_STORE_TRUSTED_ROLE` | IAM role permitted to write under `trusted/` (trust policy scoped to `main`) |
 
-Pin third-party actions in `check.yml` (such as `aws-actions/configure-aws-credentials`) to full commit SHAs before enabling the workflow. Pull request jobs set `UREPO_STORE_WRITE=pr/<number>` and `main` jobs set `UREPO_STORE_WRITE=trusted`, with bucket IAM enforcing prefix boundaries.
+Pin third-party actions in `check.yml` (such as `aws-actions/configure-aws-credentials`) to full commit SHAs before enabling the workflow.
+
+urepo reads the prefix a job writes to from the GitHub Actions event that started it, so no workflow sets it:
+
+| Run | Prefix |
+| --- | --- |
+| `push`, `schedule` or `workflow_dispatch` on the main branch: the `source` of the first environment, or `main` without environments | `trusted` |
+| `pull_request` from a branch of the same repository, not opened by Dependabot | `pr/<number>` |
+| Any other run, such as a pull request from a fork or Dependabot, or a push to another branch | None: the job reads the store and writes nothing to it |
+
+Outside GitHub Actions (`GITHUB_ACTIONS` is not `true`) urepo writes to no prefix, so a laptop never writes to the remote store. The bucket's policies still decide what each role's credentials may write.
 
 ## Static keys instead of roles
 
@@ -62,11 +72,11 @@ The release jobs read `trusted` with the pull request key: the request job for t
 
 ## Pull request summary and canary
 
-`urepo ci result` reads the job plan and per-job summaries written under `v1/ci/<run>/<attempt>/` in the write prefix (or in the folder `UREPO_CI_TRAIL` names, see [Without a shared store](#without-a-shared-store)), re-evaluates staleness, and creates or edits one pull request comment. The comment opens with one line counting the tasks that ran and the tasks that were current, lists any failures below it, and folds the task durations and each environment's affected projects into a collapsed section. Any planned job that left no summary counts as failed and exits with status 1.
+`urepo ci result` reads the job plan and per-job summaries written under `v1/ci/<run>/<attempt>/` in the job's prefix (or in the folder `UREPO_CI_TRAIL` names, see [Without a shared store](#without-a-shared-store)), re-evaluates staleness, and creates or edits one pull request comment. The comment opens with one line counting the tasks that ran and the tasks that were current, lists any failures below it, and folds the task durations and each environment's affected projects into a collapsed section. Any planned job that left no summary counts as failed and exits with status 1.
 
 The comment carries a hidden marker. Each run edits the latest comment with that marker. If the token cannot edit it, for example because someone ran `urepo ci result` with their own token, the run adds a new comment below it. Use the workflow's `GITHUB_TOKEN` with `pull-requests: write` so the comment comes from `github-actions[bot]`.
 
-To catch undeclared task inputs, schedule `urepo ci canary` on `main` with `UREPO_STORE_WRITE=trusted`:
+To catch undeclared task inputs, schedule `urepo ci canary` on `main`, where a scheduled run writes to `trusted`:
 
 ```yaml
 name: Canary
@@ -82,8 +92,6 @@ permissions:
 jobs:
   canary:
     runs-on: ubuntu-latest
-    env:
-      UREPO_STORE_WRITE: trusted
     steps:
       - uses: actions/checkout@v7  # pin by commit SHA
       - uses: aws-actions/configure-aws-credentials@v5
@@ -99,14 +107,13 @@ When a rerun disagrees with its stored record, `urepo ci canary` reports the tas
 
 A workspace with `[store] remote` can still run the check workflow when a run cannot reach the bucket: before the bucket exists, or on pull requests from forks and Dependabot, which get no credentials for it. Two variables make that work:
 
-- `UREPO_STORE_REMOTE=off` makes urepo ignore `[store] remote` for the process: it neither reads nor writes the bucket, and the local store works as usual. `UREPO_STORE_WRITE` stays set and still names the pull request whose comment `urepo ci result` keeps.
+- `UREPO_STORE_REMOTE=off` makes urepo ignore `[store] remote` for the process: it neither reads nor writes the bucket, and the local store works as usual. The job's event still names the pull request whose comment `urepo ci result` keeps.
 - `UREPO_CI_TRAIL=<folder>` keeps the trail in a folder instead of the bucket, with the same layout: `v1/ci/<run>/<attempt>/jobs.json` for the plan and `v1/ci/<run>/<attempt>/jobs/<job>.json` for each summary. `<job>` is the job identifier percent-encoded (`hub:e2e+ubuntu-latest` becomes `hub%3Ae2e%2Bubuntu-latest`), so the names work on Linux, macOS and Windows and in artifacts. A relative folder is relative to the current folder. When the folder and a write prefix are both set, the trail goes to the folder and task records still go to the bucket.
 
 Each job uploads its folder as an artifact, and the `result` job downloads them all into one folder before `urepo ci result`. Start from the generated `check.yml`, drop the `aws-actions/configure-aws-credentials` steps and the `id-token: write` permissions, and change the rest as below:
 
 ```yaml
 env:
-  UREPO_STORE_WRITE: ${{ github.event_name == 'pull_request' && format('pr/{0}', github.event.pull_request.number) || 'trusted' }}
   # Quoted, since YAML can read a bare off as false.
   UREPO_STORE_REMOTE: 'off'
 

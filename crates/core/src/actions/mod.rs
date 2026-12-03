@@ -4,7 +4,7 @@ mod environment;
 mod workflows;
 
 pub(crate) use environment::{
-    RUN_ID, RunIdentity, append_output, event_bytes, run_identity, running,
+    RUN_ID, RunIdentity, StoreRole, append_output, event_bytes, run_identity, running, store_role,
 };
 pub use workflows::StoreCredentials;
 pub(crate) use workflows::{
