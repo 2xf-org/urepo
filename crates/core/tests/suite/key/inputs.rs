@@ -391,3 +391,31 @@ fn a_change_to_a_root_file_a_slash_names_changes_the_hash() {
     world.files_mut().write("/work/compose.yaml", "b");
     assert_eq!(without.hash(&mut world), unrelated);
 }
+
+/// Checks that a pattern from the workspace root takes the files of every
+/// project it covers, nested ones included, since it names workspace paths
+/// rather than the task's own tree.
+#[test]
+fn a_slash_pattern_crosses_into_nested_projects() {
+    let mut world = workspace(&[
+        ("hub/api/main.py", "print()"),
+        ("hub/api/plugin/hook.py", "hook()"),
+        ("docs/conf.py", "conf"),
+        ("tools/lint.py", "lint"),
+        ("tools/README.md", "read me"),
+    ]);
+    assert_eq!(
+        Task::new(&["/**/*.py"]).select(&mut world),
+        [
+            "docs/conf.py",
+            "hub/api/main.py",
+            "hub/api/plugin/hook.py",
+            "tools/lint.py",
+        ]
+    );
+    assert_eq!(
+        Task::new(&["."]).select(&mut world),
+        ["hub/api/main.py"],
+        "the project's own tree still stops at a nested project"
+    );
+}

@@ -22,10 +22,10 @@ A task's `run` value is a single shell string or a list of commands executed in 
 | `^` | The trees of every project it depends on |
 | `src/**/*.py` | Files of the project's tree, relative to the project folder |
 | `!docs/**` | Removes files under the project folder |
-| `/compose.yaml`, `/tools/testing/**` | Files relative to the workspace root, such as a shared script or configuration |
+| `/compose.yaml`, `/tools/testing/**`, `/**/*.py` | Files relative to the workspace root, such as a shared script or configuration, or every file of a kind for a workspace-wide check |
 | `!/tools/testing/fixtures/**` | Removes files relative to the workspace root |
 
-A pattern without wildcards that names a file adds it even when git ignores it. A `/` glob walks the tree of its folders before the first wildcard, which stops at nested projects as every tree does. No pattern may contain a `..` segment. The key records every selected path relative to the workspace root.
+A pattern without wildcards that names a file adds it even when git ignores it. A `/` glob walks everything under its folders before the first wildcard, the files of nested projects included, since it names workspace paths: `/**/*.py` is every Python file the workspace tracks. No pattern may contain a `..` segment. The key records every selected path relative to the workspace root.
 
 Other task options include `outputs` (globs inside the project folder; git-tracked files cannot be outputs), `cache = false` (always run, never record), `local = true` (record locally only), `confirm = "<prompt>"` (prompt before running unless `--yes` is passed), `platform = "any"` (share one key across OS and CPU platforms), `runner`, `cpus`, and `exclusive = true`.
 
