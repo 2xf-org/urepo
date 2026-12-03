@@ -32,7 +32,7 @@ impl Display for Problem {
 }
 
 /// What is wrong. Keys are written as dotted paths from the top of the file,
-/// such as `environment.prod.approvals`.
+/// such as `environment.prod.after`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProblemKind {

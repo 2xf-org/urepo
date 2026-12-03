@@ -7,7 +7,7 @@
 //! - `urepo-core` and `urepo-ext` carry no `#[allow]` or `#[expect]` for Clippy's
 //!   `disallowed_*` seam lints or blanket suppressions, including inside `cfg_attr`.
 //! - `urepo-cli` and `urepo-import` restrict `#[expect(clippy::disallowed_methods)]` to their
-//!   stdio and terminal modules and carry no `allow`, `disallowed_types`, `disallowed_macros` or
+//!   stdio modules and carry no `allow`, `disallowed_types`, `disallowed_macros` or
 //!   blanket suppressions.
 
 use std::path::PathBuf;
@@ -203,9 +203,9 @@ fn core_and_ext_carry_no_disallowed_seam_exemptions() {
 }
 
 /// Guards that the commands restrict seam exemptions to
-/// `#[expect(clippy::disallowed_methods)]` in their listed stdio and terminal files.
+/// `#[expect(clippy::disallowed_methods)]` in their listed stdio files.
 #[test]
-fn commands_restrict_seam_exemptions_to_stdio_and_terminal_files() {
+fn commands_restrict_seam_exemptions_to_stdio_files() {
     let root = Metadata::read().workspace_root;
     let mut violations = Vec::new();
     for folder in COMMAND_SOURCES {

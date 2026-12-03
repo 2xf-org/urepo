@@ -303,24 +303,16 @@ impl<'call> Stacks<'call> {
         &self,
         project: &str,
         observer: &dyn StackObserver,
-        dry_run: DryRun,
     ) -> Result<StackLogsView, Error> {
         let name: ProjectName = project
             .parse()
             .map_err(|source| GraphError::Target { source })?;
         let found = self.stack_project(&name)?;
-        let variables = match dry_run {
-            DryRun::Off => self.recorded_variables()?,
-            DryRun::On => BTreeMap::new(),
-        };
+        let variables = self.recorded_variables()?;
         let spec = self.spec(found, &variables);
-        let ending = match dry_run {
-            DryRun::Off => Some(self.follow_spec(&spec, observer).await?),
-            DryRun::On => None,
-        };
+        let ending = self.follow_spec(&spec, observer).await?;
         Ok(StackLogsView {
             v: 1,
-            dry_run,
             project: name,
             compose_project: spec.name.clone(),
             command: self.driver.command(&spec, StackAction::Follow),

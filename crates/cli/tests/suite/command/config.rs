@@ -5,12 +5,12 @@ use std::path::Path;
 use crate::support::workspace::{Workspace, cargo_workspace};
 
 /// The tools of the complete root file.
-const LISTING_2_TOOLS: &[(&str, &str)] =
+const CLOUD_ROOT_TOOLS: &[(&str, &str)] =
     &[("node", "24.18.0"), ("python", "3.11.14"), ("uv", "0.10.9")];
 
 #[test]
 fn config_show_json_prints_one_document_with_its_version() {
-    let workspace = Workspace::listing_2();
+    let workspace = Workspace::cloud_root();
     let run = workspace.urepo(&["config", "show", "--json"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
     let document: serde_json::Value = serde_json::from_str(&run.stdout).expect("one document");
@@ -20,7 +20,7 @@ fn config_show_json_prints_one_document_with_its_version() {
 
 #[test]
 fn config_show_prints_the_workspace_as_text() {
-    let workspace = Workspace::listing_2();
+    let workspace = Workspace::cloud_root();
     let run = workspace.urepo(&["config", "show"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
     assert!(run.stdout.contains("workspace  cloud"), "{}", run.stdout);
@@ -29,9 +29,9 @@ fn config_show_prints_the_workspace_as_text() {
 }
 
 #[test]
-fn config_check_accepts_listing_2() {
-    let workspace = Workspace::listing_2();
-    workspace.pin(LISTING_2_TOOLS);
+fn config_check_accepts_the_cloud_root() {
+    let workspace = Workspace::cloud_root();
+    workspace.pin(CLOUD_ROOT_TOOLS);
     let run = workspace.urepo(&["config", "check"]);
     assert_eq!(run.status, 0, "{}{}", run.stdout, run.stderr);
     assert!(run.stdout.contains(".urepo/urepo.toml"), "{}", run.stdout);
@@ -72,7 +72,7 @@ fn config_show_of_a_wrong_file_fails_with_status_2_on_standard_error() {
 
 #[test]
 fn dash_c_names_the_folder_to_act_in() {
-    let workspace = Workspace::listing_2();
+    let workspace = Workspace::cloud_root();
     let elsewhere = Workspace::new();
     let there = workspace.path().to_str().expect("a path of text");
     let run = elsewhere.urepo(&["-C", there, "config", "show", "--json"]);
@@ -82,8 +82,8 @@ fn dash_c_names_the_folder_to_act_in() {
 
 #[test]
 fn a_folder_below_the_root_finds_the_workspace_above_it() {
-    let workspace = Workspace::listing_2();
-    workspace.pin(LISTING_2_TOOLS);
+    let workspace = Workspace::cloud_root();
+    workspace.pin(CLOUD_ROOT_TOOLS);
     workspace.write("apps/service/keep", "");
     let run = workspace.urepo_in(Path::new("apps/service"), &["config", "check"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
@@ -91,8 +91,8 @@ fn a_folder_below_the_root_finds_the_workspace_above_it() {
 
 #[test]
 fn a_relative_dash_c_starts_from_the_current_folder() {
-    let workspace = Workspace::listing_2();
-    workspace.pin(LISTING_2_TOOLS);
+    let workspace = Workspace::cloud_root();
+    workspace.pin(CLOUD_ROOT_TOOLS);
     workspace.write("apps/keep", "");
     let run = workspace.urepo_in(Path::new("apps"), &["-C", "..", "config", "check"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
@@ -181,7 +181,7 @@ fn config_init_names_the_workspace_as_asked() {
 
 #[test]
 fn config_init_in_a_workspace_exits_2() {
-    let workspace = Workspace::listing_2();
+    let workspace = Workspace::cloud_root();
     assert_eq!(workspace.urepo(&["config", "init"]).status, 2);
 }
 
@@ -199,8 +199,8 @@ fn config_init_in_a_cargo_workspace_makes_a_workspace_that_checks() {
 
 #[test]
 fn config_check_json_carries_the_checks_by_name_with_their_status() {
-    let workspace = Workspace::listing_2();
-    workspace.pin(LISTING_2_TOOLS);
+    let workspace = Workspace::cloud_root();
+    workspace.pin(CLOUD_ROOT_TOOLS);
     let run = workspace.urepo(&["config", "check", "--json"]);
     assert_eq!(run.status, 0, "{}{}", run.stdout, run.stderr);
     let document: serde_json::Value = serde_json::from_str(&run.stdout).expect("one document");

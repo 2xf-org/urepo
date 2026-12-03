@@ -8,8 +8,8 @@ urepo is a six-crate Cargo workspace with strict dependency layering enforced by
 | --- | --- | --- | --- |
 | [`urepo-sys`](../../crates/sys/README.md) | `crates/sys` | external OS/network/async crates | Seam to the world (`Sys`, `Real`, deterministic `sim::World`, `Overlay`, atomic `replace`) |
 | [`urepo-core`](../../crates/core/README.md) | `crates/core` | `urepo-sys` | Every domain rule: config, graph, keys, store, scheduler, tools, stacks, releases, CI, checks, init |
-| [`urepo-ext`](../../crates/ext/README.md) | `crates/ext` | `urepo-sys`, `urepo-core` | Built-in extensions (`cargo`, `uv`, `js`, `docker`, `compose`, `github`) and local extension runner |
-| [`urepo-cli`](../../crates/cli/README.md) | `crates/cli` | `urepo-sys`, `urepo-core`, `urepo-ext` | The `urepo` binary, clap parser, text/JSON view rendering, and terminal UI |
+| [`urepo-ext`](../../crates/ext/README.md) | `crates/ext` | `urepo-sys`, `urepo-core` | Built-in extensions (`cargo`, `uv`, `js`, `docker`, `pulumi`), the local extension runner, and the Docker Compose and GitHub drivers |
+| [`urepo-cli`](../../crates/cli/README.md) | `crates/cli` | `urepo-sys`, `urepo-core`, `urepo-ext` | The `urepo` binary, clap parser, and text/JSON view rendering |
 | [`urepo-import`](../../crates/import/README.md) | `crates/import` | `urepo-sys`, `urepo-core`, `urepo-ext` | The `urepo-import` binary, which translates `mise.toml` files into urepo's configuration once |
 | [`urepo-policies`](../../crates/policies/README.md) | `crates/policies` | none of the above | Crate layering, seam, and doc link checks |
 

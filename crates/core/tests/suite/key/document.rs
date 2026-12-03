@@ -34,7 +34,7 @@ fn pin(version: &str, start: &str) -> ToolPin {
 }
 
 /// A key document with every field filled in.
-fn listing_4() -> KeyDocument {
+fn full_document() -> KeyDocument {
     KeyDocument {
         v: KeyDocument::VERSION,
         task: "hub/api:test"
@@ -79,7 +79,7 @@ fn listing_4() -> KeyDocument {
 }
 
 #[test]
-fn listing_4_is_canonical_json_byte_for_byte() {
+fn a_full_document_is_canonical_json_byte_for_byte() {
     let zeros = |start: &str| format!("{start:0<64}");
     let expected = format!(
         concat!(
@@ -95,12 +95,12 @@ fn listing_4_is_canonical_json_byte_for_byte() {
         zeros("9e2f"),
         zeros("41c0"),
     );
-    assert_eq!(listing_4().to_canonical_json(), expected);
+    assert_eq!(full_document().to_canonical_json(), expected);
 }
 
 #[test]
 fn the_key_is_the_blake3_hash_of_the_canonical_json() {
-    let document = listing_4();
+    let document = full_document();
     let key = document.key();
     assert_eq!(
         key.hash(),
@@ -113,7 +113,7 @@ fn the_key_is_the_blake3_hash_of_the_canonical_json() {
 #[test]
 fn a_platform_of_any_is_one_key_on_every_platform_class() {
     let on = |host| {
-        let mut document = listing_4();
+        let mut document = full_document();
         document.platform = KeyPlatform::of(PlatformScope::Any, host);
         document.key()
     };
@@ -127,7 +127,7 @@ fn a_platform_of_any_is_one_key_on_every_platform_class() {
 #[test]
 fn a_platform_of_host_is_one_key_per_platform() {
     let on = |host| {
-        let mut document = listing_4();
+        let mut document = full_document();
         document.platform = KeyPlatform::of(PlatformScope::Host, host);
         document.key()
     };
@@ -137,7 +137,7 @@ fn a_platform_of_host_is_one_key_per_platform() {
 #[test]
 fn the_order_of_secrets_does_not_change_the_key() {
     let with = |names: [&str; 2]| {
-        let mut document = listing_4();
+        let mut document = full_document();
         document.secrets = names.iter().map(|name| name.parse().unwrap()).collect();
         document.key()
     };
@@ -147,7 +147,7 @@ fn the_order_of_secrets_does_not_change_the_key() {
 #[test]
 fn ext_schema_changes_the_key() {
     let at = |schema| {
-        let mut document = listing_4();
+        let mut document = full_document();
         document.ext = Supplier::Extension {
             name: "uv".parse::<ExtensionName>().unwrap(),
             schema,
@@ -163,8 +163,8 @@ macro_rules! each_field_changes_the_key {
     ($($test:ident: |$document:ident| $change:expr;)+) => {$(
         #[test]
         fn $test() {
-            let original = listing_4();
-            let mut $document = listing_4();
+            let original = full_document();
+            let mut $document = full_document();
             $change;
             assert_ne!($document, original, "the change must change the document");
             assert_ne!($document.key(), original.key());

@@ -27,7 +27,7 @@ Groups: `task`, `stack`, `project`, `tool`, `release`, `store`, `config`, and `c
 | Layer | Modules | Role |
 | --- | --- | --- |
 | 0 | `exit`, `flags`, `names`, `table`, `capabilities` | Exit codes, global flags, inline name formatting, column alignment, and lazy `ReleaseCapabilities` (`Github`, `Repository`, `TrustedRecords`, optional `Scheduler`) |
-| 1 | `context`, `view` | `Context` wrapping flags + `Session` (`dry_run`, `confirmation`, `stacks`, `report`, `report_with_text`), and `View` / `Report` / `Refused` |
+| 1 | `context`, `view` | `Context` wrapping flags + `Session` (`graph`, `scheduler`, `stacks`, `report`, `report_with_text`), and `View` / `Report` / `Refused` |
 | 2 | `progress`, `release_view` | Shared `LineWriter<K>` (with `Destination::{Stdout, Stderr, Silent}`) used by `Progress` and `stack::Prefixed`, plus shared release view rendering (`ReleaseStatusView`, `ReleasePlanView`) |
 | 3 | `ci`, `config`, `project`, `release`, `stack`, `store`, `task`, `tool` | One module per command group (no cross-group imports) |
 | 4 | `cli` | Clap argument tree and top-level dispatch |
@@ -37,6 +37,6 @@ Groups: `task`, `stack`, `project`, `tool`, `release`, `store`, `config`, and `c
 ## Adding a command group
 
 1. Create `src/<group>.rs` with `Arguments`, `Action`, `pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::Result<Report>`, and `impl View` for each view.
-2. Call one `urepo-core` entry function, pass the view to `context.report(&view)` (or `context.report_with_text`), and let `urepo_core::Error` propagate with `?` so its exit status stays intact. Use `Table` for columns and `context.confirmation()` for destructive prompts.
+2. Call one `urepo-core` entry function, pass the view to `context.report(&view)` (or `context.report_with_text`), and let `urepo_core::Error` propagate with `?` so its exit status stays intact. Use `Table` for columns, and take `DryRunFlag` or `YesFlag` (`src/flags.rs`) when the command changes something or may ask.
 3. Register the module in `src/cli.rs` and `src/lib.rs`.
 4. Add command integration tests under `tests/suite/command/<group>.rs` and document the new commands in `docs/reference/cli.md` (verified by `tests/suite/docs.rs`).

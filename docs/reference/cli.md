@@ -11,7 +11,7 @@ Every command follows `urepo <group> <action> [target] [flags] [-- arguments]`. 
 | [`release`](#release) | `status`, `plan`, `request`, `list` |
 | [`store`](#store) | `status`, `clean` |
 | [`config`](#config) | `init`, `show`, `check` |
-| [`ci`](#ci) | `jobs`, `run`, `request`, `apply` |
+| [`ci`](#ci) | `jobs`, `run`, `apply` |
 
 ## Global flags, output, and exit statuses
 
@@ -91,7 +91,7 @@ Shows running Compose services (`project`, `service`, `state`, `health`, `addres
 
 Follows the log stream of one project's stack.
 
-`--json`: `v`, `dry_run`, `project`, `compose_project`, `command`, `ending`; `dry_run` is always `false`.
+`--json`: `v`, `project`, `compose_project`, `command`, `ending`.
 
 ## project
 

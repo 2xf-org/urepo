@@ -7,9 +7,7 @@ use std::fmt::{self, Display};
 use serde::Serialize;
 
 use crate::config::TaskTable;
-use crate::model::{
-    Commit, EnvironmentName, Image, ImageName, InstanceName, ProjectName, TaskAddress, TaskName,
-};
+use crate::model::{Commit, EnvironmentName, Image, ImageName, ProjectName, TaskAddress, TaskName};
 
 /// One of the five questions urepo asks an extension.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -22,7 +20,7 @@ pub enum Question {
     Inputs,
     /// The steps a release would take, for display.
     Plan,
-    /// Carries out the release of one instance.
+    /// Carries out a release.
     Apply,
 }
 
@@ -139,8 +137,6 @@ pub struct PlanRequest {
     pub path: String,
     /// The environment.
     pub environment: EnvironmentName,
-    /// The instance, `None` for the unnamed one.
-    pub instance: Option<InstanceName>,
     /// The live commit, or `None` when nothing is live.
     pub from: Option<Commit>,
     /// The target commit.
@@ -168,7 +164,7 @@ pub struct Step {
     pub undo: String,
 }
 
-/// `apply`: release one instance.
+/// `apply`: release one commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApplyRequest {
     /// The project.
@@ -180,8 +176,6 @@ pub struct ApplyRequest {
     pub path: String,
     /// The environment.
     pub environment: EnvironmentName,
-    /// The instance, `None` for the unnamed one.
-    pub instance: Option<InstanceName>,
     /// The commit to release.
     pub commit: Commit,
     /// The digest of each image recorded under `trusted` for the commit.
@@ -191,6 +185,6 @@ pub struct ApplyRequest {
 /// The answer to `apply`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApplyAnswer {
-    /// Whether the instance was released.
+    /// Whether the release succeeded.
     pub ok: bool,
 }

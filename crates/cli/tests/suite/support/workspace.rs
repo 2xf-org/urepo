@@ -10,8 +10,8 @@ use tempfile::TempDir;
 use super::binary::{self, Run};
 
 /// A complete root file.
-pub(crate) const LISTING_2: &str =
-    include_str!("../../../../../crates/core/tests/fixtures/listing-2.toml");
+pub(crate) const CLOUD_ROOT: &str =
+    include_str!("../../../../../crates/core/tests/fixtures/cloud-root.toml");
 
 /// An explicit workspace: no extension, and three projects in project files
 /// alone, so that no external program runs. `web` depends on `core` and
@@ -105,10 +105,10 @@ impl Workspace {
     }
 
     /// A folder with the complete root file pinned to this binary's version.
-    pub(crate) fn listing_2() -> Self {
+    pub(crate) fn cloud_root() -> Self {
         let version = env!("CARGO_PKG_VERSION");
-        let mut root = String::with_capacity(LISTING_2.len());
-        for line in LISTING_2.lines() {
+        let mut root = String::with_capacity(CLOUD_ROOT.len());
+        for line in CLOUD_ROOT.lines() {
             if line.starts_with("urepo") {
                 root.push_str(&format!("urepo    = \"{version}\"\n"));
             } else {

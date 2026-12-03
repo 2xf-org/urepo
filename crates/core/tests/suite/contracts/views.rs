@@ -213,7 +213,7 @@ fn the_views_of_stacks() {
     golden("stack-status", &status);
     let logs = finished(world.run(async |sys| {
         Stacks::new(sys, &graph, &fake)
-            .logs("hub/db", &observer, DryRun::Off)
+            .logs("hub/db", &observer)
             .await
     }));
     golden("stack-logs", &logs);

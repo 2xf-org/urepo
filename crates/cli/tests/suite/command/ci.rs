@@ -27,8 +27,7 @@ fn jobs_lists_each_runner_label_with_stale_work() {
 /// what the runner would.
 #[test]
 fn jobs_is_empty_when_nothing_is_stale() {
-    let workspace =
-        Workspace::with_root("[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n");
+    let workspace = Workspace::with_root("[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\n");
     workspace.write(
         "a/urepo.toml",
         "[project]\nname = \"a\"\n\n[task.build]\nrun = \"echo built > out.txt\"\noutputs = [\"out.txt\"]\nplatform = \"any\"\n",

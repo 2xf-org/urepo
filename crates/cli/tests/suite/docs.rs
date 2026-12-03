@@ -5,13 +5,13 @@
 //! A fenced `toml` block is a complete file when its first line is a marker, a comment that holds
 //! the path of the file:
 //!
-//! | First line                                        | Parsed as      |
-//! | ------------------------------------------------- | -------------- |
-//! | `# .urepo/urepo.toml`                         | A root file    |
-//! | `# <folder>/urepo.toml`                         | A project file |
-//! | `# .urepo/urepo.lock`                         | A lock file    |
-//! | `# .urepo/releases/<environment>/<project>.toml` | A release file |
-//! | `# .urepo/extensions/<name>.toml`               | An extension file, whose name is the file's |
+//! | First line                        | Parsed as                                   |
+//! | --------------------------------- | ------------------------------------------- |
+//! | `# .urepo/urepo.toml`             | A root file                                 |
+//! | `# <folder>/urepo.toml`           | A project file                              |
+//! | `# .urepo/urepo.lock`             | A lock file                                 |
+//! | `# .urepo/extensions/<name>.toml` | An extension file, whose name is the file's |
+//! | `# .urepo/tools/<tool>.toml`      | A tool file, whose name is the file's       |
 //!
 //! A block without a marker is a fragment, and nothing parses it. A `json` block of
 //! `docs/reference/messages.md` follows the comment line `<!-- message: record -->`.

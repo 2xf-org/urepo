@@ -15,10 +15,8 @@ urepo uses nine canonical words across commands, configuration keys, and output:
 | tool | A pinned runtime or CLI (`python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`) locked in `.urepo/urepo.lock` |
 | stack | A project's local Docker Compose services with isolated worktree ports |
 | environment | One stage in a release chain (`dev`, `qa`, `prod`) |
-| release | Moving a project in an environment to a target commit (across one or more instances) |
+| release | Moving a project in an environment to a target commit |
 | extension | A built-in or local plugin that detects projects, tasks, inputs, or release steps |
-
-Two release-specific words join them: an instance is one deployment target of a project in an environment, and a contract is a shared set of files that bound projects must agree on while live.
 
 ## Addresses and targets
 

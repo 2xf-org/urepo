@@ -187,14 +187,14 @@ fn logs_pass_the_output_of_one_stack_with_its_project() {
     let view = world
         .run(async |sys| {
             let stacks = Stacks::new(sys, &graph, &fake);
-            stacks.logs("hub/db", &observer, DryRun::Off).await
+            stacks.logs("hub/db", &observer).await
         })
         .finished()
         .unwrap()
         .unwrap();
     assert_eq!(view.project.as_str(), "hub/db");
     assert_eq!(view.command[1], "logs");
-    assert_eq!(view.ending, Some(FollowEnding::Stopped));
+    assert_eq!(view.ending, FollowEnding::Stopped);
     let lines = observer.lines.lock().unwrap();
     assert_eq!(
         *lines,
@@ -214,16 +214,16 @@ fn logs_that_compose_stops_following_say_why() {
     let view = world
         .run(async |sys| {
             let stacks = Stacks::new(sys, &graph, &fake);
-            stacks.logs("hub/db", &observer, DryRun::Off).await
+            stacks.logs("hub/db", &observer).await
         })
         .finished()
         .unwrap()
         .unwrap();
     assert_eq!(
         view.ending,
-        Some(FollowEnding::Failed {
+        FollowEnding::Failed {
             reason: format!("`fake logs {}` exited with status 1", view.compose_project),
-        })
+        }
     );
 }
 
@@ -236,7 +236,7 @@ fn logs_of_a_project_without_a_stack_are_an_error() {
     let error = world
         .run(async |sys| {
             let stacks = Stacks::new(sys, &graph, &fake);
-            stacks.logs("portal/shared", &observer, DryRun::Off).await
+            stacks.logs("portal/shared", &observer).await
         })
         .finished()
         .unwrap()

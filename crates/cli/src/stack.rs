@@ -78,7 +78,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
         Action::Logs { project } => {
             let stacks = context.stacks().await?;
             let observer = Prefixed::new(context);
-            let logged = stacks.logs(&project, &observer, DryRun::Off).await;
+            let logged = stacks.logs(&project, &observer).await;
             observer.finish();
             context.report(&logged?)
         }
@@ -320,10 +320,7 @@ impl View for StackStatusView {
 /// ended.
 impl View for StackLogsView {
     fn text(&self) -> String {
-        match &self.ending {
-            None => format!("{}  {}", self.project, self.command.join(" ")),
-            Some(ending) => format!("{}  {}", self.project, ended(ending)),
-        }
+        format!("{}  {}", self.project, ended(&self.ending))
     }
 }
 
@@ -337,13 +334,12 @@ mod tests {
     fn logs_that_stopped_following_on_a_refusal_say_why_and_exit_1() {
         let view = StackLogsView {
             v: 1,
-            dry_run: DryRun::Off,
             project: "hub/db".parse().unwrap(),
             compose_project: "urepo-shop-ab12cd34-hub_2fdb".to_owned(),
             command: vec!["docker".to_owned()],
-            ending: Some(FollowEnding::Failed {
+            ending: FollowEnding::Failed {
                 reason: "`docker compose logs --follow` exited with status 1".to_owned(),
-            }),
+            },
         };
         assert_eq!(view.exit_status(), ExitStatus::TaskFailed);
         assert_eq!(

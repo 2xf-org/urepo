@@ -214,7 +214,6 @@ pub(crate) async fn apply(
             root: root.to_string_lossy().into_owned(),
             path: path(subject),
             environment: subject.environment.name.clone(),
-            instance: None,
             commit: placeholders.commit.clone(),
             images: placeholders.images.clone(),
         };
@@ -261,7 +260,6 @@ pub(crate) async fn plan(
             root: root.to_string_lossy().into_owned(),
             path: path(subject),
             environment: subject.environment.name.clone(),
-            instance: None,
             from: from.cloned(),
             to: to.clone(),
         };

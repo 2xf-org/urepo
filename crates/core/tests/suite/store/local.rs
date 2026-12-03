@@ -48,7 +48,7 @@ fn outputs(sys: &dyn Sys) -> Archive {
 }
 
 #[test]
-fn a_record_is_written_as_listing_14() {
+fn a_record_is_written_whole() {
     let mut world = built();
     let address = task();
     let record = world

@@ -8,7 +8,7 @@ A tool for managing large monorepos.
 
 urepo is a command-line tool that builds, tests and releases multi-language monorepos. It reads the `Cargo.toml`, `pyproject.toml` and `package.json` files a repository already has, works out how its Rust, Python and JavaScript projects depend on each other, and runs their tasks, such as `build` and `test`. It reruns only what changed and restores everything else from a cache on your machine or shared through S3.
 
-Around that, urepo pins Python, Node, uv, pnpm and bun so everyone runs the same versions, and gives each git worktree its own Docker Compose stacks on its own ports. It plans CI so only projects with stale work run, and moves releases through environments like `dev` and `prod`, gated by approvals and release windows. Its configuration is one file at the repository root, `.urepo/urepo.toml`.
+Around that, urepo pins Python, Node, uv, pnpm and bun so everyone runs the same versions, and gives each git worktree its own Docker Compose stacks on its own ports. It plans CI so only stale work runs, and moves releases through environments like `dev` and `prod`, each gated by passing checks and by what is live in the environment before. Its configuration is one file at the repository root, `.urepo/urepo.toml`.
 
 ## Getting started
 

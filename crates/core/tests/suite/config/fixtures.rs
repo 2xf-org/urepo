@@ -8,10 +8,10 @@ use urepo_core::config::{Configuration, ExtensionFile, ProjectFile, RootFile, Ta
 use urepo_core::model::{ExtensionName, Pattern, PlatformScope, Size, Supplier, TaskReference};
 use urepo_sys::Sys;
 
-const LISTING_2: &str = include_str!("../../fixtures/listing-2.toml");
-const LISTING_3: &str = include_str!("../../fixtures/listing-3.toml");
-const LISTING_7: &str = include_str!("../../fixtures/listing-7.toml");
-const LISTING_9: &str = include_str!("../../fixtures/listing-9.toml");
+const CLOUD_ROOT: &str = include_str!("../../fixtures/cloud-root.toml");
+const HUB_API: &str = include_str!("../../fixtures/hub-api.toml");
+const PORTAL_RELEASE: &str = include_str!("../../fixtures/portal-release.toml");
+const CMAKE_EXTENSION: &str = include_str!("../../fixtures/cmake-extension.toml");
 const SINGLE_CRATE: &str = include_str!("../../fixtures/single-crate.toml");
 
 /// The built-in extensions.
@@ -22,20 +22,20 @@ fn builtins() -> Vec<ExtensionName> {
         .collect()
 }
 
-/// Runs `program` on a workspace at `/work/cloud` with a file for every listing.
+/// Runs `program` on a workspace at `/work/cloud` with a file for every fixture.
 fn cloud<T>(program: impl AsyncFnOnce(&dyn Sys) -> T) -> T {
     let files = [
-        ("/work/cloud/.urepo/urepo.toml", LISTING_2),
-        ("/work/cloud/.urepo/extensions/cmake.toml", LISTING_9),
-        ("/work/cloud/apps/service/hub/api/urepo.toml", LISTING_3),
-        ("/work/cloud/apps/service/portal/urepo.toml", LISTING_7),
+        ("/work/cloud/.urepo/urepo.toml", CLOUD_ROOT),
+        ("/work/cloud/.urepo/extensions/cmake.toml", CMAKE_EXTENSION),
+        ("/work/cloud/apps/service/hub/api/urepo.toml", HUB_API),
+        ("/work/cloud/apps/service/portal/urepo.toml", PORTAL_RELEASE),
     ];
     in_world(&files, program)
 }
 
 #[test]
-fn listing_2_is_a_root_file() {
-    let root = RootFile::parse(LISTING_2).unwrap();
+fn the_cloud_root_is_a_root_file() {
+    let root = RootFile::parse(CLOUD_ROOT).unwrap();
     assert_eq!(root.workspace.name.as_str(), "cloud");
     assert_eq!(root.store.keep, Some("40GB".parse::<Size>().unwrap()));
     let chain: Vec<&str> = root
@@ -47,8 +47,8 @@ fn listing_2_is_a_root_file() {
 }
 
 #[test]
-fn listing_3_is_a_project_file() {
-    let file = ProjectFile::parse(LISTING_3).unwrap();
+fn hub_api_is_a_project_file() {
+    let file = ProjectFile::parse(HUB_API).unwrap();
     assert_eq!(file.project.unwrap().name.unwrap().as_str(), "hub/api");
     let TaskEntry::Defined(test) = &file.tasks[&"test".parse().unwrap()] else {
         panic!("task.test is a table");
@@ -67,8 +67,8 @@ fn listing_3_is_a_project_file() {
 }
 
 #[test]
-fn listing_2_holds_no_project_tables() {
-    assert_eq!(RootFile::parse(LISTING_2).unwrap().project, None);
+fn the_cloud_root_holds_no_project_tables() {
+    assert_eq!(RootFile::parse(CLOUD_ROOT).unwrap().project, None);
 }
 
 #[test]
@@ -111,8 +111,8 @@ fn the_root_folder_loads_the_root_files_project_tables() {
 }
 
 #[test]
-fn listing_7_is_a_release_table() {
-    let file = ProjectFile::parse(LISTING_7).unwrap();
+fn portal_release_is_a_release_table() {
+    let file = ProjectFile::parse(PORTAL_RELEASE).unwrap();
     let table = &file.releases[0];
     assert_eq!(
         table.prepare.as_ref().unwrap()[0],
@@ -123,8 +123,8 @@ fn listing_7_is_a_release_table() {
 }
 
 #[test]
-fn listing_9_is_an_extension_file() {
-    let file = ExtensionFile::parse(LISTING_9).unwrap();
+fn cmake_extension_is_an_extension_file() {
+    let file = ExtensionFile::parse(CMAKE_EXTENSION).unwrap();
     assert_eq!(file.name.as_str(), "cmake");
     assert_eq!(file.schema, 1);
     assert_eq!(file.detect.unwrap().file, "CMakeLists.txt");
@@ -187,11 +187,11 @@ fn a_release_table_follows_its_environments_after_unless_it_names_its_own() {
     let configuration =
         cloud(async |sys| Configuration::load(sys, Path::new("/work/cloud"), &builtins())).unwrap();
     let prod = configuration.workspace().environments[2].clone();
-    let file = configuration.check_project(LISTING_3).unwrap();
+    let file = configuration.check_project(HUB_API).unwrap();
     let table = file.releases[0].to_release_table(&prod);
     assert_eq!(table.after.unwrap().as_str(), "qa");
     assert_eq!(table.runner, "ubuntu-latest");
-    let own = configuration.check_project(LISTING_7).unwrap();
+    let own = configuration.check_project(PORTAL_RELEASE).unwrap();
     assert_eq!(
         own.releases[0]
             .to_release_table(&prod)

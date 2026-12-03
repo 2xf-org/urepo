@@ -18,8 +18,6 @@ urepo reads five TOML file kinds. Unknown keys are errors naming the file, line,
 | Variable name | ASCII letter or `_`, followed by letters, digits, or `_` | `HUB_ENVIRONMENT` |
 | Exact version | Starts with a digit; letters, digits, `.`, `-`, `+` (no ranges or wildcards) | `3.11.14`, `0.1.0` |
 | Size | Whole number and unit (`B`..`TB` decimal or `KiB`..`TiB` binary, no space) | `"40GB"`, `"512MiB"` |
-| Period | Whole numbers with `w`, `d`, `h`, `m`, `s`, largest first, each once | `"2d"`, `"1h30m"` |
-| Time of day | `HH:MM` on a 24-hour clock | `"01:00"` |
 | Commit | 4 to 64 lowercase hexadecimal digits | `7c1e0d4a9b1f` |
 
 ## Root file

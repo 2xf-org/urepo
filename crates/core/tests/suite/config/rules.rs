@@ -465,7 +465,7 @@ fn a_release_table_of_the_root_follows_the_rules_of_any_release_table() {
     assert!(
         mentions(
             &problems,
-            ".urepo/urepo.toml:16: `release.staging`: `staging` names no environment"
+            ".urepo/urepo.toml:14: `release.staging`: `staging` names no environment"
         ),
         "{problems:?}"
     );

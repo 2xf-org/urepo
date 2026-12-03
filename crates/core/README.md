@@ -14,7 +14,7 @@
 | `actions/` | 0 | GitHub Actions environment variables (`environment.rs`) and generated workflow templates (`workflows.rs`) |
 | `config/` | 1 | Raw TOML files (`files/` including `lock_file.rs`, `tables/`), loading, diagnostics, and cross-file checks |
 | `git/` | 1 | Single git runner (`Repository`, `Tracked`, `CommitTree`, `GitError`) |
-| `extension/` | 2 | `Extension` trait, JSON messages (`Request` and 7 answers), `Registry`, `ExtensionCatalog` |
+| `extension/` | 2 | `Extension` trait, the five questions and their answers (`message.rs`), `Registry`, `ExtensionCatalog` |
 | `key/` | 2 | Key documents, streaming canonical JSON and BLAKE3, `InputFiles`, short-lived `InputCache`, and tool pins |
 | `graph/` | 3 | Workspace discovery (`discovery/`: one walk, then the extensions' questions), graph assembly (`build.rs`, `graph.rs`), topological ordering, and `project list` / `project show` views |
 | `tool/` | 3 | Bundled `OnceLock`-cached `Catalog`, single-pass `Archive` unpacking, lock writer, `./urepo` script/pin, `Toolbox`, and `tool install` / `list` / `shell` views |
@@ -35,7 +35,7 @@
 - `Session::open(sys, folder, catalog, outside)` owns lazy workspace stages. Entry functions in layers 7 and 8 accept `&Session` plus any capability traits defined above `session`.
 - Functions touching the world take `&dyn Sys` (or `&Session`). Parsers are pure. Async work polls futures together without spawning.
 - Every command returns a `<Group><Action>View` struct with `Serialize`, `pub v: u32` first, public fields, and `Exits`. Mutations take `DryRun` and expose `pub dry_run: DryRun` (serialized as a boolean).
-- External integrations travel through core traits (`Extension`, `StackDriver`, `GitHub`, `History`, `ProjectChecks`, `PullRequestComment`) implemented in `urepo-ext` (and `core::git::Repository` for `History`).
+- External integrations travel through core traits (`Extension`, `StackDriver`, `GitHub`, `History`, `ProjectChecks`) implemented in `urepo-ext` (and `core::git::Repository` for `History`).
 - Entry functions return `urepo_core::Error`. Module error types implement `Fault` (`ExitStatus::Invalid` = 2, `ExitStatus::Failed` = 4); failed tasks (1) and held releases (3) travel in views via `Exits`.
 
 ## Adding a command

@@ -69,7 +69,7 @@ pub trait Extension: Send + Sync {
         unanswered()
     }
 
-    /// Carries out the release of one instance.
+    /// Carries out a release.
     fn apply<'call>(
         &'call self,
         sys: &'call dyn Sys,

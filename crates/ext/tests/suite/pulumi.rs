@@ -71,7 +71,6 @@ fn a_plan_has_a_step_for_each_resource_the_preview_changes() {
         root: ROOT.to_owned(),
         path: "apps/site/infra".to_owned(),
         environment: "dev".parse().expect("a valid value"),
-        instance: None,
         from: None,
         to: "7c1e0d4a9b1f".parse().unwrap(),
     };
@@ -119,7 +118,6 @@ fn apply() -> ApplyRequest {
         root: ROOT.to_owned(),
         path: "apps/site/infra".to_owned(),
         environment: "dev".parse().expect("a valid value"),
-        instance: None,
         commit: "7c1e0d4a9b1f".parse().expect("a valid value"),
         images: Default::default(),
     }

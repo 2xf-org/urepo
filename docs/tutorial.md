@@ -15,7 +15,7 @@ mkdir tally && cd tally
 urepo config init
 ```
 
-`urepo config init` creates `.urepo/urepo.toml`, `.urepo/.gitignore`, `.urepo/extensions/`, the `./urepo` wrapper script, and starter workflows under `.github/workflows/`.
+`urepo config init` creates `.urepo/urepo.toml`, `.urepo/.gitignore`, the `./urepo` wrapper script, and starter workflows under `.github/workflows/`.
 
 ## Add the first project
 

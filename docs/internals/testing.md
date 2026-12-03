@@ -28,7 +28,7 @@ Run a single crate during development:
 
 | Layer | Location | Verifies |
 | --- | --- | --- |
-| Unit tests | `#[cfg(test)]` in source files | Names, sizes, periods, windows, gates, ignore matching, canonical hashing, TUI keys |
+| Unit tests | `#[cfg(test)]` in source files | Names, sizes, gates, ignore matching, canonical hashing |
 | Golden contracts | `crates/core/tests/suite/contracts`, `crates/cli/tests/suite/contracts`, `crates/import/tests/suite/contracts` | Key stability, archive bytes, JSON view schemas, CLI help text (`UREPO_BLESS=1` to update) |
 | Simulation invariants | `sim::check` in `crates/core/tests/suite` and `crates/sys/tests/suite` | Store durability, scheduler ordering, key determinism, and release safety under injected kills and faults |
 | End-to-end CLI | `crates/cli/tests/suite/command` | Real `urepo` binary exit codes and JSON output |
@@ -48,7 +48,7 @@ Key simulation invariants guarded across seeds:
 - Store: readable records always have both blobs present; concurrent writers for one key leave one valid record; `store clean` never deletes a blob referenced by a readable record.
 - Scheduler: tasks run at most once per run, never before prerequisites finish, and `current` tasks always have satisfying records; an interrupted run finishes cleanly on restart.
 - Keys: identical declared inputs yield identical keys across platform classes, and changing any key input field changes the key.
-- Releases: independent projects release without moving siblings; unverified commits, unapproved PRs, and contract disagreements stay held; killed release runs resume from remaining unapplied instances.
+- Releases: one apply per project and environment runs at a time; only tested, desired commits are applied, and none twice; a commit reaches an environment only once it is live in the one before, unless a request waives `after`; a release moves only its own project; once faults stop, every release whose gates pass ends live.
 
 ## Updating golden files
 
