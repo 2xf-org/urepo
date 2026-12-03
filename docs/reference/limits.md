@@ -30,7 +30,7 @@ The `./urepo` wrapper script is POSIX `sh`; Windows users install `urepo` direct
 | GitHub API HTTP | 60-second request timeout, 100-page pagination cap with cycle detection |
 | Rebase merges | Commits from rebase-merged PRs cannot be matched back to their PR, so the `approvals` gate holds |
 | Forges and rollbacks | Releases target GitHub directly and do not automatically undo database migrations |
-| Inferred tasks | `js` maps `:` to `-` in script names and keeps `build` tasks uncached when `package.json` declares no output directory, until a project file extends the task with `outputs`; `docker` does not read `.dockerignore` |
+| Inferred tasks | `js` maps `:` to `-` in script names, and a `build` whose `package.json` declares no output directory is cached with no outputs until a project file extends the task with `outputs`; `docker` does not read `.dockerignore` |
 
 ## What urepo has not verified against live systems
 

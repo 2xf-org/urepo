@@ -243,7 +243,7 @@ fn standalone_mini_apps_connect_through_relative_path_deps_and_mix_package_manag
     );
 
     // `apps/web` auto-detects bun from `packageManager`, waits on local `install` + `^build`,
-    // and keeps `build` uncached because `package.json` declares no output path.
+    // and caches `build` with no outputs because `package.json` declares no output path.
     let web_tasks = tasks(&mut world, &js(), "apps/web").unwrap().unwrap();
     assert_eq!(
         commands(&web_tasks),
@@ -258,7 +258,7 @@ fn standalone_mini_apps_connect_through_relative_path_deps_and_mix_package_manag
     );
     let web_build = &web_tasks.tasks[&"build".parse().unwrap()];
     assert_eq!(web_build.outputs.as_deref(), Some(&[][..]));
-    assert_eq!(web_build.cache, Some(false));
+    assert_eq!(web_build.cache, Some(true));
 
     // Each standalone app hashes its own enclosing lockfile.
     let web_inputs = inputs(&mut world, &js(), "apps/web:build")
@@ -459,11 +459,11 @@ fn each_script_maps_colons_to_hyphens_and_infers_build_outputs_and_after() {
         renamed.description.as_deref(),
         Some("npm script `build:prod`: tsc -p prod.json")
     );
-    // A `build-*` script may build something else than package.json describes (a Storybook
-    // into storybook-static/, say), so it infers no outputs and stays uncached until a project
-    // file extends it with its own.
+    // Only `build` is cached; `build-prod` is local and uncached until a project file says
+    // otherwise.
     assert_eq!(renamed.outputs.as_deref(), Some(&[][..]));
     assert_eq!(renamed.cache, Some(false));
+    assert_eq!(renamed.local, Some(true));
 
     let build = &answer.tasks[&"build".parse().unwrap()];
     assert_eq!(build.description.as_deref(), Some("npm script: tsc"));
@@ -474,10 +474,10 @@ fn each_script_maps_colons_to_hyphens_and_infers_build_outputs_and_after() {
         Some(&[TaskReference::Dependencies("build".parse().unwrap())][..])
     );
 
-    // `apps/web:build` has no output fields in package.json so it defaults to cache = false.
+    // `apps/web:build` has no output fields in package.json, so it is cached with no outputs.
     let web = tasks(&mut world, &js(), "apps/web").unwrap().unwrap();
     let web_build = &web.tasks[&"build".parse().unwrap()];
-    assert_eq!(web_build.cache, Some(false));
+    assert_eq!(web_build.cache, Some(true));
     assert_eq!(web_build.outputs.as_deref(), Some(&[][..]));
 }
 
@@ -554,89 +554,48 @@ fn hidden_dot_folders_are_skipped_during_discovery() {
 }
 
 #[test]
-fn watching_and_cache_clearing_scripts_stay_local_whatever_their_prefix() {
+fn build_test_and_lint_run_in_ci_and_every_other_script_is_local_and_uncached() {
     let mut world = world();
     world.files_mut().write(
         "/work/apps/site/package.json",
         r#"{
           "name": "site",
-          "scripts": {
-            "test": "vitest run",
-            "watch": "tsc --watch",
-            "test:watch": "vitest",
-            "test:cache-clear": "vitest --clearCache",
-            "build:clean": "rm -rf dist"
-          }
-        }"#,
-    );
-    let answer = tasks(&mut world, &js(), "apps/site").unwrap().unwrap();
-    let test = &answer.tasks[&"test".parse().unwrap()];
-    assert_eq!(test.local, None);
-    assert_eq!(test.cache, Some(true));
-    for name in ["watch", "test-watch", "test-cache-clear", "build-clean"] {
-        let task = &answer.tasks[&name.parse().unwrap()];
-        assert_eq!(task.local, Some(true), "{name}");
-        assert_eq!(task.cache, Some(false), "{name}");
-        assert_eq!(task.after, None, "{name}");
-    }
-}
-
-#[test]
-fn non_check_scripts_stay_local_and_uncached_while_deploy_requires_confirmation() {
-    let mut world = world();
-    world.files_mut().write(
-        "/work/apps/site/package.json",
-        r#"{
-          "name": "site",
+          "main": "dist/index.js",
           "scripts": {
             "build": "vite build",
+            "test": "vitest run",
+            "lint": "eslint .",
             "check": "svelte-check",
+            "test:watch": "vitest",
             "dev": "vite dev",
-            "preview": "vite preview",
-            "format": "prettier --write .",
-            "icons": "node scripts/icons.ts",
             "deploy": "wrangler deploy"
           }
         }"#,
     );
     let answer = tasks(&mut world, &js(), "apps/site").unwrap().unwrap();
-
-    let check = &answer.tasks[&"check".parse().unwrap()];
-    assert_eq!(check.local, None);
-    assert_eq!(check.cache, Some(true));
-    assert_eq!(check.confirm, None);
-
-    let dev = &answer.tasks[&"dev".parse().unwrap()];
-    assert_eq!(dev.local, Some(true));
-    assert_eq!(dev.cache, Some(false));
-    assert_eq!(dev.confirm, None);
-    assert_eq!(
-        dev.after.as_deref(),
-        Some(&[TaskReference::Dependencies("build".parse().unwrap())][..])
-    );
-
-    let preview = &answer.tasks[&"preview".parse().unwrap()];
-    assert_eq!(preview.local, Some(true));
-    assert_eq!(preview.cache, Some(false));
-    assert_eq!(
-        preview.after.as_deref(),
-        Some(&[TaskReference::Dependencies("build".parse().unwrap())][..])
-    );
-
-    let format = &answer.tasks[&"format".parse().unwrap()];
-    assert_eq!(format.local, Some(true));
-    assert_eq!(format.cache, Some(false));
-    assert_eq!(format.after, None);
-
-    let icons = &answer.tasks[&"icons".parse().unwrap()];
-    assert_eq!(icons.local, Some(true));
-    assert_eq!(icons.cache, Some(false));
-    assert_eq!(icons.after, None);
-
-    let deploy = &answer.tasks[&"deploy".parse().unwrap()];
-    assert_eq!(deploy.local, Some(true));
-    assert_eq!(deploy.cache, Some(false));
-    assert!(deploy.confirm.is_some());
+    let build = &answer.tasks[&"build".parse().unwrap()];
+    assert_eq!((build.local, build.cache), (None, Some(true)));
+    assert_eq!(build.outputs.as_deref(), Some(&["dist".to_owned()][..]));
+    for name in ["test", "lint"] {
+        let task = &answer.tasks[&name.parse().unwrap()];
+        assert_eq!((task.local, task.cache), (None, Some(true)), "{name}");
+        assert_eq!(task.outputs.as_deref(), Some(&[][..]), "{name}");
+    }
+    for name in ["check", "test-watch", "dev", "deploy"] {
+        let task = &answer.tasks[&name.parse().unwrap()];
+        assert_eq!(
+            (task.local, task.cache),
+            (Some(true), Some(false)),
+            "{name}"
+        );
+        assert_eq!(task.confirm, None, "{name}");
+    }
+    for task in answer.tasks.values() {
+        assert_eq!(
+            task.after.as_deref(),
+            Some(&[TaskReference::Dependencies("build".parse().unwrap())][..])
+        );
+    }
 }
 
 #[test]
@@ -788,8 +747,8 @@ fn end_to_end_standalone_mini_apps_install_build_restore_and_recover_missing_nod
     assert!(web_install_index < web_build_index);
     assert!(ui_build_index < web_build_index);
 
-    // Warm run hits cache for installs and ui:build; web:build stays uncached
-    // because package.json declares no output directory.
+    // Warm run hits the cache for every task: `build` is cached even where
+    // package.json declares no output directory.
     let warm = run_build(&mut world);
     assert_eq!(
         states(&warm),
@@ -797,16 +756,12 @@ fn end_to_end_standalone_mini_apps_install_build_restore_and_recover_missing_nod
             ("apps/web:install".to_owned(), TaskState::Current),
             ("packages/ui:install".to_owned(), TaskState::Current),
             ("packages/ui:build".to_owned(), TaskState::Current),
-            ("apps/web:build".to_owned(), TaskState::Ran),
+            ("apps/web:build".to_owned(), TaskState::Current),
         ]
     );
-    assert_eq!(
-        executed.lock().unwrap().drain(..).collect::<Vec<_>>(),
-        [("/work/apps/web".to_owned(), "bun run build".to_owned())]
-    );
+    assert!(executed.lock().unwrap().drain(..).next().is_none());
 
-    // Deleting `packages/ui/dist` still hits cache and restores `dist/index.js`
-    // before `apps/web:build` runs.
+    // Deleting `packages/ui/dist` still hits cache and restores `dist/index.js`.
     world.files_mut().remove("/work/packages/ui/dist");
     assert!(
         world
@@ -830,10 +785,7 @@ fn end_to_end_standalone_mini_apps_install_build_restore_and_recover_missing_nod
             .read("/work/packages/ui/dist/index.js")
             .is_some()
     );
-    assert_eq!(
-        executed.lock().unwrap().drain(..).collect::<Vec<_>>(),
-        [("/work/apps/web".to_owned(), "bun run build".to_owned())]
-    );
+    assert!(executed.lock().unwrap().drain(..).next().is_none());
 
     // Deleting `packages/ui/node_modules` re-runs only `packages/ui:install`
     // with `Reason::Missing` while keeping `packages/ui:build` current.
@@ -859,13 +811,10 @@ fn end_to_end_standalone_mini_apps_install_build_restore_and_recover_missing_nod
     assert_eq!(ui_build.state, TaskState::Current);
     assert_eq!(
         executed.lock().unwrap().drain(..).collect::<Vec<_>>(),
-        [
-            (
-                "/work/packages/ui".to_owned(),
-                "pnpm install --frozen-lockfile".to_owned()
-            ),
-            ("/work/apps/web".to_owned(), "bun run build".to_owned()),
-        ]
+        [(
+            "/work/packages/ui".to_owned(),
+            "pnpm install --frozen-lockfile".to_owned()
+        )]
     );
 }
 

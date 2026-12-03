@@ -78,12 +78,11 @@ const DOT_OUTPUT_DIRS: [&str; 4] = [".next", ".nuxt", ".output", ".svelte-kit"];
 ///
 /// Each workspace root or standalone project with dependencies or a lockfile
 /// gets a local-only `install` task that runs before script tasks and checks
-/// `node_modules` on disk. Build and verification scripts wait on `^build`,
-/// and `build`, `compile` and `bundle` scripts infer `outputs` from
-/// `package.json` artifact fields (`main`, `module`, `types`, `typings`,
-/// `exports`, `files`, `bin`); a `build-*` script, or a build script with no
-/// inferable outputs, defaults to `cache = false` until a project file extends
-/// it with `outputs`.
+/// `node_modules` on disk. Every script waits on `^build`. `build` is cached
+/// with `outputs` inferred from `package.json` artifact fields (`main`,
+/// `module`, `types`, `typings`, `exports`, `files`, `bin`) and runs in CI;
+/// `test` and `lint` are cached and run in CI; every other script is local
+/// and uncached unless a project file says otherwise.
 pub struct Js {
     name: ExtensionName,
     root: PathBuf,
@@ -800,34 +799,20 @@ fn build_tasks(
             format!("{} script: {command}", manager.as_str())
         };
 
-        let kind = classify_script(name.as_str());
         let mut after = Vec::new();
         if owns_install {
             after.push(TaskReference::Local(install_name.clone()));
         }
-        if waits_for_upstream_build(kind, name.as_str()) {
-            after.push(TaskReference::Dependencies(
-                "build".parse().expect("`build` is a valid task name"),
-            ));
-        }
-
-        let (outputs, cache, local, confirm) = match kind {
-            // package.json's artifact fields describe the package's own build, so a
-            // `build-*` script, which builds something else (a Storybook, say), infers none.
-            ScriptKind::Build
-                if inferred_outputs.is_empty() || name.as_str().starts_with("build-") =>
-            {
-                (Vec::new(), Some(false), None, None)
-            }
-            ScriptKind::Build => (inferred_outputs.clone(), Some(true), None, None),
-            ScriptKind::Check => (Vec::new(), Some(true), None, None),
-            ScriptKind::Deploy => (
-                Vec::new(),
-                Some(false),
-                Some(true),
-                Some(format!("Runs {} script `{script}`", manager.as_str())),
-            ),
-            ScriptKind::Local => (Vec::new(), Some(false), Some(true), None),
+        after.push(TaskReference::Dependencies(
+            "build".parse().expect("`build` is a valid task name"),
+        ));
+        // `build` is cached with the outputs package.json names, `test` and
+        // `lint` are cached with none, and both run in CI; every other script
+        // is local and uncached.
+        let (outputs, cache, local) = match name.as_str() {
+            "build" => (inferred_outputs.clone(), true, false),
+            "test" | "lint" => (Vec::new(), true, false),
+            _ => (Vec::new(), false, true),
         };
 
         tasks.insert(
@@ -835,86 +820,16 @@ fn build_tasks(
             TaskTable {
                 run: vec![manager.run_script(script)],
                 description: Some(description),
-                after: (!after.is_empty()).then_some(after),
+                after: Some(after),
                 inputs: Some(Pattern::defaults()),
                 outputs: Some(outputs),
-                cache,
-                local,
-                confirm,
+                cache: Some(cache),
+                local: local.then_some(true),
                 ..TaskTable::default()
             },
         );
     }
     Ok(tasks)
-}
-
-/// How an inferred `package.json` script participates in caching and CI.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ScriptKind {
-    /// Compiled artifact builder (`build`, `build-*`, `compile`, `bundle`).
-    Build,
-    /// Read-only verification step (`test`, `lint`, `check`, `typecheck`,
-    /// `types`, `verify`, `format-check`, `fmt-check`).
-    Check,
-    /// Deployment or package publish script (`deploy`, `publish`, `release`).
-    Deploy,
-    /// Dev server, watcher, cache cleaner, mutating formatter, lifecycle hook,
-    /// or ad-hoc helper script: runnable locally via `urepo run`, never cached
-    /// or scheduled in CI.
-    Local,
-}
-
-/// Classifies a normalized JS task name into its caching and CI role. A
-/// script that watches or clears caches is local whatever its prefix, so
-/// `test-watch` never runs in CI.
-fn classify_script(task: &str) -> ScriptKind {
-    if task == "watch"
-        || task.ends_with("-watch")
-        || task.ends_with("-cache-clear")
-        || task.ends_with("-clean")
-    {
-        return ScriptKind::Local;
-    }
-    if task == "build" || task.starts_with("build-") || matches!(task, "compile" | "bundle") {
-        return ScriptKind::Build;
-    }
-    if task == "test"
-        || task.starts_with("test-")
-        || task == "lint"
-        || task.starts_with("lint-")
-        || task == "check"
-        || task.starts_with("check-")
-        || task == "typecheck"
-        || task.starts_with("typecheck-")
-        || matches!(task, "types" | "verify" | "format-check" | "fmt-check")
-    {
-        return ScriptKind::Check;
-    }
-    if task == "deploy"
-        || task.starts_with("deploy-")
-        || task == "publish"
-        || task.starts_with("publish-")
-        || task == "release"
-        || task.starts_with("release-")
-    {
-        return ScriptKind::Deploy;
-    }
-    ScriptKind::Local
-}
-
-/// Whether `task` depends on upstream shared packages having built first.
-fn waits_for_upstream_build(kind: ScriptKind, task: &str) -> bool {
-    matches!(
-        kind,
-        ScriptKind::Build | ScriptKind::Check | ScriptKind::Deploy
-    ) || task == "dev"
-        || task.starts_with("dev-")
-        || task == "start"
-        || task.starts_with("start-")
-        || task == "serve"
-        || task.starts_with("serve-")
-        || task == "preview"
-        || task.starts_with("preview-")
 }
 
 /// Which `package.json` field supplied a candidate output path.
