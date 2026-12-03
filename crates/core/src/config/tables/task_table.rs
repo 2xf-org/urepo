@@ -117,7 +117,9 @@ impl TaskTable {
 
     /// `task` with every key this table states put in place of the task's own:
     /// a project file's `[task.N]` without `run`, over the task an extension
-    /// infers. The task keeps its supplier.
+    /// infers. The task keeps its supplier. Stating `outputs` without `cache`
+    /// caches the task, since an extension leaves a task it cannot name the
+    /// outputs of uncached.
     #[must_use]
     pub fn extend(&self, task: Task) -> Task {
         Task {
@@ -133,7 +135,12 @@ impl TaskTable {
             pass: self.pass.clone().unwrap_or(task.pass),
             secrets: self.secrets.clone().unwrap_or(task.secrets),
             images: self.images.clone().unwrap_or(task.images),
-            cache: self.cache.unwrap_or(task.cache),
+            cache: self.cache.unwrap_or(
+                self.outputs
+                    .as_ref()
+                    .is_some_and(|outputs| !outputs.is_empty())
+                    || task.cache,
+            ),
             local: self.local.unwrap_or(task.local),
             confirm: self.confirm.clone().or(task.confirm),
             platform: self.platform.unwrap_or(task.platform),
@@ -267,5 +274,38 @@ mod tests {
             serde_json::from_str(r#"{"run":"make","outputs":["dist/**"],"cpus":2}"#).unwrap();
         assert_eq!(valid.run, ["make"]);
         assert_eq!(valid.cpus, Some(2));
+    }
+
+    /// Checks that extending a task replaces only the keys the table states, keeps the
+    /// supplier, and that `outputs` without `cache` caches a task inferred as uncached.
+    #[test]
+    fn extending_keeps_the_rest_and_outputs_cache_the_task() {
+        let inferred = TaskTable {
+            run: vec!["npm run build".to_owned()],
+            cache: Some(false),
+            ..TaskTable::default()
+        }
+        .to_task(
+            "build".parse().unwrap(),
+            Supplier::Extension {
+                name: "js".parse().unwrap(),
+                schema: 1,
+            },
+        );
+        let outputs = TaskTable {
+            outputs: Some(vec!["build".to_owned()]),
+            ..TaskTable::default()
+        };
+        let extended = outputs.extend(inferred.clone());
+        assert_eq!(extended.run, ["npm run build"]);
+        assert_eq!(extended.outputs, ["build"]);
+        assert!(extended.cache);
+        assert_eq!(extended.supplier.id(), "js");
+        let uncached = TaskTable {
+            outputs: Some(vec!["build".to_owned()]),
+            cache: Some(false),
+            ..TaskTable::default()
+        };
+        assert!(!uncached.extend(inferred).cache);
     }
 }
