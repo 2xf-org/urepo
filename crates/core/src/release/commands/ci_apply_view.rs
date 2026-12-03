@@ -60,7 +60,7 @@ pub struct ReleaseReport {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReleaseOutcome {
-    /// Nothing is desired: no release file, or no commit passes its checks.
+    /// Nothing is desired: no request, or no commit passes its checks.
     Nothing,
     /// The desired commit is live on every instance.
     Live,

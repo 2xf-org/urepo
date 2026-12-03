@@ -91,7 +91,7 @@ impl ReleasePlanView {
             let mut items = Vec::new();
             for partner in &joint.partners {
                 let now = partner.desired.as_ref().map_or_else(
-                    || "no release file".to_owned(),
+                    || "no request".to_owned(),
                     |commit| format.name(&commit.to_string()),
                 );
                 let state = if partner.ready { "ready" } else { "waiting" };

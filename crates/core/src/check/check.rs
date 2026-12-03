@@ -21,10 +21,8 @@ pub enum CheckName {
     DeploymentCredentials,
     /// Named approvers resolve to real accounts or teams and never bots.
     AgentIdentity,
-    /// The main branch and release files are protected by rulesets and `CODEOWNERS`.
+    /// The main branch and the configuration are protected by rulesets and `CODEOWNERS`.
     ProtectedMain,
-    /// The urepo GitHub App is installed with the permissions releases need.
-    UrepoApp,
 }
 
 impl CheckName {
@@ -41,7 +39,6 @@ impl CheckName {
             Self::DeploymentCredentials => "deployment-credentials",
             Self::AgentIdentity => "agent-identity",
             Self::ProtectedMain => "protected-main",
-            Self::UrepoApp => "urepo-app",
         }
     }
 
@@ -58,11 +55,7 @@ impl CheckName {
                 "deployment credentials exist only in continuous integration"
             }
             Self::AgentIdentity => "coding agents have their own GitHub identity",
-            Self::ProtectedMain => "the main branch and release files are protected",
-            Self::UrepoApp => {
-                "the urepo app is installed with permission to open pull requests, write \
-                 comments, and write deployment records"
-            }
+            Self::ProtectedMain => "the main branch and the configuration are protected",
         }
     }
 }

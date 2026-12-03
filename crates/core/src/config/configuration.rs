@@ -11,13 +11,12 @@ use crate::config::cross_check;
 use crate::config::files::extension_file::ExtensionFile;
 use crate::config::files::lock_file::LockFile;
 use crate::config::files::project_file::ProjectFile;
-use crate::config::files::release_file::ReleaseFile;
 use crate::config::files::root_file::RootFile;
 use crate::config::files::tool_file::ToolFile;
 use crate::config::problem::{FileCheck, FileProblems, Problem, ProblemKind, ProblemView};
 use crate::error::Error;
 use crate::model::{
-    EnvironmentName, ExtensionName, ProjectName, StoreSettings, ToolName, Workspace, relative_path,
+    ExtensionName, StoreSettings, ToolName, Workspace, relative_path,
 };
 
 /// The name of every project file.
@@ -36,8 +35,6 @@ pub struct Configuration {
     pub root: RootFile,
     /// The lock file, empty when the workspace has none or it has problems.
     pub lock: LockFile,
-    /// Every release file, sorted by environment and project.
-    pub releases: Vec<ReleaseFile>,
     /// Every local extension, sorted by name.
     pub extensions: Vec<ExtensionFile>,
     /// Every local tool, sorted by name.
@@ -120,7 +117,7 @@ impl Configuration {
     }
 
     /// Finds the workspace from `start`, and reads its root file, its lock
-    /// file, its release files and its local extensions. `builtins` are the
+    /// file, its local extensions and its local tools. `builtins` are the
     /// names of the extensions compiled into `urepo`, which a local extension
     /// may not take.
     ///
@@ -324,23 +321,7 @@ fn load(sys: &dyn Sys, start: &Path, builtins: &[ExtensionName]) -> Result<Loade
         }
     }
 
-    let mut releases = Vec::new();
-    for (path, environment, project) in release_paths(sys, &folder, &mut record)? {
-        let source = read_text(sys, &folder.join(&path))?.unwrap_or_default();
-        match ReleaseFile::parse(&source, environment, project) {
-            Ok(file) => {
-                let found = root
-                    .as_ref()
-                    .map(|root| cross_check::release_file(root, &file));
-                record(path, found.unwrap_or_default());
-                releases.push(file);
-            }
-            Err(found) => record(path, found),
-        }
-    }
-    releases.sort_by(|left, right| {
-        (&left.environment, &left.project).cmp(&(&right.environment, &right.project))
-    });
+    retired_releases(sys, &folder, &mut record)?;
 
     let configuration = root.ok().map(|root| {
         record(
@@ -357,7 +338,6 @@ fn load(sys: &dyn Sys, start: &Path, builtins: &[ExtensionName]) -> Result<Loade
             folder,
             root,
             lock,
-            releases,
             extensions,
             tools,
         }
@@ -412,50 +392,30 @@ fn tool_paths(
     Ok(paths)
 }
 
-/// Every release file under `.urepo/releases`, with its environment and
-/// project. A folder there is an environment, and the path of a file below
-/// it, without `.toml`, is a project name.
-fn release_paths(
+/// The folder of the release files that requests were once merged as.
+const RETIRED_RELEASES: &str = ".urepo/releases";
+
+/// A problem on `.urepo/releases` when it holds anything: a release is now a
+/// request that the release workflow records.
+fn retired_releases(
     sys: &dyn Sys,
     folder: &Path,
     record: &mut impl FnMut(PathBuf, Vec<Problem>),
-) -> Result<Vec<(PathBuf, EnvironmentName, ProjectName)>, ConfigError> {
-    let mut paths = Vec::new();
-    for entry in list(sys, &folder.join(ReleaseFile::FOLDER))? {
-        let path = relative_path::join(ReleaseFile::FOLDER, &entry.name);
-        let environment = match (entry.kind, entry.name.parse::<EnvironmentName>()) {
-            (Kind::Folder, Ok(environment)) => environment,
-            _ => {
-                record(
-                    PathBuf::from(path),
-                    vec![stray("a folder named for an environment")],
-                );
-                continue;
-            }
-        };
-        let mut pending: Vec<(String, String)> = vec![(path, String::new())];
-        while let Some((below, prefix)) = pending.pop() {
-            for child in list(sys, &folder.join(&below))? {
-                let path = relative_path::join(&below, &child.name);
-                let name = format!("{prefix}{}", child.name);
-                if child.kind == Kind::Folder {
-                    pending.push((path, format!("{name}/")));
-                    continue;
-                }
-                match name.strip_suffix(".toml").map(str::parse::<ProjectName>) {
-                    Some(Ok(project)) => {
-                        paths.push((PathBuf::from(path), environment.clone(), project));
-                    }
-                    _ => record(
-                        PathBuf::from(path),
-                        vec![stray("a release file named `<project>.toml`")],
-                    ),
-                }
-            }
-        }
+) -> Result<(), ConfigError> {
+    if !list(sys, &folder.join(RETIRED_RELEASES))?.is_empty() {
+        record(
+            PathBuf::from(RETIRED_RELEASES),
+            vec![Problem::new(
+                None,
+                ProblemKind::Retired {
+                    instead: "delete it, and ask for a release with `urepo release request`, \
+                              which the release workflow records"
+                        .to_owned(),
+                },
+            )],
+        );
     }
-    paths.sort();
-    Ok(paths)
+    Ok(())
 }
 
 /// The problem of a file that does not belong where it is.

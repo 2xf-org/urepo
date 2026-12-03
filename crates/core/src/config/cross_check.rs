@@ -2,7 +2,6 @@
 
 use crate::config::files::extension_file::ExtensionFile;
 use crate::config::files::project_file::ProjectFile;
-use crate::config::files::release_file::ReleaseFile;
 use crate::config::files::root_file::RootFile;
 use crate::config::problem::{Problem, ProblemKind};
 use crate::model::{ExtensionName, Supplier};
@@ -65,29 +64,6 @@ pub(crate) fn extension_file(
         ));
     }
     problems
-}
-
-/// The problems of a release file against the root file: its environment
-/// exists and takes release files.
-pub(crate) fn release_file(root: &RootFile, file: &ReleaseFile) -> Vec<Problem> {
-    let reason = match root.environment(&file.environment) {
-        None => format!(
-            "`{}` names no environment of the root file",
-            file.environment
-        ),
-        Some(environment) if environment.auto == Some(true) => format!(
-            "`{}` releases every passing commit, so it takes no release file",
-            file.environment
-        ),
-        Some(_) => return Vec::new(),
-    };
-    vec![Problem::new(
-        None,
-        ProblemKind::Invalid {
-            key: "commit".to_owned(),
-            reason,
-        },
-    )]
 }
 
 /// The problems of a project file against the root file: each release table

@@ -1,5 +1,4 @@
-//! The gate *approvals*: enough approving reviews of the release pull request's final commit
-//! from `approvers`.
+//! The gate *approvals*: enough people from `approvers` asked for or approved the request.
 
 use std::collections::BTreeSet;
 
@@ -7,16 +6,15 @@ use urepo_sys::Sys;
 
 use crate::model::{Commit, Gate};
 use crate::release::capabilities::capabilities::Reach;
-use crate::release::capabilities::github::PullRequest;
 use crate::release::gates::gate_report::{self, GateReport, GateState};
 use crate::release::gates::main_settings::MainSettings;
 use crate::release::reconciler::desired::Desired;
 use crate::release::release_error::ReleaseError;
 use crate::release::subject::Subject;
 
-/// The gate *approvals*: the pull request that set the target has enough
-/// approving reviews of its final commit from `approvers`, not counting its
-/// author or the author of that commit.
+/// The gate *approvals*: at least `approvals` people from `approvers` asked
+/// for the request that set the target or approved it. Each run that
+/// recorded one is traced to the account that dispatched it.
 pub(super) async fn evaluate(
     sys: &dyn Sys,
     capabilities: Reach<'_>,
@@ -43,25 +41,21 @@ pub(super) async fn evaluate(
             "no approvals are required",
         ));
     }
-    let Desired::File { file, merged } = desired else {
-        return held(format!("no release file sets {target}"));
+    let Desired::Requested(requested) = desired else {
+        return held(format!("no request sets {target}"));
     };
-    if file.commit != *target {
+    if requested.record.commit != *target {
         return held(format!(
-            "the release file sets {}, not {target}",
-            file.commit
+            "the newest request is for {}, not {target}",
+            requested.record.commit
         ));
     }
-    let Some(request) = capabilities.github.pull_request(sys, merged).await? else {
-        return held(format!(
-            "{merged}, which set the release file, came from no pull request"
-        ));
-    };
-    let counted = counted_approvers(sys, capabilities, &request, &settings.approvers).await?;
+    let people = std::iter::once(&requested.record.actor).chain(&requested.approvals);
+    let counted = counted_approvers(sys, capabilities, people, &settings.approvers).await?;
     let count = u32::try_from(counted.len()).unwrap_or(u32::MAX);
     let summary = format!(
-        "pull request #{} has {count} of {} approvals",
-        request.number, settings.approvals
+        "the request of run {} has {count} of {} approvals",
+        requested.record.run, settings.approvals
     );
     if count < settings.approvals {
         return held(summary);
@@ -69,40 +63,29 @@ pub(super) async fn evaluate(
     Ok(GateReport::new(Gate::Approvals, GateState::Passed, summary))
 }
 
-/// The reviewers whose approval counts: of the final commit, from an
-/// account or a team in `approvers`, and neither the pull request's author
-/// nor the final commit's.
+/// The accounts among `people` that `approvers` names, as an account or
+/// through a team, each once.
 async fn counted_approvers(
     sys: &dyn Sys,
     capabilities: Reach<'_>,
-    request: &PullRequest,
+    people: impl Iterator<Item = &String>,
     approvers: &[String],
 ) -> Result<BTreeSet<String>, ReleaseError> {
     let mut counted = BTreeSet::new();
-    for approval in &request.approvals {
-        let reviewer = approval.reviewer.as_str();
-        if approval.commit != request.head
-            || reviewer.eq_ignore_ascii_case(&request.author)
-            || reviewer.eq_ignore_ascii_case(&request.head_author)
-        {
-            continue;
-        }
+    for person in people {
         let mut named = false;
         for approver in approvers {
             named = if approver.contains('/') {
-                capabilities
-                    .github
-                    .team_member(sys, approver, reviewer)
-                    .await?
+                capabilities.github.team_member(sys, approver, person).await?
             } else {
-                approver.eq_ignore_ascii_case(reviewer)
+                approver.eq_ignore_ascii_case(person)
             };
             if named {
                 break;
             }
         }
         if named {
-            counted.insert(reviewer.to_ascii_lowercase());
+            counted.insert(person.to_ascii_lowercase());
         }
     }
     Ok(counted)

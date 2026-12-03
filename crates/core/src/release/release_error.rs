@@ -128,6 +128,14 @@ pub enum ReleaseError {
         /// The gate.
         gate: Gate,
     },
+    /// A request or an approval that the release workflow cannot record: its
+    /// run does not vouch for it, its approver is not one, or it leaves out a
+    /// partner it must move.
+    #[error("{reason}")]
+    Refused {
+        /// Why, and what to do instead.
+        reason: String,
+    },
     /// The commit of a request is not on the main branch.
     #[error("`{commit}` is not a commit of the branch `{branch}`")]
     NotOnBranch {
@@ -196,6 +204,7 @@ impl Fault for ReleaseError {
             | Self::NoApply { .. }
             | Self::UnknownExtension { .. }
             | Self::Override { .. }
+            | Self::Refused { .. }
             | Self::Unwaivable { .. }
             | Self::NotOnBranch { .. }
             | Self::NoTarget { .. }

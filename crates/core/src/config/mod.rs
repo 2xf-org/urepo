@@ -28,5 +28,4 @@ pub use tables::task_table::TaskTable;
 // Exported for the suite, which tests these below the commands.
 pub use files::lock_file::{Checksum, LockFile, LockedArchive, LockedUrepo, PlatformChecksum};
 pub use files::project_file::TaskEntry;
-pub use files::release_file::ReleaseFile;
 pub use problem::FileProblems;

@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 
-use crate::config::ReleaseFile;
 use crate::graph::{Graph, GraphError};
 use crate::model::{
     Environment, EnvironmentName, InstanceName, Project, ReleaseAddress, ReleaseTable,
@@ -102,12 +101,6 @@ impl<'graph> Subject<'graph> {
             environment,
             table,
         }))
-    }
-
-    /// The release file of the project in the environment, relative to the
-    /// workspace root.
-    pub(crate) fn file_path(&self) -> PathBuf {
-        ReleaseFile::path(&self.environment.name, &self.project.name)
     }
 
     /// The environment name of the deployment records of one instance:

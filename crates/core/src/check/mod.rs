@@ -36,7 +36,6 @@ pub use config_check_view::ConfigCheckRequest;
 pub use github::account::{Account, AccountKind};
 pub use github::conditions::Asked;
 pub use github::deployment_environment::DeploymentEnvironment;
-pub use github::installation::{Installation, RepositoryAccess};
 pub use github::repository_facts::RepositoryFacts;
 pub use github::ruleset::{Enforcement, PullRequestRule, RefPatterns, Ruleset, RulesetOrigin};
 pub use github::unanswered::Unanswered;

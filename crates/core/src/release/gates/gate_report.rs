@@ -39,7 +39,7 @@ pub enum GateState {
     Passed,
     /// It is configured and fails, so the release is held.
     Held,
-    /// The release file's `override` waives it.
+    /// The request's `override` waives it.
     Waived,
     /// Its key is absent, so it does not apply.
     Absent,
@@ -121,13 +121,13 @@ pub(crate) async fn own_gates(
     Ok(vec![checks, after, window, approvals])
 }
 
-/// The report of `gate` when the release file waives it.
+/// The report of `gate` when the request waives it.
 pub(crate) fn waived(gate: Gate, desired: &Desired) -> Option<GateReport> {
     if !desired.overrides().contains(&gate) {
         return None;
     }
     let reason = match desired {
-        Desired::File { file, .. } => file.reason.clone().unwrap_or_default(),
+        Desired::Requested(requested) => requested.record.reason.clone().unwrap_or_default(),
         Desired::Auto { .. } | Desired::Nothing { .. } => String::new(),
     };
     Some(GateReport::new(gate, GateState::Waived, reason))

@@ -68,7 +68,7 @@ pub(crate) async fn reconcile(
             lead.reason = Some(reason.clone());
             return Ok(lead);
         }
-        Desired::File { file, .. } => file.commit.clone(),
+        Desired::Requested(requested) => requested.record.commit.clone(),
         Desired::Auto { commit } => commit.clone(),
     };
     if drifted(sys, graph, capabilities, subject, &mut lead).await? {

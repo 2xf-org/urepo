@@ -157,16 +157,6 @@ impl View for ConfigShowView {
             }
             lines.push(format!("\n{}", table.render()));
         }
-        if !self.releases.is_empty() {
-            let mut table = Table::new(["pending release", "commit"]);
-            for release in &self.releases {
-                table.push([
-                    format!("{}@{}", release.project, release.environment),
-                    release.commit.to_string(),
-                ]);
-            }
-            lines.push(format!("\n{}", table.render()));
-        }
         if !self.projects.is_empty() {
             let mut table = Table::new(["project", "path", "origin"]);
             for project in &self.projects {

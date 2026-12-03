@@ -1,11 +1,9 @@
 //! The desired commit of a release: step 1 of the reconciler.
 
 use std::path::PathBuf;
-use std::slice;
 
 use urepo_sys::Sys;
 
-use crate::config::{ConfigError, FileProblems, ReleaseFile};
 use crate::error::Error;
 use crate::graph::Graph;
 use crate::model::{Commit, Gate};
@@ -13,19 +11,15 @@ use crate::release::capabilities::capabilities::Reach;
 use crate::release::gates::checks;
 use crate::release::reconciler::live::Live;
 use crate::release::release_error::ReleaseError;
-use crate::release::subject::Subject;
+use crate::release::requests::read::{self, Requested};
+use crate::release::subject::{self, Subject};
 
 /// What a release should make live.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Desired {
-    /// The release file on the main branch sets the commit.
-    File {
-        /// The file.
-        file: ReleaseFile,
-        /// The commit of the main branch that last changed the file, which a
-        /// pull request merged.
-        merged: Commit,
-    },
+    /// The newest request that a run of the release workflow recorded sets
+    /// the commit.
+    Requested(Requested),
     /// An automatic environment takes the newest commit of its source branch
     /// that changes the project or a project it depends on and passes its
     /// checks.
@@ -44,23 +38,24 @@ impl Desired {
     /// The desired commit, if any.
     pub(crate) fn commit(&self) -> Option<&Commit> {
         match self {
-            Self::File { file, .. } => Some(&file.commit),
+            Self::Requested(requested) => Some(&requested.record.commit),
             Self::Auto { commit } => Some(commit),
             Self::Nothing { .. } => None,
         }
     }
 
-    /// The gates the release file waives.
+    /// The gates the request waives.
     pub(crate) fn overrides(&self) -> &[Gate] {
         match self {
-            Self::File { file, .. } => file.overrides.as_deref().unwrap_or_default(),
+            Self::Requested(requested) => &requested.record.overrides,
             Self::Auto { .. } | Self::Nothing { .. } => &[],
         }
     }
 
-    /// The desired commit of `subject`, read from `main`, the head of the
-    /// main branch. `lives` are the instances' live commits, which bound how
-    /// far back an automatic environment looks.
+    /// The desired commit of `subject`: the newest recorded request, or in an
+    /// automatic environment the newest passing commit up to `main`, the head
+    /// of the main branch. `lives` are the instances' live commits, which
+    /// bound how far back an automatic environment looks.
     pub(crate) async fn read(
         sys: &dyn Sys,
         graph: &Graph,
@@ -72,34 +67,15 @@ impl Desired {
         if subject.environment.auto {
             return Ok(automatic(sys, graph, capabilities, subject, main, lives).await?);
         }
-        let path = subject.file_path();
-        let Some(text) = capabilities.history.file(sys, main, &path).await? else {
-            return Ok(Self::Nothing {
-                reason: format!("the main branch has no {}", path.display()),
-            });
-        };
-        let file = ReleaseFile::parse(
-            &text,
-            subject.environment.name.clone(),
-            subject.project.name.clone(),
+        let main_branch = subject::main_branch(graph)?;
+        Ok(
+            match read::newest(sys, capabilities.github, subject, main_branch).await? {
+                Some(requested) => Self::Requested(requested),
+                None => Self::Nothing {
+                    reason: format!("no request for {} is recorded", subject.address()),
+                },
+            },
         )
-        .map_err(|problems| ConfigError::Problems {
-            files: vec![FileProblems {
-                path: path.clone(),
-                problems,
-            }],
-        })?;
-        let changes = capabilities
-            .history
-            .commits(sys, None, main, slice::from_ref(&path))
-            .await?;
-        let merged = changes
-            .into_iter()
-            .next()
-            .ok_or_else(|| ReleaseError::History {
-                reason: format!("no commit of the main branch adds {}", path.display()),
-            })?;
-        Ok(Self::File { file, merged })
     }
 }
 

@@ -197,11 +197,6 @@ impl<'call> Api<'call> {
         &self.settings.release_workflow
     }
 
-    /// The repository as `owner/name`.
-    pub(crate) fn full_name(&self) -> &str {
-        &self.settings.repository
-    }
-
     /// The login of the account or organization that owns the repository.
     pub(crate) fn owner(&self) -> &str {
         self.settings
