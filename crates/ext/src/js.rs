@@ -858,13 +858,23 @@ enum ScriptKind {
     Check,
     /// Deployment or package publish script (`deploy`, `publish`, `release`).
     Deploy,
-    /// Dev server, mutating formatter, lifecycle hook, or ad-hoc helper
-    /// script: runnable locally via `urepo run`, never cached or scheduled in CI.
+    /// Dev server, watcher, cache cleaner, mutating formatter, lifecycle hook,
+    /// or ad-hoc helper script: runnable locally via `urepo run`, never cached
+    /// or scheduled in CI.
     Local,
 }
 
-/// Classifies a normalized JS task name into its caching and CI role.
+/// Classifies a normalized JS task name into its caching and CI role. A
+/// script that watches or clears caches is local whatever its prefix, so
+/// `test-watch` never runs in CI.
 fn classify_script(task: &str) -> ScriptKind {
+    if task == "watch"
+        || task.ends_with("-watch")
+        || task.ends_with("-cache-clear")
+        || task.ends_with("-clean")
+    {
+        return ScriptKind::Local;
+    }
     if task == "build" || task.starts_with("build-") || matches!(task, "compile" | "bundle") {
         return ScriptKind::Build;
     }
