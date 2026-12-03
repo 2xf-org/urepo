@@ -1,5 +1,5 @@
 //! The state of a task and the reason for it, which `urepo task run`, `urepo task list`, `urepo task
-//! why` and `urepo ci result` report.
+//! why` and `urepo ci run` report.
 
 use std::fmt::{self, Display};
 

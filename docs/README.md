@@ -9,14 +9,14 @@ Start with the tutorial to see tasks, keys, and the store in action, then read t
 ## Concepts
 
 - [Workspaces and projects](concepts/workspace.md): the canonical vocabulary, addresses, project discovery, and the graph cache.
-- [Tasks, keys, and the store](concepts/tasks.md): inferred and explicit tasks, `after`, key documents, early cutoff, local and S3 stores, and the canary.
+- [Tasks, keys, and the store](concepts/tasks.md): inferred and explicit tasks, `after`, key documents, early cutoff, and local and S3 stores.
 - [Tools, stacks, and images](concepts/tools-and-stacks.md): pinning Python, Node, uv, pnpm, and bun, `.urepo/urepo.lock`, the `./urepo` script, per-worktree Compose stacks, and images in keys.
 - [Releases and contracts](concepts/releases.md): environments, requests and approvals, the five gates, rollout waves, cross-project contracts, and repository checks.
 - [Extensions](concepts/extensions.md): built-in extensions (`cargo`, `uv`, `js`, `docker`, `compose`, `github`) and local `.urepo/extensions/` files.
 
 ## Guides
 
-- [Continuous integration](guides/ci.md): `check.yml`, stale job matrices, remote store roles, PR comments, and scheduled canary runs.
+- [Continuous integration](guides/ci.md): `check.yml`, one job per runner label, keys per runner platform, store roles and keys, and the bucket's lifecycle rule.
 - [Moving from mise](guides/mise.md): one-way migration with `urepo-import mise`.
 
 ## Reference

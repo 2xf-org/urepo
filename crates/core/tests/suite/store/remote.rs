@@ -445,7 +445,7 @@ fn a_listing_follows_the_continuation_and_names_objects_from_their_prefix() {
             urepo_sys::Timestamp::default(),
         );
     }
-    bucket_of(&mut world).put_object("pr/1/v1/blobs/aa/9", b"x", urepo_sys::Timestamp::default());
+    bucket_of(&mut world).put_object("other/v1/blobs/aa/9", b"x", urepo_sys::Timestamp::default());
     let listed = world
         .run(async |sys| {
             let remote = Remote::from_variables(sys, "s3://bucket").unwrap();

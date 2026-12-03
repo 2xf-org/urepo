@@ -52,7 +52,7 @@ UREPO_STORE_REMOTE
 USERPROFILE
 XDG_CONFIG_HOME
 
-# `urepo ci jobs`, `urepo ci run` and `urepo ci result`: variables read
+# `urepo ci jobs` and `urepo ci run`: variables read
 AWS_ACCESS_KEY_ID
 AWS_DEFAULT_REGION
 AWS_ENDPOINT_URL

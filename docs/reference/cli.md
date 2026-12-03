@@ -11,7 +11,7 @@ Every command follows `urepo <group> <action> [target] [flags] [-- arguments]`. 
 | [`release`](#release) | `status`, `plan`, `request`, `approve`, `list` |
 | [`store`](#store) | `status`, `clean` |
 | [`config`](#config) | `init`, `show`, `check` |
-| [`ci`](#ci) | `jobs`, `run`, `result`, `request`, `apply`, `canary` |
+| [`ci`](#ci) | `jobs`, `run`, `request`, `apply` |
 
 ## Global flags, output, and exit statuses
 
@@ -189,7 +189,7 @@ Evicts least-recently-used local entries down to `[store] keep`, or removes all 
 
 ### `urepo config init [--name <name>] [--store-keys]`
 
-Detects built-in extensions and creates `.urepo/urepo.toml`, `.urepo/extensions/`, `.urepo/.gitignore`, `./urepo`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [Static keys instead of roles](../guides/ci.md#static-keys-instead-of-roles)), and the command lists the GitHub environments to create before the check workflow runs.
+Detects built-in extensions and creates `.urepo/urepo.toml`, `.urepo/.gitignore`, `./urepo`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [With static keys](../guides/ci.md#with-static-keys)). The command names the GitHub environment `urepo-trusted` to create before the check workflow writes the store.
 
 `--json`: `v`, `dry_run`, `folder`, `name`, `detected`, `entries`, `github_setup`.
 
@@ -207,25 +207,19 @@ Validates configuration files, graph, tools, lock file, Dockerfiles, store confi
 
 ## ci
 
-Commands invoked by the generated GitHub Actions workflows (see [Continuous integration](../guides/ci.md)).
+Commands invoked by the generated GitHub Actions workflows (see [Continuous integration](../guides/ci.md)). `urepo --help` does not list the group; `urepo ci --help` does.
 
 ### `urepo ci jobs`
 
-Plans the matrix of stale `<project>+<runner>` jobs, a `<project>:<task>+<runner>` job for each stale task with `exclusive = true`, and contract compatibility jobs on `main`, appends `jobs=<json>` to `GITHUB_OUTPUT` when set, and writes the plan to the trail: the job's prefix of the remote store, or `.urepo/local/trail` under the workspace root when no remote store is in use. Under GitHub Actions it refuses to run with a remote store in use and an event that gives the job no prefix to write to.
+Lists each runner label with a stale task, keying each task for the platform of its runner, and appends `runners=<json>` to `GITHUB_OUTPUT` when set. Exits 2 when a task's runner names no platform and the task sets no `platform`.
 
-`--json`: `v`, `jobs`, `github_output`.
+`--json`: `v`, `jobs` (each with `runner` and `stale`), `github_output`.
 
-### `urepo ci run <job>`
+### `urepo ci run <runner>`
 
-Re-evaluates staleness for the job (`<project>+<runner>`, `<project>:<task>+<runner>`, or a contract check), runs remaining stale tasks, and writes a job summary to the trail, as `urepo ci jobs` does with its plan.
+Checks staleness again and runs every stale task on the runner label, with the tasks it waits for. Appends a table of the run's tasks to `GITHUB_STEP_SUMMARY` when set. Exits 1 when a task fails, and 2 when no task runs on the label or, in GitHub Actions, when the machine is not the platform its tasks are keyed for.
 
-`--json`: `v`, `id`, `project`, `runner`, `run`.
-
-### `urepo ci result`
-
-Aggregates the plan and job summaries from the trail (the job's prefix of the remote store, which then needs an event that gives one, or `.urepo/local/trail` when no remote store is in use), updates the pull request comment when the event is a pull request that writes to `pr/<number>`, and exits 1 if any task failed or any planned job left no summary.
-
-`--json`: `v`, `outcome`, `ran`, `current`, `failures`, `environments`, `pull_request`, `comment`.
+`--json`: `v`, `runner`, `run`, `step_summary`.
 
 ### `urepo ci request`
 
@@ -238,12 +232,6 @@ In the release workflow, records the request or the approval that the `workflow_
 Reconciles one pending release (exiting 0 if live or applied, 1 on failure, 3 if held). With `--list`, outputs pending releases with their concurrency groups and runner labels, and appends `releases=<json>` to `GITHUB_OUTPUT`; each entry holds `project`, `env`, `id`, `group`, `projects`, and `runner`.
 
 `--json`: `v`, `dry_run`, `release` (or `v`, `releases`, `github_output` with `--list`).
-
-### `urepo ci canary`
-
-Reruns every cached task ignoring the store, deletes any record whose outputs or exit status disagree, and exits 1 on disagreement.
-
-`--json`: `v`, `tasks`, `outcome`, `remote_problems`.
 
 ## The full-screen view
 
