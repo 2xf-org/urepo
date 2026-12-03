@@ -75,8 +75,12 @@ pub struct ProjectTable {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskEntry {
-    /// `[task.N]`: a task, which replaces an inferred task of the same name.
+    /// `[task.N]` with `run`: a task, which replaces an inferred task of the
+    /// same name.
     Defined(Box<TaskTable>),
+    /// `[task.N]` without `run`: keys that replace those of the task an
+    /// extension infers under the same name, such as its `outputs`.
+    Extended(Box<TaskTable>),
     /// `task.N = false`: removes the inferred task of that name.
     Removed,
 }
@@ -249,9 +253,14 @@ fn read_tasks(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<TaskName, 
                 );
                 None
             }
-            _ => reader
-                .as_section(&parent, key, item)
-                .map(|section| TaskEntry::Defined(Box::new(TaskTable::read(reader, &section)))),
+            _ => reader.as_section(&parent, key, item).map(|section| {
+                let table = Box::new(TaskTable::read(reader, &section, false));
+                if table.run.is_empty() {
+                    TaskEntry::Extended(table)
+                } else {
+                    TaskEntry::Defined(table)
+                }
+            }),
         };
         if let (Some(name), Some(entry)) = (name, entry) {
             tasks.insert(name, entry);

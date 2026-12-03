@@ -117,8 +117,22 @@ impl StackDriver for Compose {
                 stack,
                 command,
                 Input::Bytes(override_file.into_bytes()),
-            );
-            finished.await?.into_result()
+            )
+            .await?;
+            if finished.success() {
+                return Ok(());
+            }
+            // `--wait` fails when a one-shot service, such as one that makes a bucket or runs a
+            // migration, exits; the stack is up when every service runs or exited with status 0.
+            let mut listing = compose(stack);
+            listing.extend(words(&["ps", "--all", "--format", "json"]));
+            let listed = run(sys, stack, listing, Input::Closed).await?;
+            if let Ok(text) = listed.into_result_with_output()
+                && one_shots_finished(&text)
+            {
+                return Ok(());
+            }
+            finished.into_result()
         })
     }
 
@@ -273,6 +287,8 @@ struct Container {
     #[serde(default)]
     health: String,
     #[serde(default)]
+    exit_code: i32,
+    #[serde(default)]
     publishers: Option<Vec<Publisher>>,
 }
 
@@ -286,23 +302,45 @@ struct Publisher {
     published_port: u16,
 }
 
+/// Whether the containers of `docker compose ps --all --format json` are all
+/// up: each runs, healthy when it has a health check, or exited with status
+/// 0, and at least one runs.
+fn one_shots_finished(text: &str) -> bool {
+    let Ok(containers) = containers(text) else {
+        return false;
+    };
+    let running = |container: &Container| {
+        container.state == "running" && matches!(container.health.as_str(), "" | "healthy")
+    };
+    containers.iter().any(running)
+        && containers.iter().all(|container| {
+            running(container) || (container.state == "exited" && container.exit_code == 0)
+        })
+}
+
+/// The containers in the output of `docker compose ps --format json`, which is
+/// one JSON object per line from Compose 2.21 and one array before that.
+fn containers(text: &str) -> Result<Vec<Container>, serde_json::Error> {
+    let trimmed = text.trim();
+    if trimmed.starts_with('[') {
+        serde_json::from_str(trimmed)
+    } else {
+        trimmed
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(serde_json::from_str)
+            .collect()
+    }
+}
+
 /// The services in the output of `docker compose ps --format json`, which is
 /// one JSON object per line from Compose 2.21 and one array before that.
 fn parse_services(text: &str) -> Result<Vec<StackService>, DriverError> {
     let unreadable = |error: serde_json::Error| DriverError::Unreadable {
         reason: format!("cannot read the output of `docker compose ps`: {error}"),
     };
-    let trimmed = text.trim();
-    let containers: Vec<Container> = if trimmed.starts_with('[') {
-        serde_json::from_str(trimmed).map_err(unreadable)?
-    } else {
-        trimmed
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-            .map(|line| serde_json::from_str(line).map_err(unreadable))
-            .collect::<Result<_, _>>()?
-    };
-    Ok(containers
+    Ok(containers(text)
+        .map_err(unreadable)?
         .into_iter()
         .map(|container| {
             let mut addresses: Vec<String> = Vec::new();

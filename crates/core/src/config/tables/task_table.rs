@@ -115,12 +115,54 @@ impl TaskTable {
         }
     }
 
+    /// `task` with every key this table states put in place of the task's own:
+    /// a project file's `[task.N]` without `run`, over the task an extension
+    /// infers. The task keeps its supplier. Stating `outputs` without `cache`
+    /// caches the task, since an extension leaves a task it cannot name the
+    /// outputs of uncached.
+    #[must_use]
+    pub fn extend(&self, task: Task) -> Task {
+        Task {
+            run: if self.run.is_empty() {
+                task.run
+            } else {
+                self.run.clone()
+            },
+            description: self.description.clone().or(task.description),
+            after: self.after.clone().unwrap_or(task.after),
+            inputs: self.inputs.clone().unwrap_or(task.inputs),
+            outputs: self.outputs.clone().unwrap_or(task.outputs),
+            pass: self.pass.clone().unwrap_or(task.pass),
+            secrets: self.secrets.clone().unwrap_or(task.secrets),
+            images: self.images.clone().unwrap_or(task.images),
+            cache: self.cache.unwrap_or(
+                self.outputs
+                    .as_ref()
+                    .is_some_and(|outputs| !outputs.is_empty())
+                    || task.cache,
+            ),
+            local: self.local.unwrap_or(task.local),
+            confirm: self.confirm.clone().or(task.confirm),
+            platform: self.platform.unwrap_or(task.platform),
+            runner: self.runner.clone().or(task.runner),
+            cpus: self.cpus.unwrap_or(task.cpus),
+            exclusive: self.exclusive.unwrap_or(task.exclusive),
+            ..task
+        }
+    }
+
     /// Reads the table at `section`, recording every problem; with problems,
-    /// the value is incomplete and the file is refused.
-    pub(crate) fn read(reader: &mut Reader<'_>, section: &Section<'_>) -> Self {
+    /// the value is incomplete and the file is refused. When `run` is not
+    /// `required`, a table without it reads with an empty `run`: a project
+    /// file's table that extends an inferred task.
+    pub(crate) fn read(reader: &mut Reader<'_>, section: &Section<'_>, required: bool) -> Self {
         reader.known_keys(section, &TASK_KEYS);
         let run = reader.run(section, "run");
-        let run = reader.require(section, "run", run);
+        let run = if required {
+            reader.require(section, "run", run)
+        } else {
+            run
+        };
         let outputs = reader.strings(section, "outputs");
         if let Some(outputs) = &outputs {
             for output in outputs {
@@ -232,5 +274,38 @@ mod tests {
             serde_json::from_str(r#"{"run":"make","outputs":["dist/**"],"cpus":2}"#).unwrap();
         assert_eq!(valid.run, ["make"]);
         assert_eq!(valid.cpus, Some(2));
+    }
+
+    /// Checks that extending a task replaces only the keys the table states, keeps the
+    /// supplier, and that `outputs` without `cache` caches a task inferred as uncached.
+    #[test]
+    fn extending_keeps_the_rest_and_outputs_cache_the_task() {
+        let inferred = TaskTable {
+            run: vec!["npm run build".to_owned()],
+            cache: Some(false),
+            ..TaskTable::default()
+        }
+        .to_task(
+            "build".parse().unwrap(),
+            Supplier::Extension {
+                name: "js".parse().unwrap(),
+                schema: 1,
+            },
+        );
+        let outputs = TaskTable {
+            outputs: Some(vec!["build".to_owned()]),
+            ..TaskTable::default()
+        };
+        let extended = outputs.extend(inferred.clone());
+        assert_eq!(extended.run, ["npm run build"]);
+        assert_eq!(extended.outputs, ["build"]);
+        assert!(extended.cache);
+        assert_eq!(extended.supplier.id(), "js");
+        let uncached = TaskTable {
+            outputs: Some(vec!["build".to_owned()]),
+            cache: Some(false),
+            ..TaskTable::default()
+        };
+        assert!(!uncached.extend(inferred).cache);
     }
 }

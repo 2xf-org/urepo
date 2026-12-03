@@ -71,6 +71,17 @@ pub enum GraphError {
         /// The folder it depends on, relative to the workspace root.
         folder: String,
     },
+    /// A project file's `[task.N]` without `run`, where no enabled extension
+    /// infers a task of that name to extend.
+    #[error(
+        "`{project}` states [task.{task}] without `run`, and no enabled extension infers a `{task}` task for it to extend; add `run`"
+    )]
+    NothingToExtend {
+        /// The project.
+        project: ProjectName,
+        /// The task.
+        task: TaskName,
+    },
     /// A project file without a `[project]` table in a folder no extension
     /// detects, so nothing would read it.
     #[error(
@@ -200,6 +211,7 @@ impl Fault for GraphError {
             | Self::DuplicateProject { .. }
             | Self::UnknownProject { .. }
             | Self::UnknownEdge { .. }
+            | Self::NothingToExtend { .. }
             | Self::StrayProjectFile { .. }
             | Self::ProjectCycle { .. }
             | Self::TaskCycle { .. }

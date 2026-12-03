@@ -325,3 +325,48 @@ fn a_machine_without_docker_fails_in_the_world() {
     .unwrap_err();
     assert!(matches!(error, DriverError::World(_)), "{error}");
 }
+
+/// What `docker compose ps --all --format json` prints for a stack whose `bucket` service ran
+/// once and exited with `exit_code`, beside a healthy `minio`.
+fn one_shot(exit_code: i32) -> String {
+    format!(
+        "{{\"Service\":\"minio\",\"State\":\"running\",\"Health\":\"healthy\",\"ExitCode\":0}}\n\
+         {{\"Service\":\"bucket\",\"State\":\"exited\",\"Health\":\"\",\"ExitCode\":{exit_code}}}\n"
+    )
+}
+
+/// Checks that an up whose `--wait` fails only because a one-shot service exited with status 0
+/// succeeds, and that the stack is listed with `--all` to see it.
+#[test]
+fn a_one_shot_service_that_exited_with_status_0_leaves_the_stack_up() {
+    let (mut world, started) = docker(|arguments| {
+        let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        if words.ends_with(&["up", "--wait"]) {
+            return Some(Behaviour::exit(1).stderr("container x-bucket-1 exited (0)\n"));
+        }
+        Some(Behaviour::exit(0).stdout(one_shot(0)))
+    });
+    run(&mut world, async |compose, sys| {
+        compose.up(sys, &spec()).await
+    })
+    .unwrap();
+    let started = started.lock().unwrap();
+    assert!(lines(&started)[1].ends_with("ps --all --format json"));
+}
+
+/// Checks that an up still fails when a one-shot service exited with another status.
+#[test]
+fn a_one_shot_service_that_failed_fails_the_up() {
+    let (mut world, _) = docker(|arguments| {
+        let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        if words.ends_with(&["up", "--wait"]) {
+            return Some(Behaviour::exit(1).stderr("container x-bucket-1 exited (2)\n"));
+        }
+        Some(Behaviour::exit(0).stdout(one_shot(2)))
+    });
+    let error = run(&mut world, async |compose, sys| {
+        compose.up(sys, &spec()).await
+    })
+    .unwrap_err();
+    assert!(error.to_string().contains("exited (2)"), "{error}");
+}

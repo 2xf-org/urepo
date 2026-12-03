@@ -10,7 +10,7 @@ Declare exact tool versions at the workspace root and override them in any proje
 # .urepo/urepo.toml
 [workspace]
 name  = "cloud"
-urepo = "202612.2.0"
+urepo = "202612.2.1"
 
 [tools]
 node   = "24.18.0"
@@ -56,9 +56,9 @@ compose = "compose.yaml"
 ports   = ["api"]
 ```
 
-Running `urepo up api` (alias for `urepo stack up api`) starts `db` first and then `api` with `docker compose up --wait`, then streams their logs.
+Running `urepo up api` (alias for `urepo stack up api`) starts `db` first and then `api` with `docker compose up --wait`, then streams their logs. A one-shot service that exits with status 0, such as one that creates a bucket or runs a migration, leaves the stack up.
 
-Each git worktree receives its own isolated Docker Compose project prefix, external Docker network, and leased block of 64 host ports under `~/.urepo/ports/` (saved in `.urepo/local/ports.toml`). Every named port is exposed to Compose and to workspace tasks as `UREPO_PORT_<PROJECT>_<PORT>` (upper case with `/`, `-`, and `.` replaced by `_`), so two worktrees can run full stacks side by side without port or volume collisions.
+Each git worktree receives its own isolated Docker Compose project prefix, external Docker network, and leased block of 64 host ports under `~/.urepo/ports/` (saved in `.urepo/local/ports.toml`). Every named port is exposed to Compose and to workspace tasks as `UREPO_PORT_<PROJECT>_<PORT>` (upper case with `/`, `-`, and `.` replaced by `_`), so two worktrees can run full stacks side by side without port or volume collisions. Tasks also get `UREPO_STACK_<PROJECT>`, the stack's Compose project name, so a task can read a service's logs (`docker compose --project-name "$UREPO_STACK_API" logs db`) or run a container on the stack's network.
 
 Stop stacks with `urepo stack down [project]` (add `--volumes` to remove volumes after confirmation), inspect running services with `urepo stack status`, and tail logs with `urepo stack logs <project>`.
 

@@ -42,7 +42,7 @@ Standard output receives the command view (text or JSON); standard error receive
 
 ### `urepo task run <task> [target] [-- arguments]`
 
-Runs `<task>` in every selected project that defines it after its `after` prerequisites, restoring outputs from the store on cache hits. Alias: `urepo run`.
+Runs `<task>` in every selected project that defines it after its `after` prerequisites, restoring outputs from the store on cache hits. Names or addresses joined by commas run together in one run: `urepo run format,lint,test hub`. Alias: `urepo run`.
 
 Flags: `--all` ignores the store and reruns every task (still recording successes); `--fail-fast` stops scheduling after the first failure and marks remaining tasks `blocked`; arguments after `--` append to the last command and mark the run partial (nothing recorded).
 
@@ -124,11 +124,11 @@ Downloads, BLAKE3-verifies, and unpacks every tool for the host platform, updati
 
 ### `urepo tool run -- <command>`
 
-Runs `<command>` in the current folder with the current project's locked tools first on `PATH` and the caller's environment.
+Runs `<command>` in the current folder with the current project's locked tools first on `PATH` and the caller's environment. In a folder no project owns, such as a workspace root that is not a project, the root file's `[tools]` apply.
 
 ### `urepo tool shell [--shell posix|fish|powershell]`
 
-Prints shell commands that put the current project's locked tools first on `PATH`.
+Prints shell commands that put the current project's locked tools first on `PATH`, or the root file's `[tools]` in a folder no project owns.
 
 `--json`: `v`, `shell`, `tools`, `paths`, `lines`, `empty`.
 
@@ -190,7 +190,7 @@ Displays the resolved workspace, environments, extensions, release files, and pr
 
 ### `urepo config check [--strict]`
 
-Validates configuration files, graph, tools, lock file, Dockerfiles, store configuration, and GitHub release conditions. Exits 2 on any problem; `--strict` counts unchecked items as problems.
+Validates configuration files, graph, tools, lock file, Dockerfiles, store configuration, and, in a workspace with environments or the `github` extension, GitHub release conditions. Exits 2 on any problem; `--strict` counts unchecked items as problems.
 
 `--json`: `v`, `problems`, `unchecked`, `strictness`, `files`, `checks`.
 

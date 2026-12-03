@@ -15,7 +15,7 @@ use crate::stack::commands::stack_down_view::StackDownView;
 use crate::stack::commands::stack_logs_view::StackLogsView;
 use crate::stack::commands::stack_status_view::{StackStatus, StackStatusView};
 use crate::stack::commands::stack_up_view::{FollowStep, NetworkSteps, StackFailure, StackUpView};
-use crate::stack::ports::port_assignment;
+use crate::stack::ports::{naming, port_assignment};
 use crate::stack::selection;
 use crate::stack::stack_driver::{
     DriverError, StackAction, StackDriver, StackObserver, StackSpec, Volumes,
@@ -372,7 +372,9 @@ impl<'call> Stacks<'call> {
 
 /// The variables that give each port of each stack of `graph` to a task and
 /// to compose: `UREPO_PORT_`, the project's name and the port's name in upper
-/// case. A workspace whose stacks name no port has none, and leases nothing.
+/// case, and the compose project of each stack as `UREPO_STACK_` and the
+/// project's name, so a task can read a service's logs or join its network.
+/// A workspace whose stacks name no port leases nothing.
 /// Otherwise the worktree's block is leased on the first call, and the
 /// assignment is recorded in `.urepo/local/ports.toml`, so a name keeps its
 /// port.
@@ -384,23 +386,28 @@ impl<'call> Stacks<'call> {
 ///
 /// # Panics
 ///
-/// Never: a port variable is `UREPO_PORT_` and upper-case letters, digits and `_`.
+/// Never: a variable is `UREPO_PORT_` or `UREPO_STACK_` and upper-case letters, digits and `_`.
 pub fn port_variables(
     sys: &dyn Sys,
     graph: &Graph,
 ) -> Result<BTreeMap<VariableName, String>, Error> {
     let worktree = Worktree::of(graph.workspace());
-    let Some(ports) = port_assignment::assign(sys, graph, &worktree)? else {
-        return Ok(BTreeMap::new());
-    };
-    Ok(ports
-        .variables()
+    let mut variables: BTreeMap<String, String> = port_assignment::assign(sys, graph, &worktree)?
+        .map(|ports| ports.variables())
+        .unwrap_or_default();
+    for project in graph.projects().filter(|project| project.stack.is_some()) {
+        variables.insert(
+            naming::stack_variable(&project.name),
+            worktree.compose_project(&project.name),
+        );
+    }
+    Ok(variables
         .into_iter()
-        .map(|(name, port)| {
+        .map(|(name, value)| {
             let name = name
                 .parse()
-                .expect("a port variable is letters, digits and `_`");
-            (name, port)
+                .expect("a stack variable is letters, digits and `_`");
+            (name, value)
         })
         .collect())
 }

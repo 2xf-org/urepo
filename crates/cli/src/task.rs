@@ -26,9 +26,9 @@ pub(crate) struct Arguments {
 /// The arguments of `urepo task run`, which `urepo run` takes too.
 #[derive(Args, Debug)]
 pub(crate) struct RunArguments {
-    /// The task's name, such as `build`, which runs in every selected project that has it.
+    /// The task's name, such as `build`, which runs in every selected project that has it; names joined by commas, such as `format,lint,test`, run each.
     task: String,
-    /// A project such as `hub/api`, or `hub` for it and everything below; the project of the current folder by default.
+    /// A project such as `hub/api`, or `hub` for it and everything below, and `hub+` with what they depend on; the project of the current folder by default.
     target: Option<String>,
     /// Run every task again, ignoring the store; each success is still recorded.
     #[arg(long)]

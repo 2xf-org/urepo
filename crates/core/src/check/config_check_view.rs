@@ -63,7 +63,8 @@ pub struct ConfigCheckRequest<'call> {
 }
 
 /// Runs every check of `urepo config check`: files, graph, tools and lock,
-/// images, store, and GitHub release conditions including the urepo app.
+/// images, store, and, for a workspace with environments or the `github`
+/// extension, GitHub release conditions including the urepo app.
 /// Every problem is in the view, and so is every check that could not run. A
 /// problem makes the view's `problems` greater than zero, which exits with
 /// status 2; with [`Strictness::Strict`] so does a check that was not run.
@@ -135,6 +136,20 @@ async fn checks(
     }
     .run();
     let conditions = request.conditions;
+    let images = image_check::run(sys, request.images, &projects);
+    let mut checks = vec![graph_check, tools, lock];
+    checks.extend(images);
+    // The GitHub release conditions matter to a workspace that releases: one with environments,
+    // or with the `github` extension enabled.
+    let releases = !workspace.environments.is_empty()
+        || workspace
+            .extensions
+            .iter()
+            .any(|extension| extension.as_str() == "github");
+    if !releases {
+        checks.extend(store_check::run(sys, &workspace.store).await);
+        return checks;
+    }
     let repository_checks = async {
         let repository = conditions.repository(sys).await;
         let repository = repository.as_ref();
@@ -151,9 +166,6 @@ async fn checks(
         app_check::run(sys, conditions),
     )
     .await;
-    let images = image_check::run(sys, request.images, &projects);
-    let mut checks = vec![graph_check, tools, lock];
-    checks.extend(images);
     checks.extend(store);
     checks.extend([credentials, agents, protection, app]);
     checks

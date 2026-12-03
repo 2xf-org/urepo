@@ -289,3 +289,33 @@ fn a_denied_question_is_not_checked_and_a_pass_is_never_claimed() {
     );
     assert_eq!(view.problems, 0);
 }
+
+/// Checks that a workspace with no environment and no `github` extension, which releases nothing,
+/// is not asked the GitHub release conditions, so they never show as not checked.
+#[test]
+fn a_workspace_that_releases_nothing_skips_the_release_conditions() {
+    let mut world = world();
+    world::write(
+        &mut world,
+        &[
+            (
+                ".urepo/urepo.toml",
+                "[workspace]\nname = \"shop\"\nurepo = \"0.1.0\"\n\n[tools]\nuv = \"0.6.0\"\n",
+            ),
+            ("hub/urepo.toml", "[project]\nname = \"hub\"\n"),
+        ],
+    );
+    let view = check(
+        &mut world,
+        &FakeConditions::without_token(),
+        VERSION,
+        Strictness::Strict,
+    );
+    for name in CONDITIONS.into_iter().chain([CheckName::UrepoApp]) {
+        assert!(
+            view.checks.iter().all(|check| check.name != name),
+            "{name:?} ran"
+        );
+    }
+    assert_eq!(view.unchecked, 0, "{:#?}", view.checks);
+}

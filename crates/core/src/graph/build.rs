@@ -324,6 +324,15 @@ fn resolve_project(
                 let task = table.to_task(task_name.clone(), Supplier::Explicit);
                 tasks.insert(task_name, task);
             }
+            TaskEntry::Extended(table) => {
+                let Some(inferred) = tasks.remove(&task_name) else {
+                    return Err(GraphError::NothingToExtend {
+                        project: name.clone(),
+                        task: task_name,
+                    });
+                };
+                tasks.insert(task_name, table.extend(inferred));
+            }
             TaskEntry::Removed => {
                 tasks.remove(&task_name);
             }

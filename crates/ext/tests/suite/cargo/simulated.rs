@@ -17,17 +17,25 @@ fn cargo() -> Cargo {
     Cargo::new(Path::new(ROOT))
 }
 
-/// A world where `cargo metadata` prints `output` and exits with `status`.
+/// The `PATH` that `cargo metadata` runs with: the folders a task gets after its tools, rustup's
+/// `bin` folder then the system's, ahead of the caller's, where a shim comes first.
+const TASK_PATH: &str = "/home/ann/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:\
+                         /home/ann/.shims:/usr/bin";
+
+/// A world where `cargo metadata` prints `output` and exits with `status`. The caller's `PATH`
+/// puts a shim folder first, which `cargo metadata` must not see.
 fn world_with_metadata(status: i32, output: &str, error: &str) -> urepo_sys::sim::World {
     let (output, error) = (output.to_owned(), error.to_owned());
     let mut world = world();
+    world.set_variable("PATH", "/home/ann/.shims:/usr/bin");
+    world.set_variable("HOME", "/home/ann");
     world.files_mut().write("/work/Cargo.toml", "[workspace]\n");
     world.process(move |invocation| {
         let command = invocation.command;
         let asked = command.program == "cargo"
             && command.arguments == ["metadata", "--format-version", "1", "--no-deps"]
             && invocation.folder() == Path::new(ROOT)
-            && invocation.variable("PATH") == Some("/usr/bin");
+            && invocation.variable("PATH") == Some(TASK_PATH);
         asked.then(|| {
             Behaviour::exit(status)
                 .stdout(output.clone())
@@ -152,7 +160,7 @@ fn a_crate_has_build_test_lint_and_format_tasks_scoped_to_it() {
         [
             (
                 "build".to_owned(),
-                vec!["cargo build -p bimetal-ir".to_owned()]
+                vec!["cargo build -p bimetal-ir --locked".to_owned()]
             ),
             (
                 "format".to_owned(),
@@ -160,11 +168,11 @@ fn a_crate_has_build_test_lint_and_format_tasks_scoped_to_it() {
             ),
             (
                 "lint".to_owned(),
-                vec!["cargo clippy -p bimetal-ir --all-targets -- -D warnings".to_owned()]
+                vec!["cargo clippy -p bimetal-ir --all-targets --locked -- -D warnings".to_owned()]
             ),
             (
                 "test".to_owned(),
-                vec!["cargo test -p bimetal-ir".to_owned()]
+                vec!["cargo test -p bimetal-ir --locked".to_owned()]
             ),
         ]
     );
@@ -184,7 +192,7 @@ fn a_root_crate_is_found_at_the_workspace_root() {
         .files_mut()
         .write("/work/Cargo.toml", "[package]\nname = \"solo\"\n");
     let answer = tasks(&mut world, &cargo(), ".").unwrap().unwrap();
-    assert_eq!(commands(&answer)[0].1, ["cargo build -p solo"]);
+    assert_eq!(commands(&answer)[0].1, ["cargo build -p solo --locked"]);
 }
 
 #[test]

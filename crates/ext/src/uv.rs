@@ -474,19 +474,32 @@ fn tasks(tool: &Tool, has_tests_folder: bool) -> BTreeMap<TaskName, TaskTable> {
     if pytest || has_tests_folder {
         add(
             "test",
-            "uv run pytest",
+            "uv run --locked pytest",
             "Run the project's tests with pytest",
         );
     }
     if tool.ruff.is_some() {
-        add("lint", "uv run ruff check .", "Check the project with Ruff");
+        add(
+            "lint",
+            "uv run --locked ruff check .",
+            "Check the project with Ruff",
+        );
+        add(
+            "format",
+            "uv run --locked ruff format --check .",
+            "Check the project's formatting with Ruff",
+        );
     }
     if tool.mypy.is_some() {
-        add("types", "uv run mypy .", "Check types with mypy");
+        add("types", "uv run --locked mypy .", "Check types with mypy");
     } else if tool.pyright.is_some() {
-        add("types", "uv run pyright", "Check types with Pyright");
+        add(
+            "types",
+            "uv run --locked pyright",
+            "Check types with Pyright",
+        );
     } else if tool.ty.is_some() {
-        add("types", "uv run ty check", "Check types with ty");
+        add("types", "uv run --locked ty check", "Check types with ty");
     }
     tasks
 }

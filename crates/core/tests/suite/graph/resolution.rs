@@ -618,6 +618,16 @@ fn a_target_selects_a_project_and_every_project_below_it() {
         ]
     );
     assert_eq!(selected(None, "/work").len(), 12);
+    // A trailing `+` adds every project the selected ones depend on, directly or not.
+    assert_eq!(
+        selected(Some("hub/api+"), "/work"),
+        ["core", "hub", "hub/api", "hub/api/client", "proto"]
+    );
+    assert!(
+        graph
+            .select_projects(Some("hu+"), Path::new("/work"))
+            .is_err()
+    );
     assert!(
         graph
             .select_projects(Some("hu"), Path::new("/work"))
@@ -647,6 +657,17 @@ fn a_task_target_names_tasks_by_name_or_address() {
         ]
     );
     assert_eq!(tasks("hub/api:test", None), ["hub/api:test"]);
+    // Names joined by commas select each name's tasks in turn, and a task once.
+    assert_eq!(
+        tasks("lint,test,lint", Some("hub/api")),
+        ["hub/api:lint", "hub/api:test", "hub/api/client:test"]
+    );
+    assert!(
+        graph
+            .select_tasks("test,nope", Some("hub"), Path::new("/work"))
+            .is_err(),
+        "a name that selects nothing is an error"
+    );
     let missing = graph
         .select_tasks("deploy", Some("hub"), Path::new("/work"))
         .unwrap_err();
@@ -900,4 +921,56 @@ fn adding_a_watched_manifest_in_a_subfolder_invalidates_the_discovery_cache() {
     assert_eq!(third.projects().count(), 2);
     let build = third.task(&"apps/a:build".parse().unwrap()).unwrap();
     assert_eq!(build.after, ["cloud:setup".parse().unwrap()]);
+}
+
+/// Checks that a project file's `[task.N]` without `run` keeps the inferred task's commands and
+/// supplier and replaces only the keys it states, here `outputs`.
+#[test]
+fn a_table_without_run_extends_the_inferred_task() {
+    let mut world = World::new(1);
+    discovery::cloud(&mut world);
+    world::write(
+        &mut world,
+        &[(
+            "packages/proto/urepo.toml",
+            "[task.build]\noutputs = [\"gen/**\"]\n",
+        )],
+    );
+    let graph = discovery::graph(&mut world, &Fakes::new());
+    let build = graph.task(&address("proto:build")).unwrap();
+    assert_eq!(build.run, ["cargo build"]);
+    assert_eq!(build.supplier.id(), "cargo");
+    assert_eq!(build.outputs, ["gen/**"]);
+}
+
+/// Checks that a `[task.N]` without `run` is refused when no extension infers a task of that name
+/// to extend, so a forgotten `run` never yields an empty task.
+#[test]
+fn a_table_without_run_needs_an_inferred_task() {
+    let mut world = World::new(1);
+    discovery::cloud(&mut world);
+    world::write(
+        &mut world,
+        &[("packages/proto/urepo.toml", "[task.docs]\ncache = false\n")],
+    );
+    let error = discovery::error(&mut world, &Fakes::new());
+    assert!(
+        matches!(error, Error::Graph(GraphError::NothingToExtend { .. })),
+        "{error}"
+    );
+}
+
+/// Checks that a folder no project owns takes its tools from the workspace root, so `urepo tool
+/// run` and `urepo tool shell` work there, while a project's folder keeps its project.
+#[test]
+fn a_folder_no_project_owns_uses_the_root_tools() {
+    let (_, _, graph) = cloud();
+    let owner = graph.tools_owner(Path::new("/work/docs")).unwrap();
+    assert_eq!(owner.name.to_string(), graph.workspace().name.to_string());
+    assert!(owner.tools.is_empty());
+    let core = graph
+        .tools_owner(Path::new("/work/packages/core/src"))
+        .unwrap();
+    assert_eq!(core.name.to_string(), "core");
+    assert!(graph.tools_owner(Path::new("/elsewhere")).is_err());
 }
