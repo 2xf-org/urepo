@@ -58,16 +58,14 @@ pub enum StackError {
         /// The variable that carries it.
         variable: String,
     },
-    /// The driver could not do one step of one stack: the world refused, as
-    /// when Docker is not installed, compose refused to stop a stack or list
-    /// its services, or its answer could not be read. A stack that fails to
-    /// come up is a state of [`StackUpView`](crate::stack::StackUpView) instead.
-    #[error("the stack of `{project}` failed to {step}: {source}")]
+    /// The driver could not do one step: the world refused, as when Docker
+    /// is not installed, compose refused to stop the stacks or list their
+    /// services, or its answer could not be read. Stacks that fail to come up
+    /// are a state of [`StackUpView`](crate::stack::StackUpView) instead.
+    #[error("the stacks failed to {step}: {source}")]
     Driver {
-        /// The project whose stack failed.
-        project: ProjectName,
-        /// What was being done: `create its network`, `start`, `stop`,
-        /// `list its services`, or `follow its output`.
+        /// What was being done: `start`, `stop`, `list their services`, or
+        /// `follow their output`.
         step: &'static str,
         /// Why, with what compose printed.
         source: Box<DriverError>,

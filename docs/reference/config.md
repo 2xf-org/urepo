@@ -154,7 +154,7 @@ A project file has no top-level `ambient`: urepo refuses one and asks to move it
 | | `cpus` | int | `1` | Processors granted to the task |
 | | `exclusive` | bool | `false` | Runs alone without concurrent tasks, and in a CI job of its own |
 | `[image.N]` | `dockerfile`, `target`, `context` | | `"Dockerfile"`, none, `[".", "^"]` | Dockerfile path, optional stage, build context patterns (the same forms as `inputs`) |
-| `[stack]` | `compose` | string or list | `"compose.yaml"` | Compose files, passed to Compose in order |
+| `[stack]` | `compose` | string or list | `"compose.yaml"` | Compose files, passed to Compose in order with the files of the other stacks a command covers |
 | | `profiles`, `ports` | list | `[]` | Compose profiles, published port names |
 | | `build` | bool | `false` | `true` builds the images on `up` |
 | `[release.N]` | `use`, `apply`, `current`, `plan` | string | none | Extension name or inline commands (`apply` required without `use`) |

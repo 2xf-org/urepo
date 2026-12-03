@@ -20,35 +20,26 @@ fn stack_workspace(extensions: &str) -> Workspace {
 }
 
 #[test]
-fn a_dry_run_of_up_lists_the_docker_commands_of_the_stack_and_what_it_requires() {
+fn a_dry_run_of_up_shows_one_docker_command_for_the_stack_and_what_it_requires() {
     let workspace = stack_workspace(r#"["compose"]"#);
     let run = workspace.urepo(&["stack", "up", "api", "--dry-run"]);
     assert_eq!(run.status, 0, "{}{}", run.stdout, run.stderr);
+    let stacks: Vec<&str> = run
+        .stdout
+        .lines()
+        .filter(|line| line.starts_with("stacks"))
+        .collect();
+    assert_eq!(stacks.len(), 1, "{}", run.stdout);
+    assert!(stacks[0].ends_with("db, api"), "{}", run.stdout);
     let would_run: Vec<&str> = run
         .stdout
         .lines()
-        .filter(|line| line.contains("would run"))
+        .filter(|line| line.starts_with("would run"))
         .collect();
-    assert_eq!(would_run.len(), 2, "one line per stack: {}", run.stdout);
-    assert!(would_run[0].starts_with("db"), "{}", run.stdout);
-    let network: Vec<&str> = run
-        .stdout
-        .lines()
-        .filter(|line| line.contains("docker network"))
-        .collect();
-    assert_eq!(network.len(), 1, "one line for the network: {}", run.stdout);
-    assert!(
-        network[0].contains("docker network inspect")
-            && network[0].contains("only when it is missing"),
-        "{}",
-        run.stdout
-    );
-    assert!(
-        would_run.iter().all(|line| line.contains("docker")),
-        "{}",
-        run.stdout
-    );
-    assert!(run.stdout.contains("up --wait"), "{}", run.stdout);
+    assert_eq!(would_run.len(), 1, "one compose call: {}", run.stdout);
+    assert!(would_run[0].contains("docker compose"), "{}", run.stdout);
+    assert!(would_run[0].ends_with("up --wait"), "{}", run.stdout);
+    assert!(!run.stdout.contains("docker network"), "{}", run.stdout);
 }
 
 #[test]
@@ -75,7 +66,8 @@ fn up_json_is_the_view_with_the_commands() {
     let document: serde_json::Value = serde_json::from_str(&run.stdout).expect("one document");
     assert_eq!(document["v"], 1);
     assert_eq!(document["dry_run"], true);
-    assert_eq!(document["stacks"].as_array().expect("stacks").len(), 2);
+    assert_eq!(document["projects"].as_array().expect("projects").len(), 2);
+    assert_eq!(document["command"][1], "compose");
 }
 
 #[test]

@@ -71,27 +71,27 @@ Stack commands require the `compose` extension and Docker Compose.
 
 ### `urepo stack up [project]` and `urepo up [project]`
 
-Starts `<project>` and all projects it `requires` in dependency order using `docker compose up --wait`, then follows their logs.
+Starts the stacks of `<project>` and of every project it `requires` with one `docker compose up --wait` in the worktree's Compose project, then follows their logs. It first checks that no other program holds one of their ports.
 
-`--json`: `v`, `dry_run`, `worktree`, `block`, `ports`, `network`, `stacks`, `started`, `failure`, `follow`.
+`--json`: `v`, `dry_run`, `worktree`, `block`, `ports`, `projects`, `command`, `failure`, `follow`.
 
 ### `urepo stack down [project]`
 
-Stops one stack or every stack of the current worktree. Pass `--volumes` to remove volumes after confirmation.
+Stops the stacks of a project and the projects it requires, or every stack of the current worktree, with one `docker compose down`. Pass `--volumes` to remove volumes after confirmation.
 
-`--json`: `v`, `dry_run`, `worktree`, `volumes`, `stacks`.
+`--json`: `v`, `dry_run`, `worktree`, `volumes`, `projects`, `command`.
 
 ### `urepo stack status`
 
-Shows running Compose services (`project`, `service`, `state`, `health`, `address`).
+Shows the running services of the worktree's Compose project (`service`, `state`, `health`, `address`).
 
-`--json`: `v`, `worktree`, `stacks`.
+`--json`: `v`, `worktree`, `services`.
 
 ### `urepo stack logs <project>`
 
-Follows the log stream of one project's stack.
+Follows the log stream of a project's stack and the stacks it requires.
 
-`--json`: `v`, `dry_run`, `project`, `compose_project`, `command`, `ending`.
+`--json`: `v`, `dry_run`, `project`, `command`, `ending`.
 
 ## project
 

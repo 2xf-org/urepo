@@ -61,11 +61,11 @@ compose = "compose.yaml"
 ports   = ["api"]
 ```
 
-Running `urepo up api` (alias for `urepo stack up api`) starts `db` first and then `api` with `docker compose up --wait`, then streams their logs. A one-shot service that exits with status 0, such as one that creates a bucket or runs a migration, leaves the stack up. With `build = true` in `[stack]`, `up` builds the stack's images first (`up --build`).
+Running `urepo up api` (alias for `urepo stack up api`) starts the stacks of `api` and `db` with one `docker compose up --wait`, then streams their logs. A one-shot service that exits with status 0, such as one that creates a bucket or runs a migration, leaves the stack up. With `build = true` in `[stack]`, `up` builds the stack's images first (`up --build`).
 
-`compose` names one file or a list, which urepo passes to Compose in order, each as `--file`. Naming files turns off Compose's own search for an override file, so urepo adds it after the listed files: the first of `compose.override.yaml`, `compose.override.yml`, `docker-compose.override.yml`, and `docker-compose.override.yaml` found in the folder of the first file.
+Every stack of a worktree belongs to one Compose project, `urepo-<workspace>-<worktree id>`. A command passes Compose the files of every stack it covers, in order and each once, as `--file`, and their `profiles`, as `--profile`. Services of different stacks therefore share Compose's default network, a service's `depends_on` can name a service of another project's stack, and a service in two profiles runs once. Compose reads exactly the listed files, so list an override file in `compose` when you want one. When the files sit in different folders, Compose resolves relative paths in all of them from the folder of the first file.
 
-Projects whose stacks start from one compose file, such as a root `compose.yaml` that holds every service under profiles, share one Compose project, so a service's `depends_on` can name a service of another project's profile and a service in two profiles runs once:
+A root `compose.yaml` can hold every service under profiles, with each project naming its own:
 
 ```toml
 # apps/web/urepo.toml
@@ -78,11 +78,11 @@ compose  = "../../compose.yaml"
 profiles = ["web"]
 ```
 
-The shared Compose project is named after the worktree's network and the folder of that file relative to the workspace root, joined by `_` (the workspace's name for a file at the root), and `UREPO_STACK_<PROJECT>` of each of those projects is that name. Each project still starts with its own `profiles`. `urepo stack down <project>` stops the services of that project's profiles, and a service without a profile with it, while `urepo stack down` with no project stops the shared Compose project once, with every profile of its projects. `urepo stack status` lists each service once, under the first of its projects. Stacks whose first files differ keep a Compose project each.
+`urepo stack down <project>` stops the stacks of that project and the projects it requires, and `urepo stack down` with no project stops every stack of the worktree. `urepo stack status` lists the running services of the worktree's Compose project.
 
-Each git worktree receives its own isolated Docker Compose project prefix, external Docker network, and block of 64 host ports between 20000 and 32735, which a hash of the worktree's folder picks, so nothing records it. The port names in `ports` take the block's ports in the order projects declare them, sorted by project name. Before `urepo up` starts a stack, it checks that no other program holds one of its ports and names the port that clashes. Every named port is exposed to Compose and to workspace tasks as `UREPO_PORT_<PROJECT>_<PORT>` (upper case with `/`, `-`, and `.` replaced by `_`), so two worktrees can run full stacks side by side without port or volume collisions. Tasks also get `UREPO_STACK_<PROJECT>`, the stack's Compose project name, so a task can read a service's logs (`docker compose --project-name "$UREPO_STACK_API" logs db`) or run a container on the stack's network.
+Each git worktree receives its own Compose project, and so its own network and volumes, and a block of 64 host ports between 20000 and 32735, which a hash of the worktree's folder picks, so nothing records it. The port names in `ports` take the block's ports in the order projects declare them, sorted by project name. Before `urepo up` starts a stack, it checks that no other program holds one of its ports and names the port that clashes. Every named port is exposed to Compose and to workspace tasks as `UREPO_PORT_<PROJECT>_<PORT>` (upper case with `/`, `-`, and `.` replaced by `_`), so two worktrees can run full stacks side by side without port or volume collisions. Tasks also get `UREPO_STACK_<PROJECT>`, the worktree's Compose project name, so a task can read a service's logs (`docker compose --project-name "$UREPO_STACK_API" logs db`) or run a container on the stack's network.
 
-Stop stacks with `urepo stack down [project]` (add `--volumes` to remove volumes after confirmation), inspect running services with `urepo stack status`, and tail logs with `urepo stack logs <project>`.
+Stop stacks with `urepo stack down [project]` (add `--volumes` to remove volumes after confirmation), inspect running services with `urepo stack status`, and tail the logs of a project's stack and the stacks it requires with `urepo stack logs <project>`.
 
 ## Images
 

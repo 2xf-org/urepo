@@ -1,4 +1,4 @@
-//! Prefixed line-buffered streaming for running tasks and followed stacks.
+//! Prefixed line-buffered streaming for running tasks.
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -14,8 +14,6 @@ use crate::context::Context;
 /// Where prefixed output lines are written.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Destination {
-    /// Standard output.
-    Stdout,
     /// Standard error, leaving standard output for a JSON view.
     Stderr,
     /// Discards every line without locking or buffering.
@@ -83,7 +81,6 @@ impl<K: Clone + Display + Ord> LineWriter<K> {
             text.push(b'\n');
         }
         let _ = match self.destination {
-            Destination::Stdout => io::stdout().lock().write_all(&text),
             Destination::Stderr => io::stderr().lock().write_all(&text),
             Destination::Silent => Ok(()),
         };

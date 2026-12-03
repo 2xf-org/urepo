@@ -69,7 +69,7 @@ fn a_port_another_program_holds_stops_up_and_names_the_port() {
         )
     );
     assert_eq!(error.exit_status().code(), 4);
-    assert!(fake.calls().iter().all(|call| !call.starts_with("up ")));
+    assert!(fake.calls().is_empty(), "nothing starts");
 }
 
 #[test]

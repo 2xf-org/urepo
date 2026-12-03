@@ -181,7 +181,7 @@ mod tests {
                 workspace: "cloud".parse().unwrap(),
                 folder: "/work".into(),
                 identifier: identifier.to_owned(),
-                network: String::new(),
+                compose_project: String::new(),
             };
             let block = block(&worktree);
             assert!((20_000..=32_672).contains(&block.first), "{identifier}");
@@ -193,7 +193,7 @@ mod tests {
                 workspace: "cloud".parse().unwrap(),
                 folder: "/work".into(),
                 identifier: identifier.to_owned(),
-                network: String::new(),
+                compose_project: String::new(),
             })
             .first
         };

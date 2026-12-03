@@ -102,16 +102,16 @@ pub(crate) fn world(seed: u64, roots: &[&str]) -> World {
     world
 }
 
-/// A driver that records each call and what the stack was given, waits a
-/// little as a process would, and fails the start of one project on request.
+/// A driver that records each call and what the stacks were given, waits a
+/// little as a process would, and fails a call that covers one project on
+/// request.
 #[derive(Default)]
 pub(crate) struct FakeDriver {
     pub(crate) calls: Mutex<Vec<String>>,
     pub(crate) specs: Mutex<Vec<StackSpec>>,
     pub(crate) failing: Option<&'static str>,
+    /// What a listing that covers `hub/db` returns.
     pub(crate) services: Vec<StackService>,
-    /// The projects whose stacks list `services`; `hub/db` alone when empty.
-    pub(crate) serving: Vec<&'static str>,
 }
 
 impl FakeDriver {
@@ -129,7 +129,9 @@ impl FakeDriver {
             .clone()
     }
 
-    fn record(&self, call: String, stack: &StackSpec) {
+    fn record(&self, action: &str, stack: &StackSpec) {
+        let projects: Vec<String> = stack.projects.iter().map(ToString::to_string).collect();
+        let call = format!("{action} {}", projects.join(" "));
         self.calls
             .lock()
             .expect("no test panics while holding the lock")
@@ -141,11 +143,24 @@ impl FakeDriver {
     }
 }
 
+impl FakeDriver {
+    /// Keeps what a call that is not a step of `calls` was given.
+    fn note(&self, stack: &StackSpec) {
+        self.specs
+            .lock()
+            .expect("no test panics while holding the lock")
+            .push(stack.clone());
+    }
+
+    fn covers_failing(&self, stack: &StackSpec) -> bool {
+        self.failing
+            .is_some_and(|failing| stack.projects.iter().any(|name| name.as_str() == failing))
+    }
+}
+
 impl StackDriver for FakeDriver {
     fn command(&self, stack: &StackSpec, action: StackAction) -> Vec<String> {
         let action = match action {
-            StackAction::FindNetwork => "find network".to_owned(),
-            StackAction::Network => "network".to_owned(),
             StackAction::Up => "up".to_owned(),
             StackAction::Down(Volumes::Keep) => "down".to_owned(),
             StackAction::Down(Volumes::DeleteConfirmed) => "down --volumes".to_owned(),
@@ -154,27 +169,15 @@ impl StackDriver for FakeDriver {
         vec!["fake".to_owned(), action, stack.name.clone()]
     }
 
-    fn network<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        stack: &'call StackSpec,
-    ) -> BoxFuture<'call, Result<(), DriverError>> {
-        Box::pin(async move {
-            self.record(format!("network {}", stack.project), stack);
-            sys.sleep(Duration::from_millis(1)).await;
-            Ok(())
-        })
-    }
-
     fn up<'call>(
         &'call self,
         sys: &'call dyn Sys,
         stack: &'call StackSpec,
     ) -> BoxFuture<'call, Result<(), DriverError>> {
         Box::pin(async move {
-            self.record(format!("up {}", stack.project), stack);
+            self.record("up", stack);
             sys.sleep(Duration::from_millis(5)).await;
-            if self.failing == Some(stack.project.as_str()) {
+            if self.covers_failing(stack) {
                 return Err(DriverError::Exited {
                     command: self.command(stack, StackAction::Up).join(" "),
                     status: Some(1),
@@ -196,7 +199,7 @@ impl StackDriver for FakeDriver {
                 Volumes::Keep => "down",
                 Volumes::DeleteConfirmed => "down --volumes",
             };
-            self.record(format!("{label} {}", stack.project), stack);
+            self.record(label, stack);
             sys.sleep(Duration::from_millis(1)).await;
             Ok(())
         })
@@ -208,12 +211,9 @@ impl StackDriver for FakeDriver {
         stack: &'call StackSpec,
     ) -> BoxFuture<'call, Result<Vec<StackService>, DriverError>> {
         Box::pin(async move {
+            self.note(stack);
             sys.sleep(Duration::from_millis(1)).await;
-            let running = if self.serving.is_empty() {
-                stack.project.as_str() == "hub/db"
-            } else {
-                self.serving.contains(&stack.project.as_str())
-            };
+            let running = stack.projects.iter().any(|name| name.as_str() == "hub/db");
             Ok(if running {
                 self.services.clone()
             } else {
@@ -229,14 +229,15 @@ impl StackDriver for FakeDriver {
         sink: &'call (dyn Fn(Chunk) + Send + Sync),
     ) -> BoxFuture<'call, Result<(), DriverError>> {
         Box::pin(async move {
+            self.note(stack);
             for line in ["starting\n", "ready\n"] {
                 sys.sleep(Duration::from_millis(1)).await;
                 sink(Chunk {
                     stream: urepo_sys::Stream::Out,
-                    bytes: format!("{}: {line}", stack.project).into_bytes(),
+                    bytes: format!("{}: {line}", stack.name).into_bytes(),
                 });
             }
-            if self.failing == Some(stack.project.as_str()) {
+            if self.covers_failing(stack) {
                 return Err(DriverError::Exited {
                     command: self.command(stack, StackAction::Follow).join(" "),
                     status: Some(1),
@@ -251,16 +252,16 @@ impl StackDriver for FakeDriver {
 /// An observer that keeps what it is given.
 #[derive(Default)]
 pub(crate) struct Collected {
-    pub(crate) lines: Mutex<Vec<(String, String)>>,
+    pub(crate) lines: Mutex<Vec<String>>,
 }
 
 impl StackObserver for Collected {
-    fn output(&self, project: &urepo_core::model::ProjectName, chunk: Chunk) {
+    fn output(&self, chunk: Chunk) {
         let text = String::from_utf8_lossy(&chunk.bytes).into_owned();
         self.lines
             .lock()
             .expect("no test panics while holding the lock")
-            .push((project.to_string(), text));
+            .push(text);
     }
 }
 

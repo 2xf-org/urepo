@@ -214,16 +214,16 @@ port `web-api` and port `web_api` both export UREPO_PORT_WEB_API; rename one of 
 port 20001 of `hub/db:db` (UREPO_PORT_HUB_DB_DB) is in use by another program on this machine; stop that program and start the stack again
 
 ## Stack::Driver (World) exit 4
-the stack of `hub/db` failed to start: cannot read /work/.urepo/urepo.toml: permission denied
+the stacks failed to start: cannot read /work/.urepo/urepo.toml: permission denied
 
 ## Stack::Driver (Exited) exit 4
-the stack of `hub/db` failed to start: `docker compose up` exited with status 1: service db is unhealthy
+the stacks failed to start: `docker compose up` exited with status 1: service db is unhealthy
 
 ## Stack::Driver (Exited, no status) exit 4
-the stack of `hub/db` failed to stop: `docker compose down` was ended by a signal
+the stacks failed to stop: `docker compose down` was ended by a signal
 
 ## Stack::Driver (Unreadable) exit 4
-the stack of `hub/db` failed to list its services: not JSON
+the stacks failed to list their services: not JSON
 
 ## Stack::Sys exit 4
 cannot read /work/.urepo/urepo.toml: permission denied

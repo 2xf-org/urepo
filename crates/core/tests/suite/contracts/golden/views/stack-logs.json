@@ -2,11 +2,10 @@
   "v": 1,
   "dry_run": false,
   "project": "hub/db",
-  "compose_project": "urepo-cloud-f1f221cf-hub_2fdb",
   "command": [
     "fake",
     "logs",
-    "urepo-cloud-f1f221cf-hub_2fdb"
+    "urepo-cloud-f1f221cf"
   ],
   "ending": {
     "state": "stopped"

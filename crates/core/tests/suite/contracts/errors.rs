@@ -606,7 +606,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Stack::Driver (World)",
             StackError::Driver {
-                project: parse("hub/db"),
                 step: "start",
                 source: Box::new(DriverError::World(world())),
             }
@@ -615,7 +614,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Stack::Driver (Exited)",
             StackError::Driver {
-                project: parse("hub/db"),
                 step: "start",
                 source: Box::new(DriverError::Exited {
                     command: "docker compose up".to_owned(),
@@ -628,7 +626,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Stack::Driver (Exited, no status)",
             StackError::Driver {
-                project: parse("hub/db"),
                 step: "stop",
                 source: Box::new(DriverError::Exited {
                     command: "docker compose down".to_owned(),
@@ -641,8 +638,7 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Stack::Driver (Unreadable)",
             StackError::Driver {
-                project: parse("hub/db"),
-                step: "list its services",
+                step: "list their services",
                 source: Box::new(DriverError::Unreadable {
                     reason: "not JSON".to_owned(),
                 }),

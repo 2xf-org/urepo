@@ -12,10 +12,12 @@ use crate::support::stack::{self, FakeDriver};
 
 const ROOT: &str = "/work/a";
 
+/// The projects of each `up` call, in the order the call lists them.
 fn started(fake: &FakeDriver) -> Vec<String> {
     fake.calls()
         .into_iter()
         .filter_map(|call| call.strip_prefix("up ").map(str::to_owned))
+        .flat_map(|projects| projects.split(' ').map(str::to_owned).collect::<Vec<_>>())
         .collect()
 }
 
@@ -39,31 +41,9 @@ fn up_starts_the_target_what_is_under_it_and_what_they_require_in_order() {
         ["portal", "hub/db", "hub/api", "portal/web"],
         "`other` is not reached, and `portal/shared` has no stack"
     );
-    let order: Vec<String> = view
-        .stacks
-        .iter()
-        .map(|stack| stack.project.to_string())
-        .collect();
+    assert_eq!(fake.calls().len(), 1, "one compose call starts them all");
+    let order: Vec<String> = view.projects.iter().map(ToString::to_string).collect();
     assert_eq!(order, ["portal", "hub/db", "hub/api", "portal/web"]);
-}
-
-#[test]
-fn up_follows_only_the_stacks_the_target_selected() {
-    let mut world = stack::world(1, &[ROOT]);
-    let graph = stack::load(&mut world, ROOT);
-    let fake = FakeDriver::default();
-    let view = world
-        .run(async |sys| {
-            let stacks = Stacks::new(sys, &graph, &fake)?;
-            stacks
-                .up(Some("portal"), Path::new(ROOT), DryRun::Off)
-                .await
-        })
-        .finished()
-        .unwrap()
-        .unwrap();
-    let followed: Vec<String> = view.followed().iter().map(ToString::to_string).collect();
-    assert_eq!(followed, ["portal", "portal/web"]);
 }
 
 #[test]
@@ -185,7 +165,7 @@ fn a_workspace_without_the_compose_extension_cannot_run_stacks() {
 }
 
 #[test]
-fn down_without_a_target_stops_every_stack_requirers_first() {
+fn down_without_a_target_stops_every_stack_with_one_call() {
     let mut world = stack::world(1, &[ROOT]);
     let graph = stack::load(&mut world, ROOT);
     let fake = FakeDriver::default();
@@ -199,18 +179,12 @@ fn down_without_a_target_stops_every_stack_requirers_first() {
         .unwrap();
     assert_eq!(
         fake.calls(),
-        [
-            "down portal/web",
-            "down portal",
-            "down other",
-            "down hub/api",
-            "down hub/db",
-        ]
+        ["down hub/db hub/api other portal portal/web"]
     );
 }
 
 #[test]
-fn down_with_a_target_stops_that_stack_and_leaves_what_it_requires() {
+fn down_with_a_target_stops_that_stack_and_what_it_requires() {
     let mut world = stack::world(1, &[ROOT]);
     let graph = stack::load(&mut world, ROOT);
     let fake = FakeDriver::default();
@@ -224,5 +198,5 @@ fn down_with_a_target_stops_that_stack_and_leaves_what_it_requires() {
         .finished()
         .unwrap()
         .unwrap();
-    assert_eq!(fake.calls(), ["down hub/api"]);
+    assert_eq!(fake.calls(), ["down hub/db hub/api"]);
 }

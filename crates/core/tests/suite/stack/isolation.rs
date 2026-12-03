@@ -44,20 +44,14 @@ fn two_worktrees_share_no_name_no_network_and_no_port() {
     assert_eq!(view_a.worktree.identifier, identifier(A));
     assert_eq!(view_b.worktree.identifier, identifier(B));
     assert_ne!(view_a.worktree.identifier, view_b.worktree.identifier);
-    assert_ne!(view_a.worktree.network, view_b.worktree.network);
     assert_eq!(
-        view_a.worktree.network,
+        view_a.worktree.compose_project,
         format!("urepo-cloud-{}", identifier(A))
     );
-
-    let names = |view: &StackUpView| -> BTreeSet<String> {
-        view.stacks
-            .iter()
-            .map(|stack| stack.compose_project.clone())
-            .collect()
-    };
-    assert!(names(&view_a).is_disjoint(&names(&view_b)));
-    assert!(names(&view_a).contains(&format!("urepo-cloud-{}-hub_2fapi", identifier(A))));
+    assert_ne!(
+        view_a.worktree.compose_project,
+        view_b.worktree.compose_project
+    );
 
     let block_a = view_a.block.expect("worktree a has a block");
     let block_b = view_b.block.expect("worktree b has a block");
@@ -94,15 +88,12 @@ fn compose_sees_each_worktrees_ports_as_variables() {
     let port_of = |worktree: &str| -> String {
         let spec = specs
             .iter()
-            .find(|spec| spec.folder.starts_with(worktree) && spec.project.as_str() == "hub/api")
+            .find(|spec| spec.folder.starts_with(worktree))
             .unwrap();
         spec.variables["UREPO_PORT_HUB_API_API"].clone()
     };
     assert_ne!(port_of(A), port_of(B));
-    let spec = specs
-        .iter()
-        .find(|spec| spec.project.as_str() == "portal")
-        .unwrap();
+    let spec = &specs[0];
     let names: Vec<&str> = spec.variables.keys().map(String::as_str).collect();
     assert_eq!(
         names,
