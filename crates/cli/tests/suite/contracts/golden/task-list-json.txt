@@ -14,6 +14,8 @@ $ urepo --json task list
       "after": [
         "lib:build"
       ],
+      "ci": true,
+      "cache": true,
       "state": "waiting",
       "reason": {
         "why": "waiting",
@@ -32,6 +34,8 @@ $ urepo --json task list
       "after": [
         "app:build"
       ],
+      "ci": true,
+      "cache": false,
       "state": "waiting",
       "reason": {
         "why": "waiting",
@@ -50,6 +54,8 @@ $ urepo --json task list
       "after": [
         "lib:build"
       ],
+      "ci": true,
+      "cache": true,
       "state": "waiting",
       "reason": {
         "why": "waiting",
@@ -66,6 +72,8 @@ $ urepo --json task list
         "schema": 1
       },
       "after": [],
+      "ci": true,
+      "cache": true,
       "state": "stale",
       "reason": {
         "why": "unrecorded"
@@ -81,6 +89,8 @@ $ urepo --json task list
       "after": [
         "lib:build"
       ],
+      "ci": true,
+      "cache": true,
       "state": "waiting",
       "reason": {
         "why": "waiting",
@@ -97,6 +107,8 @@ $ urepo --json task list
         "schema": 1
       },
       "after": [],
+      "ci": true,
+      "cache": true,
       "state": "stale",
       "reason": {
         "why": "unrecorded"

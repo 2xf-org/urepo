@@ -23,5 +23,6 @@ $ urepo --json run lint
   "remote_problems": []
 }
 --- stderr
-tally:lint | scripts/loose.sh does not start with set -eu
+tally:lint  started
 tally:lint  failed  <duration>
+tally:lint | scripts/loose.sh does not start with set -eu

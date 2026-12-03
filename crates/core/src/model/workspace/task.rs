@@ -70,6 +70,16 @@ pub enum PlatformScope {
 }
 
 impl Task {
+    /// Whether continuous integration runs the task for itself: every task
+    /// but one with `confirm`, which needs a person, and a local task
+    /// without outputs, such as a dependency install, which runs only
+    /// before a task that waits for it. `urepo ci jobs` plans these tasks,
+    /// and `urepo task list` shows the same answer.
+    #[must_use]
+    pub const fn in_ci(&self) -> bool {
+        self.confirm.is_none() && !(self.local && self.outputs.is_empty())
+    }
+
     /// The platform the task runs on in continuous integration: the one
     /// `platform` names, or the one its runner label names. A label of a
     /// runner GitHub hosts names one: `ubuntu-*` is Linux, `macos-*` macOS

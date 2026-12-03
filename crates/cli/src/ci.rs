@@ -57,7 +57,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             context.report(&view)
         }
         Action::Run { runner } => {
-            let progress = Progress::new();
+            let progress = Progress::new(context.sys());
             let ran = ci::run(session, &runner, &progress).await;
             progress.finish();
             let view = ran?;
@@ -79,7 +79,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
                 let scheduler = context.scheduler().await?;
                 let address = scheduler.graph().release_address(&target)?;
                 let capabilities = ReleaseCapabilities::open(session).await?;
-                let progress = Progress::new();
+                let progress = Progress::new(context.sys());
                 let tasks = ReleaseTasks {
                     scheduler,
                     catalog: session.catalog(),

@@ -4,10 +4,12 @@ use std::env;
 use std::future::Future;
 use std::io::{self, BufRead, IsTerminal};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::runtime::{Builder, Runtime};
+use tokio::sync::watch;
 
 use crate::clock::{Instant, Timestamp};
 use crate::error::{Error, Result};
@@ -15,7 +17,9 @@ use crate::file::{Created, Entry, Metadata};
 use crate::host::{Architecture, OperatingSystem, Platform};
 use crate::http::{Request, Response};
 use crate::process::{Child, Command};
+use crate::real::signals::{self, Received};
 use crate::real::{child, files, network};
+use crate::signal::Signal;
 use crate::sys::{BoxFuture, Sys};
 
 /// The real world, as a [`Sys`].
@@ -26,6 +30,7 @@ pub struct Real {
     runtime: Runtime,
     client: reqwest::Client,
     started: std::time::Instant,
+    received: Received,
 }
 
 impl Real {
@@ -48,11 +53,25 @@ impl Real {
             .map_err(|error| Error::Host {
                 reason: format!("cannot start the HTTP client: {error}"),
             })?;
+        let (received, _) = watch::channel(None);
         Ok(Self {
             runtime,
             client,
             started: std::time::Instant::now(),
+            received: Arc::new(received),
         })
+    }
+
+    /// Takes over the signals that ask the process to stop, `SIGINT` and
+    /// `SIGTERM` or Ctrl-C and Ctrl-Break, so that [`Sys::signal`] reports
+    /// the first and a second ends the process at once with its exit status.
+    /// Until this is called, and when the system refuses, a signal ends the
+    /// process as it always does and [`Sys::signal`] never completes.
+    pub fn follow_signals(&self) {
+        let _context = self.runtime.enter();
+        if let Ok(following) = signals::follow(Arc::clone(&self.received)) {
+            self.runtime.spawn(following);
+        }
     }
 
     /// Runs `future` to the end on this machine's runtime.
@@ -209,5 +228,19 @@ impl Sys for Real {
         let end = line.trim_end_matches(['\n', '\r']).len();
         line.truncate(end);
         Ok(Some(line))
+    }
+
+    fn signal(&self) -> BoxFuture<'_, Signal> {
+        let mut receiver = self.received.subscribe();
+        Box::pin(async move {
+            loop {
+                if let Some(signal) = *receiver.borrow_and_update() {
+                    return signal;
+                }
+                if receiver.changed().await.is_err() {
+                    return std::future::pending().await;
+                }
+            }
+        })
     }
 }

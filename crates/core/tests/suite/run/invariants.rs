@@ -2,12 +2,16 @@
 //! write and process faults on: a task runs at most once per run, no task
 //! runs before its predecessors, a task reported current has a record under
 //! its key, and after a kill at any step the next run finishes correctly
-//! with nothing recorded that did not succeed.
+//! with nothing recorded that did not succeed. A signal at any time stops
+//! the run, names exactly the tasks whose processes were running, and
+//! leaves a workspace the next run finishes the same way.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use urepo_core::run::{TaskRunRequest, TaskRunView, TaskState};
+use urepo_core::Error;
+use urepo_core::run::{RunError, TaskRunRequest, TaskRunView, TaskState};
+use urepo_sys::Signal;
 use urepo_sys::sim::{self, Faults, Kill, Outcome, World};
 
 use crate::support::cloud::{self, Recorder};
@@ -50,7 +54,7 @@ fn world(seed: u64) -> World {
     world
 }
 
-fn attempt(world: &mut World) -> Outcome<Result<TaskRunView, urepo_core::Error>> {
+fn attempt(world: &mut World) -> Outcome<Result<TaskRunView, Error>> {
     let recorder = Recorder::default();
     world.run(async |sys| {
         cloud::task_run(sys, "test", None, &TaskRunRequest::default(), &recorder).await
@@ -192,4 +196,58 @@ fn a_kill_at_any_step_leaves_a_workspace_the_next_run_finishes() {
         );
         assert_recovers(&mut world);
     }
+}
+
+/// When the world delivered its signal in the run `run`.
+fn signalled(world: &World, run: u32) -> Option<Duration> {
+    world
+        .trace()
+        .steps()
+        .iter()
+        .find(|step| step.run == run && step.text.starts_with("received SIGTERM"))
+        .map(|step| step.time)
+}
+
+#[test]
+fn a_signal_at_any_time_stops_exactly_the_running_tasks() {
+    sim::check(|seed_world| {
+        let mut world = world(seed_world.seed());
+        let after = Duration::from_millis(seed_world.seed() * 7 % 300);
+        world.signal_after(after, Signal::Terminate);
+        let recorder = Recorder::default();
+        let outcome = world.run(async |sys| {
+            cloud::task_run(sys, "test", None, &TaskRunRequest::default(), &recorder).await
+        });
+        match outcome {
+            Outcome::Finished(Ok(view)) => {
+                assert!(signalled(&world, 1).is_none(), "a signal went unnoticed");
+                assert_current_recorded(&mut world, &view);
+            }
+            Outcome::Finished(Err(Error::Run(RunError::Stopped { signal, running }))) => {
+                assert_eq!(signal, Signal::Terminate);
+                let at = signalled(&world, 1).expect("the stopped run received the signal");
+                let starts = starts(&world, 1);
+                let settled = recorder.settled.lock().expect("no observer panics");
+                let mut expected: Vec<String> = TASKS
+                    .iter()
+                    .filter(|(label, task, _)| {
+                        starts.get(label).is_some_and(|times| times[0] <= at)
+                            && !settled
+                                .iter()
+                                .any(|report| report.task.to_string() == *task)
+                    })
+                    .map(|(_, task, _)| (*task).to_owned())
+                    .collect();
+                expected.sort();
+                let mut named: Vec<String> = running.iter().map(ToString::to_string).collect();
+                named.sort();
+                assert_eq!(named, expected, "the tasks running at {at:?}");
+            }
+            Outcome::Finished(Err(error)) => panic!("the run failed: {error}"),
+            Outcome::Killed => {}
+        }
+        assert_order(&world, 1);
+        assert_recovers(&mut world);
+        assert_order(&world, 2);
+    });
 }

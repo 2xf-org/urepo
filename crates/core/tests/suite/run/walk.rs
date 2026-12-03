@@ -1,8 +1,12 @@
 //! The walk: what reruns after an edit, and what stays current.
 
 use std::path::Path;
+use std::time::Duration;
 
-use urepo_core::run::{TaskRunRequest, TaskState};
+use urepo_core::Error;
+use urepo_core::run::{RunError, TaskRunRequest, TaskState};
+use urepo_sys::Signal;
+use urepo_sys::sim::Outcome;
 
 use crate::support::cloud;
 use crate::support::world::{self, ROOT};
@@ -164,4 +168,45 @@ fn machine_state_is_never_an_input() {
             .all(|report| report.state == TaskState::Current),
         "{view:#?}"
     );
+}
+
+/// A signal while a task runs stops its process at once, names it, records
+/// nothing of it, and the next run runs it again.
+#[test]
+fn a_signal_stops_the_running_task_and_names_it() {
+    let (mut world, _) = cloud::app(
+        10,
+        r#"[task.quick]
+run = "fake quick"
+
+[task.slow]
+run   = "fake slow ms=600000"
+after = ["quick"]
+"#,
+    );
+    world.signal_after(Duration::from_secs(1), Signal::Interrupt);
+    let recorder = cloud::Recorder::default();
+    let outcome = world.run(async |sys| {
+        cloud::task_run(sys, "slow", None, &TaskRunRequest::default(), &recorder).await
+    });
+    let Outcome::Finished(Err(Error::Run(RunError::Stopped { signal, running }))) = outcome else {
+        panic!("the run was not stopped: {outcome:?}");
+    };
+    assert_eq!(signal, Signal::Interrupt);
+    let running: Vec<String> = running.iter().map(ToString::to_string).collect();
+    assert_eq!(running, ["app:slow"]);
+    let last = world.trace().steps().last().expect("steps").time;
+    assert!(
+        last < Duration::from_secs(2),
+        "the run waited until {last:?}"
+    );
+    assert!(
+        cloud::records(world.files())
+            .iter()
+            .all(|record| record.task.to_string() != "app:slow"),
+        "a stopped task was recorded"
+    );
+    let view = cloud::run(&mut world, "slow", &TaskRunRequest::default());
+    assert_eq!(cloud::report(&view, "app:quick").state, TaskState::Current);
+    assert_eq!(cloud::report(&view, "app:slow").state, TaskState::Ran);
 }

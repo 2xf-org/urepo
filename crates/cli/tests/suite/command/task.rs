@@ -452,3 +452,136 @@ fn a_task_whose_outputs_git_does_not_ignore_is_current_on_its_second_run() {
     let document: serde_json::Value = serde_json::from_str(&second.stdout).expect("one document");
     assert_eq!(document["tasks"][0]["state"], "current", "{document}");
 }
+
+#[test]
+fn task_list_says_which_tasks_ci_runs_and_whether_it_records_them() {
+    let workspace = Workspace::with_root(EMPTY_ROOT);
+    workspace.write(
+        "a/urepo.toml",
+        r#"[project]
+name = "a"
+
+[task.install]
+run   = "true"
+local = true
+
+[task.build]
+run     = "true"
+outputs = ["out"]
+
+[task.show]
+run   = "true"
+cache = false
+
+[task.deploy]
+run     = "true"
+confirm = "Deploy?"
+"#,
+    );
+    let run = workspace.urepo(&["task", "list", "a", "--json"]);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    let document: serde_json::Value = serde_json::from_str(&run.stdout).expect("one document");
+    let rows: Vec<String> = document["tasks"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|task| format!("{} ci={} cache={}", task["task"], task["ci"], task["cache"]))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            r#""a:build" ci=true cache=true"#,
+            r#""a:deploy" ci=false cache=true"#,
+            r#""a:install" ci=false cache=true"#,
+            r#""a:show" ci=true cache=false"#,
+        ]
+    );
+    let text = workspace.urepo(&["task", "list", "a"]);
+    let column: Vec<&str> = text
+        .stdout
+        .lines()
+        .skip(1)
+        .take(4)
+        .map(|line| line.split_whitespace().nth(2).expect("a ci column"))
+        .collect();
+    assert_eq!(
+        column,
+        ["cached", "no", "no", "uncached"],
+        "{}",
+        text.stdout
+    );
+}
+
+/// `SIGTERM` while a task runs stops its processes, names it, and ends with
+/// status 143, the output it wrote shown after `did not finish`.
+#[cfg(unix)]
+#[test]
+fn sigterm_stops_the_running_task_names_it_and_exits_143() {
+    use std::io::{BufRead as _, BufReader, Read as _};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let workspace = Workspace::with_root(EMPTY_ROOT);
+    workspace.write(
+        "a/urepo.toml",
+        "[project]\nname = \"a\"\n\n[task.slow]\nrun = \"echo waiting; echo $$ > pid; sleep 30\"\ncache = false\n",
+    );
+    let mut child = workspace
+        .command(Path::new("."), &["task", "run", "slow"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("urepo starts");
+    let mut stderr = BufReader::new(child.stderr.take().expect("a pipe"));
+    let mut seen = String::new();
+    while !seen.contains("a:slow  started") {
+        assert!(
+            stderr.read_line(&mut seen).expect("stderr reads") > 0,
+            "{seen}"
+        );
+    }
+    let task_shell = workspace.path().join("a/pid");
+    let started = Instant::now();
+    while !task_shell.exists() {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the task never started"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The line the task wrote before its pid reaches urepo through a pipe.
+    std::thread::sleep(Duration::from_millis(300));
+    let killed = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(killed.success());
+    stderr.read_to_string(&mut seen).expect("stderr reads");
+    let status = child.wait().expect("urepo ends");
+    assert_eq!(status.code(), Some(143), "{seen}");
+    assert!(
+        seen.contains("a:slow  did not finish\na:slow | waiting\n"),
+        "{seen}"
+    );
+    assert!(
+        seen.contains("error: SIGTERM stopped the run while these tasks were running: a:slow"),
+        "{seen}"
+    );
+    let shell = std::fs::read_to_string(&task_shell).expect("the pid");
+    let gone = Instant::now();
+    loop {
+        let alive = Command::new("kill")
+            .args(["-0", shell.trim()])
+            .stderr(Stdio::null())
+            .status()
+            .expect("kill runs");
+        if !alive.success() {
+            break;
+        }
+        assert!(
+            gone.elapsed() < Duration::from_secs(10),
+            "the task kept running"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}

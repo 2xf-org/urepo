@@ -12,6 +12,7 @@ mod machine;
 mod network;
 mod processes;
 mod service;
+mod signals;
 mod split_mix;
 mod state;
 mod timers;

@@ -56,6 +56,7 @@ jobs:
       matrix:
         runner: ${{ fromJSON(needs.plan.outputs.runners) }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     environment:
       name: ${{ github.event_name == 'push' && 'urepo-trusted' || '' }}
       deployment: false

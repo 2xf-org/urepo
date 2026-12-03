@@ -7,9 +7,11 @@
 //! `?` converts. To add a folder's error, implement [`Fault`] for it and add
 //! one line to the `errors!` list below: its variant name and its type.
 //! Exit statuses 1 (a task failed) and 3 (a gate held a release) are states
-//! in a view, not errors: the view says them through [`Exits`].
+//! in a view, not errors: the view says them through [`Exits`]. A run that a
+//! signal stopped ends with the signal's status, 130 or 143.
 
 use thiserror::Error;
+use urepo_sys::Signal;
 
 use crate::ci::CiError;
 use crate::config::ConfigError;
@@ -18,6 +20,7 @@ use crate::graph::GraphError;
 use crate::init::InitError;
 use crate::key::KeyError;
 use crate::release::ReleaseError;
+use crate::run::RunError;
 use crate::stack::StackError;
 use crate::store::StoreError;
 use crate::tool::ToolError;
@@ -35,6 +38,8 @@ pub enum ExitStatus {
     Held,
     /// 4: urepo itself failed, or the world did.
     Failed,
+    /// 130 or 143: a signal stopped the run, and the status is its own.
+    Stopped(Signal),
 }
 
 impl ExitStatus {
@@ -47,6 +52,7 @@ impl ExitStatus {
             Self::Invalid => 2,
             Self::Held => 3,
             Self::Failed => 4,
+            Self::Stopped(signal) => signal.exit_status(),
         }
     }
 }
@@ -114,6 +120,8 @@ errors! {
     Key(KeyError),
     /// A release cannot be planned, requested or applied.
     Release(ReleaseError),
+    /// A run of tasks was stopped.
+    Run(RunError),
     /// A stack cannot be started, stopped or inspected.
     Stack(StackError),
     /// The store cannot do what was asked.

@@ -72,6 +72,9 @@ impl From<ShellName> for Shell {
 
 /// Runs the action of `arguments` and reports its view.
 pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::Result<Report> {
+    if matches!(arguments.action, Action::Lock { .. }) {
+        context.session().configuration_to_replace_lock()?;
+    }
     let graph = context.graph().await?;
     let sys = context.sys();
     match arguments.action {

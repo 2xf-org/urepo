@@ -45,5 +45,8 @@ $ urepo --json run build
 }
 --- stderr
 app:build  ran  <duration>
+app:build  started
 docs:build  ran  <duration>
+docs:build  started
 lib:build  ran  <duration>
+lib:build  started

@@ -55,8 +55,8 @@ List the workspace's tasks:
 
 ```bash
 $ urepo task list
-task       state  supplier  description
-lib:build  stale  explicit  Sort the words and drop the repeats
+task       state  ci      supplier  description
+lib:build  stale  cached  explicit  Sort the words and drop the repeats
 ```
 
 Run `build` twice:
@@ -71,7 +71,7 @@ task       state
 lib:build  current
 ```
 
-`urepo run` is a shortcut for `urepo task run`. Live progress lines go to standard error, and the summary table goes to standard output. On the second run, `urepo` hashes the task's commands and `words.txt`, finds the record in `~/.urepo/store`, and skips execution.
+`urepo run` is a shortcut for `urepo task run`. Progress lines go to standard error, and the summary table goes to standard output. In a pipe or a log, the progress is a line as each task starts and ends, with the task's output after its end line. On the second run, `urepo` hashes the task's commands and `words.txt`, finds the record in `~/.urepo/store`, and skips execution.
 
 ## Inspect staleness and restore outputs
 
@@ -163,13 +163,13 @@ List the tasks with what each waits for:
 
 ```bash
 $ urepo task list
-task        state    supplier  after      description
-app:build   current  explicit  lib:build  Count the words of the library
-app:show    stale    explicit  app:build  Print the report
-docs:build  current  explicit  lib:build  Join the page and the vocabulary
-lib:build   current  explicit             Sort the words and drop the repeats
-lib:test    stale    explicit  lib:build  Check that the vocabulary is not empty
-tally:lint  stale    explicit             Check that every script stops at its first error
+task        state    ci        supplier  after      description
+app:build   current  cached    explicit  lib:build  Count the words of the library
+app:show    stale    uncached  explicit  app:build  Print the report
+docs:build  current  cached    explicit  lib:build  Join the page and the vocabulary
+lib:build   current  cached    explicit             Sort the words and drop the repeats
+lib:test    stale    cached    explicit  lib:build  Check that the vocabulary is not empty
+tally:lint  stale    cached    explicit             Check that every script stops at its first error
 ```
 
 Run the uncached `show` task (`cache = false` always runs without recording, while its prerequisites stay `current`):

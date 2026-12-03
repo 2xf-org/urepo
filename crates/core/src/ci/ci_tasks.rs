@@ -16,9 +16,8 @@ pub(crate) fn runner_of(task: &Task) -> &str {
     task.runner.as_deref().unwrap_or(runner_label::DEFAULT)
 }
 
-/// Every task that continuous integration runs, with its runner label:
-/// every task but those with `confirm` and local tasks without outputs,
-/// which still run before the tasks that wait for them.
+/// Every task that continuous integration runs, with its runner label: each
+/// that [`Task::in_ci`] says it runs.
 pub(crate) fn ci_tasks(graph: &Graph) -> BTreeMap<TaskAddress, &str> {
     graph
         .projects()
@@ -26,7 +25,7 @@ pub(crate) fn ci_tasks(graph: &Graph) -> BTreeMap<TaskAddress, &str> {
             project
                 .tasks
                 .values()
-                .filter(|task| task.confirm.is_none() && !(task.local && task.outputs.is_empty()))
+                .filter(|task| task.in_ci())
                 .map(|task| {
                     let address = TaskAddress {
                         project: project.name.clone(),

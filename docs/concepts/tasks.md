@@ -64,6 +64,8 @@ Run `urepo task why <project>:<task>` to compare the current key document agains
 
 The scheduler runs ready tasks in parallel up to the machine's CPU count, respecting `cpus`. Every task finishes in one of five states: `ran`, `current`, `failed`, `blocked` (an upstream task failed or `--fail-fast` halted scheduling), or `not applicable` (a required tool has no archive for the host platform). Dry runs and `urepo task list` also report `stale` and `waiting`.
 
+When `urepo` receives `SIGINT` or `SIGTERM` during a run, it stops the processes of every running task at once and ends with the signal's exit status, 130 or 143, naming the tasks that were running. Nothing those tasks did is recorded, so the next run runs them again.
+
 ## Local and remote stores
 
 The local store lives under `~/.urepo/store/v1/` and holds compressed zstd blobs (`blobs/`), JSON success records (`records/`), failure metadata (`failures/`), unpacked output trees (`trees/`), and LRU use marks (`used/`). A record is readable only when both its `outputs` and `log` blobs exist in the same store. Failed tasks never satisfy lookups.

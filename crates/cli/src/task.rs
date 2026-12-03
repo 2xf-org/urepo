@@ -107,7 +107,7 @@ pub(crate) async fn run_task(
             FailurePolicy::Continue
         },
     };
-    let progress = Progress::new();
+    let progress = Progress::new(context.sys());
     let ran = scheduler
         .task_run(
             context.sys(),
@@ -303,14 +303,22 @@ fn shown(value: Option<&Value>) -> String {
 }
 
 /// The table of tasks, then a line for each task that is waiting, not
-/// applicable or whose key is unknown, saying why.
+/// applicable or whose key is unknown, saying why. The `ci` column says
+/// `cached` or `uncached` for a task continuous integration runs, and `no`
+/// for one it does not.
 impl View for TaskListView {
     fn text(&self) -> String {
-        let mut table = Table::new(["task", "state", "supplier", "after", "description"]);
+        let mut table = Table::new(["task", "state", "ci", "supplier", "after", "description"]);
         for status in &self.tasks {
+            let ci = match (status.entry.ci, status.entry.cache) {
+                (true, true) => "cached",
+                (true, false) => "uncached",
+                (false, _) => "no",
+            };
             table.push([
                 status.entry.task.to_string(),
                 status.state.to_string(),
+                ci.to_owned(),
                 status.entry.supplier.id().to_owned(),
                 status
                     .entry

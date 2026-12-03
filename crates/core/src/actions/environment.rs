@@ -35,7 +35,8 @@ pub(crate) fn writes_trusted(sys: &dyn Sys, main_branch: &str) -> bool {
 }
 
 /// Whether the caller is a job of GitHub Actions.
-pub(crate) fn running(sys: &dyn Sys) -> bool {
+#[must_use]
+pub fn running(sys: &dyn Sys) -> bool {
     sys.variable(ACTIONS).as_deref() == Some("true")
 }
 

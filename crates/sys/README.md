@@ -32,6 +32,7 @@ Guarantees provided by `Real` (and checked for file-seam parity against `World` 
 - `copy` copies to a temporary file and renames it into place, cloning on APFS/btrfs/XFS, never hard-linking, and preserving the executable bit.
 - `spawn` passes exactly `command.variables` and resolves the program on that `PATH`. On Unix the child leads its own process group and `Child::stop` terminates the group; on Windows `stop` ends the process itself. Dropping a running `Child` stops it.
 - Captured output yields chunks through `Child::next` in completion order across stdout and stderr.
+- `real::run` calls `Real::follow_signals`, which takes over `SIGINT` and `SIGTERM` (Ctrl-C and Ctrl-Break on Windows). `Sys::signal` completes once one arrived, so the scheduler stops its running tasks; if the command is still waiting on something else, `real::run` drops it, which stops its processes, and exits 130 or 143. A second signal ends the process at once. `Real::new` alone leaves signals as they are, so tests keep the default behaviour.
 
 ## Shared seam utilities
 
@@ -47,7 +48,7 @@ Utilities used by higher crates live here once:
 
 ## The simulated world
 
-`src/sim/` splits simulation state into `files.rs`, `timers.rs`, `network.rs`, `processes.rs`, `state.rs`, `machine.rs`, `world.rs`, `bucket.rs`, `behaviour.rs`, `faults.rs`, `trace.rs`, `check.rs`, and `split_mix.rs`.
+`src/sim/` splits simulation state into `files.rs`, `timers.rs`, `network.rs`, `processes.rs`, `signals.rs`, `state.rs`, `machine.rs`, `world.rs`, `bucket.rs`, `behaviour.rs`, `faults.rs`, `trace.rs`, `check.rs`, and `split_mix.rs`.
 
 A `World` persists files, clocks, environment variables, process handlers, and mounted HTTP services across runs so a test can kill one run and restart another on the same state.
 
@@ -68,5 +69,6 @@ assert!(matches!(outcome, Outcome::Finished(Ok(_))));
 
 - Process handlers inspect `Invocation` (`script`, `folder`, `variable`, `read`) and return an optional `Behaviour` (output chunks, written files, duration, exit status). Unhandled shell scripts exit 127; other unhandled programs fail to start.
 - Mounted HTTP `Service` implementations match the longest URL prefix (`FnMut(&Request, Timestamp) -> Response` implements `Service`). `sim::Bucket` models S3 `GET`/`HEAD`/`PUT` (`If-None-Match: *` -> 412), `DELETE`, and `list-type=2` pagination with per-prefix access-key grants (simulated GitHub lives in `crates/ext/tests/suite/support/github_sim/`).
+- `World::signal_after(after, signal)` sends a signal to the next run once `after` has passed in it. A run that waits for it with `Sys::signal` receives it; one that does not is killed, as a real signal ends a process.
 - `Faults` injects `kill` (`Kill::AtStep(n)` or `Kill::Chance`), `write`, `reply`, and `process` faults from independent PRNG streams so enabling faults does not perturb non-fault ordering.
 - `World::trace()` records every `Sys` call, wait completion, and kill (hashing payloads and redacting `TOKEN`/`SECRET`/`PASSWORD`/`KEY` values as `<secret>`). `sim::check` runs `DEFAULT_SEEDS` seeds (200 debug, 1000 release), overridden by `UREPO_SEEDS` or single-seed replay via `UREPO_SEED`.

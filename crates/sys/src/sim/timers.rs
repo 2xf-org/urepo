@@ -27,6 +27,7 @@ pub(crate) enum Event {
     Reply(u64),
     Output(u64),
     End(u64),
+    Signal(u64),
 }
 
 impl Event {
@@ -36,7 +37,8 @@ impl Event {
             | Self::Arrive(id)
             | Self::Reply(id)
             | Self::Output(id)
-            | Self::End(id) => id,
+            | Self::End(id)
+            | Self::Signal(id) => id,
         }
     }
 }

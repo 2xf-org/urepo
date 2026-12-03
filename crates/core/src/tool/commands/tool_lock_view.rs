@@ -8,7 +8,9 @@
 //! tag keeps the tag the lock records, or takes the newest tag that holds the
 //! version. Nothing is unpacked. An entry that already holds the catalog's
 //! address is kept without a download, and an entry no pin resolves is
-//! dropped, so the lock holds exactly the workspace's pins.
+//! dropped, so the lock holds exactly the workspace's pins. A lock file this
+//! `urepo` cannot read, such as one with the checksums of an older `urepo`,
+//! counts as empty and is replaced whole.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -116,7 +118,9 @@ pub async fn lock(
     for project in projects {
         pins.extend(workspace.tools_of(project));
     }
-    let lock = Configuration::read_lock(sys, &workspace.folder)?;
+    let read = Configuration::read_lock_to_replace(sys, &workspace.folder)?;
+    let unreadable = read.is_none();
+    let lock = read.unwrap_or_default();
     let mut failure: Option<ToolError> = None;
     let mut texts: BTreeMap<String, Result<String, ToolError>> = BTreeMap::new();
     let mut wanted = Vec::new();
@@ -233,7 +237,7 @@ pub async fn lock(
     let changed = tools
         .iter()
         .any(|entry| matches!(entry.outcome, LockOutcome::Locked | LockOutcome::Dropped));
-    if changed {
+    if changed || (unreadable && dry_run == DryRun::Off) {
         lock_store::record_all(sys, &workspace.folder, archives)?;
     }
     if let Some(error) = failure {

@@ -28,9 +28,22 @@ With `GITHUB_OUTPUT` set, `urepo ci jobs` also appends `runners=<json>` for the 
 
 The `ci` commands do not show in `urepo --help`, since the workflows call them. `urepo ci --help` lists them.
 
+The `run` job may take up to 60 minutes, which leaves room for the first check of a workspace, when no task has a record yet. Change `timeout-minutes` in `check.yml` when your tasks need more.
+
+## The job's log
+
+In a job, `urepo ci run` writes a line as each task starts and as it ends, with its state and time, so the log always shows what is running. Each task's output follows its end line, folded in a group named after that line. The table at the end repeats every task, with the last lines of each failed one.
+
+When GitHub cancels a job or it reaches its timeout, the runner sends `SIGINT` or `SIGTERM`. urepo then stops the processes of the running tasks, writes the output they had written so far, names them in its last line, and exits 130 or 143:
+
+```text
+lib:test  did not finish
+error: SIGTERM stopped the run while these tasks were running: lib:test
+```
+
 ## Which tasks run, and where
 
-Continuous integration runs every task except tasks with `confirm` and local tasks without outputs, such as a dependency install. A local task still runs before the tasks that wait for it.
+Continuous integration runs every task except tasks with `confirm` and local tasks without outputs, such as a dependency install. A local task still runs before the tasks that wait for it. The `ci` column of `urepo task list` shows the same rule for each task: `cached`, `uncached` for a task with `cache = false`, which runs in every check, or `no`.
 
 A task runs on its `runner` label, or `ubuntu-latest` without one. urepo keys each task for the platform of its runner, so a laptop plans what each runner will find. It reads the platform from labels GitHub hosts:
 

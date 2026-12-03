@@ -13,6 +13,7 @@ use crate::clock::Timestamp;
 #[cfg(doc)]
 use crate::error::Error;
 use crate::host::Platform;
+use crate::signal::Signal;
 use crate::sim::behaviour::{Behaviour, Invocation};
 use crate::sim::faults::Faults;
 use crate::sim::files::Files;
@@ -59,11 +60,11 @@ impl<T> Outcome<T> {
 
 /// Records that a future asked to be polled again.
 #[derive(Default)]
-struct Signal {
+struct Wakeup {
     woken: AtomicBool,
 }
 
-impl Wake for Signal {
+impl Wake for Wakeup {
     fn wake(self: Arc<Self>) {
         self.woken.store(true, Ordering::Relaxed);
     }
@@ -174,6 +175,13 @@ impl World {
         self.state().advance(duration);
     }
 
+    /// Sends `signal` to the program of the next run once `after` has passed
+    /// in it, unless the run ended before. When nothing waits for it with
+    /// [`Sys::signal`], the process is killed, as a real signal ends it.
+    pub fn signal_after(&mut self, after: Duration, signal: Signal) {
+        self.state().signals.plan(after, signal);
+    }
+
     /// Sets the faults that the next runs inject.
     pub fn set_faults(&mut self, faults: Faults) {
         self.state().faults = faults;
@@ -222,8 +230,8 @@ impl World {
     pub fn run<T>(&mut self, program: impl AsyncFnOnce(&dyn Sys) -> T) -> Outcome<T> {
         self.state().begin_run();
         let sim = Sim::new(Arc::clone(&self.shared));
-        let signal = Arc::new(Signal::default());
-        let waker = Waker::from(Arc::clone(&signal));
+        let wakeup = Arc::new(Wakeup::default());
+        let waker = Waker::from(Arc::clone(&wakeup));
         let mut context = Context::from_waker(&waker);
         let outcome = {
             let mut future = pin!(program(&sim));
@@ -235,7 +243,7 @@ impl World {
                 if let Poll::Ready(value) = polled {
                     break Outcome::Finished(value);
                 }
-                if signal.woken.swap(false, Ordering::Relaxed) {
+                if wakeup.woken.swap(false, Ordering::Relaxed) {
                     continue;
                 }
                 match sim.fire() {

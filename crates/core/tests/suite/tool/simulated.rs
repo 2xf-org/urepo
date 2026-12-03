@@ -603,6 +603,57 @@ fn a_second_lock_downloads_nothing_and_changes_nothing() {
     assert_eq!(lock_text(&mut world), before);
 }
 
+/// A lock file an older `urepo` wrote, with a BLAKE3 checksum this one
+/// cannot read, for a tool the workspace no longer pins.
+const OLD_LOCK: &str = r#"v = 1
+
+[tools.node."22.4.0".linux-x86_64]
+url = "https://nodejs.org/dist/v22.4.0/node-v22.4.0-linux-x64.tar.gz"
+hash = "b3:0000000000000000000000000000000000000000000000000000000000000000"
+"#;
+
+#[test]
+fn a_lock_file_of_an_older_urepo_is_replaced_whole() {
+    let workspace = workspace(&[("uv", "0.6.0")]);
+    let catalog = Catalog::bundled();
+    let (mut world, _) = published_world(22, &[("uv", "0.6.0")]);
+    world.files_mut().write("/work/.urepo/urepo.lock", OLD_LOCK);
+    assert!(
+        LockFile::parse(OLD_LOCK).is_err(),
+        "the old lock is unreadable"
+    );
+    let view = lock_tools(&mut world, &workspace, &[], catalog, DryRun::Off).expect("locks");
+    assert!(
+        view.tools
+            .iter()
+            .all(|entry| entry.outcome == LockOutcome::Locked),
+        "{view:?}"
+    );
+    let locked = locked(&mut world);
+    assert!(!locked.is_empty());
+    assert!(
+        locked
+            .iter()
+            .all(|archive| archive.starts_with("uv 0.6.0 ")),
+        "{locked:?}"
+    );
+}
+
+#[test]
+fn a_lock_file_of_an_older_urepo_is_replaced_even_without_pins() {
+    let (mut world, _) = published_world(23, &[]);
+    world.files_mut().write("/work/.urepo/urepo.lock", OLD_LOCK);
+    lock_tools(
+        &mut world,
+        &workspace(&[]),
+        &[],
+        Catalog::bundled(),
+        DryRun::Off,
+    )
+    .expect("locks");
+    assert!(lock(&mut world).archives.is_empty());
+}
+
 /// A tool the catalog lacks, as `.urepo/tools/example-tool.toml` defines it.
 const EXAMPLE_TOOL: &str = r#"url = "https://example.com/releases/download/v{version}/example-tool-v{version}-{target}.{format}"
 

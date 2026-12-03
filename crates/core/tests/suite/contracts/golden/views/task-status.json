@@ -9,6 +9,8 @@
         "schema": 1
       },
       "after": [],
+      "ci": true,
+      "cache": true,
       "state": "current",
       "reason": {
         "why": "recorded"
@@ -24,6 +26,8 @@
       "after": [
         "api:image-api"
       ],
+      "ci": true,
+      "cache": true,
       "state": "current",
       "reason": {
         "why": "recorded"
@@ -37,6 +41,8 @@
         "schema": 1
       },
       "after": [],
+      "ci": true,
+      "cache": true,
       "state": "current",
       "reason": {
         "why": "recorded"
@@ -50,6 +56,8 @@
         "schema": 1
       },
       "after": [],
+      "ci": true,
+      "cache": true,
       "state": "stale",
       "reason": {
         "why": "unrecorded"
@@ -63,6 +71,8 @@
         "schema": 1
       },
       "after": [],
+      "ci": true,
+      "cache": true,
       "state": "stale",
       "reason": {
         "why": "unrecorded"
@@ -78,6 +88,8 @@
       "after": [
         "core:build"
       ],
+      "ci": true,
+      "cache": true,
       "state": "waiting",
       "reason": {
         "why": "waiting",
@@ -94,6 +106,8 @@
         "schema": 1
       },
       "after": [],
+      "ci": true,
+      "cache": true,
       "state": "current",
       "reason": {
         "why": "recorded"
@@ -109,6 +123,8 @@
       "after": [
         "core:build"
       ],
+      "ci": true,
+      "cache": true,
       "state": "waiting",
       "reason": {
         "why": "waiting",
@@ -125,6 +141,8 @@
         "schema": 1
       },
       "after": [],
+      "ci": true,
+      "cache": false,
       "state": "stale",
       "reason": {
         "why": "uncached"
@@ -141,6 +159,8 @@
         "core:check",
         "hub:notify"
       ],
+      "ci": true,
+      "cache": true,
       "state": "stale",
       "reason": {
         "why": "unrecorded"
@@ -154,6 +174,8 @@
         "schema": 1
       },
       "after": [],
+      "ci": true,
+      "cache": true,
       "state": "current",
       "reason": {
         "why": "recorded"
@@ -167,6 +189,8 @@
         "schema": 1
       },
       "after": [],
+      "ci": true,
+      "cache": true,
       "state": "current",
       "reason": {
         "why": "recorded"
@@ -180,6 +204,8 @@
         "schema": 2
       },
       "after": [],
+      "ci": true,
+      "cache": true,
       "state": "current",
       "reason": {
         "why": "recorded"
@@ -193,6 +219,8 @@
         "schema": 1
       },
       "after": [],
+      "ci": true,
+      "cache": true,
       "state": "key_unknown",
       "reason": {
         "why": "tool_not_locked",

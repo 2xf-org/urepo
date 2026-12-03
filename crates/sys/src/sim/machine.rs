@@ -14,6 +14,7 @@ use crate::file::{Created, Entry, Metadata};
 use crate::host::{Architecture, OperatingSystem, Platform};
 use crate::http::{Request, Response};
 use crate::process::{Child, Command};
+use crate::signal::Signal;
 use crate::sim::files;
 use crate::sim::state::{Fired, Shared, State};
 use crate::sim::timers::Ticket;
@@ -375,6 +376,54 @@ impl Sys for Sim {
         })
         .unwrap_or_else(|| Err(refusal()))
     }
+
+    fn signal(&self) -> BoxFuture<'_, Signal> {
+        let waiter = self.step(format_args!("signal"), |state| Waiter {
+            id: state.signals.wait(),
+        });
+        Box::pin(SignalWait { sim: self, waiter })
+    }
+}
+
+/// A waiter for a signal, as a trace shows it.
+#[derive(Clone, Copy)]
+struct Waiter {
+    id: u64,
+}
+
+impl Describe for Waiter {
+    fn describe(&self) -> String {
+        format!("waits as signal waiter {}", self.id)
+    }
+}
+
+/// A wait for a signal. A waiter of `None` means the process was killed
+/// when it began, so it never ends.
+struct SignalWait<'sim> {
+    sim: &'sim Sim,
+    waiter: Option<Waiter>,
+}
+
+impl Future for SignalWait<'_> {
+    type Output = Signal;
+
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Signal> {
+        let Some(waiter) = self.waiter else {
+            return Poll::Pending;
+        };
+        let mut state = self.sim.shared.state();
+        let killed = state.killed;
+        state.signals.poll(waiter.id, killed, context.waker())
+    }
+}
+
+/// A wait dropped before a signal arrives no longer counts as listening.
+impl Drop for SignalWait<'_> {
+    fn drop(&mut self) {
+        if let (Some(waiter), Ok(mut state)) = (self.waiter, self.sim.shared.state.lock()) {
+            state.signals.forget(waiter.id);
+        }
+    }
 }
 
 /// A simulated wait (sleep or HTTP exchange). A ticket of `None` means the
@@ -412,7 +461,14 @@ impl<T> Drop for Pending<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use crate::sim::World;
+    use std::pin::pin;
+    use std::time::Duration;
+
+    use futures::future::{self, Either};
+
+    use crate::clock::Instant;
+    use crate::signal::Signal;
+    use crate::sim::{Outcome, World};
 
     #[test]
     fn a_credential_variable_is_read_but_never_printed_in_the_trace() {
@@ -446,5 +502,53 @@ mod tests {
         let trace = world.trace().to_string();
         assert!(!trace.contains("hidden-key"), "{trace}");
         assert!(trace.contains("PATH=\"/usr/bin\""), "{trace}");
+    }
+
+    #[test]
+    fn a_signal_reaches_the_program_that_waits_for_it_when_it_is_sent() {
+        let mut world = World::new(1);
+        world.signal_after(Duration::from_secs(1), Signal::Terminate);
+        let (signal, at) = world
+            .run(async |sys| {
+                let slept = pin!(sys.sleep(Duration::from_secs(60)));
+                match future::select(slept, sys.signal()).await {
+                    Either::Left(_) => panic!("the signal comes first"),
+                    Either::Right((signal, _)) => (signal, sys.now()),
+                }
+            })
+            .finished()
+            .expect("a program that waits for the signal is not killed");
+        assert_eq!(signal, Signal::Terminate);
+        assert_eq!(
+            at.duration_since(Instant::default()),
+            Duration::from_secs(1)
+        );
+        let again = world.run(async |sys| {
+            sys.sleep(Duration::from_secs(5)).await;
+            sys.now()
+        });
+        assert_eq!(
+            again
+                .finished()
+                .map(|now| now.duration_since(Instant::default())),
+            Some(Duration::from_secs(5)),
+            "a signal is sent to one run only"
+        );
+    }
+
+    #[test]
+    fn a_signal_nothing_waits_for_kills_the_process() {
+        let mut world = World::new(2);
+        world.signal_after(Duration::from_secs(1), Signal::Interrupt);
+        let outcome = world.run(async |sys| sys.sleep(Duration::from_secs(60)).await);
+        assert_eq!(outcome, Outcome::Killed);
+        assert!(
+            world
+                .trace()
+                .to_string()
+                .contains("received SIGINT with nothing waiting"),
+            "{}",
+            world.trace()
+        );
     }
 }
