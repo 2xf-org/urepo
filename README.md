@@ -65,7 +65,7 @@ acme/
 # .urepo/urepo.toml
 [workspace]
 name       = "acme"
-urepo      = "202612.3.6"
+urepo      = "202612.3.7"
 extensions = ["cargo", "js", "uv", "compose", "github"]
 roots      = ["apps", "packages"]
 
