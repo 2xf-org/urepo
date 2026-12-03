@@ -29,7 +29,6 @@ urepo reads five TOML file kinds. Unknown keys are errors naming the file, line,
 [workspace]
 name       = "cloud"
 urepo      = "202612.3.8"
-extensions = ["cargo", "uv", "js", "docker", "compose", "github"]
 roots      = ["apps/service", "apps/misc", "packages"]
 
 [tools]
@@ -65,7 +64,7 @@ check = "hub/api:compatibility"
 | top level | `ambient` | list | `[]` | Caller variables every task copies without hashing them (written before the first table) |
 | `[workspace]` | `name` | string | required | Workspace name (used in stack and network names) |
 | | `urepo` | string | required | Exact version of `urepo` |
-| | `extensions` | list | `[]` | Enabled built-in or local extensions |
+| | `skip` | list | `[]` | Extensions that look for no projects, such as `["uv"]` |
 | | `roots` | list | `[]` | Folder prefixes stripped from project names |
 | `[tools]` | tool name | string | none | Exact tool version (`python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`; `rust` is refused) |
 | `[env]` | variable name | string | none | Variable passed to every task and hashed by value |

@@ -624,7 +624,7 @@ fn end_to_end_standalone_mini_apps_install_build_restore_and_recover_missing_nod
     use urepo_core::extension::ExtensionCatalog;
     use urepo_core::run::{Reason, RunObserver, TaskRunRequest, TaskState};
     use urepo_core::session::{Outside, Session};
-    use urepo_ext::{Compose, available, built_in, built_in_names};
+    use urepo_ext::{Compose, available, built_in_names};
     use urepo_sys::sim::Behaviour;
 
     struct Silent;
@@ -634,7 +634,7 @@ fn end_to_end_standalone_mini_apps_install_build_restore_and_recover_missing_nod
     let files = world.files_mut();
     files.write(
         "/work/.urepo/urepo.toml",
-        "[workspace]\nname = \"mono\"\nurepo = \"0.1.0\"\nextensions = [\"js\"]\n",
+        "[workspace]\nname = \"mono\"\nurepo = \"0.1.0\"\n",
     );
     files.write("/work/.gitignore", "dist/\nout/\nnode_modules/\n");
     files.write(
@@ -713,7 +713,6 @@ fn end_to_end_standalone_mini_apps_install_build_restore_and_recover_missing_nod
             .run(async |sys| {
                 let catalog = ExtensionCatalog {
                     built_in_names: &names,
-                    built_in: &built_in,
                     available: &available,
                 };
                 let session =
@@ -845,7 +844,7 @@ fn end_to_end_pnpm_workspace_runs_root_install_once_before_members() {
     use urepo_core::extension::ExtensionCatalog;
     use urepo_core::run::{RunObserver, TaskRunRequest, TaskState};
     use urepo_core::session::{Outside, Session};
-    use urepo_ext::{Compose, available, built_in, built_in_names};
+    use urepo_ext::{Compose, available, built_in_names};
     use urepo_sys::sim::Behaviour;
 
     struct Silent;
@@ -855,7 +854,7 @@ fn end_to_end_pnpm_workspace_runs_root_install_once_before_members() {
     let files = world.files_mut();
     files.write(
         "/work/.urepo/urepo.toml",
-        "[workspace]\nname = \"acme\"\nurepo = \"0.1.0\"\nextensions = [\"js\"]\n",
+        "[workspace]\nname = \"acme\"\nurepo = \"0.1.0\"\n",
     );
     files.write("/work/.gitignore", "dist/\nnode_modules/\n");
     files.write(
@@ -917,7 +916,6 @@ fn end_to_end_pnpm_workspace_runs_root_install_once_before_members() {
         .run(async |sys| {
             let catalog = ExtensionCatalog {
                 built_in_names: &names,
-                built_in: &built_in,
                 available: &available,
             };
             let session = Session::open(sys, Path::new(ROOT), catalog, Outside { stacks: &stacks });

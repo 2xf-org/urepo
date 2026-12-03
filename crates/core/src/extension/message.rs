@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use crate::config::TaskTable;
 use crate::model::{
-    Commit, EnvironmentName, ImageName, InstanceName, ProjectName, TaskAddress, TaskName,
+    Commit, EnvironmentName, Image, ImageName, InstanceName, ProjectName, TaskAddress, TaskName,
 };
 
 /// One of the five questions urepo asks an extension.
@@ -90,6 +90,8 @@ pub struct ProjectTask {
 pub struct TasksRequest {
     /// The project's folder, as `discover` reported it.
     pub project: String,
+    /// The `[image.N]` tables of the project's file, with their defaults.
+    pub images: Vec<Image>,
 }
 
 /// The answer to `tasks`.

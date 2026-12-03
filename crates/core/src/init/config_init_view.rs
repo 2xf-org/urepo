@@ -1,9 +1,8 @@
-//! `urepo config init`: detecting extensions, and writing the root file, `.urepo` and the
-//! files another part of urepo asks for, with the view of what it found and wrote.
+//! `urepo config init`: writing the root file, `.urepo` and the files another part of urepo
+//! asks for, with the view of what it wrote.
 
 use std::path::{Path, PathBuf};
 
-use futures::future;
 use serde::Serialize;
 use urepo_sys::Sys;
 
@@ -11,12 +10,10 @@ use crate::actions;
 use crate::config::{ConfigError, Configuration};
 use crate::error::Error;
 use crate::error::Exits;
-use crate::extension::DiscoverRequest;
-use crate::graph;
 use crate::init::config_init_request::ConfigInitRequest;
 use crate::init::init_error::InitError;
 use crate::model::{DryRun, relative_path};
-use crate::model::{ExtensionName, Version, WorkspaceName};
+use crate::model::{Version, WorkspaceName};
 use crate::session::Session;
 
 /// The view of `urepo config init`.
@@ -30,23 +27,10 @@ pub struct ConfigInitView {
     pub folder: PathBuf,
     /// The workspace's name.
     pub name: String,
-    /// What each extension found, in the order asked.
-    pub detected: Vec<DetectedExtension>,
     /// Each file and folder, written or left alone.
     pub entries: Vec<InitEntry>,
     /// What to set up in GitHub before the check workflow it writes can run.
     pub github_setup: Vec<String>,
-}
-
-/// What one extension found.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct DetectedExtension {
-    /// The extension's name.
-    pub extension: String,
-    /// The folders of the projects it found, relative to the workspace root.
-    pub projects: Vec<String>,
-    /// Whether the root file enables it: it found at least one project.
-    pub enabled: bool,
 }
 
 /// A file or folder of `urepo config init`.
@@ -99,8 +83,7 @@ struct PlannedFile<'a> {
     executable: bool,
 }
 
-/// Detects the built-in extensions that find a project in the session's folder, and writes
-/// the root file, `.urepo/extensions`, a `.urepo/.gitignore` that ignores `local/`, and the files of
+/// Writes the root file, `.urepo/extensions`, a `.urepo/.gitignore` that ignores `local/`, and the files of
 /// `request.files`. A file that exists is left alone. A check workflow it
 /// writes that needs GitHub environments names them in `github_setup`. With
 /// [`DryRun::On`] the view says the same and nothing is written.
@@ -110,51 +93,18 @@ struct PlannedFile<'a> {
 /// [`InitError::AlreadyWorkspace`] when the folder already has a root file,
 /// [`InitError::InsideWorkspace`] when a folder above does,
 /// [`InitError::ProjectFile`] when the folder has a project file,
-/// [`InitError::Name`] when the folder's name is not a workspace name, an
-/// extension's failure, and the world's refusal.
+/// [`InitError::Name`] when the folder's name is not a workspace name, and
+/// the world's refusal.
 pub async fn workspace(
     session: &Session<'_>,
     request: &ConfigInitRequest<'_>,
 ) -> Result<ConfigInitView, Error> {
     let sys = session.sys();
     let folder = session.folder();
-    let extensions = (session.catalog().built_in)(folder);
     check_free(sys, folder)?;
     let name = workspace_name(folder, request.name)?;
 
-    let question = DiscoverRequest {
-        folders: graph::folders(sys, folder)?,
-    };
-    let answers = future::join_all(
-        extensions
-            .iter()
-            .map(|extension| extension.discover(sys, &question)),
-    )
-    .await;
-    let mut detected = Vec::with_capacity(answers.len());
-    let mut enabled: Vec<&ExtensionName> = Vec::new();
-    for (extension, answer) in extensions.iter().zip(answers) {
-        let projects: Vec<String> = answer?
-            .map(|answer| {
-                answer
-                    .projects
-                    .into_iter()
-                    .map(|found| found.path)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let found = !projects.is_empty();
-        if found {
-            enabled.push(extension.name());
-        }
-        detected.push(DetectedExtension {
-            extension: extension.name().to_string(),
-            projects,
-            enabled: found,
-        });
-    }
-
-    let root = root_file(&name, request.version, &enabled);
+    let root = root_file(&name, request.version);
     let mut files = vec![
         PlannedFile {
             path: Path::new(Configuration::ROOT_FILE),
@@ -210,7 +160,6 @@ pub async fn workspace(
         dry_run: request.dry_run,
         folder: folder.to_path_buf(),
         name: name.to_string(),
-        detected,
         entries,
         github_setup,
     })
@@ -262,19 +211,13 @@ fn workspace_name(folder: &Path, name: Option<&str>) -> Result<WorkspaceName, In
 
 /// Renders the initial `.urepo/urepo.toml` `[workspace]` table with a
 /// header comment.
-fn root_file(name: &WorkspaceName, version: &Version, extensions: &[&ExtensionName]) -> String {
-    let list = extensions
-        .iter()
-        .map(|extension| format!("\"{extension}\""))
-        .collect::<Vec<_>>()
-        .join(", ");
+fn root_file(name: &WorkspaceName, version: &Version) -> String {
     format!(
         "# the root file; marks the workspace and pins the version of urepo it uses\n\
          [workspace]\n\
-         name       = \"{name}\"\n\
-         urepo      = \"{version}\"\n\
-         extensions = [{list}]\n\
-         roots      = []\n"
+         name  = \"{name}\"\n\
+         urepo = \"{version}\"\n\
+         roots = []\n"
     )
 }
 

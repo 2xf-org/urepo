@@ -600,7 +600,7 @@ fn a_missing_on_disk_path_reruns_a_cached_local_task() {
         &mut world,
         &[(
             ".urepo/urepo.toml",
-            "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nextensions = [\"inst\"]\n",
+            "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\n",
         )],
     );
     process::serve(&mut world);

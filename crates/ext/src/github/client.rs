@@ -4,16 +4,14 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use urepo_core::ci::PullRequestComment;
-use urepo_core::extension::Extension;
 use urepo_core::git::Repository;
-use urepo_core::model::{Commit, ExtensionName};
+use urepo_core::model::Commit;
 use urepo_core::release::{
     Answer, DeploymentId, DeploymentRecord, DeploymentState, GitHub, Record, ReleaseError,
     ReleaseInputs, ReleaseRecord, ReleaseRun,
 };
 use urepo_sys::Sys;
 
-use crate::asking;
 use crate::github::api::Api;
 use crate::github::comments;
 use crate::github::settings::Settings;
@@ -23,10 +21,9 @@ use crate::github::{accounts, branches, deployments, runs};
 ///
 /// It reads its token from `GITHUB_TOKEN` or `GH_TOKEN`, its repository
 /// from `GITHUB_REPOSITORY` or else from the remote `origin` of the clone at
-/// the workspace root, and its API address from `GITHUB_API_URL`. It answers
-/// no [`Extension`] questions directly.
+/// the workspace root, and its API address from `GITHUB_API_URL`. An
+/// `[environment]` or a release table is what turns it on.
 pub struct Github {
-    name: ExtensionName,
     repository: Repository,
     /// Cached `git remote get-url origin` result so multiple calls on a laptop
     /// do not spawn `git` repeatedly.
@@ -38,7 +35,6 @@ impl Github {
     #[must_use]
     pub fn new(root: &Path) -> Self {
         Self {
-            name: asking::name("github"),
             repository: Repository::new(root),
             origin: OnceLock::new(),
         }
@@ -49,16 +45,6 @@ impl Github {
             sys,
             Settings::read(sys, &self.repository, &self.origin).await?,
         ))
-    }
-}
-
-impl Extension for Github {
-    fn name(&self) -> &ExtensionName {
-        &self.name
-    }
-
-    fn schema(&self) -> u32 {
-        1
     }
 }
 

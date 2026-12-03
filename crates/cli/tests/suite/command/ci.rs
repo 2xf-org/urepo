@@ -83,8 +83,7 @@ fn run_of_a_job_that_is_not_one_exits_2() {
 
 #[test]
 fn a_failing_job_exits_1() {
-    let workspace =
-        Workspace::with_root("[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n");
+    let workspace = Workspace::with_root("[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\n");
     workspace.write(
         "a/urepo.toml",
         "[project]\nname = \"a\"\n\n[task.bad]\nrun = \"exit 1\"\n",
@@ -105,8 +104,7 @@ fn canary_passes_on_a_clean_workspace() {
 
 #[test]
 fn canary_fails_and_removes_the_record_of_a_task_that_is_not_repeatable() {
-    let workspace =
-        Workspace::with_root("[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n");
+    let workspace = Workspace::with_root("[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\n");
     workspace.write(
         "a/urepo.toml",
         "[project]\nname = \"a\"\n\n[task.build]\nrun = \"echo $$ > out.txt\"\ninputs = [\"in.txt\"]\noutputs = [\"out.txt\"]\n",
@@ -129,7 +127,7 @@ fn result_outside_a_workflow_run_says_what_it_needs() {
 /// A workspace with an environment chain and a project with release tables.
 fn release_workspace() -> Workspace {
     let workspace = Workspace::with_root(
-        "[workspace]\nname = \"shop\"\nurepo = \"0.1.0\"\nextensions = []\n\n[environment.dev]\nsource = \"main\"\nauto = true\n\n[environment.prod]\nafter = \"dev\"\n",
+        "[workspace]\nname = \"shop\"\nurepo = \"0.1.0\"\n\n[environment.dev]\nsource = \"main\"\nauto = true\n\n[environment.prod]\nafter = \"dev\"\n",
     );
     workspace.write(
         "api/urepo.toml",

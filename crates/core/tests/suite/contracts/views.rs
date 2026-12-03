@@ -213,27 +213,27 @@ fn the_views_of_stacks() {
     };
     let observer = stack::Collected::default();
     let dry = finished(world.run(async |sys| {
-        Stacks::new(sys, &graph, &fake)?
+        Stacks::new(sys, &graph, &fake)
             .up(Some("portal"), Path::new(STACKS), DryRun::On)
             .await
     }));
     golden("stack-up-dry-run", &dry);
     let up = finished(world.run(async |sys| {
-        Stacks::new(sys, &graph, &fake)?
+        Stacks::new(sys, &graph, &fake)
             .up(Some("hub/db"), Path::new(STACKS), DryRun::Off)
             .await
     }));
     golden("stack-up", &up);
-    let status = finished(world.run(async |sys| Stacks::new(sys, &graph, &fake)?.status().await));
+    let status = finished(world.run(async |sys| Stacks::new(sys, &graph, &fake).status().await));
     golden("stack-status", &status);
     let logs = finished(world.run(async |sys| {
-        Stacks::new(sys, &graph, &fake)?
+        Stacks::new(sys, &graph, &fake)
             .logs("hub/db", &observer, DryRun::Off)
             .await
     }));
     golden("stack-logs", &logs);
     let down = finished(world.run(async |sys| {
-        Stacks::new(sys, &graph, &fake)?
+        Stacks::new(sys, &graph, &fake)
             .down(Some("hub/db"), Volumes::DeleteConfirmed, DryRun::Off)
             .await
     }));

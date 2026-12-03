@@ -2,4 +2,4 @@ $ urepo task list
 # exit 2
 --- stdout
 --- stderr
-error: $ROOT/.urepo/urepo.toml:12: not valid TOML: unclosed table, expected `]`
+error: $ROOT/.urepo/urepo.toml:11: not valid TOML: unclosed table, expected `]`

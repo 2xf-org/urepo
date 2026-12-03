@@ -132,7 +132,6 @@ async fn import(sys: &dyn Sys, arguments: &Arguments) -> Result<ImportView, Impo
     };
     let catalog = ExtensionCatalog {
         built_in_names: &BUILT_IN_NAMES,
-        built_in: &urepo_ext::built_in,
         available: &urepo_ext::available,
     };
     let session = Session::open(sys, &folder, catalog, Outside { stacks: &*STACKS });

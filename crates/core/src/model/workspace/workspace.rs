@@ -23,8 +23,8 @@ pub struct Workspace {
     pub folder: PathBuf,
     /// The exact version of `urepo` the workspace pins.
     pub urepo: Version,
-    /// The enabled extensions, in the order the root file names them.
-    pub extensions: Vec<ExtensionName>,
+    /// The extensions `[workspace] skip` names, which look for no projects.
+    pub skip: Vec<ExtensionName>,
     /// The path prefixes removed from project names, without a trailing `/`.
     pub roots: Vec<String>,
     /// The tool versions every project uses unless its file replaces one.

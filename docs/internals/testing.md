@@ -20,7 +20,7 @@ Run a single crate during development:
 | `cargo test -p urepo-sys` | Real OS seam, simulator, simulated S3 bucket, and `Real`/`World` file conformance |
 | `cargo test -p urepo-core` | Domain rules, key and view golden contracts, and multi-seed simulation invariants |
 | `cargo test -p urepo-ext` | Built-in and local extensions, recorded `cargo metadata`, GitHub replay fixtures, and `github_sim` |
-| `cargo test -p urepo-cli` | Real `urepo` binary exit codes, JSON views, the terminal view, examples, and doc sample validation |
+| `cargo test -p urepo-cli` | Real `urepo` binary exit codes, JSON views, examples, and doc sample validation |
 | `cargo test -p urepo-import` | The `mise.toml` translation in the simulator, its view and error golden contracts, and the real `urepo-import` binary |
 | `cargo test -p urepo-policies` | Crate layers, module DAGs, seam isolation, mechanism homes, API snapshots, and doc checks |
 

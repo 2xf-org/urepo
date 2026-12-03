@@ -133,7 +133,7 @@ fn workspace(tools: &BTreeMap<String, String>) -> (Workspace, Project) {
         name: "keys".parse().expect("a valid name"),
         folder: PathBuf::from("/work"),
         urepo: "0.1.0".parse().expect("a valid version"),
-        extensions: Vec::new(),
+        skip: Vec::new(),
         roots: Vec::new(),
         tools,
         variables: BTreeMap::new(),

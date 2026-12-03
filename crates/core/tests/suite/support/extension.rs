@@ -73,12 +73,6 @@ impl FakeExtension {
         self
     }
 
-    /// Answers `discover` with no project.
-    pub(crate) fn discovers_nothing(mut self) -> Self {
-        self.projects = Some(Vec::new());
-        self
-    }
-
     /// Answers `discover` with a project in each folder of the request that
     /// holds a file named `file`, as a local extension's `[detect]` does.
     pub(crate) fn detects(mut self, file: &str) -> Self {

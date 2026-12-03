@@ -290,7 +290,7 @@ fn list_says_which_tasks_are_current_and_which_are_stale() {
 }
 
 /// A root file with no extension and no tool.
-const EMPTY_ROOT: &str = "[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n";
+const EMPTY_ROOT: &str = "[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\n";
 
 /// A project `a` with a task that fails with status 3 after printing, and one
 /// that succeeds.

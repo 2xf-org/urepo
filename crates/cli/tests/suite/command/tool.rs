@@ -6,8 +6,7 @@ use crate::support::workspace::{Workspace, explicit_workspace};
 
 /// A workspace of one project with no tools, where a program runs at once.
 fn toolless_workspace() -> Workspace {
-    let workspace =
-        Workspace::with_root("[workspace]\nname = \"bare\"\nurepo = \"0.1.0\"\nextensions = []\n");
+    let workspace = Workspace::with_root("[workspace]\nname = \"bare\"\nurepo = \"0.1.0\"\n");
     workspace.write("app/urepo.toml", "[project]\nname = \"app\"\n");
     workspace
 }

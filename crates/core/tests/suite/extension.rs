@@ -7,8 +7,7 @@ use urepo_core::extension::{DiscoverRequest, Extension, Registry, TasksRequest};
 
 fn registry() -> Registry {
     let portals = FakeExtension::new("portals").supplies("deploy", "deploy portal");
-    let enabled = ["portals".parse().expect("a valid name")];
-    Registry::new(&enabled, vec![Box::new(portals)]).expect("the extension is available")
+    Registry::new(vec![Box::new(portals)])
 }
 
 #[test]
@@ -18,6 +17,7 @@ fn an_extension_answers_the_questions_it_implements() {
         let extension: &dyn Extension = registry.iter().next().unwrap();
         let request = TasksRequest {
             project: "portal".to_owned(),
+            images: Vec::new(),
         };
         let answer = extension.tasks(sys, &request).await.unwrap().unwrap();
         let names: Vec<&str> = answer.tasks.keys().map(|task| task.as_str()).collect();

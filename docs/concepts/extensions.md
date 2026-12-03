@@ -1,10 +1,19 @@
 # Extensions
 
-Extensions teach urepo how to discover projects, infer tasks, add extra task inputs, or drive deployments. Enable extensions in `.urepo/urepo.toml` under `[workspace] extensions`; order matters when two extensions supply a task with the same name (the first wins, and an explicit `[task.<name>]` overrides both).
+Extensions teach urepo how to discover projects, infer tasks, add extra task inputs, or drive deployments. You turn nothing on: each one acts when what it reads exists.
+
+- `cargo`, `uv`, and `js` look for their manifests in every folder of the workspace. To stop one, name it in `[workspace] skip`, such as `skip = ["uv"]`.
+- `docker` builds the images a `[image.<name>]` table declares.
+- Docker Compose runs the stacks a `[stack]` table declares.
+- GitHub serves releases once the root file has an `[environment.<name>]` or a project has a release table.
+- `pulumi` releases a project whose release table says `use = "pulumi"`.
+- A local extension in `.urepo/extensions/<name>.toml` acts because its file exists.
+
+Two extensions that infer the same task name for one project are an error. Define `[task.<name>]` in the project file to replace both, or skip one of them.
 
 ## Built-in extensions
 
-Seven extensions ship compiled into `urepo`:
+Five extensions ship compiled into `urepo`, beside the Docker Compose and GitHub support:
 
 | Extension | Detects | Edges | Inferred tasks | Extra inputs |
 | --- | --- | --- | --- | --- |
@@ -12,8 +21,6 @@ Seven extensions ship compiled into `urepo`:
 | `uv` | `[tool.uv.workspace]` roots and standalone `[project]` packages anywhere in the repository | `[tool.uv.sources]` with `workspace = true` or relative `path` | `test` (pytest), `lint` and `format` (ruff), `types` (mypy, pyright, or ty), each under `uv run --locked` | Enclosing `uv.lock`, `pyproject.toml` |
 | `js` | `pnpm-workspace.yaml`, `package.json` `workspaces`, and standalone `package.json` packages anywhere in the repository | Sibling workspace package names and relative path specifiers (`file:`, `link:`, `portal:`, relative `workspace:`) | Local `install` (when dependencies or a lockfile exist) plus one task per script (`:` mapped to `-`), with `^build` ordering and inferred build outputs | Enclosing lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`), `pnpm-workspace.yaml`, ancestor `package.json`; `node_modules` presence on `install` |
 | `docker` | None (uses `[image.<name>]` in `urepo.toml`) | None | `image-<name>` per declared image | `context` patterns and Dockerfile |
-| `compose` | None (uses `[stack]` in `urepo.toml`) | None | None (supplies Docker Compose stack driver) | None |
-| `github` | None | None | None (supplies GitHub API for releases and PR comments) | None |
 | `pulumi` | None (named by `use = "pulumi"` in a release table) | None | None (supplies `plan` and `apply` for a Pulumi project) | None |
 
 `cargo` runs `cargo metadata` with the folders a task's `PATH` has after its tools (rustup's `bin` folder, then the system's) ahead of your `PATH`, so it finds the `cargo` that tasks run before a shim earlier on your `PATH`.
@@ -34,7 +41,7 @@ A project file changes any of this for one task, such as `[task.build-storybook]
 
 ## Local extensions
 
-Add support for another language or deployment tool by creating `.urepo/extensions/<name>.toml` and listing `<name>` in `[workspace] extensions`.
+Add support for another language by creating `.urepo/extensions/<name>.toml`.
 
 A declarative local extension detects folders holding a marker file and attaches shared tasks to every detected project:
 

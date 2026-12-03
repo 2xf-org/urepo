@@ -48,7 +48,6 @@ fn cloud<T>(program: impl AsyncFnOnce(&dyn Sys) -> T) -> T {
 fn listing_2_is_a_root_file() {
     let root = RootFile::parse(LISTING_2).unwrap();
     assert_eq!(root.workspace.name.as_str(), "cloud");
-    assert_eq!(root.workspace.extensions.as_ref().unwrap().len(), 6);
     assert_eq!(root.store.keep, Some("40GB".parse::<Size>().unwrap()));
     let chain: Vec<&str> = root
         .chain()

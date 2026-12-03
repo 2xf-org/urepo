@@ -271,6 +271,15 @@ fn resolve_project(
     check_names(name, "project.requires", &requires, names)?;
     depends.extend(stated);
 
+    // Two extensions that infer one task name are an error, unless the
+    // project file defines the task whole.
+    let defined: BTreeSet<TaskName> = file
+        .tasks
+        .iter()
+        .filter(|(_, entry)| matches!(entry, TaskEntry::Defined(_)))
+        .map(|(task_name, _)| task_name.clone())
+        .collect();
+    let mut suppliers: BTreeMap<TaskName, ExtensionName> = BTreeMap::new();
     let mut tasks: BTreeMap<TaskName, Task> = BTreeMap::new();
     for inference in inferred {
         let mut prerequisites: Vec<TaskReference> = Vec::with_capacity(inference.after.len());
@@ -288,7 +297,19 @@ fn resolve_project(
             }));
         }
         for (task_name, task) in &inference.tasks {
-            tasks.entry(task_name.clone()).or_insert_with(|| {
+            if let Some(first) = suppliers.get(task_name) {
+                if defined.contains(task_name) {
+                    continue;
+                }
+                return Err(GraphError::SameTask {
+                    project: name.clone(),
+                    task: task_name.clone(),
+                    first: first.clone(),
+                    second: inference.extension.clone(),
+                });
+            }
+            suppliers.insert(task_name.clone(), inference.extension.clone());
+            tasks.insert(task_name.clone(), {
                 let mut task = task.clone();
                 if !prerequisites.is_empty() {
                     let mut after = Vec::with_capacity(prerequisites.len() + task.after.len());

@@ -16,8 +16,8 @@ use crate::stack::Stacks;
 use crate::store::WorkspaceStore;
 use crate::tool::{Catalog, Toolbox};
 
-/// The workspace that holds a folder, loaded in stages: its configuration, the extensions its
-/// root file enables, its graph, the tools of this machine and its store, with the scheduler
+/// The workspace that holds a folder, loaded in stages: its configuration, its extensions, its
+/// graph, the tools of this machine and its store, with the scheduler
 /// and the stacks over them. Each stage is built the first time it is asked for, and a stage
 /// that fails is asked again the next time.
 pub struct Session<'call> {
@@ -72,7 +72,6 @@ impl<'call> Session<'call> {
             &graph.workspace().folder,
             ExtensionCatalog {
                 built_in_names: &[],
-                built_in: &no_built_in,
                 available: &no_available,
             },
             outside,
@@ -143,29 +142,32 @@ impl<'call> Session<'call> {
         Ok((files, kept))
     }
 
-    /// The extensions the root file enables.
+    /// Every extension of the workspace: the built-in ones and one per local
+    /// extension file, less those `[workspace] skip` names.
     ///
     /// # Errors
     ///
-    /// When the configuration cannot be loaded, or an enabled extension is not available.
+    /// When the configuration cannot be loaded.
     pub fn registry(&self) -> Result<&Registry, Error> {
         if let Some(registry) = self.registry.get() {
             return Ok(registry);
         }
         let configuration = self.configuration()?;
+        let skip = configuration.workspace().skip;
         let built = Registry::new(
-            &configuration.workspace().extensions,
-            (self.catalog.available)(configuration),
-        )?;
+            (self.catalog.available)(configuration)
+                .into_iter()
+                .filter(|extension| !skip.contains(extension.name()))
+                .collect(),
+        );
         Ok(self.registry.get_or_init(|| built))
     }
 
-    /// The graph of the workspace, resolved through the extensions the root file enables.
+    /// The graph of the workspace, resolved through its extensions.
     ///
     /// # Errors
     ///
-    /// When the configuration cannot be loaded, an enabled extension is not available, or project
-    /// discovery and graph validation fail.
+    /// When the configuration cannot be loaded, or project discovery and graph validation fail.
     pub async fn graph(&self) -> Result<&Graph, Error> {
         if let Some(graph) = self.graph.get() {
             return Ok(graph);
@@ -241,15 +243,14 @@ impl<'call> Session<'call> {
     ///
     /// # Errors
     ///
-    /// When the graph cannot be resolved, or the root file does not enable `compose`.
+    /// When the graph cannot be resolved.
     pub async fn stacks(&self) -> Result<Stacks<'_>, Error> {
-        Stacks::new(self.sys, self.graph().await?, self.outside.stacks)
+        Ok(Stacks::new(
+            self.sys,
+            self.graph().await?,
+            self.outside.stacks,
+        ))
     }
-}
-
-/// No built-in extension, for a session over a resolved graph.
-fn no_built_in(_: &Path) -> Vec<Box<dyn Extension>> {
-    Vec::new()
 }
 
 /// No available extension, for a session over a resolved graph.

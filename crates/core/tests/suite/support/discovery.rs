@@ -151,7 +151,7 @@ pub(crate) struct Fakes {
     pub(crate) asked: BTreeMap<&'static str, Arc<AtomicUsize>>,
     /// The key schema of `cargo`.
     pub(crate) cargo_schema: u32,
-    /// The names the root file enables, in order.
+    /// The extensions in the registry, as `[workspace] skip` leaves them.
     pub(crate) enabled: Vec<&'static str>,
 }
 
@@ -249,12 +249,12 @@ impl Fakes {
                 .counted(&self.asked["cmake"])
                 .boxed(),
         ];
-        let enabled: Vec<ExtensionName> = self
-            .enabled
-            .iter()
-            .map(|name| name.parse().expect("the fixture is valid"))
-            .collect();
-        Registry::new(&enabled, available).expect("the fixture is valid")
+        Registry::new(
+            available
+                .into_iter()
+                .filter(|extension| self.enabled.contains(&extension.name().as_str()))
+                .collect(),
+        )
     }
 }
 
@@ -268,17 +268,11 @@ pub(crate) fn serve_js(world: &mut World) {
     });
 }
 
-/// The root file of every fixture, enabling `extensions`.
-pub(crate) fn root_file(extensions: &[&str]) -> String {
-    let names: Vec<String> = extensions
-        .iter()
-        .map(|name| format!("\"{name}\""))
-        .collect();
-    format!(
-        r#"[workspace]
+/// The root file of every fixture.
+pub(crate) fn root_file() -> String {
+    r#"[workspace]
 name       = "cloud"
 urepo    = "0.1.0"
-extensions = [{}]
 roots      = ["apps/service", "apps/misc", "packages"]
 
 [tools]
@@ -296,9 +290,8 @@ after = "dev"
 after     = "qa"
 approvals = 1
 approvers = ["felipe"]
-"#,
-        names.join(", ")
-    )
+"#
+    .to_owned()
 }
 
 /// The `cloud` fixture: a dozen projects modelled on the specification's
@@ -306,7 +299,7 @@ approvers = ["felipe"]
 /// explicit and inferred tasks, a removed task, and ignored folders.
 pub(crate) fn cloud(world: &mut World) {
     serve_js(world);
-    let root = root_file(&["cargo", "uv", "js", "cmake"]);
+    let root = root_file();
     write(world, &[(".urepo/urepo.toml", &root)]);
     write(
         world,

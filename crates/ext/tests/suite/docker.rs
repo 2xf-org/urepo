@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use urepo_core::config::TaskTable;
-use urepo_core::extension::{Extension, ExtensionError, TasksAnswer, TasksRequest};
+use urepo_core::config::{ProjectFile, RootFile, TaskTable};
+use urepo_core::extension::{Extension, TasksAnswer, TasksRequest};
 use urepo_core::model::{ExtensionName, Pattern, PlatformScope};
 use urepo_ext::Docker;
 use urepo_sys::sim::World;
@@ -16,22 +16,41 @@ fn world() -> World {
     world
 }
 
-fn tasks(
-    world: &mut World,
-    extension: &dyn Extension,
-    project: &str,
-) -> Result<Option<TasksAnswer>, ExtensionError> {
+/// The text of `path` in `world`.
+fn text(world: &mut World, path: &str) -> String {
+    let bytes = world.files().read(path).expect("the test writes the file");
+    String::from_utf8(bytes.to_vec()).expect("the file is text")
+}
+
+/// The `tasks` answer of the extension for `project`, whose `[image.N]`
+/// tables the request carries as the graph parses them, with the registry
+/// of the root file's `[store] images`.
+fn tasks(world: &mut World, project: &str) -> Option<TasksAnswer> {
+    let root = RootFile::parse(&text(world, "/work/.urepo/urepo.toml")).expect("a valid root file");
+    let file = if project == "." {
+        root.project.clone().unwrap_or_default()
+    } else {
+        ProjectFile::parse(&text(world, &format!("/work/{project}/urepo.toml")))
+            .expect("a valid project file")
+    };
     let request = TasksRequest {
         project: project.to_owned(),
+        images: file
+            .images
+            .iter()
+            .map(|(name, table)| table.to_image(name.clone()))
+            .collect(),
     };
+    let docker = Docker::new(Path::new(ROOT), root.store.images.as_deref());
     world
-        .run(async |sys| extension.tasks(sys, &request).await)
+        .run(async |sys| docker.tasks(sys, &request).await)
         .finished()
         .expect("the run is not killed")
+        .expect("the extension answers without failing")
 }
 
 fn docker() -> Docker {
-    Docker::new(Path::new(ROOT))
+    Docker::new(Path::new(ROOT), None)
 }
 
 const WORKSPACE: &str = "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\n";
@@ -63,10 +82,9 @@ context    = ["src/**", "!src/**/*.md"]
 }
 
 fn supplied(world: &mut World, project: &str) -> Vec<(String, TaskTable)> {
-    tasks(world, &docker(), project)
-        .expect("the files are valid")
-        .expect("the extension answers")
-        .tasks
+    tasks(world, project)
+        .map(|answer| answer.tasks)
+        .unwrap_or_default()
         .into_iter()
         .map(|(name, table)| (name.to_string(), table))
         .collect()
@@ -242,39 +260,6 @@ fn a_project_without_image_tables_gets_no_tasks() {
 }
 
 #[test]
-fn a_folder_without_a_project_file_is_not_answered() {
-    let mut world = workspace("");
-    assert_eq!(
-        tasks(&mut world, &docker(), "hub/none").expect("the test files are valid"),
-        None
-    );
-}
-
-#[test]
-fn a_project_file_that_does_not_parse_is_an_error_naming_the_file() {
-    let mut world = workspace("");
-    world
-        .files_mut()
-        .write("/work/hub/api/urepo.toml", "[image.api\n");
-    let error = tasks(&mut world, &docker(), "hub/api").unwrap_err();
-    assert!(error.to_string().contains("hub/api/urepo.toml"), "{error}");
-}
-
-#[test]
-fn a_dockerfile_outside_the_project_folder_is_refused() {
-    let mut world = workspace("");
-    world.files_mut().write(
-        "/work/hub/api/urepo.toml",
-        "[image.api]\ndockerfile = \"../Dockerfile\"\n",
-    );
-    let error = tasks(&mut world, &docker(), "hub/api").unwrap_err();
-    assert!(
-        error.to_string().contains("`image.api.dockerfile`"),
-        "{error}"
-    );
-}
-
-#[test]
 fn the_extension_is_named_docker_and_has_a_schema() {
     let name: ExtensionName = "docker".parse().expect("the test files are valid");
     assert_eq!(docker().name(), &name);
@@ -297,11 +282,7 @@ mod check {
             .run(async |sys| {
                 let configuration = Configuration::load(sys, Path::new(ROOT), &built_in_names())
                     .expect("the test files are valid");
-                let registry = Registry::new(
-                    &configuration.workspace().extensions,
-                    available(&configuration),
-                )
-                .expect("the test registry is valid");
+                let registry = Registry::new(available(&configuration));
                 let graph = Graph::load(sys, &configuration, &registry)
                     .await
                     .expect("the test graph loads");
@@ -406,11 +387,7 @@ mod graph {
             .run(async |sys| {
                 let configuration = Configuration::load(sys, Path::new(ROOT), &built_in_names())
                     .expect("test configuration is valid");
-                let registry = Registry::new(
-                    &configuration.workspace().extensions,
-                    available(&configuration),
-                )
-                .expect("test registry is valid");
+                let registry = Registry::new(available(&configuration));
                 Graph::load(sys, &configuration, &registry)
                     .await
                     .expect("test graph loads")
@@ -425,7 +402,7 @@ mod graph {
         let files = world.files_mut();
         files.write(
             "/work/.urepo/urepo.toml",
-            "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nextensions = [\"docker\"]\n",
+            "[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\n",
         );
         files.write(
             "/work/hub/backend/urepo.toml",

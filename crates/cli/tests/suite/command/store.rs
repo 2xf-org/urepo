@@ -5,7 +5,7 @@ use crate::support::workspace::Workspace;
 
 fn workspace() -> Workspace {
     Workspace::with_root(
-        "[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n\n[store]\nkeep = \"1GB\"\n",
+        "[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\n\n[store]\nkeep = \"1GB\"\n",
     )
 }
 
@@ -22,7 +22,7 @@ fn status_of_an_empty_store_says_so() {
 #[test]
 fn status_says_the_variable_turned_the_remote_off() {
     let workspace = Workspace::with_root(
-        "[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n\n[store]\nremote = \"s3://bucket\"\n",
+        "[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\n\n[store]\nremote = \"s3://bucket\"\n",
     );
     let run = workspace.urepo_with(&["store", "status"], &[("UREPO_STORE_REMOTE", "off")]);
     assert_eq!(run.status, 0, "{}", run.stderr);

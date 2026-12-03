@@ -21,8 +21,8 @@ fn ups(
     fake: &FakeDriver,
 ) -> Outcome<Vec<Result<(), Error>>> {
     world.run(async |sys| {
-        let a = Stacks::new(sys, graphs[0], fake).expect("compose is enabled");
-        let b = Stacks::new(sys, graphs[1], fake).expect("compose is enabled");
+        let a = Stacks::new(sys, graphs[0], fake);
+        let b = Stacks::new(sys, graphs[1], fake);
         let dry_run = DryRun::Off;
         let results = future::join3(
             a.up(Some("portal"), Path::new(A), dry_run),

@@ -1577,7 +1577,7 @@ impl Lab {
         Session::resolved(
             sys,
             self.graph.clone(),
-            Registry::new(&[], Vec::new()).expect("no extension is enabled"),
+            Registry::new(Vec::new()),
             session::outside(),
         )
     }
@@ -1627,7 +1627,7 @@ pub(crate) fn load_graph(files: &[(String, String)]) -> Graph {
     for (path, text) in files {
         world.files_mut().write(path, text.as_bytes());
     }
-    let registry = Registry::new(&[], Vec::new()).expect("no extension is enabled");
+    let registry = Registry::new(Vec::new());
     let loaded = world.run(async |sys| {
         let configuration = Configuration::load(sys, Path::new(ROOT), &[])?;
         Graph::load(sys, &configuration, &registry).await

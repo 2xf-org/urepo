@@ -1,18 +1,12 @@
-//! The built-in `compose` extension: stacks run with Docker Compose.
-//!
-//! It answers no [`Extension`] questions, since stacks are declared in project
-//! `[stack]` tables. What it supplies is the [`StackDriver`] that translates
-//! each core stack action into a `docker compose` process through the seam.
+//! Stacks run with Docker Compose: the [`StackDriver`] that translates each
+//! core stack action into a `docker compose` process through the seam. A
+//! project's `[stack]` table is what turns it on.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
-use urepo_core::extension::Extension;
-use urepo_core::model::ExtensionName;
 use urepo_core::stack::{DriverError, StackAction, StackDriver, StackService, StackSpec, Volumes};
 use urepo_sys::{BoxFuture, Chunk, Command, Finished, Input, Output, Sys, Variables};
-
-use crate::asking;
 
 /// Formats the Compose override YAML passed on stdin to `up`, joining the
 /// stack to the worktree's external network as its default network.
@@ -21,33 +15,14 @@ fn network_override(network: &str) -> String {
 }
 
 /// Drives stacks with `docker compose`.
-pub struct Compose {
-    name: ExtensionName,
-}
+#[derive(Default)]
+pub struct Compose;
 
 impl Compose {
-    /// The extension.
+    /// The driver.
     #[must_use]
-    pub fn new() -> Self {
-        Self {
-            name: asking::name("compose"),
-        }
-    }
-}
-
-impl Default for Compose {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Extension for Compose {
-    fn name(&self) -> &ExtensionName {
-        &self.name
-    }
-
-    fn schema(&self) -> u32 {
-        1
+    pub const fn new() -> Self {
+        Self
     }
 }
 

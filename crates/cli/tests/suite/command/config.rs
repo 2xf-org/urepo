@@ -40,17 +40,17 @@ fn config_check_accepts_listing_2() {
 #[test]
 fn config_check_names_the_file_the_line_and_the_nearest_key() {
     let workspace =
-        Workspace::with_root("[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nextnsions = []\n");
+        Workspace::with_root("[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nskpi = []\n");
     let run = workspace.urepo(&["config", "check"]);
     assert_eq!(run.status, 2, "{}", run.stderr);
     assert!(
         run.stdout
-            .contains(".urepo/urepo.toml:4: unknown key `workspace.extnsions`"),
+            .contains(".urepo/urepo.toml:4: unknown key `workspace.skpi`"),
         "{}",
         run.stdout
     );
     assert!(
-        run.stdout.contains("nearest known key is `extensions`"),
+        run.stdout.contains("nearest known key is `skip`"),
         "{}",
         run.stdout
     );
@@ -59,7 +59,7 @@ fn config_check_names_the_file_the_line_and_the_nearest_key() {
 #[test]
 fn config_show_of_a_wrong_file_fails_with_status_2_on_standard_error() {
     let workspace =
-        Workspace::with_root("[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nextnsions = []\n");
+        Workspace::with_root("[workspace]\nname = \"cloud\"\nurepo = \"0.1.0\"\nskpi = []\n");
     let run = workspace.urepo(&["config", "show"]);
     assert_eq!(run.status, 2);
     assert!(
@@ -105,7 +105,7 @@ fn config_init_in_an_empty_folder_makes_a_workspace_that_checks() {
     assert_eq!(run.status, 0, "{}", run.stderr);
     let root =
         std::fs::read_to_string(workspace.path().join(".urepo/urepo.toml")).expect("a root file");
-    assert!(root.contains("urepo      = \""), "{root}");
+    assert!(root.contains("urepo = \""), "{root}");
     assert!(workspace.path().join("urepo").exists());
     assert!(!workspace.path().join(".urepo/releases").exists());
     workspace.pin(&[]);
@@ -186,15 +186,12 @@ fn config_init_in_a_workspace_exits_2() {
 }
 
 #[test]
-fn config_init_enables_the_extension_that_finds_projects() {
+fn config_init_in_a_cargo_workspace_makes_a_workspace_that_checks() {
     let Some(workspace) = cargo_workspace() else {
         return;
     };
     let run = workspace.urepo(&["config", "init", "--json"]);
     assert_eq!(run.status, 0, "{}{}", run.stdout, run.stderr);
-    let root =
-        std::fs::read_to_string(workspace.path().join(".urepo/urepo.toml")).expect("a root file");
-    assert!(root.contains("extensions = [\"cargo\"]"), "{root}");
     workspace.pin(&[]);
     let check = workspace.urepo(&["config", "check"]);
     assert_eq!(check.status, 0, "{}{}", check.stdout, check.stderr);

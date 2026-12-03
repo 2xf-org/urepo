@@ -97,7 +97,7 @@ fn nesting_workspace() -> Workspace {
     let workspace = explicit_workspace();
     workspace.write(
         "examples/tally/.urepo/urepo.toml",
-        "[workspace]\nname = \"tally\"\nurepo = \"0.1.0\"\nextensions = []\n",
+        "[workspace]\nname = \"tally\"\nurepo = \"0.1.0\"\n",
     );
     workspace.write(
         "examples/tally/app/urepo.toml",

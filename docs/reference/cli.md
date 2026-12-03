@@ -67,7 +67,7 @@ Compares a task's current key document against its last local run and lists chan
 
 ## stack
 
-Stack commands require the `compose` extension and Docker Compose.
+Stack commands require Docker Compose.
 
 ### `urepo stack up [project]` and `urepo up [project]`
 
@@ -189,9 +189,9 @@ Evicts least-recently-used local entries down to `[store] keep`, or removes all 
 
 ### `urepo config init [--name <name>] [--store-keys]`
 
-Detects built-in extensions and creates `.urepo/urepo.toml`, `.urepo/extensions/`, `.urepo/.gitignore`, `./urepo`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [Static keys instead of roles](../guides/ci.md#static-keys-instead-of-roles)), and the command lists the GitHub environments to create before the check workflow runs.
+Creates `.urepo/urepo.toml`, `.urepo/extensions/`, `.urepo/.gitignore`, `./urepo`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [Static keys instead of roles](../guides/ci.md#static-keys-instead-of-roles)), and the command lists the GitHub environments to create before the check workflow runs.
 
-`--json`: `v`, `dry_run`, `folder`, `name`, `detected`, `entries`, `github_setup`.
+`--json`: `v`, `dry_run`, `folder`, `name`, `entries`, `github_setup`.
 
 ### `urepo config show`
 

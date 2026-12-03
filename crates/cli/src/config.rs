@@ -14,7 +14,6 @@ use urepo_ext::Docker;
 use crate::context::Context;
 use crate::exit::Exit;
 use crate::flags::DryRunFlag;
-use crate::names;
 use crate::table::{self, Table};
 use crate::view::{Report, View};
 
@@ -72,7 +71,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
         }
         Action::Check => {
             let running = Version::urepo();
-            let docker = Docker::new(context.folder());
+            let docker = Docker::new(context.folder(), None);
             let request = ConfigCheckRequest {
                 running: &running,
                 images: &docker,
@@ -127,14 +126,6 @@ impl View for ConfigInitView {
             DryRun::Off => ("created", "left alone"),
             DryRun::On => ("would create", "would leave alone"),
         };
-        let mut found = Table::new(["extension", "enabled", "projects"]);
-        for extension in &self.detected {
-            found.push([
-                extension.extension.clone(),
-                if extension.enabled { "yes" } else { "no" }.to_owned(),
-                names::list(&extension.projects),
-            ]);
-        }
         let mut entries = Table::new(["path", "outcome"]);
         for entry in &self.entries {
             let outcome = match entry.action {
@@ -144,10 +135,9 @@ impl View for ConfigInitView {
             entries.push([entry.path.display().to_string(), outcome.to_owned()]);
         }
         let mut text = format!(
-            "workspace  {}\nfolder     {}\n\n{}\n\n{}",
+            "workspace  {}\nfolder     {}\n\n{}",
             self.name,
             self.folder.display(),
-            found.render(),
             entries.render()
         );
         if !self.github_setup.is_empty() {

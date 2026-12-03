@@ -75,7 +75,7 @@ fn address(text: &str) -> TaskAddress {
 /// fixtures' root file, and whose nested project `core` holds one task.
 fn rooted(rest: &str) -> (World, Fakes, Graph) {
     let mut world = World::new(1);
-    let root = format!("{}{rest}", discovery::root_file(&["cargo"]));
+    let root = format!("{}{rest}", discovery::root_file());
     world::write(
         &mut world,
         &[
@@ -189,7 +189,7 @@ fn a_manifest_that_appears_later_is_found() {
     let mut world = World::new(1);
     world::write(
         &mut world,
-        &[(".urepo/urepo.toml", &discovery::root_file(&["cargo"]))],
+        &[(".urepo/urepo.toml", &discovery::root_file())],
     );
     let mut fakes = Fakes::new();
     fakes.enabled = vec!["cargo"];
@@ -219,7 +219,7 @@ fn a_project_at_the_root_takes_the_workspaces_name() {
     world::write(
         &mut world,
         &[
-            (".urepo/urepo.toml", &discovery::root_file(&["cargo"])),
+            (".urepo/urepo.toml", &discovery::root_file()),
             ("Cargo.toml", ".: packages/core\npackages/core:\n"),
         ],
     );
@@ -765,7 +765,7 @@ fn a_manifest_in_a_new_subfolder_is_found_by_the_next_load() {
     world::write(
         &mut world,
         &[
-            (".urepo/urepo.toml", &discovery::root_file(&["multi"])),
+            (".urepo/urepo.toml", &discovery::root_file()),
             ("mini.toml", ""),
         ],
     );
@@ -782,7 +782,7 @@ fn a_manifest_in_a_new_subfolder_is_found_by_the_next_load() {
                     name: multi.clone(),
                     calls,
                 };
-                let registry = Registry::new(&[multi], vec![Box::new(ext)]).unwrap();
+                let registry = Registry::new(vec![Box::new(ext)]);
                 Graph::load(sys, &config, &registry).await.unwrap()
             })
             .finished()
@@ -853,4 +853,42 @@ fn a_folder_no_project_owns_uses_the_root_tools() {
         .unwrap();
     assert_eq!(core.name.to_string(), "core");
     assert!(graph.tools_owner(Path::new("/elsewhere")).is_err());
+}
+
+#[test]
+fn two_extensions_that_infer_one_task_are_an_error_unless_the_project_file_defines_it() {
+    let mut world = World::new(1);
+    world::write(
+        &mut world,
+        &[
+            (".urepo/urepo.toml", &discovery::root_file()),
+            ("Cargo.toml", "packages/core:\n"),
+            ("pyproject.toml", "packages/core:\n"),
+        ],
+    );
+    let mut fakes = Fakes::new();
+    fakes.enabled = vec!["cargo", "uv"];
+    let error = discovery::error(&mut world, &fakes);
+    assert!(
+        matches!(&error, Error::Graph(GraphError::SameTask { first, second, .. })
+            if first.as_str() == "cargo" && second.as_str() == "uv"),
+        "{error}"
+    );
+
+    world::write(
+        &mut world,
+        &[(
+            "packages/core/urepo.toml",
+            "[task.test]\nrun = \"make test\"\n\n[task.lint]\nrun = \"make lint\"\n",
+        )],
+    );
+    let graph = discovery::graph(&mut world, &fakes);
+    assert_eq!(
+        graph.task(&address("core:test")).unwrap().run,
+        ["make test"]
+    );
+    assert_eq!(
+        graph.task(&address("core:build")).unwrap().supplier.id(),
+        "cargo"
+    );
 }

@@ -92,8 +92,15 @@ pub(crate) async fn discover(
                 None => all_projects.iter().collect(),
             };
             targets.into_iter().map(move |folder| {
+                let images = files
+                    .get(folder)
+                    .into_iter()
+                    .flat_map(|file| &file.images)
+                    .map(|(name, table)| table.to_image(name.clone()))
+                    .collect();
                 let request = TasksRequest {
                     project: relative_path::shown(folder).to_owned(),
+                    images,
                 };
                 (index, folder.clone(), request)
             })
@@ -140,18 +147,7 @@ pub(crate) async fn discover(
         };
         inferences.entry(folder).or_default().push(inference);
     }
-    for list in inferences.values_mut() {
-        list.sort_by_key(|inference| registry_position(&extensions, &inference.extension));
-    }
     Ok(inferences)
-}
-
-/// Where `name` stands among `extensions`.
-fn registry_position(extensions: &[&dyn Extension], name: &ExtensionName) -> usize {
-    extensions
-        .iter()
-        .position(|extension| extension.name() == name)
-        .unwrap_or(usize::MAX)
 }
 
 /// The folders `extension` detects in its `discover` answer, each with the

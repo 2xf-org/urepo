@@ -1,10 +1,10 @@
 //! The built-in `docker` extension: one `image-<name>` build task for each declared image.
 //!
 //! It detects no projects, since a folder whose `urepo.toml` has an
-//! `[image.N]` table is a project by its file. It answers `tasks`: the task
-//! `image-<name>` builds `[image.<name>]`, and a task that runs inside the
-//! image names it in `images`, so that the key of that task holds the key of
-//! `image-<name>`.
+//! `[image.N]` table is a project by its file. It answers `tasks` from the
+//! parsed `[image.N]` tables the request carries: the task `image-<name>`
+//! builds `[image.<name>]`, and a task that runs inside the image names it in
+//! `images`, so that the key of that task holds the key of `image-<name>`.
 //!
 //! # How an image task works
 //!
@@ -38,11 +38,10 @@
 //! the image, so the context is the workspace root and a Dockerfile copies
 //! paths from there.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use urepo_core::check::{ProjectChecks, ProjectFindings};
-use urepo_core::config::{Configuration, Problem, ProjectFile, RootFile, TaskTable};
+use urepo_core::config::{Configuration, TaskTable};
 use urepo_core::extension::{
     Extension, ExtensionError, Question, Reply, TasksAnswer, TasksRequest,
 };
@@ -61,15 +60,21 @@ const OUTPUT_FOLDER: &str = ".urepo/local";
 pub struct Docker {
     name: ExtensionName,
     root: PathBuf,
+    /// The registry of `[store] images`, without a trailing `/`.
+    registry: Option<String>,
 }
 
 impl Docker {
-    /// The extension for the workspace at `root`.
+    /// The extension for the workspace at `root`, whose images are pushed to
+    /// `registry`, `[store] images`, when it names one.
     #[must_use]
-    pub fn new(root: &Path) -> Self {
+    pub fn new(root: &Path, registry: Option<&str>) -> Self {
         Self {
             name: asking::name("docker"),
             root: root.to_path_buf(),
+            registry: registry
+                .map(|registry| registry.trim_end_matches('/').to_owned())
+                .filter(|registry| !registry.is_empty()),
         }
     }
 
@@ -103,27 +108,27 @@ impl Extension for Docker {
 
     fn tasks<'call>(
         &'call self,
-        sys: &'call dyn Sys,
+        _sys: &'call dyn Sys,
         request: &'call TasksRequest,
     ) -> Reply<'call, TasksAnswer> {
-        Box::pin(async move {
-            let asking = self.asking(sys, Question::Tasks);
-            let Some(declared) = Declared::read(&asking, &request.project)? else {
-                return Ok(None);
-            };
-            let depth = if relative_path::is_root(&request.project) {
-                0
-            } else {
-                request.project.split('/').count()
-            };
-            let mut tasks = BTreeMap::new();
-            for image in &declared.images {
-                let task = Graph::image_task_name(&image.name);
-                let table = image_task(image, declared.registry.as_deref(), depth);
-                tasks.insert(task, table);
-            }
-            Ok(Some(TasksAnswer { tasks }))
-        })
+        let depth = if relative_path::is_root(&request.project) {
+            0
+        } else {
+            request.project.split('/').count()
+        };
+        let answer = (!request.images.is_empty()).then(|| TasksAnswer {
+            tasks: request
+                .images
+                .iter()
+                .map(|image| {
+                    (
+                        Graph::image_task_name(&image.name),
+                        image_task(image, self.registry.as_deref(), depth),
+                    )
+                })
+                .collect(),
+        });
+        Box::pin(async move { Ok(answer) })
     }
 }
 
@@ -169,80 +174,10 @@ fn check_images(
     Ok(found)
 }
 
-/// The images a project declares with default configuration applied, paired
-/// with the workspace's target image registry.
-struct Declared {
-    images: Vec<Image>,
-    registry: Option<String>,
-}
-
-impl Declared {
-    /// What the files declare for `project`, or `None` when it has no file.
-    fn read(asking: &Asking<'_>, project: &str) -> Result<Option<Self>, ExtensionError> {
-        let root = read_root(asking)?;
-        let registry = root
-            .as_ref()
-            .and_then(|root| root.store.images.as_deref())
-            .map(|registry| registry.trim_end_matches('/').to_owned())
-            .filter(|registry| !registry.is_empty());
-        let file = if relative_path::is_root(project) {
-            root.and_then(|root| root.project)
-        } else {
-            read_project_file(asking, project)?
-        };
-        Ok(file.map(|file| Self {
-            images: images_of(file),
-            registry,
-        }))
-    }
-}
-
-fn read_root(asking: &Asking<'_>) -> Result<Option<RootFile>, ExtensionError> {
-    let root_path = Configuration::ROOT_FILE;
-    match asking.text(root_path)? {
-        Some(source) => RootFile::parse(&source)
-            .map(Some)
-            .map_err(|problems| asking.failed(format!("{root_path}: {}", describe(&problems)))),
-        None => Ok(None),
-    }
-}
-
-fn read_project_file(
-    asking: &Asking<'_>,
-    project: &str,
-) -> Result<Option<ProjectFile>, ExtensionError> {
-    let path = file_of(project);
-    match asking.text(&path)? {
-        Some(source) => ProjectFile::parse(&source)
-            .map(Some)
-            .map_err(|problems| asking.failed(format!("{path}: {}", describe(&problems)))),
-        None => Ok(None),
-    }
-}
-
-fn images_of(file: ProjectFile) -> Vec<Image> {
-    file.images
-        .into_iter()
-        .map(|(name, table)| table.to_image(name))
-        .collect()
-}
-
 /// The file that holds the tables of the project in `project`: the root file
 /// for the root project.
 fn file_of(project: &str) -> String {
     relative_path::slashed(&Configuration::project_file_path(Path::new(project)))
-}
-
-/// The problems of one file as one sentence.
-fn describe(problems: &[Problem]) -> String {
-    problems
-        .iter()
-        .map(|problem| match problem.line {
-            Some(line) => format!("line {line}: {problem}"),
-            None => problem.to_string(),
-        })
-        .collect::<Vec<_>>()
-        .join("; ")
 }
 
 /// The task `image-<name>` for one declared image.

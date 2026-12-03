@@ -1,7 +1,6 @@
 [workspace]
 name       = "cloud"
 urepo    = "0.1.0"
-extensions = ["cargo", "uv", "js", "docker", "compose", "github"]
 roots      = ["apps/service", "apps/misc", "packages"]
 
 [tools]

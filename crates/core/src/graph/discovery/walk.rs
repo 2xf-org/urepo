@@ -54,8 +54,7 @@ pub(crate) fn walk(sys: &dyn Sys, root: &Path) -> Result<Walk, GraphError> {
     };
     let walker = Walker { sys, root };
     let mut rules = IgnoreRules::root(sys, root)?;
-    // A folder that does not exist yet, such as one `urepo config init` is
-    // about to fill, holds no folders.
+    // A root that does not exist holds no folders.
     let entries = match walker.list_folder("") {
         Err(GraphError::Read {
             source: urepo_sys::Error::NotFound { .. },
@@ -71,8 +70,8 @@ pub(crate) fn walk(sys: &dyn Sys, root: &Path) -> Result<Walk, GraphError> {
 }
 
 /// The folders of the workspace at `root` that [`walk`] enters, which the
-/// extensions are asked to discover projects in. `urepo config init` asks
-/// before a root file exists, and the suite asks extensions directly.
+/// extensions are asked to discover projects in. Exported for the suite,
+/// which asks extensions directly.
 ///
 /// # Errors
 ///

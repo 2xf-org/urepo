@@ -101,7 +101,7 @@ const fn free(file: File, table: &'static str, key: &'static str) -> Key {
 const KEYS: &[Key] = &[
     key(File::Root, "workspace", "name", Type::String),
     key(File::Root, "workspace", "urepo", Type::String),
-    key(File::Root, "workspace", "extensions", Type::List),
+    key(File::Root, "workspace", "skip", Type::List),
     key(File::Root, "workspace", "roots", Type::List),
     free(File::Root, "tools", "node"),
     free(File::Root, "env", "REGION"),

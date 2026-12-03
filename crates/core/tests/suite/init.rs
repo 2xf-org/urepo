@@ -1,34 +1,18 @@
-//! `urepo config init` detects extensions and writes the root file and
-//! `.urepo`, refusing to overwrite a workspace.
+//! `urepo config init` writes the root file and `.urepo`, refusing to
+//! overwrite a workspace.
 
 use std::path::{Path, PathBuf};
 
-use crate::support::extension::FakeExtension;
 use crate::support::session;
 use urepo_core::config::Configuration;
 use urepo_core::extension::{Extension, ExtensionCatalog};
 use urepo_core::init::{
     ConfigInitRequest, ConfigInitView, FileAction, FileToWrite, InitError, StoreCredentials,
 };
-use urepo_core::model::{DryRun, ExtensionName, Version};
+use urepo_core::model::{DryRun, Version};
 use urepo_core::session::Session;
 use urepo_core::{Error, init};
 use urepo_sys::sim::World;
-
-fn name(text: &str) -> ExtensionName {
-    text.parse().expect("a valid extension name")
-}
-
-fn extensions() -> Vec<Box<dyn Extension>> {
-    vec![
-        FakeExtension::new("cargo")
-            .discovers(&["packages/core", "apps/cli"])
-            .boxed(),
-        FakeExtension::new("js").discovers_nothing().boxed(),
-        FakeExtension::new("uv").discovers(&["tools/py"]).boxed(),
-        FakeExtension::new("docker").boxed(),
-    ]
-}
 
 fn version() -> Version {
     "0.1.0".parse().expect("a valid version")
@@ -57,11 +41,9 @@ fn init_named(
         files,
         dry_run,
     };
-    let built_in = |_: &Path| extensions();
-    let available = |_: &Configuration| extensions();
+    let available = |_: &Configuration| Vec::<Box<dyn Extension>>::new();
     let catalog = ExtensionCatalog {
         built_in_names: &[],
-        built_in: &built_in,
         available: &available,
     };
     world
@@ -91,35 +73,18 @@ fn script() -> FileToWrite {
 }
 
 #[test]
-fn the_root_file_names_the_extensions_that_found_a_project_and_loads() {
+fn the_root_file_names_the_workspace_and_loads() {
     let mut world = World::new(1);
     world.files_mut().create_folder("/work/cloud");
-    let view = init(&mut world, "/work/cloud", &[], DryRun::Off).expect("init succeeds");
+    init(&mut world, "/work/cloud", &[], DryRun::Off).expect("init succeeds");
 
     let root = text(&mut world, "/work/cloud/.urepo/urepo.toml");
-    assert!(root.contains("name       = \"cloud\""), "{root}");
-    assert!(root.contains("urepo      = \"0.1.0\""));
-    assert!(root.contains("extensions = [\"cargo\", \"uv\"]"));
-    assert!(root.contains("roots      = []"));
-    let enabled: Vec<(&str, bool)> = view
-        .detected
-        .iter()
-        .map(|found| (found.extension.as_str(), found.enabled))
-        .collect();
-    assert_eq!(
-        enabled,
-        [
-            ("cargo", true),
-            ("js", false),
-            ("uv", true),
-            ("docker", false)
-        ]
-    );
-    assert_eq!(view.detected[0].projects, ["packages/core", "apps/cli"]);
+    assert!(root.contains("name  = \"cloud\""), "{root}");
+    assert!(root.contains("urepo = \"0.1.0\""));
+    assert!(root.contains("roots = []"));
 
-    let builtins = [name("cargo"), name("uv")];
     let loaded = world
-        .run(async |sys| Configuration::load(sys, Path::new("/work/cloud"), &builtins))
+        .run(async |sys| Configuration::load(sys, Path::new("/work/cloud"), &[]))
         .finished()
         .expect("the run finishes")
         .expect("the written root file loads");
@@ -218,7 +183,6 @@ fn a_dry_run_writes_nothing_and_says_what_a_run_writes() {
     real.files_mut().create_folder("/work/cloud");
     let written = init(&mut real, "/work/cloud", &[script()], DryRun::Off).expect("init succeeds");
     assert_eq!(planned.entries, written.entries);
-    assert_eq!(planned.detected, written.detected);
     assert!(
         planned
             .entries

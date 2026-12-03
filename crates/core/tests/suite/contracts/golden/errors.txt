@@ -51,9 +51,6 @@ the configuration has 2 problems:
   - apps/hub/urepo.toml:3: unknown key `task.build.inptus`; the nearest known key is `inputs`
   - apps/hub/urepo.toml: `project.name` is required
 
-## Extension::Unavailable exit 2
-the extension `rails` is enabled, but neither urepo nor .urepo/extensions has it
-
 ## Extension::Failed exit 4
 the extension `cargo` failed to answer `discover`: cargo metadata exited with status 101
 
@@ -83,6 +80,9 @@ tasks wait for each other in a cycle: a:build -> a:test -> a:build
 
 ## Graph::UnknownTask exit 2
 `hub:test` names `core:bild` in `after`, but there is no such task
+
+## Graph::SameTask exit 2
+`cargo` and `js` both infer the task `build` of `web`; define [task.build] in its project file, or name one of them in `[workspace] skip`
 
 ## Graph::DuplicateImage exit 2
 `hub` and `portal` both declare the image `api`; image names are unique
@@ -185,9 +185,6 @@ hub@prod has no target: staging runs nothing yet; name one with --commit
 
 ## Release::UnknownInstance exit 2
 hub@prod has no instance `north`
-
-## Stack::ComposeNotEnabled exit 2
-stacks need the compose extension; add `compose` to `extensions` in .urepo/urepo.toml
 
 ## Stack::NoStack exit 2
 no project in `apps/web` or among the projects it requires has a [stack] table

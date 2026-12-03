@@ -67,7 +67,7 @@ pub(crate) fn world() -> World {
 pub(crate) fn check(world: &mut World) -> ConfigCheckView {
     let running = VERSION.parse().expect("a version");
     let root = Path::new(ROOT);
-    let docker = Docker::new(root);
+    let docker = Docker::new(root, None);
     let names = urepo_ext::built_in_names();
     world
         .run(async |sys| {

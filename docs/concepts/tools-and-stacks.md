@@ -46,7 +46,7 @@ Useful tool commands:
 
 ## Stacks
 
-With the `compose` extension enabled, a project declares local services in `[stack]` and lists projects whose stacks must run alongside it in `[project] requires`:
+A project declares local services in `[stack]` and lists projects whose stacks must run alongside it in `[project] requires`:
 
 ```toml
 # apps/api/urepo.toml
@@ -84,7 +84,7 @@ Stop stacks with `urepo stack down [project]` (add `--volumes` to remove volumes
 
 ## Images
 
-With the `docker` extension enabled, `[image.<name>]` in a project file creates a cached `image-<name>` build task:
+`[image.<name>]` in a project file creates a cached `image-<name>` build task:
 
 ```toml
 # apps/api/urepo.toml

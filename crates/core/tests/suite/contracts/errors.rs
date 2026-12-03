@@ -187,13 +187,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Extension::Unavailable",
-            ExtensionError::Unavailable {
-                name: parse("rails"),
-            }
-            .into(),
-        ),
-        (
             "Extension::Failed",
             ExtensionError::Failed {
                 extension: parse("cargo"),
@@ -272,6 +265,16 @@ fn every_error() -> Vec<(&'static str, Error)> {
                 referrer: "hub:test".to_owned(),
                 key: "after".to_owned(),
                 reference: parse("core:bild"),
+            }
+            .into(),
+        ),
+        (
+            "Graph::SameTask",
+            GraphError::SameTask {
+                project: parse("web"),
+                task: parse("build"),
+                first: parse("cargo"),
+                second: parse("js"),
             }
             .into(),
         ),
@@ -531,10 +534,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
                 instance: parse("north"),
             }
             .into(),
-        ),
-        (
-            "Stack::ComposeNotEnabled",
-            StackError::ComposeNotEnabled.into(),
         ),
         (
             "Stack::NoStack",

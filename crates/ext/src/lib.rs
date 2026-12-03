@@ -19,7 +19,7 @@ mod pulumi;
 mod uv;
 
 pub use cargo::Cargo;
-pub use catalog::{available, built_in, built_in_names};
+pub use catalog::{available, built_in_names};
 pub use compose::Compose;
 pub use docker::Docker;
 pub use github::Github;

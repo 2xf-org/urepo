@@ -24,9 +24,6 @@ use crate::stack::stack_driver::{
 use crate::stack::stack_error::StackError;
 use crate::stack::worktree::Worktree;
 
-/// The name of the extension that drives stacks.
-const COMPOSE: &str = "compose";
-
 /// The names compose looks for an override file under, beside its compose
 /// file, in its order.
 const OVERRIDES: [&str; 4] = [
@@ -48,28 +45,16 @@ pub struct Stacks<'call> {
 
 impl<'call> Stacks<'call> {
     /// The stacks of `graph`, driven by `driver`.
-    ///
-    /// # Errors
-    ///
-    /// [`StackError::ComposeNotEnabled`] when the root file's `extensions`
-    /// does not list `compose`.
-    pub fn new(
-        sys: &'call dyn Sys,
-        graph: &'call Graph,
-        driver: &'call dyn StackDriver,
-    ) -> Result<Self, Error> {
-        let enabled = graph.workspace().extensions.iter();
-        if !enabled.into_iter().any(|name| name.as_str() == COMPOSE) {
-            return Err(StackError::ComposeNotEnabled.into());
-        }
+    #[must_use]
+    pub fn new(sys: &'call dyn Sys, graph: &'call Graph, driver: &'call dyn StackDriver) -> Self {
         let worktree = Worktree::of(graph.workspace());
-        Ok(Self {
+        Self {
             sys,
             graph,
             driver,
             names: sharing::compose_projects(graph, &worktree),
             worktree,
-        })
+        }
     }
 
     /// The worktree whose stacks these are.
