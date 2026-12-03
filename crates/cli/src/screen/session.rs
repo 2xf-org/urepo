@@ -130,7 +130,7 @@ pub(crate) async fn follow<B: Backend>(
                     Action::Nothing => Vec::new(),
                     Action::Quit => return Ok(()),
                     Action::Run(task) => vec![task],
-                    Action::RunStale => recorder.with(|document| document.startable_stale()),
+                    Action::RunStale(tasks) => tasks,
                 };
                 if !tasks.is_empty() {
                     // Drop any in-flight reload from the previous run so stale

@@ -3,6 +3,8 @@
 //! release check verification all inspect the store this way.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::future;
+use std::task::Poll;
 
 use urepo_sys::Sys;
 
@@ -141,6 +143,7 @@ pub(crate) async fn survey(
     let mut surveyed: Vec<Surveyed> = Vec::with_capacity(plan.len());
     let mut cache = keying::pass(keying.registry);
     for address in plan {
+        give_way().await;
         let found = |earlier: &TaskAddress| -> &Surveyed { &surveyed[positions[earlier]] };
         let predecessors = keying
             .graph
@@ -190,4 +193,20 @@ pub(crate) async fn survey(
         );
     }
     Ok(surveyed)
+}
+
+/// Lets whatever is polled with the survey, such as the keys of the
+/// full-screen view, go once before the next task.
+async fn give_way() {
+    let mut given = false;
+    future::poll_fn(|context| {
+        if given {
+            Poll::Ready(())
+        } else {
+            given = true;
+            context.waker().wake_by_ref();
+            Poll::Pending
+        }
+    })
+    .await;
 }

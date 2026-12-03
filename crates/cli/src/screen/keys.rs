@@ -2,6 +2,7 @@
 //! of the view and a key to the next state and what to start.
 
 use urepo_core::model::TaskAddress;
+use urepo_core::run::TaskState;
 
 use crate::panes::{Document, Pane, TaskRow};
 
@@ -18,6 +19,8 @@ pub(crate) enum Key {
     Tab,
     /// The escape key.
     Escape,
+    /// The backspace key.
+    Backspace,
     /// Control and C, which raw mode delivers as a key.
     Interrupt,
     /// A character.
@@ -33,8 +36,9 @@ pub(crate) enum Action {
     Quit,
     /// Start a run of this task.
     Run(TaskAddress),
-    /// Start a run of every stale task that has no `confirm`.
-    RunStale,
+    /// Start a run of these tasks: the listed ones that are stale and have
+    /// no `confirm`.
+    RunStale(Vec<TaskAddress>),
 }
 
 /// Where the view is: the focused pane, the selected task, and how far each
@@ -54,6 +58,11 @@ pub(crate) struct State {
     pub(crate) release_down: usize,
     /// Whether the states of the tasks are being read.
     pub(crate) reading: bool,
+    /// The text an address must contain for its task to be listed; empty
+    /// lists every task.
+    pub(crate) filter: String,
+    /// Whether characters go to `filter` instead of acting as keys.
+    pub(crate) typing: bool,
 }
 
 impl State {
@@ -66,13 +75,31 @@ impl State {
             output_back: 0,
             release_down: 0,
             reading: false,
+            filter: String::new(),
+            typing: false,
         }
+    }
+
+    /// The tasks the tasks pane lists: every one whose address contains
+    /// `filter`.
+    pub(crate) fn listed<'document>(
+        &self,
+        document: &'document Document,
+    ) -> Vec<&'document TaskRow> {
+        document
+            .tasks
+            .iter()
+            .filter(|row| {
+                self.filter.is_empty() || row.address().to_string().contains(&self.filter)
+            })
+            .collect()
     }
 
     /// The index of the selected task, or of the last one when the tasks
     /// became fewer.
     pub(crate) fn index(&self, document: &Document) -> usize {
-        self.selected.min(document.tasks.len().saturating_sub(1))
+        self.selected
+            .min(self.listed(document).len().saturating_sub(1))
     }
 
     /// The selected row.
@@ -80,7 +107,7 @@ impl State {
         &self,
         document: &'document Document,
     ) -> Option<&'document TaskRow> {
-        document.tasks.get(self.index(document))
+        self.listed(document).get(self.index(document)).copied()
     }
 }
 
@@ -89,11 +116,37 @@ impl State {
 /// Up and down, or `k` and `j`, select a task in the tasks pane and scroll
 /// the output or the release pane in the others; `tab` moves to the next
 /// pane; enter or `r` runs the selected task unless it has `confirm` or a
-/// run is going on; `a` runs every stale task under the same two conditions;
-/// `q`, escape and control-C leave.
+/// run is going on; `a` runs every listed stale task under the same two
+/// conditions; `/` starts typing a filter, which enter keeps and escape
+/// clears; escape with a filter clears it; `q`, escape and control-C leave.
 pub(crate) fn press(state: &State, key: Key, document: &Document) -> (State, Action) {
     let mut next = state.clone();
     next.selected = state.index(document);
+    if state.typing {
+        match key {
+            Key::Char(character) => {
+                next.filter.push(character);
+                next.selected = 0;
+                return (next, Action::Nothing);
+            }
+            Key::Backspace => {
+                next.filter.pop();
+                next.selected = 0;
+                return (next, Action::Nothing);
+            }
+            Key::Enter => {
+                next.typing = false;
+                return (next, Action::Nothing);
+            }
+            Key::Escape => {
+                next.typing = false;
+                next.filter.clear();
+                next.selected = 0;
+                return (next, Action::Nothing);
+            }
+            Key::Up | Key::Down | Key::Tab | Key::Interrupt => {}
+        }
+    }
     let action = match key {
         Key::Up | Key::Char('k') => {
             step(&mut next, document, Way::Up);
@@ -109,14 +162,25 @@ pub(crate) fn press(state: &State, key: Key, document: &Document) -> (State, Act
         }
         Key::Enter | Key::Char('r') => run_selected(&next, document),
         Key::Char('a') => {
-            if document.running() || document.startable_stale().is_empty() {
+            let stale = startable_stale(state, document);
+            if document.running() || stale.is_empty() {
                 Action::Nothing
             } else {
-                Action::RunStale
+                Action::RunStale(stale)
             }
         }
+        Key::Char('/') => {
+            next.pane = Pane::Tasks;
+            next.typing = true;
+            Action::Nothing
+        }
+        Key::Escape if !state.filter.is_empty() => {
+            next.filter.clear();
+            next.selected = 0;
+            Action::Nothing
+        }
         Key::Char('q') | Key::Escape | Key::Interrupt => Action::Quit,
-        Key::Char(_) => Action::Nothing,
+        Key::Char(_) | Key::Backspace => Action::Nothing,
     };
     (next, action)
 }
@@ -136,7 +200,8 @@ fn step(state: &mut State, document: &Document, way: Way) {
             state.output_back = 0;
         }
         (Pane::Tasks, Way::Down) => {
-            state.selected = (state.selected + 1).min(document.tasks.len().saturating_sub(1));
+            let listed = state.listed(document).len();
+            state.selected = (state.selected + 1).min(listed.saturating_sub(1));
             state.output_back = 0;
         }
         (Pane::Output, Way::Up) => {
@@ -152,6 +217,16 @@ fn step(state: &mut State, document: &Document, way: Way) {
     }
 }
 
+/// The listed tasks that are stale and have no `confirm`.
+fn startable_stale(state: &State, document: &Document) -> Vec<TaskAddress> {
+    state
+        .listed(document)
+        .into_iter()
+        .filter(|row| row.state() == TaskState::Stale && !row.confirm)
+        .map(|row| row.address().clone())
+        .collect()
+}
+
 /// The action of enter on the selected task.
 fn run_selected(state: &State, document: &Document) -> Action {
     match state.row(document) {
@@ -162,8 +237,6 @@ fn run_selected(state: &State, document: &Document) -> Action {
 
 #[cfg(test)]
 mod tests {
-    use urepo_core::run::TaskState;
-
     use super::*;
     use crate::panes::fixture;
 
@@ -300,8 +373,12 @@ mod tests {
     #[test]
     fn a_runs_every_stale_task_and_does_nothing_when_none_is() {
         let mut document = fixture::document();
+        document.tasks.push(fixture::confirming("hub/api:deploy"));
         let (_, action) = press(&at(Pane::Tasks, 0), Key::Char('a'), &document);
-        assert_eq!(action, Action::RunStale);
+        assert_eq!(
+            action,
+            Action::RunStale(vec![fixture::address("hub/api:test")])
+        );
         document.tasks[1].status.state = TaskState::Current;
         let (_, action) = press(&at(Pane::Tasks, 0), Key::Char('a'), &document);
         assert_eq!(action, Action::Nothing);
@@ -314,6 +391,85 @@ mod tests {
             let (next, action) = press(&State::new(), key, &document);
             assert_eq!(next.selected, 0, "{key:?}");
             assert!(matches!(action, Action::Nothing | Action::Quit), "{key:?}");
+        }
+    }
+
+    fn typed(document: &Document, keys: &[Key]) -> (State, Action) {
+        let mut state = State::new();
+        let mut action = Action::Nothing;
+        for key in keys {
+            (state, action) = press(&state, *key, document);
+        }
+        (state, action)
+    }
+
+    #[test]
+    fn a_slash_filters_the_tasks_by_what_their_address_contains() {
+        let document = fixture::document();
+        let (state, action) = typed(
+            &document,
+            &[
+                Key::Char('/'),
+                Key::Char('t'),
+                Key::Char('e'),
+                Key::Char('s'),
+            ],
+        );
+        assert_eq!(action, Action::Nothing);
+        assert!(state.typing);
+        let listed: Vec<String> = state
+            .listed(&document)
+            .iter()
+            .map(|row| row.address().to_string())
+            .collect();
+        assert_eq!(listed, ["hub/api:test"]);
+        assert_eq!(
+            state.row(&document).map(|row| row.address().to_string()),
+            Some("hub/api:test".to_owned())
+        );
+    }
+
+    #[test]
+    fn while_typing_q_and_letters_go_to_the_filter_and_backspace_takes_one_back() {
+        let document = fixture::document();
+        let (state, action) = typed(&document, &[Key::Char('/'), Key::Char('q'), Key::Char('a')]);
+        assert_eq!((state.filter.as_str(), action), ("qa", Action::Nothing));
+        let (state, _) = press(&state, Key::Backspace, &document);
+        assert_eq!(state.filter, "q");
+    }
+
+    #[test]
+    fn enter_keeps_the_filter_and_escape_clears_it_before_it_quits() {
+        let document = fixture::document();
+        let (kept, _) = typed(&document, &[Key::Char('/'), Key::Char('b'), Key::Enter]);
+        assert_eq!((kept.filter.as_str(), kept.typing), ("b", false));
+        let (cleared, action) = press(&kept, Key::Escape, &document);
+        assert_eq!((cleared.filter.as_str(), action), ("", Action::Nothing));
+        let (_, action) = press(&cleared, Key::Escape, &document);
+        assert_eq!(action, Action::Quit);
+        let (dropped, _) = typed(&document, &[Key::Char('/'), Key::Char('b'), Key::Escape]);
+        assert_eq!((dropped.filter.as_str(), dropped.typing), ("", false));
+    }
+
+    #[test]
+    fn a_runs_only_the_listed_stale_tasks() {
+        let mut document = fixture::document();
+        document
+            .tasks
+            .push(fixture::row("web:test", TaskState::Stale));
+        let (state, _) = typed(&document, &[Key::Char('/'), Key::Char('w'), Key::Enter]);
+        let (_, action) = press(&state, Key::Char('a'), &document);
+        assert_eq!(action, Action::RunStale(vec![fixture::address("web:test")]));
+    }
+
+    #[test]
+    fn a_filter_that_lists_nothing_selects_and_runs_nothing() {
+        let document = fixture::document();
+        let (state, _) = typed(&document, &[Key::Char('/'), Key::Char('z'), Key::Enter]);
+        assert!(state.listed(&document).is_empty());
+        for key in [Key::Down, Key::Up, Key::Enter, Key::Char('a')] {
+            let (next, action) = press(&state, key, &document);
+            assert_eq!((next.selected, action), (0, Action::Nothing), "{key:?}");
         }
     }
 }

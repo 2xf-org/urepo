@@ -17,7 +17,10 @@ const ACCENT: Color = Color::Cyan;
 const FAILURE: Color = Color::Red;
 
 /// The keys, as the footer lists them.
-const KEYS: &str = "up/down select  enter run  a run stale  tab pane  q quit";
+const KEYS: &str = "up/down select  enter run  a run stale  / filter  tab pane  q quit";
+
+/// The keys while a filter is typed, as the footer lists them.
+const TYPING_KEYS: &str = "type to filter  enter keep  esc clear";
 
 /// Draws the whole view: the tasks and their output side by side above the
 /// release status, and the footer under them. The release pane is as tall as
@@ -53,21 +56,29 @@ fn pane(state: &State, which: Pane, title: &str) -> Block<'static> {
     }
 }
 
-/// The tasks, each with its state; the selected one has a `>` and the accent.
+/// The listed tasks, each with its state; the selected one has a `>` and the
+/// accent. A filter shows in the title with how many tasks it lists.
 fn tasks(frame: &mut Frame<'_>, area: Rect, document: &Document, state: &mut State) {
-    let block = pane(state, Pane::Tasks, Pane::Tasks.title());
+    let listed = state.listed(document);
+    let title = if state.filter.is_empty() && !state.typing {
+        Pane::Tasks.title().to_owned()
+    } else {
+        format!(
+            "{} /{} ({} of {})",
+            Pane::Tasks.title(),
+            state.filter,
+            listed.len(),
+            document.tasks.len()
+        )
+    };
+    let block = pane(state, Pane::Tasks, &title);
     let inner = block.inner(area);
     let height = usize::from(inner.height);
     let selected = state.index(document);
-    let first = adjust_viewport(state.tasks_top, selected, height, document.tasks.len());
+    let first = adjust_viewport(state.tasks_top, selected, height, listed.len());
     state.tasks_top = first;
-    let addresses: Vec<String> = document
-        .tasks
-        .iter()
-        .map(|row| row.address().to_string())
-        .collect();
-    let words = document
-        .tasks
+    let addresses: Vec<String> = listed.iter().map(|row| row.address().to_string()).collect();
+    let words = listed
         .iter()
         .map(|row| row.word().len())
         .max()
@@ -80,15 +91,16 @@ fn tasks(frame: &mut Frame<'_>, area: Rect, document: &Document, state: &mut Sta
         .max()
         .unwrap_or_default()
         .min(room);
-    let lines: Vec<Line<'_>> = if document.tasks.is_empty() {
+    let lines: Vec<Line<'_>> = if listed.is_empty() {
         vec![Line::from(if state.reading {
             "reading the tasks"
-        } else {
+        } else if document.tasks.is_empty() {
             "no tasks here"
+        } else {
+            "no task matches the filter"
         })]
     } else {
-        document
-            .tasks
+        listed
             .iter()
             .zip(&addresses)
             .enumerate()
@@ -210,7 +222,7 @@ pub(crate) fn footer(document: &Document, state: &State) -> String {
     if state.row(document).is_some_and(|row| row.confirm) {
         parts.push("this task needs a confirmation: run it with urepo task run".to_owned());
     }
-    parts.push(KEYS.to_owned());
+    parts.push(if state.typing { TYPING_KEYS } else { KEYS }.to_owned());
     parts.join(" | ")
 }
 
@@ -335,6 +347,26 @@ mod tests {
         assert!(row.contains("…"), "{row}");
         assert!(row.contains("handlers:format  stale"), "{row}");
         assert!(!row.contains("platform/apps"), "{row}");
+    }
+
+    #[test]
+    fn a_filter_lists_the_matching_tasks_and_says_how_many_of_all() {
+        let document = fixture::document();
+        let filtered = State {
+            filter: "test".to_owned(),
+            typing: true,
+            ..State::new()
+        };
+        let drawn = screen(&document, &filtered);
+        assert!(drawn.contains("tasks /test (1 of 2)"), "{drawn}");
+        assert!(drawn.contains("> hub/api:test"), "{drawn}");
+        assert!(!drawn.contains("hub/api:build "), "{drawn}");
+        assert!(drawn.contains("type to filter"), "{drawn}");
+        let nothing = State {
+            filter: "zzz".to_owned(),
+            ..State::new()
+        };
+        assert!(screen(&document, &nothing).contains("no task matches the filter"));
     }
 
     #[test]
@@ -504,7 +536,7 @@ mod tests {
         let mut document = fixture::document();
         assert_eq!(
             footer(&document, &State::new()),
-            "up/down select  enter run  a run stale  tab pane  q quit"
+            "up/down select  enter run  a run stale  / filter  tab pane  q quit"
         );
         document.tasks.push(fixture::confirming("hub/api:deploy"));
         let footer_text = footer(
