@@ -20,7 +20,8 @@ use super::questions::ROOT;
 pub(crate) const BASE: &str = "https://s3.test/bucket";
 
 /// A runner of workflow run 100 whose jobs read the bucket with the key
-/// `access_key_id` and write `prefix` of it, as `UREPO_STORE_WRITE` says.
+/// `access_key_id` and write `prefix` of it: `trusted` for a push to `main`,
+/// and `pr/<number>` for that pull request from a branch of `acme/shop`.
 pub(crate) fn runner(seed: u64, access_key_id: &str, prefix: &str) -> World {
     let mut world = World::new(seed);
     world.serve(
@@ -33,15 +34,32 @@ pub(crate) fn runner(seed: u64, access_key_id: &str, prefix: &str) -> World {
     for (name, value) in [
         ("GITHUB_ACTIONS", "true"),
         ("GITHUB_RUN_ID", "100"),
-        ("UREPO_STORE_WRITE", prefix),
         ("AWS_ENDPOINT_URL", "https://s3.test"),
         ("AWS_ACCESS_KEY_ID", access_key_id),
         ("AWS_SECRET_ACCESS_KEY", "SECRET"),
     ] {
         world.set_variable(name, value);
     }
+    match prefix.strip_prefix("pr/") {
+        None => {
+            world.set_variable("GITHUB_EVENT_NAME", "push");
+            world.set_variable("GITHUB_REF", "refs/heads/main");
+        }
+        Some(number) => {
+            world.set_variable("GITHUB_EVENT_NAME", "pull_request");
+            world.set_variable("GITHUB_REF", format!("refs/pull/{number}/merge"));
+            world.set_variable("GITHUB_EVENT_PATH", EVENT);
+            let event = format!(
+                r#"{{"pull_request":{{"number":{number},"head":{{"repo":{{"full_name":"acme/shop"}}}}}}}}"#
+            );
+            world.files_mut().write(EVENT, event);
+        }
+    }
     world
 }
+
+/// The event file of a pull request's run.
+const EVENT: &str = "/runner/event.json";
 
 /// The program that runs stacks, which no test here starts.
 static STACKS: LazyLock<Compose> = LazyLock::new(Compose::new);

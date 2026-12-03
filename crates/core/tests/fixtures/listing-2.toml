@@ -10,7 +10,7 @@ python = "3.11.14"
 uv     = "0.10.9"
 
 [store]
-remote = "s3://nv-urepo"
+remote = "s3://acme-urepo"
 keep   = "40GB"
 
 [environment.dev]

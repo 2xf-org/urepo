@@ -17,11 +17,11 @@ Start with the tutorial to see tasks, keys, and the store in action, then read t
 ## Guides
 
 - [Continuous integration](guides/ci.md): `check.yml`, stale job matrices, remote store roles, PR comments, and scheduled canary runs.
-- [Moving from mise](guides/mise.md): one-way migration with `urepo config import mise`.
+- [Moving from mise](guides/mise.md): one-way migration with `urepo-import mise`.
 
 ## Reference
 
-- [Commands](reference/cli.md): every command, global flag, exit status, JSON view, full-screen view, and `urepo ui`.
+- [Commands](reference/cli.md): every command, global flag, exit status, JSON view, and the full-screen view.
 - [Configuration and variables](reference/config.md): all five configuration file formats, every key, and every environment variable.
 - [Messages](reference/messages.md): JSON requests and answers for local extensions, plus the store record schema.
 - [Limits and requirements](reference/limits.md): platform coverage, operational limits, and what has not been verified against live services.

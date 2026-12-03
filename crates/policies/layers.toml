@@ -29,6 +29,13 @@ name = "cli"
 paths = ["crates/cli"]
 may_use = ["sys", "core", "ext"]
 
+# The `urepo-import` command, which translates `mise.toml` files once; nothing depends on it.
+# It reads the graph through the built-in extensions, as `urepo` does.
+[[group]]
+name = "import"
+paths = ["crates/import"]
+may_use = ["sys", "core", "ext"]
+
 [[group]]
 name = "policies"
 paths = ["crates/policies"]

@@ -30,28 +30,28 @@ ci ci::jobs: cli
 ci ci::result: cli
 ci ci::run: cli
 config config::Checksum: tests
-config config::ConfigError: tests
-config config::Configuration: ext cli
+config config::ConfigError: import
+config config::Configuration: ext cli import
 config config::ExtensionFile: ext
 config config::FileCheck: ext
-config config::FileProblems: tests
+config config::FileProblems: import
 config config::LockFile: tests
 config config::LockedArchive: tests
 config config::LockedUrepo: tests
 config config::PlatformChecksum: tests
-config config::Problem: ext
+config config::Problem: ext import
 config config::ProblemKind: ext
 config config::ProblemView: ext
-config config::ProjectFile: ext
-config config::RootFile: ext
+config config::ProjectFile: ext import
+config config::RootFile: ext import
 config config::TaskEntry: tests
-config config::TaskTable: ext
+config config::TaskTable: ext import
 config config::ToolFile: tests
 config config::ToolPlatform: nothing
-error Error: cli
-error ExitStatus: cli
-error Exits: cli
-error Fault: cli
+error Error: cli import
+error ExitStatus: cli import
+error Exits: cli import
+error Fault: cli import
 extension extension::ApplyAnswer: ext
 extension extension::ApplyRequest: ext
 extension extension::CurrentAnswer: ext
@@ -60,7 +60,7 @@ extension extension::DiscoverAnswer: ext
 extension extension::DiscoverRequest: ext
 extension extension::DiscoveredProject: ext
 extension extension::Extension: ext
-extension extension::ExtensionCatalog: cli
+extension extension::ExtensionCatalog: cli import
 extension extension::ExtensionError: ext
 extension extension::InputsAnswer: ext
 extension extension::InputsRequest: ext
@@ -91,13 +91,6 @@ graph graph::TaskListEntry: tests
 ignore ignore::EntryKind: ext
 ignore ignore::IgnoreFileError: nothing
 ignore ignore::IgnoreRules: ext
-import import::ChangeAction: cli
-import import::ConfigImportRequest: tests
-import import::ConfigImportView: cli
-import import::ImportError: tests
-import import::Outcome: cli
-import import::mise: tests
-import import::mise_workspace: cli
 init init::ConfigInitRequest: cli
 init init::ConfigInitView: cli
 init init::FileAction: cli
@@ -114,36 +107,36 @@ key key::KeyPlatform: tests
 key key::ToolPin: tests
 model model::ArchiveFormat: nothing
 model model::Commit: ext cli
-model model::DryRun: cli
+model model::DryRun: cli import
 model model::EnvironmentName: nothing
-model model::ExtensionName: ext cli
+model model::ExtensionName: ext cli import
 model model::Gate: cli
 model model::Hash: ext
 model model::Image: ext
 model model::ImageName: tests
 model model::InstanceName: cli
 model model::Instances: cli
-model model::NameError: tests
+model model::NameError: import
 model model::Origin: tests
-model model::Pattern: ext
+model model::Pattern: ext import
 model model::PlatformScope: ext
 model model::Project: ext cli
-model model::ProjectName: cli
+model model::ProjectName: cli import
 model model::ReleaseAddress: tests
 model model::RolloutEntry: tests
 model model::Size: tests
 model model::StoreSettings: tests
 model model::Supplier: tests
 model model::Task: tests
-model model::TaskAddress: cli
-model model::TaskName: ext
-model model::TaskReference: ext
-model model::ToolName: tests
-model model::VariableName: tests
-model model::Version: cli
+model model::TaskAddress: cli import
+model model::TaskName: ext import
+model model::TaskReference: ext import
+model model::ToolName: import
+model model::VariableName: import
+model model::Version: cli import
 model model::Weekday: tests
 model model::Workspace: tests
-model model::relative_path: ext cli
+model model::relative_path: ext cli import
 model model::words: cli
 release release::ACTIONS_ACCOUNT: tests
 release release::APPROVE_TASK: ext
@@ -224,8 +217,8 @@ run run::TaskWhyView: cli
 run run::Unobserved: tests
 run run::project_keys: tests
 run run::system_path: ext
-session session::Outside: cli
-session session::Session: cli
+session session::Outside: cli import
+session session::Session: cli import
 stack stack::DriverError: ext
 stack stack::FollowEnding: cli
 stack stack::StackAction: ext
@@ -280,4 +273,4 @@ tool tool::install: cli
 tool tool::list: cli
 tool tool::lock: cli
 tool tool::shell: cli
-# 282 names: cli 112, ext 71, ext cli 8, nothing 6, tests 85
+# 275 names: cli 97, cli import 11, ext 64, ext cli 5, ext cli import 3, ext import 7, import 5, nothing 6, tests 77

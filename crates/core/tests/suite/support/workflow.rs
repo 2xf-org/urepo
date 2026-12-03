@@ -17,7 +17,7 @@ use urepo_sys::sim::{Behaviour, Bucket, Invocation, World};
 use super::process;
 use super::release::{FakeGitHub, FakeHistory, Shared};
 use super::session;
-use super::store::{BASE, MAIN, PULL_REQUEST};
+use super::store::{self, BASE, MAIN, PULL_REQUEST};
 use super::world;
 
 /// The commit every machine has checked out.
@@ -119,9 +119,9 @@ apply = "deploy portal {commit}"
 /// Where a machine's jobs write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Branch {
-    /// The main branch: `UREPO_STORE_WRITE=trusted`.
+    /// A push to the main branch, which writes to `trusted`.
     Main,
-    /// Pull request 7: `UREPO_STORE_WRITE=pr/7`.
+    /// Pull request 7 from a branch of the repository, which writes to `pr/7`.
     PullRequest,
 }
 
@@ -155,11 +155,11 @@ pub(crate) fn machine_with(seed: u64, branch: Branch, commits: Commits) -> World
     match branch {
         Branch::Main => {
             world.set_variable("AWS_ACCESS_KEY_ID", MAIN);
-            world.set_variable("UREPO_STORE_WRITE", "trusted");
+            store::write_to(&mut world, "trusted");
         }
         Branch::PullRequest => {
             world.set_variable("AWS_ACCESS_KEY_ID", PULL_REQUEST);
-            world.set_variable("UREPO_STORE_WRITE", "pr/7");
+            store::write_to(&mut world, "pr/7");
         }
     }
     world::write(&mut world, &CLOUD);

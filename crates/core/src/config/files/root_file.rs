@@ -58,8 +58,8 @@ pub struct RootFile {
     pub contracts: Vec<ContractTable>,
     /// The `[project]`, `[task.N]`, `[image.N]`, `[stack]` and `[release.N]`
     /// tables, when the file has any of them, which make the workspace root a
-    /// project. Its `tools`, `variables` and `ambient` are empty: the root's
-    /// are the workspace's, and so the root project's too.
+    /// project. Its `tools` and `variables` are empty: the root's are the
+    /// workspace's, and so the root project's too.
     pub project: Option<ProjectFile>,
 }
 
@@ -171,7 +171,7 @@ impl RootFile {
         let workspace = workspace.and_then(|section| read_workspace(&mut reader, &section));
         let tools = shared_tables::read_tools(&mut reader, &top);
         let variables = shared_tables::read_variables(&mut reader, &top);
-        let ambient = shared_tables::read_ambient(&mut reader, &top);
+        let ambient = reader.parsed_list(&top, "ambient").unwrap_or_default();
         let store = read_store(&mut reader, &top);
         let environments = read_environments(&mut reader, &top);
         check_chain(&mut reader, &environments);

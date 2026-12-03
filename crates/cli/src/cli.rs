@@ -7,7 +7,7 @@
 use clap::{Parser, Subcommand};
 
 use crate::flags::Flags;
-use crate::{ci, config, project, release, stack, store, task, tool, ui};
+use crate::{ci, config, project, release, stack, store, task, tool};
 
 /// The `urepo` command.
 #[derive(Debug, Parser)]
@@ -32,8 +32,6 @@ pub(crate) enum Command {
     Run(task::RunArguments),
     /// Start the stack of a project and the projects it requires, then follow their output: `urepo stack up`.
     Up(stack::UpArguments),
-    /// Serve the tasks, their output and the release status, read only, to a browser on this machine.
-    Ui(ui::Arguments),
     #[command(flatten)]
     Group(Group),
 }

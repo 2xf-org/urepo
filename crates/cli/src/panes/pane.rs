@@ -1,6 +1,6 @@
 //! The three panes of the views, and the words that name them.
 
-/// A pane of the full-screen view and of the page of `urepo ui`.
+/// A pane of the full-screen view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Pane {
     /// The tasks of the selection, each with its state.
@@ -21,7 +21,7 @@ impl Pane {
         }
     }
 
-    /// The pane's title, which the page of `urepo ui` writes the same way.
+    /// The title on the pane's border.
     pub(crate) const fn title(self) -> &'static str {
         match self {
             Self::Tasks => "tasks",

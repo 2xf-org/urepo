@@ -121,13 +121,13 @@ jobs:
       - name: Write the checksums
         working-directory: archives
         run: sha256sum urepo-* > SHA256SUMS
-      # The four crates publish in the order they depend on each other. A crate
+      # The five crates publish in the order they depend on each other. A crate
       # whose version crates.io already holds is skipped, so a run that stopped
       # partway, such as on a server error of crates.io, can be run again.
       - name: Publish the crates to crates.io
         run: |
           version="${GITHUB_REF_NAME#v}"
-          for crate in urepo-sys urepo-core urepo-ext urepo-cli; do
+          for crate in urepo-sys urepo-core urepo-ext urepo-cli urepo-import; do
             status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
               --user-agent 'urepo release workflow (https://github.com/2xf-org/urepo)' \
               "https://crates.io/api/v1/crates/$crate/$version")"
@@ -157,7 +157,9 @@ jobs:
 
           A repository pins this version with \`urepo = "$version"\` in \`.urepo/urepo.toml\`, and its \`./urepo\` script downloads and verifies the archive.
 
-          The crates are [urepo-cli](https://crates.io/crates/urepo-cli/$version), [urepo-core](https://crates.io/crates/urepo-core/$version), [urepo-ext](https://crates.io/crates/urepo-ext/$version) and [urepo-sys](https://crates.io/crates/urepo-sys/$version).
+          To translate a repository's \`mise.toml\` once, install the importer with \`cargo install --locked urepo-import@$version\`.
+
+          The crates are [urepo-cli](https://crates.io/crates/urepo-cli/$version), [urepo-import](https://crates.io/crates/urepo-import/$version), [urepo-core](https://crates.io/crates/urepo-core/$version), [urepo-ext](https://crates.io/crates/urepo-ext/$version) and [urepo-sys](https://crates.io/crates/urepo-sys/$version).
           EOF
           gh release create "$GITHUB_REF_NAME" archives/* --title "$GITHUB_REF_NAME" --notes-file notes.md --generate-notes
         env:

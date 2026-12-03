@@ -2370,6 +2370,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "urepo-import"
+version = "202612.3.7"
+dependencies = [
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "toml_edit",
+ "urepo-core",
+ "urepo-ext",
+ "urepo-sys",
+]
+
+[[package]]
 name = "urepo-policies"
 version = "202612.3.7"
 dependencies = [

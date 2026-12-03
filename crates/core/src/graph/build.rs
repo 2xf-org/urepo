@@ -352,9 +352,6 @@ fn resolve_project(
         }
     }
 
-    for task in tasks.values_mut() {
-        add_ambient(task, &file.ambient);
-    }
     let releases = file
         .releases
         .iter()
@@ -387,7 +384,7 @@ fn resolve_project(
     })
 }
 
-/// Adds each of `ambient`, a file's `ambient` list, to the task's own.
+/// Adds each of `ambient`, the root file's `ambient` list, to the task's own.
 fn add_ambient(task: &mut Task, ambient: &[VariableName]) {
     for name in ambient {
         if !task.ambient.contains(name) {

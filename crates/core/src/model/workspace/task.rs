@@ -33,7 +33,7 @@ pub struct Task {
     /// keep the result off the shared store.
     pub secrets: Vec<VariableName>,
     /// Variables copied from the caller and kept out of the key: the task's
-    /// own `ambient`, its project file's and the root file's.
+    /// own `ambient` and the root file's.
     pub ambient: Vec<VariableName>,
     /// The images whose keys join this task's key.
     pub images: Vec<ImageName>,

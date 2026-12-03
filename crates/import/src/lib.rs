@@ -1,5 +1,5 @@
-//! `urepo config import mise`: translating a `mise.toml` into tools, variables
-//! and tasks, once and for good.
+//! The `urepo-import` command: `urepo-import mise` translates a `mise.toml`
+//! into tools, variables and tasks, once and for good.
 //!
 //! urepo replaces mise, so the import is a migration in one direction. It
 //! reads the workspace's `mise.toml`, and the `mise.toml` of each project
@@ -53,25 +53,30 @@
 //! `cache = false`: it runs the tasks it needs and then a command that does
 //! nothing, and since it records no result it always asks its tasks again.
 
-mod config_import_request;
-mod config_import_view;
+mod command;
 mod edited_files;
 mod import_error;
+mod import_request;
+mod import_view;
 mod mise;
 mod mise_place;
 mod mise_task;
 mod mise_template;
+mod text;
 mod urepo_tables;
+
+// The command.
+pub use command::main;
 
 // Entry functions.
 pub use mise::{mise, mise_workspace};
 
 // Views.
-pub use config_import_view::ConfigImportView;
+pub use import_view::ImportView;
 
 // The types the views and the requests carry.
-pub use config_import_request::ConfigImportRequest;
-pub use config_import_view::{ChangeAction, Outcome};
+pub use import_request::ImportRequest;
+pub use import_view::{ChangeAction, Outcome};
 
 // Exported for the suite, which tests these below the commands.
 pub use import_error::ImportError;

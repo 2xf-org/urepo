@@ -76,8 +76,8 @@ pub enum StoreError {
         /// What the system reported.
         reason: String,
     },
-    /// A setting of the remote store is not valid: `[store] remote`, the
-    /// variable that names where to write, or the one that turns it off.
+    /// A setting of the remote store is not valid: `[store] remote`, or the
+    /// variable that turns it off.
     #[error("{name} is `{value}`, which is not valid: {reason}")]
     RemoteSetting {
         /// The key or the variable.
@@ -87,10 +87,17 @@ pub enum StoreError {
         /// What is wrong with it.
         reason: String,
     },
+    /// The event of a pull request's run cannot be read, so its prefix of the
+    /// remote store is not known.
+    #[error("the GitHub event of this pull request's run cannot be read: {reason}")]
+    Event {
+        /// What is wrong with the event.
+        reason: String,
+    },
     /// The remote store did not do what was asked of it.
     #[error("the remote store {address} cannot {action}: {reason}")]
     Remote {
-        /// The store's address, such as `s3://nv-urepo`.
+        /// The store's address, such as `s3://acme-urepo`.
         address: String,
         /// What was asked, such as `write v1/records/7d/7d19.json`.
         action: String,
@@ -98,7 +105,7 @@ pub enum StoreError {
         reason: String,
     },
     /// The bucket refused a write, so the credentials may not write under
-    /// the prefix that `UREPO_STORE_WRITE` names.
+    /// the prefix of this run.
     #[error(
         "the remote store {address} refused the write under `{prefix}`: these credentials may not write there"
     )]
@@ -142,6 +149,7 @@ impl Fault for StoreError {
             Self::TrackedOutput { .. }
             | Self::Pattern { .. }
             | Self::RemoteSetting { .. }
+            | Self::Event { .. }
             | Self::NoCredentials { .. }
             | Self::NoGit { .. } => ExitStatus::Invalid,
             Self::MissingBlob { .. }

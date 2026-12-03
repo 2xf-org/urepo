@@ -11,15 +11,14 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use urepo_core::check::Strictness;
-use urepo_core::import::ConfigImportRequest;
 use urepo_core::init::{ConfigInitRequest, FileToWrite};
-use urepo_core::model::{DryRun, Project, ToolName, Version};
+use urepo_core::model::{DryRun, Project, Version};
 use urepo_core::run::{Confirmation, TaskRunRequest, Unobserved};
 use urepo_core::stack::{Stacks, Volumes};
 use urepo_core::store::{CleanScope, LocalStore};
 use urepo_core::tool;
 use urepo_core::tool::{Catalog, Shell};
-use urepo_core::{Error, import, init};
+use urepo_core::{Error, init};
 use urepo_sys::sim::{Outcome, World};
 
 use crate::support::atlas::{self, LINUX};
@@ -296,53 +295,4 @@ fn the_views_of_init_and_import() {
         .expect("the run is not killed")
         .expect("init plans");
     golden("config-init-dry-run", &init);
-
-    let mut world = World::new(1);
-    world.files_mut().write(
-        "/w/.urepo/urepo.toml",
-        "[workspace]\nname = \"w\"\nurepo = \"0.1.0\"\n",
-    );
-    world.files_mut().write(
-        "/w/mise.toml",
-        r#"[tools]
-node = "24.18.0"
-ruby = "3.3.0"
-
-[env]
-MODE = "test"
-
-[tasks.build]
-description = "Build it"
-run = "npm run build"
-sources = ["src/**"]
-outputs = ["dist/**"]
-
-[tasks.lint]
-run = "npm run lint"
-depends = ["build"]
-
-[tasks.watch]
-run = "npm run watch"
-raw = true
-"#,
-    );
-    let tools: Vec<ToolName> = ["node", "python"]
-        .iter()
-        .map(|name| name.parse().expect("a tool name"))
-        .collect();
-    let projects: Vec<String> = Vec::new();
-    let import = world
-        .run(async |sys| {
-            let request = ConfigImportRequest {
-                projects: &projects,
-                folders: &[],
-                known_tools: &tools,
-                dry_run: DryRun::On,
-            };
-            import::mise(&session::at(sys, Path::new("/w")), &request)
-        })
-        .finished()
-        .expect("the run is not killed")
-        .expect("the import plans");
-    golden("config-import-dry-run", &import);
 }

@@ -8,7 +8,6 @@ mod contracts;
 mod extension;
 mod git;
 mod graph;
-mod import;
 mod init;
 mod key;
 mod release;

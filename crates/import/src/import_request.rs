@@ -1,10 +1,10 @@
-//! What `urepo config import mise` is asked to do.
+//! What `urepo-import mise` is asked to do.
 
-use crate::model::DryRun;
-use crate::model::ToolName;
+use urepo_core::model::DryRun;
+use urepo_core::model::ToolName;
 
-/// The arguments of [`mise`](crate::import::mise).
-pub struct ConfigImportRequest<'call> {
+/// The arguments of [`mise`](crate::mise).
+pub struct ImportRequest<'call> {
     /// The folders of the workspace's projects, relative to the workspace
     /// root and written with `/`. The command takes them from the graph.
     pub projects: &'call [String],

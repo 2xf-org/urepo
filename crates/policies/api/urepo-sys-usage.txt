@@ -1,19 +1,19 @@
 clock Instant: nothing
 clock Timestamp: core ext
 clock TimestampError: nothing
-error Error: core ext
+error Error: core ext import
 error Result: core
 file Created: core
 file Entry: core ext
-file Kind: core ext
+file Kind: core ext import
 file Metadata: nothing
 host Architecture: tests
 host OperatingSystem: core ext
 host Platform: core
 host UnknownPlatform: nothing
-http Method: core ext cli
-http Request: core ext cli
-http Response: core ext cli
+http Method: core ext
+http Request: core ext
+http Response: core ext
 http percent_decode: tests
 http percent_encode: core ext
 http percent_encode_path: core ext
@@ -27,16 +27,14 @@ process Finished: ext
 process Input: core ext
 process Output: core ext
 process Stream: core cli
-real real::ExitCode: cli
+real real::ExitCode: cli import
 real real::Real: tests
-real real::run: cli
+real real::run: cli import
 replace PARTIAL: core
 replace partial: tests
 replace place_folder: core
 replace remove_stale_partials: core
-replace replace: core
-serve Handler: tests
-serve Serving: nothing
+replace replace: core import
 sim sim::Behaviour: tests
 sim sim::Bucket: tests
 sim sim::Chance: tests
@@ -53,6 +51,6 @@ sim sim::World: tests
 sim sim::check: tests
 sim sim::seeds: tests
 sys BoxFuture: core ext
-sys Sys: core ext cli
+sys Sys: core ext cli import
 variables Variables: core ext
-# 57 names: cli 2, core 7, core cli 4, core ext 12, core ext cli 5, ext 1, nothing 8, tests 18
+# 55 names: cli import 2, core 6, core cli 4, core ext 13, core ext cli 1, core ext cli import 1, core ext import 2, core import 1, ext 1, nothing 7, tests 17

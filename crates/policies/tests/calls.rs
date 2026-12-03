@@ -1,13 +1,14 @@
 //! Enforces the manifest and lint-attribute rules of `AGENTS.md`:
-//! - `urepo-core` and `urepo-ext` never depend on a crate that reaches the world on its own,
-//!   and `urepo-cli` never depends on the runtime, HTTP, randomness or process crates.
-//! - Only the command (`urepo-cli`) depends on `anyhow`; libraries return `thiserror` errors.
+//! - `urepo-core`, `urepo-ext` and `urepo-import` never depend on a crate that reaches the world
+//!   on its own, and `urepo-cli` never depends on the runtime, HTTP, randomness or process crates.
+//! - Only the command (`urepo-cli`) depends on `anyhow`; libraries, `urepo-import` among them,
+//!   return `thiserror` errors.
 //! - The `sim` feature of `urepo-sys` is turned on only in dev-dependencies.
 //! - `urepo-core` and `urepo-ext` carry no `#[allow]` or `#[expect]` for Clippy's
 //!   `disallowed_*` seam lints or blanket suppressions, including inside `cfg_attr`.
-//! - `urepo-cli` restricts `#[expect(clippy::disallowed_methods)]` to its stdio and terminal
-//!   modules and carries no `allow`, `disallowed_types`, `disallowed_macros` or blanket
-//!   suppressions.
+//! - `urepo-cli` and `urepo-import` restrict `#[expect(clippy::disallowed_methods)]` to their
+//!   stdio and terminal modules and carry no `allow`, `disallowed_types`, `disallowed_macros` or
+//!   blanket suppressions.
 
 use std::path::PathBuf;
 
@@ -17,7 +18,7 @@ use syn::{Attribute, File, Meta, Path, Token};
 use urepo_policies::{Dependency, Metadata, Package, Tree};
 
 /// The crates that hold rules and reach the world only through `urepo-sys`.
-const PURE: [&str; 2] = ["urepo-core", "urepo-ext"];
+const PURE: [&str; 3] = ["urepo-core", "urepo-ext", "urepo-import"];
 
 /// Crates that run a runtime, open connections, draw random numbers or end process groups.
 const RUNTIME: [&str; 4] = ["tokio", "reqwest", "getrandom", "rustix"];
@@ -26,20 +27,23 @@ const RUNTIME: [&str; 4] = ["tokio", "reqwest", "getrandom", "rustix"];
 const TERMINAL: [&str; 2] = ["crossterm", "ratatui"];
 
 /// Libraries that must return `thiserror` errors rather than `anyhow`.
-const LIBRARIES: [&str; 3] = ["urepo-sys", "urepo-core", "urepo-ext"];
+const LIBRARIES: [&str; 4] = ["urepo-sys", "urepo-core", "urepo-ext", "urepo-import"];
 
 /// Source folders that may never exempt themselves from Clippy's seam lints.
 const UNEXEMPT_SOURCES: [&str; 2] = ["crates/core/src", "crates/ext/src"];
 
-/// The only CLI files that may write standard streams or drive the terminal via
+/// The source folders of the commands, whose exemptions are limited to [`STDIO_FILES`].
+const COMMAND_SOURCES: [&str; 2] = ["crates/cli/src", "crates/import/src"];
+
+/// The only command files that may write standard streams or drive the terminal via
 /// `#[expect(clippy::disallowed_methods)]`.
-const CLI_STDIO_FILES: [&str; 6] = [
+const STDIO_FILES: [&str; 6] = [
     "crates/cli/src/lib.rs",
     "crates/cli/src/progress.rs",
     "crates/cli/src/screen/session.rs",
     "crates/cli/src/screen/terminal_keys.rs",
     "crates/cli/src/stack.rs",
-    "crates/cli/src/ui/serve.rs",
+    "crates/import/src/command.rs",
 ];
 
 /// One seam-lint or blanket-lint exemption found on an attribute.
@@ -54,7 +58,7 @@ impl Exemption {
         format!("#[{}({})]", self.kind, self.lint)
     }
 
-    fn is_cli_stdio_expect(&self) -> bool {
+    fn is_stdio_expect(&self) -> bool {
         self.kind == "expect" && self.lint == "clippy::disallowed_methods"
     }
 }
@@ -169,12 +173,12 @@ fn disallowed_exemptions(text: &str) -> Vec<Exemption> {
     visitor.found
 }
 
-/// Violations in `crates/cli/src` for one file's relative path and source text.
-fn cli_exemption_violations(relative: &str, text: &str) -> Vec<String> {
-    let allowed_stdio = CLI_STDIO_FILES.contains(&relative);
+/// Violations in a command's sources for one file's relative path and source text.
+fn command_exemption_violations(relative: &str, text: &str) -> Vec<String> {
+    let allowed_stdio = STDIO_FILES.contains(&relative);
     disallowed_exemptions(text)
         .into_iter()
-        .filter(|exemption| !(allowed_stdio && exemption.is_cli_stdio_expect()))
+        .filter(|exemption| !(allowed_stdio && exemption.is_stdio_expect()))
         .map(|exemption| format!("{relative}: {}", exemption.display()))
         .collect()
 }
@@ -210,23 +214,25 @@ fn core_and_ext_carry_no_disallowed_seam_exemptions() {
     );
 }
 
-/// Guards that `urepo-cli` restricts seam exemptions to `#[expect(clippy::disallowed_methods)]`
-/// in its listed stdio and terminal files.
+/// Guards that the commands restrict seam exemptions to
+/// `#[expect(clippy::disallowed_methods)]` in their listed stdio and terminal files.
 #[test]
-fn cli_restricts_seam_exemptions_to_stdio_and_terminal_files() {
+fn commands_restrict_seam_exemptions_to_stdio_and_terminal_files() {
     let root = Metadata::read().workspace_root;
     let mut violations = Vec::new();
-    for path in Tree::files(&root.join("crates/cli/src"), "rs", &[]) {
-        let relative = path
-            .strip_prefix(&root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        violations.extend(cli_exemption_violations(&relative, &Tree::read(&path)));
+    for folder in COMMAND_SOURCES {
+        for path in Tree::files(&root.join(folder), "rs", &[]) {
+            let relative = path
+                .strip_prefix(&root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            violations.extend(command_exemption_violations(&relative, &Tree::read(&path)));
+        }
     }
     assert!(
         violations.is_empty(),
-        "disallowed seam exemptions in cli:\n  {}",
+        "disallowed seam exemptions in a command:\n  {}",
         violations.join("\n  ")
     );
 }
@@ -298,16 +304,16 @@ fn disallowed_seam_exemptions_are_found_including_cfg_attr_and_blanket_allows() 
 }
 
 #[test]
-fn cli_exemption_rule_allows_only_stdio_expects_in_listed_files() {
+fn command_exemption_rule_allows_only_stdio_expects_in_listed_files() {
     let ok = "#[expect(clippy::disallowed_methods, reason = \"stdio\")]\nfn f() {}\n";
-    assert!(cli_exemption_violations("crates/cli/src/lib.rs", ok).is_empty());
+    assert!(command_exemption_violations("crates/cli/src/lib.rs", ok).is_empty());
     assert_eq!(
-        cli_exemption_violations("crates/cli/src/task.rs", ok),
+        command_exemption_violations("crates/cli/src/task.rs", ok),
         ["crates/cli/src/task.rs: #[expect(clippy::disallowed_methods)]"]
     );
     let bad = "#[allow(clippy::disallowed_types)]\nfn f() {}\n";
     assert_eq!(
-        cli_exemption_violations("crates/cli/src/lib.rs", bad),
+        command_exemption_violations("crates/cli/src/lib.rs", bad),
         ["crates/cli/src/lib.rs: #[allow(clippy::disallowed_types)]"]
     );
 }

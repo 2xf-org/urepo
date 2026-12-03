@@ -63,7 +63,11 @@ impl Loaded {
 
     /// The store of the workspace.
     pub(crate) fn store<'sys>(&self, sys: &'sys dyn Sys) -> Result<WorkspaceStore<'sys>, Error> {
-        WorkspaceStore::open(sys, &self.graph.workspace().store)
+        WorkspaceStore::open(
+            sys,
+            &self.graph.workspace().store,
+            self.graph.workspace().main_branch(),
+        )
     }
 
     /// The scheduler over `store`.

@@ -40,6 +40,16 @@ pub struct Workspace {
 }
 
 impl Workspace {
+    /// The branch the first environment takes commits from, `main` when the
+    /// workspace has no environment.
+    #[must_use]
+    pub fn main_branch(&self) -> &str {
+        self.environments
+            .first()
+            .and_then(|environment| environment.source.as_deref())
+            .unwrap_or("main")
+    }
+
     /// The environment named `name`.
     #[must_use]
     pub fn environment(&self, name: &EnvironmentName) -> Option<&Environment> {
@@ -81,7 +91,7 @@ impl Workspace {
 /// The `[store]` table with its defaults applied.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct StoreSettings {
-    /// The address of the bucket, such as `s3://nv-urepo`.
+    /// The address of the bucket, such as `s3://acme-urepo`.
     pub remote: Option<String>,
     /// The registry image tasks push to.
     pub images: Option<String>,

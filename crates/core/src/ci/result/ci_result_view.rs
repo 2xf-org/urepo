@@ -105,12 +105,12 @@ pub struct EnvironmentImpact {
 /// it is a cached task whose result is shared, it still has no record, and
 /// no job reported it. A job of the plan that left nothing behind fails the
 /// check, as does a run that left no plan. The comment is kept only when
-/// `UREPO_STORE_WRITE` names a pull request's prefix.
+/// the run's event is a pull request's that writes to its prefix.
 ///
 /// # Errors
 ///
-/// When there is no trail to read (no `UREPO_CI_TRAIL`, and no remote store
-/// or no `UREPO_STORE_WRITE`), `GITHUB_RUN_ID` is not set, a key cannot be
+/// When there is no trail to read (a remote store in use and no prefix of
+/// it), `GITHUB_RUN_ID` is not set, a key cannot be
 /// computed, the trail or the store cannot be read, or the comment cannot
 /// be kept.
 pub async fn result(
@@ -120,7 +120,12 @@ pub async fn result(
     let sys = session.sys();
     let scheduler = session.scheduler().await?;
     let graph = scheduler.graph;
-    let ci = CiStore::open(sys, scheduler.store, Unshared::Required)?;
+    let ci = CiStore::open(
+        sys,
+        scheduler.store,
+        &scheduler.graph.workspace().folder,
+        Unshared::Required,
+    )?;
     let trail = ci.trail().await?;
     let jobs_of = job::jobs_of(graph)?;
     let addresses: Vec<TaskAddress> = jobs_of.keys().cloned().collect();

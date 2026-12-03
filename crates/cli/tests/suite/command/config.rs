@@ -208,77 +208,11 @@ fn config_init_enables_the_extension_that_finds_projects() {
     assert_eq!(check.status, 0, "{}{}", check.stdout, check.stderr);
 }
 
-/// A workspace with a root project, one project and a `mise.toml` that has a
-/// translatable task, a tool of the catalog, a variable, and a tool the
-/// catalog lacks.
-fn mise_workspace() -> Workspace {
-    let version = env!("CARGO_PKG_VERSION");
-    let workspace = Workspace::with_root(&format!(
-        "[workspace]\nname = \"site\"\nurepo = \"{version}\"\nextensions = []\n\n[project]\n"
-    ));
-    workspace.write(
-        "mise.toml",
-        "[tools]\nnode = \"22.4.0\"\nnot-a-real-tool = \"1\"\n\n[env]\nGREETING = \"hello\"\n\n[tasks.build]\nrun = \"echo build\"\ndescription = \"Build the site\"\n",
-    );
-    workspace
-}
-
 #[test]
-fn config_import_mise_dry_run_writes_nothing() {
-    let workspace = mise_workspace();
-    let before = std::fs::read_to_string(workspace.path().join(".urepo/urepo.toml")).unwrap();
-    let run = workspace.urepo(&["config", "import", "mise", "--dry-run"]);
-    assert_eq!(run.status, 0, "{}", run.stderr);
-    assert!(run.stdout.contains("would be edited"), "{}", run.stdout);
-    let after = std::fs::read_to_string(workspace.path().join(".urepo/urepo.toml")).unwrap();
-    assert_eq!(before, after);
-}
-
-#[test]
-fn config_import_mise_writes_tasks_that_config_check_accepts() {
-    let workspace = mise_workspace();
-    let run = workspace.urepo(&["config", "import", "mise"]);
-    assert_eq!(run.status, 0, "{}{}", run.stdout, run.stderr);
-    let written = std::fs::read_to_string(workspace.path().join(".urepo/urepo.toml")).unwrap();
-    assert!(written.contains("echo build"), "{written}");
-    workspace.pin(&[("node", "22.4.0")]);
-    let check = workspace.urepo(&["config", "check"]);
-    assert_eq!(check.status, 0, "{}{}", check.stdout, check.stderr);
-}
-
-#[test]
-fn config_import_mise_leaves_mise_toml_as_it_was() {
-    let workspace = mise_workspace();
-    let path = workspace.path().join("mise.toml");
-    let before = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(workspace.urepo(&["config", "import", "mise"]).status, 0);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
-}
-
-#[test]
-fn config_import_mise_with_entries_left_to_port_still_succeeds_and_lists_them() {
-    let workspace = mise_workspace();
-    let run = workspace.urepo(&["config", "import", "mise"]);
-    assert_eq!(run.status, 0, "{}{}", run.stdout, run.stderr);
-    let (summary, rest) = run.stdout.split_once("\n\n").expect("a summary first");
-    assert!(summary.contains("translated"), "{summary}");
-    assert!(summary.contains("not-a-real-tool"), "{summary}");
-    assert!(rest.contains("tool not-a-real-tool"), "{rest}");
-}
-
-#[test]
-fn config_import_mise_without_a_mise_toml_exits_2() {
+fn config_show_writes_the_folder_of_the_root_project_as_a_dot() {
     let workspace = Workspace::with_root(
         "[workspace]\nname = \"site\"\nurepo = \"0.1.0\"\nextensions = []\n\n[project]\n",
     );
-    let run = workspace.urepo(&["config", "import", "mise"]);
-    assert_eq!(run.status, 2, "{}", run.stderr);
-    assert!(run.stderr.contains("mise.toml"), "{}", run.stderr);
-}
-
-#[test]
-fn config_show_writes_the_folder_of_the_root_project_as_a_dot() {
-    let workspace = mise_workspace();
     let run = workspace.urepo(&["config", "show"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
     let row = run

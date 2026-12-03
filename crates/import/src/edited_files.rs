@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use toml_edit::DocumentMut;
 use urepo_sys::Sys;
 
-use crate::import::config_import_view::ChangeAction;
-use crate::import::import_error::ImportError;
+use crate::import_error::ImportError;
+use crate::import_view::ChangeAction;
 
 /// One file: its text as read, and the document edited in place.
 struct Edited {

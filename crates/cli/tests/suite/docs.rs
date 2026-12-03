@@ -299,7 +299,7 @@ fn help_subcommands(help: &str) -> Vec<String> {
 }
 
 /// Walks `urepo --help` recursively and returns every leaf command path (such as `urepo task run`
-/// or `urepo config import mise`).
+/// or `urepo store clean`).
 fn cli_leaf_commands(prefix: &[&str]) -> Vec<String> {
     let output = Command::new(env!("CARGO_BIN_EXE_urepo"))
         .args(prefix)

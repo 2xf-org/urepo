@@ -38,7 +38,7 @@ python = "3.11.14"
 uv     = "0.10.9"
 
 [store]
-remote = "s3://nv-urepo"
+remote = "s3://acme-urepo"
 keep   = "40GB"
 
 [environment.dev]
@@ -128,9 +128,10 @@ approvals = 1
 
 Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` extends the task an extension infers under that name: the keys it states replace the inferred task's, and the rest stay, so `[task.build] outputs = ["build"]` caches a `build` task whose outputs the extension cannot infer: stating `outputs` without `cache` caches the task. Without an inferred task of that name, the table is refused.
 
+A project file has no top-level `ambient`: urepo refuses one and asks to move its names to the `ambient` of each task that needs them. The root file's top-level `ambient` still adds names to every task of the workspace.
+
 | Table | Key | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| top level | `ambient` | list | `[]` | Caller variables every task of the project copies without hashing them (written before the first table) |
 | `[project]` | `name` | string | from path | Project name |
 | | `depends` | list | `[]` | Extra project dependencies |
 | | `requires` | list | `[]` | Projects whose stacks start with this project |
@@ -143,7 +144,7 @@ Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` e
 | | `outputs` | list | `[]` | Output globs inside the project folder |
 | | `pass` | list | `[]` | Caller variables copied and hashed by value |
 | | `secrets` | list | `[]` | Caller variables copied, masked, and hashed by name (stays local) |
-| | `ambient` | list | `[]` | Caller variables copied and not hashed, added to the file-level `ambient` lists |
+| | `ambient` | list | `[]` | Caller variables copied and not hashed, added to the root file's top-level `ambient` |
 | | `images` | list | `[]` | Image names folded into this task's key |
 | | `cache` | bool | `true` | `false` always runs and never records |
 | | `local` | bool | `false` | `true` keeps records local only |
@@ -234,11 +235,9 @@ bin    = ["example-tool-v{version}-{target}"]
 | --- | --- |
 | `UREPO_CPUS`, `UREPO_ROOT`, `UREPO_PORT_<PROJECT>_<PORT>`, `UREPO_STACK_<PROJECT>`, `UREPO_PEER_COMMIT` | Set by `urepo` for tasks (granted CPUs, absolute workspace root, leased stack ports, stack Compose project names, live peer commit for contract checks) |
 | `UREPO_RELEASE_PROJECT`, `UREPO_RELEASE_ENVIRONMENT`, `UREPO_RELEASE_COMMIT`, `UREPO_RELEASE_FROM` | Set by `urepo` for a release's `before` and `finally` tasks (project, environment, target commit, and the commit live before, empty when none) |
-| `UREPO_STORE_WRITE` | Remote store write prefix in CI (`trusted` or `pr/<number>`); omitted on laptops. With `UREPO_STORE_REMOTE=off` nothing is written, and it only names the pull request whose comment `urepo ci result` keeps |
-| `UREPO_STORE_REMOTE` | `off` makes this process ignore `[store] remote`: no reads and no writes, as if none were configured, while the local store works as usual. Unset or empty leaves the remote on; any other value is an error |
-| `UREPO_CI_TRAIL` | A folder, absolute or relative to the current folder, that holds the check workflow's trail (`v1/ci/<run>/<attempt>/jobs.json` and `jobs/<job>.json`) in place of the remote store; unset or empty keeps the trail in the store |
+| `UREPO_STORE_REMOTE` | `off` makes this process ignore `[store] remote`: no reads and no writes, as if none were configured, while the local store works as usual and the check workflow keeps its trail (`v1/ci/<run>/<attempt>/jobs.json` and `jobs/<job>.json`) in `.urepo/local/trail` under the workspace root. Unset or empty leaves the remote on; any other value is an error |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_ENDPOINT_URL` | S3-compatible remote store credentials, region (`us-east-1` default), and custom endpoint |
 | `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` | GitHub REST API authentication, `owner/name` (falls back to `origin`), and endpoint |
-| `GITHUB_ACTIONS`, `GITHUB_EVENT_PATH`, `GITHUB_OUTPUT`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` | GitHub Actions runner detection, dispatch payload, matrix outputs, and CI summary namespace |
+| `GITHUB_ACTIONS`, `GITHUB_EVENT_NAME`, `GITHUB_EVENT_PATH`, `GITHUB_REF`, `GITHUB_ACTOR`, `GITHUB_OUTPUT`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` | GitHub Actions runner detection; the event, its payload, ref and actor, which give a job its remote store prefix (`trusted` or `pr/<number>`, see [Continuous integration](../guides/ci.md#repository-variables-and-store-roles)) and the dispatch inputs; matrix outputs; and CI summary namespace |
 | `UREPO_RELEASE_WORKFLOW`, `UREPO_RELEASES` | Overrides for release workflow name (`release.yml`) and `./urepo` release download URL |
 | `UREPO_SEEDS`, `UREPO_SEED`, `UREPO_BLESS` | Test controls for simulation seed count, single-seed trace replay, and snapshot/golden blessing |

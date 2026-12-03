@@ -217,7 +217,8 @@ impl<'call> Session<'call> {
         if let Some(store) = self.store.get() {
             return Ok(store);
         }
-        let opened = WorkspaceStore::open(self.sys, &self.configuration()?.workspace().store)?;
+        let workspace = self.configuration()?.workspace();
+        let opened = WorkspaceStore::open(self.sys, &workspace.store, workspace.main_branch())?;
         Ok(self.store.get_or_init(|| opened))
     }
 

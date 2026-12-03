@@ -35,8 +35,13 @@ fn run(real: &Real, root: &Path) -> TaskRunView {
         )
         .expect("the fixture is valid");
         let local = LocalStore::new(Disk::new(real, root.join("store")));
-        let store = WorkspaceStore::new(real, local, &graph.workspace().store)
-            .expect("the fixture is valid");
+        let store = WorkspaceStore::new(
+            real,
+            local,
+            &graph.workspace().store,
+            graph.workspace().main_branch(),
+        )
+        .expect("the fixture is valid");
         let scheduler = Scheduler::new(&graph, &registry, &tools, &store);
         scheduler
             .task_run(

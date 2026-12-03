@@ -713,16 +713,12 @@ fn ambient_variables_reach_the_task_and_stay_out_of_its_key() {
             (".urepo/urepo.toml", &root),
             (
                 "app/urepo.toml",
-                "ambient = [\"TEST_MAX_WORKERS\"]\n\n[project]\nname = \"app\"\n\n\
+                "[project]\nname = \"app\"\n\n\
                  [task.check]\nrun     = \"fake check\"\nambient = [\"CI\"]\n",
             ),
         ],
     );
-    let values = [
-        ("CI", "true"),
-        ("DOCKER_HOST", "unix:///a"),
-        ("TEST_MAX_WORKERS", "4"),
-    ];
+    let values = [("CI", "true"), ("DOCKER_HOST", "unix:///a")];
     for (name, value) in values {
         world.set_variable(name, value);
     }
@@ -731,11 +727,7 @@ fn ambient_variables_reach_the_task_and_stay_out_of_its_key() {
     for (name, value) in values {
         assert_eq!(seen.get(name).map(String::as_str), Some(value), "{name}");
     }
-    for (name, value) in [
-        ("CI", "1"),
-        ("DOCKER_HOST", "unix:///b"),
-        ("TEST_MAX_WORKERS", "8"),
-    ] {
+    for (name, value) in [("CI", "1"), ("DOCKER_HOST", "unix:///b")] {
         world.set_variable(name, value);
     }
     let second = cloud::run(&mut world, "check", &options());

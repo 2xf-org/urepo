@@ -13,7 +13,6 @@ use crate::file::{Created, Entry, Metadata};
 use crate::host::Platform;
 use crate::http::{Request, Response};
 use crate::process::{Child, Command};
-use crate::serve::{Handler, Serving};
 
 /// A future that a [`Sys`] returns, boxed so that the trait stays object safe.
 pub type BoxFuture<'sys, T> = Pin<Box<dyn Future<Output = T> + Send + 'sys>>;
@@ -129,17 +128,6 @@ pub trait Sys: Send + Sync {
     ///
     /// [`Error::Network`] when no response arrives. A response of any status is `Ok`.
     fn http(&self, request: Request) -> BoxFuture<'_, Result<Response>>;
-
-    /// Listens on `port` of the loopback address, and on no other address, so
-    /// that only this machine can connect. Port 0 asks for a free one, and
-    /// the port that is bound comes back in the result. Each request that
-    /// arrives is answered by `handler` while the returned future is polled;
-    /// dropping it closes the listener.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Network`] when the port cannot be bound.
-    fn serve(&self, port: u16, handler: Handler) -> Result<Serving<'_>>;
 
     /// A variable of the caller.
     fn variable(&self, name: &str) -> Option<String>;

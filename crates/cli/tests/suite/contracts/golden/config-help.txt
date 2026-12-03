@@ -6,11 +6,10 @@ Show and check the configuration
 Usage: urepo config [OPTIONS] <COMMAND>
 
 Commands:
-  show    Print the configuration as urepo resolved it
-  init    Create the root file and the `.urepo` folder of a new workspace in this folder
-  check   Validate every file, the lock, the tools, and GitHub release conditions
-  import  Translate another tool's files into urepo's
-  help    Print this message or the help of the given subcommand(s)
+  show   Print the configuration as urepo resolved it
+  init   Create the root file and the `.urepo` folder of a new workspace in this folder
+  check  Validate every file, the lock, the tools, and GitHub release conditions
+  help   Print this message or the help of the given subcommand(s)
 
 Options:
       --json     Print one JSON document on standard output and everything else on standard error

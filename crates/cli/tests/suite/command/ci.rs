@@ -119,11 +119,11 @@ fn canary_fails_and_removes_the_record_of_a_task_that_is_not_repeatable() {
 }
 
 #[test]
-fn result_without_a_shared_store_says_what_it_needs() {
+fn result_outside_a_workflow_run_says_what_it_needs() {
     let workspace = running_workspace();
     let run = workspace.urepo(&["ci", "result"]);
     assert_eq!(run.status, 2, "{}", run.stdout);
-    assert!(run.stderr.contains("UREPO_STORE_WRITE"), "{}", run.stderr);
+    assert!(run.stderr.contains("GITHUB_RUN_ID"), "{}", run.stderr);
 }
 
 /// A workspace with an environment chain and a project with release tables.

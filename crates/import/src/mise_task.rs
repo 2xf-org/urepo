@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use toml_edit::{Item, Value};
 
-use crate::import::mise_place::{self, Place};
-use crate::import::mise_template;
-use crate::model::{Pattern, relative_path};
+use crate::mise_place::{self, Place};
+use crate::mise_template;
+use urepo_core::model::{Pattern, relative_path};
 
 /// What the translation of one task needs to know besides the task.
 pub(crate) struct Context<'call> {

@@ -26,13 +26,12 @@ fn real_home(default: &str, variable: &str) -> PathBuf {
 }
 
 /// The variables that would make `urepo` call GitHub or a bucket.
-const OUTSIDE_VARIABLES: [&str; 6] = [
+const OUTSIDE_VARIABLES: [&str; 5] = [
     "GITHUB_TOKEN",
     "GH_TOKEN",
     "GITHUB_ACTIONS",
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
-    "UREPO_STORE_WRITE",
 ];
 
 /// `urepo` ready to start with `arguments` in `folder`, with `home` as its

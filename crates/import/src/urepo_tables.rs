@@ -2,7 +2,7 @@
 
 use toml_edit::{Array, DocumentMut, Item, Table, Value};
 
-use crate::config::TaskTable;
+use urepo_core::config::TaskTable;
 
 /// Whether `table` of `document` has `key`. A `table` that is not a table
 /// counts as holding it, so that the import leaves it alone.

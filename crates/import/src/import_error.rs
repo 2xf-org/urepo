@@ -1,13 +1,13 @@
-//! Why `urepo config import mise` writes nothing.
+//! Why `urepo-import mise` writes nothing.
 
 use std::path::PathBuf;
 
 use thiserror::Error;
 
-use crate::config::Problem;
-use crate::error::{ExitStatus, Fault};
+use urepo_core::config::Problem;
+use urepo_core::{ExitStatus, Fault};
 
-/// Why `urepo config import mise` refused or failed.
+/// Why `urepo-import mise` refused or failed.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum ImportError {
     /// A folder to import has no `mise.toml`.
@@ -41,6 +41,9 @@ pub enum ImportError {
         /// What the world reported.
         source: urepo_sys::Error,
     },
+    /// The workspace, its graph or its tool catalog cannot be loaded.
+    #[error(transparent)]
+    Workspace(#[from] urepo_core::Error),
 }
 
 /// The problems on one line each.
@@ -59,6 +62,7 @@ impl Fault for ImportError {
                 ExitStatus::Invalid
             }
             Self::Io { .. } => ExitStatus::Failed,
+            Self::Workspace(error) => error.exit_status(),
         }
     }
 }

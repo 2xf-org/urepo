@@ -6,6 +6,7 @@ members = [
     "crates/cli",
     "crates/core",
     "crates/ext",
+    "crates/import",
     "crates/sys",
     "crates/policies",
 ]

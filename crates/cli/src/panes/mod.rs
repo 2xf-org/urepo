@@ -1,5 +1,5 @@
-//! What the full-screen view and `urepo ui` show: one document, built from the
-//! core's views and rendered twice.
+//! What the full-screen view shows: one document, built from the core's
+//! views.
 
 mod document;
 #[cfg(test)]

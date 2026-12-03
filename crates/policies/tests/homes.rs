@@ -36,7 +36,8 @@ fn policy(find: &str, extra: &str) -> Homes {
 
 /// The crate `crates/core` with `store.rs` holding `store`, and a test module.
 fn core(store: &str) -> Vec<(&'static str, Crate)> {
-    let tests = "use std::path::Path;\nfn planted() { let _ = (\"sh\", \"UREPO_STORE_WRITE\"); }\n";
+    let tests =
+        "use std::path::Path;\nfn planted() { let _ = (\"sh\", \"UREPO_STORE_REMOTE\"); }\n";
     vec![(
         "crates/core",
         Crate::from_texts(
@@ -112,7 +113,7 @@ fn a_path_is_found_as_a_literal_and_as_joined_segments() {
 fn variable_names_are_literals_of_capitals_with_a_prefix() {
     let store = "\
         fn f(sys: &dyn Sys) { let _ = (sys.variable(\"GITHUB_ACTIONS\"), \"UREPO_PORT_\"); }\n\
-        fn g() -> &'static str { \"UREPO_STORE_WRITE is not set\" }\n\
+        fn g() -> &'static str { \"UREPO_STORE_REMOTE is not set\" }\n\
         /// Reads `AWS_REGION`.\n\
         fn h() -> &'static str { \"HOME\" }\n";
     let mut violations =

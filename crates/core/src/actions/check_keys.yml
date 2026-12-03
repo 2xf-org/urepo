@@ -29,11 +29,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  # Jobs of a pull request write to its own prefix of the store, and jobs on
-  # the main branch write to trusted.
-  UREPO_STORE_WRITE: ${{ github.event_name == 'pull_request' && format('pr/{0}', github.event.pull_request.number) || 'trusted' }}
-
 jobs:
   jobs:
     runs-on: ubuntu-latest

@@ -1,0 +1,15 @@
+## NoMise exit 2
+/w/mise.toml does not exist
+
+## NotToml exit 2
+/w/mise.toml is not valid TOML: expected `=` at line 2
+
+## Invalid exit 2
+importing would leave /w/.urepo/urepo.toml with 2 problems: unknown key `task.build.inptus`; the nearest known key is `inputs`; `project.name` is required
+
+## Io exit 4
+cannot read or write /w/.urepo/urepo.toml: cannot read /w/.urepo/urepo.toml: permission denied
+
+## Workspace exit 2
+no .urepo/urepo.toml with a [workspace] table in /w or any folder above it
+

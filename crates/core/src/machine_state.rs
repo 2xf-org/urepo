@@ -30,6 +30,12 @@ pub(crate) fn port_assignments(root: &Path) -> PathBuf {
     local(root).join("ports.toml")
 }
 
+/// The check workflow's trail when no remote store is in use, which a
+/// workflow carries between its jobs as an artifact.
+pub(crate) fn trail(root: &Path) -> PathBuf {
+    local(root).join("trail")
+}
+
 /// The trees of other commits, checked out beside the workspace.
 pub(crate) fn commit_trees(root: &Path) -> PathBuf {
     local(root).join("trees")

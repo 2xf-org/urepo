@@ -1,7 +1,5 @@
-//! The document: everything the full-screen view and `urepo ui` show at one
-//! moment.
+//! The document: everything the full-screen view shows at one moment.
 
-use serde::Serialize;
 use urepo_core::model::TaskAddress;
 use urepo_core::release::ReleaseStatusView;
 use urepo_core::run::{RunOutcome, TaskRunView, TaskState};
@@ -12,29 +10,21 @@ use crate::view::View;
 /// What the views show right now. It holds the core's views as they are, the
 /// task rows with their states, the lines each task wrote as the scheduler's
 /// observer delivered them, and the release status, computing no state,
-/// staleness, or gate of its own. The terminal draws it and `urepo ui` serves it
-/// as JSON.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+/// staleness, or gate of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Document {
-    /// The version of the document.
-    pub(crate) v: u32,
     /// The tasks of the selection, as `urepo task list` orders them.
     pub(crate) tasks: Vec<TaskRow>,
     /// Whether a run this view started is going on.
     pub(crate) run: RunState,
-    /// The release status of every project, or why it is not shown.
-    release: ReleasePane,
     /// What went wrong reading the states or starting a run, as a sentence.
     pub(crate) problem: Option<String>,
-    /// Cached lines of `release` for the terminal pane, recomputed only when
-    /// `release` changes.
-    #[serde(skip)]
+    /// The lines of the release pane, computed once each time it changes.
     release_lines: Vec<String>,
 }
 
 /// The run the full-screen view started, if any.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RunState {
     /// No run was started, or the last one could not start.
     Idle,
@@ -48,8 +38,7 @@ pub(crate) enum RunState {
 }
 
 /// The release pane: loaded after the other two, since GitHub answers later.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ReleasePane {
     /// The release status is being read.
     Loading,
@@ -69,22 +58,17 @@ pub(crate) enum ReleasePane {
 impl Document {
     /// A document of `tasks`, with no run and the release status loading.
     pub(crate) fn new(tasks: Vec<TaskRow>) -> Self {
-        let release = ReleasePane::Loading;
-        let release_lines = render_release_lines(&release);
         Self {
-            v: 1,
             tasks,
             run: RunState::Idle,
-            release,
             problem: None,
-            release_lines,
+            release_lines: render_release_lines(&ReleasePane::Loading),
         }
     }
 
-    /// Updates the release pane and refreshes its cached terminal lines.
+    /// Shows `pane` in the release pane.
     pub(crate) fn set_release(&mut self, pane: ReleasePane) {
         self.release_lines = render_release_lines(&pane);
-        self.release = pane;
     }
 
     /// Replaces the rows with `rows`, which were read fresh. A row keeps
@@ -165,47 +149,10 @@ fn render_release_lines(pane: &ReleasePane) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
-    use urepo_core::run::{TaskListView, TaskState};
+    use urepo_core::run::TaskState;
 
     use super::*;
     use crate::panes::fixture;
-
-    #[test]
-    fn each_task_carries_the_fields_of_the_task_list_view() {
-        let document = fixture::document();
-        let list = TaskListView {
-            v: 1,
-            tasks: document
-                .tasks
-                .iter()
-                .map(|row| row.status.clone())
-                .collect(),
-        };
-        let listed = serde_json::to_value(&list).unwrap();
-        let shown = serde_json::to_value(&document).unwrap();
-        for (row, entry) in shown["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .zip(listed["tasks"].as_array().unwrap())
-        {
-            for (field, value) in entry.as_object().unwrap() {
-                assert_eq!(&row[field], value, "{field}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_release_pane_carries_the_release_status_view_as_it_prints() {
-        let document = fixture::document();
-        let shown = serde_json::to_value(&document).unwrap();
-        assert_eq!(shown["release"]["state"], "available");
-        assert_eq!(
-            shown["release"]["status"],
-            serde_json::to_value(fixture::release()).unwrap()
-        );
-    }
 
     #[test]
     fn a_release_status_that_cannot_be_read_says_why_and_a_loading_one_says_so() {
@@ -213,8 +160,6 @@ mod tests {
         document.set_release(ReleasePane::Unavailable {
             reason: "github: no token: set GITHUB_TOKEN or GH_TOKEN".to_owned(),
         });
-        let shown = serde_json::to_value(&document).unwrap();
-        assert_eq!(shown["release"]["state"], "unavailable");
         assert_eq!(
             document.release_lines(),
             ["release status is not available: github: no token: set GITHUB_TOKEN or GH_TOKEN"]
@@ -228,32 +173,6 @@ mod tests {
         let document = fixture::document();
         let text = fixture::release().text();
         assert_eq!(document.release_lines().join("\n"), text);
-    }
-
-    /// The page writes a state's JSON name with spaces for underscores,
-    /// except the names its table `WORDS` lists with the core's words.
-    #[test]
-    fn the_page_and_the_terminal_use_one_word_for_each_state() {
-        let page = include_str!("../ui/page.html");
-        for state in [
-            TaskState::Ran,
-            TaskState::Current,
-            TaskState::Failed,
-            TaskState::Blocked,
-            TaskState::NotApplicable,
-            TaskState::Stale,
-            TaskState::Waiting,
-            TaskState::KeyUnknown,
-        ] {
-            let Value::String(serialized) = serde_json::to_value(state).unwrap() else {
-                panic!("a state is a string");
-            };
-            let listed = format!("{serialized}: \"{}\"", state.as_str());
-            assert!(
-                serialized.replace('_', " ") == state.as_str() || page.contains(&listed),
-                "the page has no word for {serialized}: {listed}"
-            );
-        }
     }
 
     #[test]
