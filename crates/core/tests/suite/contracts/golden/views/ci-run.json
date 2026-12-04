@@ -1,6 +1,7 @@
 {
   "v": 1,
   "runner": "ubuntu-latest",
+  "group": "portal",
   "run": {
     "v": 1,
     "dry_run": false,

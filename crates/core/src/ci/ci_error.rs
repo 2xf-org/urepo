@@ -19,11 +19,13 @@ pub enum CiError {
         /// Its runner label.
         runner: String,
     },
-    /// `urepo ci run` was given a runner label no task runs on.
-    #[error("no task of this workspace runs on `{runner}`")]
-    UnknownRunner {
+    /// `urepo ci run` was given a runner label and group with no task.
+    #[error("no task of the group `{group}` runs on `{runner}`")]
+    UnknownJob {
         /// The label as given.
         runner: String,
+        /// The group as given.
+        group: String,
     },
     /// `urepo ci run` runs on another platform than its tasks are keyed for.
     #[error(

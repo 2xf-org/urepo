@@ -32,6 +32,8 @@ enum Action {
     Run {
         /// The runner label, as `urepo ci jobs` prints it.
         runner: String,
+        /// The group, as `urepo ci jobs` prints it: the first segment of the project names.
+        group: String,
     },
     /// Apply one release, or with --list print the releases to apply and summarize the held ones.
     Apply {
@@ -56,9 +58,9 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let view = ci::jobs(session).await?;
             context.report(&view)
         }
-        Action::Run { runner } => {
+        Action::Run { runner, group } => {
             let progress = Progress::new(context.sys());
-            let ran = ci::run(session, &runner, &progress).await;
+            let ran = ci::run(session, &runner, &group, &progress).await;
             progress.finish();
             let view = ran?;
             progress::warn(&view.run.remote_problems);
@@ -108,9 +110,13 @@ impl View for CiJobsView {
         if self.jobs.is_empty() {
             return "no job has stale work".to_owned();
         }
-        let mut table = Table::new(["runner", "stale tasks"]);
+        let mut table = Table::new(["runner", "group", "stale tasks"]);
         for job in &self.jobs {
-            table.push([job.runner.clone(), names::list(&job.stale)]);
+            table.push([
+                job.runner.clone(),
+                job.group.clone(),
+                names::list(&job.stale),
+            ]);
         }
         table.render()
     }
@@ -118,6 +124,11 @@ impl View for CiJobsView {
 
 impl View for CiRunView {
     fn text(&self) -> String {
-        format!("runner  {}\n\n{}", self.runner, self.run.text())
+        format!(
+            "runner  {}\ngroup   {}\n\n{}",
+            self.runner,
+            self.group,
+            self.run.text()
+        )
     }
 }

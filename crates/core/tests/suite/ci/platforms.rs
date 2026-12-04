@@ -92,7 +92,8 @@ const LINUX: Platform = Platform {
 /// recorded for the desktop application.
 fn linux_after_macos(seed: u64) -> World {
     let mut macos = machine(seed, Job::Main, MACOS, MACOS_HASH);
-    let view = world::finished(macos.run(async |sys| workflow::run(sys, "macos-latest").await));
+    let view =
+        world::finished(macos.run(async |sys| workflow::run(sys, "macos-latest", "desktop").await));
     assert_eq!(view.run.tasks[0].state, TaskState::Ran);
     let mut linux = machine(seed + 1, Job::Main, LINUX, LINUX_HASH);
     store::carry(&mut macos, &mut linux);
@@ -184,7 +185,7 @@ fn the_planner_names_every_task_whose_tool_is_locked_for_no_platform() {
 #[test]
 fn a_job_on_another_platform_than_its_runner_names_is_refused() {
     let mut world = machine(5, Job::Main, LINUX, LINUX_HASH);
-    let outcome = world.run(async |sys| workflow::run(sys, "macos-latest").await);
+    let outcome = world.run(async |sys| workflow::run(sys, "macos-latest", "desktop").await);
     let error = outcome
         .finished()
         .expect("not killed")

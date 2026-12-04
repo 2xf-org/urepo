@@ -1,6 +1,6 @@
 # Continuous integration
 
-urepo replaces path filters and cache steps in GitHub Actions with one check workflow. It runs only the tasks that are stale, one job per runner label.
+urepo replaces path filters and cache steps in GitHub Actions with one check workflow. The workflow runs only the tasks that are stale. Each product of the workspace runs in a job of its own.
 
 ## Generated workflows
 
@@ -8,8 +8,8 @@ urepo replaces path filters and cache steps in GitHub Actions with one check wor
 
 `check.yml` runs on pull requests and on pushes to `main`. It has three jobs:
 
-1. `plan` runs `urepo ci jobs`, which lists the runner labels that have stale tasks.
-2. `run` is a matrix over those labels. Each job runs `urepo ci run <runner>` on its runner. That command runs every stale task on that label, with the tasks it waits for, and writes a table of its tasks to the job's summary page.
+1. `plan` runs `urepo ci jobs`. This command lists the jobs that have stale tasks.
+2. `run` is a matrix over those jobs. Each job runs `urepo ci run <runner> <group>` on its runner. This command runs each stale task of the group on that runner, and the tasks that they wait for. It writes a table of its tasks to the summary page of the job.
 3. `result` always runs and fails unless `plan` succeeded and `run` succeeded or was skipped. Make it the one required check of your branch ruleset.
 
 `release.yml` runs after each check of a push to `main`, whatever its conclusion, and on each dispatch. Its `pending` job runs `urepo ci apply --list`, and its `apply` jobs run `urepo ci apply <project>@<environment>`, each in the GitHub environment of its urepo environment. See [Releases](../concepts/releases.md).
@@ -20,15 +20,26 @@ Try the planner locally in `examples/tally`:
 
 ```bash
 $ urepo ci jobs
-runner         stale tasks
-ubuntu-latest  app:build, app:show, docs:build, lib:build, lib:test, tally:lint
+runner         group  stale tasks
+ubuntu-latest  app    app:build, app:show
+ubuntu-latest  docs   docs:build
+ubuntu-latest  lib    lib:build, lib:test
+ubuntu-latest  tally  tally:lint
 ```
 
-With `GITHUB_OUTPUT` set, `urepo ci jobs` also appends `runners=<json>` for the matrix. With `GITHUB_STEP_SUMMARY` set, `urepo ci run` appends its table there. `urepo ci run` checks staleness again before it runs, so work an earlier job finished counts as done.
+With `GITHUB_OUTPUT` set, `urepo ci jobs` also appends `jobs=<json>` for the matrix. With `GITHUB_STEP_SUMMARY` set, `urepo ci run` appends its table there. `urepo ci run` checks staleness again before it runs, so work an earlier job finished counts as done.
 
 The `ci` commands do not show in `urepo --help`, since the workflows call them. `urepo ci --help` lists them.
 
-The `run` job may take up to 60 minutes, which leaves room for the first check of a workspace, when no task has a record yet. Change `timeout-minutes` in `check.yml` when your tasks need more.
+### One job for each product
+
+A group is the first segment of the name of a project, such as `hub` for `hub/api`. With `roots = ["apps", "packages"]`, each folder below `apps` and `packages` is a group. urepo makes one job for each runner label and group that has a stale task:
+
+- A change to one product starts only the job of that product.
+- The first check of a workspace spreads its work over many jobs, so each job stays short.
+- A job also runs the tasks that its tasks wait for, in other groups too. Two jobs can run the same task. The task has the same key in each job, so the result is the same.
+
+Each `run` job can take up to 60 minutes. Change `timeout-minutes` in `check.yml` if one product needs more time.
 
 ## The job's log
 

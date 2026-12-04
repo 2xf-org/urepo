@@ -18,10 +18,10 @@ deploy a prod 1000000100000000000000000000000000000000
 
 # GITHUB_OUTPUT after `urepo ci jobs`
 earlier=1
-runners=["ubuntu-latest"]
+jobs=[{"group":"portal","runner":"ubuntu-latest"}]
 
 # GITHUB_STEP_SUMMARY after `urepo ci run ubuntu-latest`
-### ubuntu-latest
+### portal on ubuntu-latest
 
 | task | state | time |
 | --- | --- | --- |

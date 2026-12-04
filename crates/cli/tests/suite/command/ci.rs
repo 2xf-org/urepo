@@ -4,23 +4,33 @@
 use crate::support::binary::Run;
 use crate::support::workspace::{Workspace, running_workspace};
 
-/// The runner labels `urepo ci jobs --json` lists.
-fn runners(run: &Run) -> Vec<String> {
+/// The runner label and group of each job `urepo ci jobs --json` lists.
+fn jobs(run: &Run) -> Vec<(String, String)> {
     let document = run.document();
     document["jobs"]
         .as_array()
         .expect("a list")
         .iter()
-        .map(|job| job["runner"].as_str().expect("a runner label").to_owned())
+        .map(|job| {
+            (
+                job["runner"].as_str().expect("a runner label").to_owned(),
+                job["group"].as_str().expect("a group").to_owned(),
+            )
+        })
         .collect()
 }
 
 #[test]
-fn jobs_lists_each_runner_label_with_stale_work() {
+fn jobs_lists_each_runner_label_and_group_with_stale_work() {
     let workspace = running_workspace();
     let run = workspace.urepo(&["ci", "jobs", "--json"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
-    assert_eq!(runners(&run), ["ubuntu-latest"]);
+    let listed = jobs(&run);
+    assert!(
+        listed.contains(&("ubuntu-latest".to_owned(), "lib".to_owned())),
+        "{listed:?}"
+    );
+    assert!(listed.iter().all(|(runner, _)| runner == "ubuntu-latest"));
 }
 
 /// A task keyed alike on every platform, so that what this machine ran is
@@ -35,7 +45,7 @@ fn jobs_is_empty_when_nothing_is_stale() {
     assert_eq!(workspace.urepo(&["task", "run", "build"]).status, 0);
     let run = workspace.urepo(&["ci", "jobs", "--json"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
-    assert!(runners(&run).is_empty());
+    assert!(jobs(&run).is_empty());
     let text = workspace.urepo(&["ci", "jobs"]);
     assert_eq!(text.stdout.trim(), "no job has stale work");
 }
@@ -50,7 +60,11 @@ fn jobs_writes_the_matrix_to_github_output_when_it_is_set() {
     );
     assert_eq!(run.status, 0, "{}", run.stderr);
     let written = std::fs::read_to_string(&output).expect("the output file");
-    assert_eq!(written, "runners=[\"ubuntu-latest\"]\n");
+    assert!(written.starts_with("jobs=["), "{written}");
+    assert!(
+        written.contains("{\"group\":\"lib\",\"runner\":\"ubuntu-latest\"}"),
+        "{written}"
+    );
 }
 
 #[test]
@@ -58,15 +72,18 @@ fn run_resolves_again_and_runs_what_is_stale() {
     let workspace = running_workspace();
     let summary = workspace.path().join("step-summary");
     let run = workspace.urepo_with(
-        &["ci", "run", "ubuntu-latest"],
+        &["ci", "run", "ubuntu-latest", "lib"],
         &[("GITHUB_STEP_SUMMARY", summary.to_str().expect("a path"))],
     );
     assert_eq!(run.status, 0, "{}{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("lib:build"), "{}", run.stdout);
     let written = std::fs::read_to_string(&summary).expect("the summary file");
-    assert!(written.starts_with("### ubuntu-latest\n"), "{written}");
+    assert!(
+        written.starts_with("### lib on ubuntu-latest\n"),
+        "{written}"
+    );
     let ran = workspace.ran();
-    let again = workspace.urepo(&["ci", "run", "ubuntu-latest", "--json"]);
+    let again = workspace.urepo(&["ci", "run", "ubuntu-latest", "lib", "--json"]);
     assert_eq!(again.status, 0, "{}", again.stderr);
     assert_eq!(workspace.ran(), ran, "a current task does not run");
 }
@@ -74,7 +91,12 @@ fn run_resolves_again_and_runs_what_is_stale() {
 #[test]
 fn run_of_a_runner_no_task_runs_on_exits_2() {
     let workspace = running_workspace();
-    assert_eq!(workspace.urepo(&["ci", "run", "macos-latest"]).status, 2);
+    assert_eq!(
+        workspace
+            .urepo(&["ci", "run", "macos-latest", "lib"])
+            .status,
+        2
+    );
 }
 
 #[test]
@@ -84,7 +106,7 @@ fn a_failing_job_exits_1() {
         "a/urepo.toml",
         "[project]\nname = \"a\"\n\n[task.bad]\nrun = \"exit 1\"\n",
     );
-    let run = workspace.urepo(&["ci", "run", "ubuntu-latest"]);
+    let run = workspace.urepo(&["ci", "run", "ubuntu-latest", "a"]);
     assert_eq!(run.status, 1, "{}{}", run.stdout, run.stderr);
     assert!(run.stdout.contains("a:bad"), "{}", run.stdout);
 }

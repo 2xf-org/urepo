@@ -150,8 +150,8 @@ pub(crate) fn check_scenario() -> (World, String) {
     world.files_mut().write(OUTPUT, "earlier=1\n");
     let jobs = world::finished(world.run(async |sys| workflow::jobs(sys).await));
     views::golden("ci-jobs", &jobs);
-    let runner = jobs.jobs[0].runner.clone();
-    let ran = world::finished(world.run(async |sys| workflow::run(sys, &runner).await));
+    let (runner, group) = (jobs.jobs[0].runner.clone(), jobs.jobs[0].group.clone());
+    let ran = world::finished(world.run(async |sys| workflow::run(sys, &runner, &group).await));
     views::golden("ci-run", &ran);
     let mut read = |path: &str| {
         String::from_utf8(world.files().read(path).expect("written").to_vec()).expect("text")

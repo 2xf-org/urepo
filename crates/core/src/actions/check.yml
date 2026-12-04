@@ -1,6 +1,6 @@
-# The check workflow of urepo. `plan` lists the runner labels with stale
-# work, `run` runs that work on each label, and `result` is the one check a
-# ruleset requires.
+# The check workflow of urepo. `plan` lists the jobs with stale work, one
+# for each runner label and group (the first segment of a project's name),
+# `run` runs each job, and `result` is the one check a ruleset requires.
 #
 # Pull requests read the store and write nothing to it. Pushes to main write
 # `trusted`, with the key of the GitHub environment `main`, named for the branch, whose
@@ -38,7 +38,7 @@ jobs:
       contents: read
       # urepo:store-permissions
     outputs:
-      runners: ${{ steps.urepo.outputs.runners }}
+      jobs: ${{ steps.urepo.outputs.jobs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,12 +51,13 @@ jobs:
         run: urepo ci jobs
 
   run:
+    name: ${{ matrix.group }} (${{ matrix.runner }})
     needs: plan
-    if: needs.plan.outputs.runners != '[]'
+    if: needs.plan.outputs.jobs != '[]'
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(needs.plan.outputs.runners) }}
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     environment:
@@ -81,7 +82,8 @@ jobs:
       # urepo:store-credentials
       - env:
           RUNNER: ${{ matrix.runner }}
-        run: urepo ci run "$RUNNER"
+          GROUP: ${{ matrix.group }}
+        run: urepo ci run "$RUNNER" "$GROUP"
 
   result:
     needs: [plan, run]

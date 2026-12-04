@@ -46,21 +46,34 @@ fn nothing_stale_is_an_empty_matrix() {
     let mut world = pull_request_after_main(2, &[]);
     let view = world::finished(world.run(async |sys| workflow::jobs(sys).await));
     assert!(view.jobs.is_empty());
-    assert_eq!(text(&mut world, OUTPUT), "runners=[]\n");
+    assert_eq!(text(&mut world, OUTPUT), "jobs=[]\n");
 }
 
+/// Each product, the first segment of its projects' names, runs in a job of
+/// its own on each runner label it uses.
 #[test]
-fn the_matrix_is_one_entry_per_runner_label() {
+fn the_matrix_is_one_entry_per_runner_label_and_group() {
     let mut world = workflow::machine(3, Job::PullRequest);
     world.files_mut().write(OUTPUT, "earlier=1\n");
     let view = world::finished(world.run(async |sys| workflow::jobs(sys).await));
-    let runners: Vec<&str> = view.jobs.iter().map(|job| job.runner.as_str()).collect();
-    assert_eq!(runners, ["linux-8cpu", "ubuntu-latest"]);
+    let jobs: Vec<(&str, &str)> = view
+        .jobs
+        .iter()
+        .map(|job| (job.runner.as_str(), job.group.as_str()))
+        .collect();
+    assert_eq!(
+        jobs,
+        [
+            ("linux-8cpu", "hub"),
+            ("ubuntu-latest", "core"),
+            ("ubuntu-latest", "hub"),
+            ("ubuntu-latest", "portal"),
+        ]
+    );
     assert_eq!(view.jobs[0].stale, ["hub/api:test".parse().unwrap()]);
-    assert_eq!(view.jobs[1].stale.len(), 6);
     assert_eq!(
         text(&mut world, OUTPUT),
-        "earlier=1\nrunners=[\"linux-8cpu\",\"ubuntu-latest\"]\n"
+        "earlier=1\njobs=[{\"group\":\"hub\",\"runner\":\"linux-8cpu\"},{\"group\":\"core\",\"runner\":\"ubuntu-latest\"},{\"group\":\"hub\",\"runner\":\"ubuntu-latest\"},{\"group\":\"portal\",\"runner\":\"ubuntu-latest\"}]\n"
     );
 }
 
@@ -69,7 +82,8 @@ fn the_matrix_is_one_entry_per_runner_label() {
 #[test]
 fn a_job_runs_only_what_is_still_stale() {
     let mut world = pull_request_after_main(4, &[("apps/hub/main.txt", "fn hub two\n")]);
-    let view = world::finished(world.run(async |sys| workflow::run(sys, "ubuntu-latest").await));
+    let view =
+        world::finished(world.run(async |sys| workflow::run(sys, "ubuntu-latest", "hub").await));
     let states: Vec<(String, TaskState)> = view
         .run
         .tasks
@@ -86,7 +100,7 @@ fn a_job_runs_only_what_is_still_stale() {
     );
     let summary = text(&mut world, SUMMARY);
     assert!(
-        summary.starts_with("### ubuntu-latest\n\n| task | state | time |\n"),
+        summary.starts_with("### hub on ubuntu-latest\n\n| task | state | time |\n"),
         "{summary}"
     );
     assert!(
@@ -94,11 +108,11 @@ fn a_job_runs_only_what_is_still_stale() {
         "{summary}"
     );
     let mut idle = pull_request_after_main(5, &[]);
-    let view = world::finished(idle.run(async |sys| workflow::run(sys, "linux-8cpu").await));
+    let view = world::finished(idle.run(async |sys| workflow::run(sys, "linux-8cpu", "hub").await));
     assert!(view.run.tasks.is_empty());
     assert_eq!(
         text(&mut idle, SUMMARY),
-        "### linux-8cpu\n\nEvery task is current.\n"
+        "### hub on linux-8cpu\n\nEvery task is current.\n"
     );
 }
 
@@ -125,7 +139,8 @@ fn a_pull_request_writes_nothing_to_the_bucket() {
 fn a_failed_task_exits_one_and_the_summary_marks_it() {
     let mut world = workflow::machine(8, Job::PullRequest);
     world::write(&mut world, &[("apps/hub/fail.txt", "yes\n")]);
-    let view = world::finished(world.run(async |sys| workflow::run(sys, "ubuntu-latest").await));
+    let view =
+        world::finished(world.run(async |sys| workflow::run(sys, "ubuntu-latest", "hub").await));
     assert_eq!(view.run.outcome, RunOutcome::Failed);
     assert_eq!(view.exit_status(), ExitStatus::TaskFailed);
     let summary = text(&mut world, SUMMARY);
@@ -136,13 +151,13 @@ fn a_failed_task_exits_one_and_the_summary_marks_it() {
 fn a_runner_no_task_runs_on_is_refused() {
     let mut world = workflow::machine(9, Job::PullRequest);
     let error = world
-        .run(async |sys| workflow::run(sys, "macos-latest").await)
+        .run(async |sys| workflow::run(sys, "macos-latest", "hub").await)
         .finished()
         .expect("not killed")
         .expect_err("no task runs on macos-latest");
     assert_eq!(error.exit_status(), ExitStatus::Invalid);
     assert_eq!(
         error.to_string(),
-        "no task of this workspace runs on `macos-latest`"
+        "no task of the group `hub` runs on `macos-latest`"
     );
 }

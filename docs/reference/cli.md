@@ -225,15 +225,15 @@ Commands invoked by the generated GitHub Actions workflows (see [Continuous inte
 
 ### `urepo ci jobs`
 
-Lists each runner label with a stale task, keying each task for the platform of its runner, and appends `runners=<json>` to `GITHUB_OUTPUT` when set. Exits 2 when a task's runner names no platform and the task sets no `platform`.
+Lists one job for each runner label and group that has a stale task. A group is the first segment of a project name. urepo keys each task for the platform of its runner. When `GITHUB_OUTPUT` is set, urepo appends `jobs=<json>` to it, a list of objects with `runner` and `group`. Exits 2 when the runner of a task names no platform and the task sets no `platform`.
 
-`--json`: `v`, `jobs` (each with `runner` and `stale`), `github_output`.
+`--json`: `v`, `jobs` (each with `runner`, `group` and `stale`), `github_output`.
 
-### `urepo ci run <runner>`
+### `urepo ci run <runner> <group>`
 
-Checks staleness again and runs every stale task on the runner label, with the tasks it waits for. Appends a table of the run's tasks to `GITHUB_STEP_SUMMARY` when set. Exits 1 when a task fails, and 2 when no task runs on the label or, in GitHub Actions, when the machine is not the platform its tasks are keyed for.
+Checks again which tasks are stale. Then runs each stale task of the group on the runner label, and the tasks that they wait for. When `GITHUB_STEP_SUMMARY` is set, urepo appends a table of the tasks to it. Exits 1 when a task fails. Exits 2 when no task of the group runs on the label. In GitHub Actions, also exits 2 when the platform of the machine is not the platform of the tasks.
 
-`--json`: `v`, `runner`, `run`, `step_summary`.
+`--json`: `v`, `runner`, `group`, `run`, `step_summary`.
 
 ### `urepo ci apply [project@environment] [--list]`
 

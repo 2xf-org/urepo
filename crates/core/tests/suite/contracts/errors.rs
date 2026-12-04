@@ -115,9 +115,10 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Ci::UnknownRunner",
-            CiError::UnknownRunner {
+            "Ci::UnknownJob",
+            CiError::UnknownJob {
                 runner: "macos-latest".to_owned(),
+                group: "hub".to_owned(),
             }
             .into(),
         ),

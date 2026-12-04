@@ -16,8 +16,8 @@ no home folder
 ## Ci::NoPlatform exit 2
 hub:test runs on `linux-8cpu`, which names no platform urepo knows: set `platform` beside `runner` to the runner's platform, such as "linux-aarch64"
 
-## Ci::UnknownRunner exit 2
-no task of this workspace runs on `macos-latest`
+## Ci::UnknownJob exit 2
+no task of the group `hub` runs on `macos-latest`
 
 ## Ci::WrongPlatform exit 2
 hub:test is keyed for macos-aarch64, and this runner is linux-x86_64: set `platform` beside its `runner` to linux-x86_64

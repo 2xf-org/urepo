@@ -11,6 +11,15 @@ use crate::model::{Task, TaskAddress, runner_label};
 use crate::run::{self, Scheduler, Surveyed};
 use crate::store::Records;
 
+/// The group of the task at `address`: the first segment of its project's
+/// name, such as `hub` for `hub/api:test`. A group's tasks share a job of
+/// the check workflow, so a product's tasks run together and apart from
+/// other products'.
+pub(crate) fn group_of(address: &TaskAddress) -> &str {
+    let name = address.project.as_str();
+    name.split_once('/').map_or(name, |(first, _)| first)
+}
+
 /// The runner label of `task`.
 pub(crate) fn runner_of(task: &Task) -> &str {
     task.runner.as_deref().unwrap_or(runner_label::DEFAULT)

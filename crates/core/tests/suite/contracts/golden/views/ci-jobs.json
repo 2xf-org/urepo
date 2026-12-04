@@ -3,6 +3,7 @@
   "jobs": [
     {
       "runner": "ubuntu-latest",
+      "group": "portal",
       "stale": [
         "portal:build",
         "portal:test"

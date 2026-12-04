@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn the_workflows_read_the_outputs_the_commands_write() {
         let [(_, check), (_, release)] = workflow_files(StoreCredentials::Keys);
-        assert!(check.contains("runners: ${{ steps.urepo.outputs.runners }}"));
+        assert!(check.contains("jobs: ${{ steps.urepo.outputs.jobs }}"));
         assert!(release.contains("releases: ${{ steps.urepo.outputs.releases }}"));
     }
 
