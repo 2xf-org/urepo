@@ -4,6 +4,8 @@ use std::fmt::{self, Display};
 use std::path::PathBuf;
 use std::str::FromStr;
 
+use serde::{Serialize, Serializer};
+
 /// An operating system that urepo runs on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OperatingSystem {
@@ -131,6 +133,13 @@ impl Display for Platform {
             Architecture::Aarch64 => "aarch64",
         };
         write!(formatter, "{operating_system}-{architecture}")
+    }
+}
+
+/// Writes the platform as [`Display`] does.
+impl Serialize for Platform {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
     }
 }
 

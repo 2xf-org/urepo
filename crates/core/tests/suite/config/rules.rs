@@ -110,6 +110,19 @@ fn a_chain_has_exactly_one_source() {
 }
 
 #[test]
+fn a_runner_table_names_one_platform() {
+    let root = RootFile::parse(&format!(
+        "{WORKSPACE}[runner.gpu]\nplatform = \"linux-aarch64\"\n"
+    ))
+    .expect("the root file reads");
+    assert_eq!(root.runners["gpu"].to_string(), "linux-aarch64");
+    let host = root_problems("[runner.gpu]\nplatform = \"host\"\n");
+    assert!(mentions(&host, "runner.gpu.platform"), "{host:?}");
+    let missing = root_problems("[runner.gpu]\n");
+    assert!(mentions(&missing, "runner.gpu.platform"), "{missing:?}");
+}
+
+#[test]
 fn an_environment_names_a_source_or_an_after_not_both() {
     let both = root_problems("[environment.a]\nsource = \"main\"\nafter = \"a\"\n");
     assert!(mentions(&both, "follows no other"), "{both:?}");

@@ -134,6 +134,7 @@ fn workspace(tools: &BTreeMap<String, String>) -> (Workspace, Project) {
         skip: Vec::new(),
         roots: Vec::new(),
         runner: None,
+        runners: BTreeMap::new(),
         tools,
         variables: BTreeMap::new(),
         store: StoreSettings::default(),

@@ -16,8 +16,8 @@ use crate::graph::graph_error::GraphError;
 use crate::graph::order;
 use crate::model::relative_path;
 use crate::model::{
-    ExtensionName, Origin, Project, ProjectName, Supplier, Task, TaskAddress, TaskName,
-    TaskReference, VariableName, Workspace,
+    ExtensionName, Origin, PlatformScope, Project, ProjectName, Supplier, Task, TaskAddress,
+    TaskName, TaskReference, VariableName, Workspace,
 };
 
 impl Graph {
@@ -305,6 +305,16 @@ fn resolve_project(
     if let Some(runner) = &workspace.runner {
         for task in tasks.values_mut().filter(|task| task.runner.is_none()) {
             task.runner = Some(runner.clone());
+        }
+    }
+    for task in tasks.values_mut() {
+        if task.platform == PlatformScope::Host
+            && let Some(platform) = task
+                .runner
+                .as_ref()
+                .and_then(|label| workspace.runners.get(label))
+        {
+            task.platform = PlatformScope::Runner(*platform);
         }
     }
 

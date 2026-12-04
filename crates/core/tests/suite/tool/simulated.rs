@@ -50,6 +50,7 @@ fn workspace(tools: &[(&str, &str)]) -> Workspace {
         skip: Vec::new(),
         roots: Vec::new(),
         runner: None,
+        runners: BTreeMap::new(),
         tools: pairs(tools),
         variables: BTreeMap::new(),
         store: StoreSettings::default(),

@@ -297,6 +297,7 @@ impl Configuration {
             skip: root.workspace.skip.clone().unwrap_or_default(),
             roots: root.workspace.roots.clone().unwrap_or_default(),
             runner: root.workspace.runner.clone(),
+            runners: root.runners.clone(),
             tools: root.tools.clone(),
             variables: root.variables.clone(),
             store: StoreSettings {

@@ -31,7 +31,7 @@ use crate::tool::{ToolError, Toolbox};
 ///
 /// # Errors
 ///
-/// [`CiError::NoPlatform`] for a task whose platform is not known, and
+/// [`CiError::NoPlatform`] naming every task whose platform is not known, and
 /// otherwise when a key cannot be computed, among them [`ToolError::NotLockedForTasks`]
 /// naming every task whose tools are not locked for its platform, or the
 /// store cannot be read.
@@ -50,19 +50,20 @@ pub(crate) async fn ci_task_keys(
     let plan = graph.task_order(tasks);
     let mut platforms: HashMap<&TaskAddress, Platform> = HashMap::new();
     let mut toolboxes: HashMap<Platform, Toolbox> = HashMap::new();
+    let mut unknown: BTreeMap<TaskAddress, String> = BTreeMap::new();
     for address in &plan {
         let task = graph.task(address).expect("a planned task is in the graph");
         let Some(platform) = task.ci_platform() else {
-            return Err(CiError::NoPlatform {
-                task: address.clone(),
-                runner: task.runner.clone().unwrap_or_default(),
-            }
-            .into());
+            unknown.insert(address.clone(), task.runner.clone().unwrap_or_default());
+            continue;
         };
         platforms.insert(address, platform);
         toolboxes
             .entry(platform)
             .or_insert_with(|| home.for_platform(platform));
+    }
+    if !unknown.is_empty() {
+        return Err(CiError::NoPlatform { tasks: unknown }.into());
     }
     let cache = Mutex::new(InputCache::default());
     let lookup = Lookup {

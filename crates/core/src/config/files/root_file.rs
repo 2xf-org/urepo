@@ -5,23 +5,25 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
+use urepo_sys::Platform;
 
 use crate::config::files::project_file::{self, ProjectFile};
 use crate::config::problem::{Problem, ProblemKind};
 use crate::config::reader::{Reader, Section};
 use crate::config::tables::after_key::{self, After};
 use crate::config::tables::shared_tables;
-use crate::model::relative_path;
 use crate::model::{
     Environment, EnvironmentName, ExtensionName, Size, ToolName, VariableName, Version,
     WorkspaceName,
 };
+use crate::model::{relative_path, runner_label};
 
 /// Top-level tables accepted in the root file: workspace-only tables plus
 /// [`project_file::PROJECT_TABLES`].
-const TOP_KEYS: [&str; 10] = [
+const TOP_KEYS: [&str; 11] = [
     "ambient",
     "workspace",
+    "runner",
     "tools",
     "env",
     "store",
@@ -34,6 +36,7 @@ const TOP_KEYS: [&str; 10] = [
 const WORKSPACE_KEYS: [&str; 5] = ["name", "urepo", "skip", "roots", "runner"];
 const STORE_KEYS: [&str; 2] = ["remote", "keep"];
 const ENVIRONMENT_KEYS: [&str; 3] = ["source", "auto", "after"];
+const RUNNER_KEYS: [&str; 1] = ["platform"];
 
 /// The root file of a workspace: `.urepo/urepo.toml` at the workspace
 /// root, which holds a `[workspace]` table.
@@ -50,6 +53,9 @@ pub struct RootFile {
     pub ambient: Vec<VariableName>,
     /// `[store]`.
     pub store: StoreTable,
+    /// Each `[runner.<label>]`: the platform of a runner label GitHub does
+    /// not host, by label.
+    pub runners: BTreeMap<String, Platform>,
     /// Each `[environment.N]`, in the order of the file.
     pub environments: Vec<EnvironmentTable>,
     /// The `[project]`, `[task.N]`, `[stack]` and `[release.N]` tables, when the file has any of them, which make the workspace root a
@@ -138,6 +144,7 @@ impl RootFile {
         let variables = shared_tables::read_variables(&mut reader, &top);
         let ambient = reader.parsed_list(&top, "ambient").unwrap_or_default();
         let store = read_store(&mut reader, &top);
+        let runners = read_runners(&mut reader, &top);
         let environments = read_environments(&mut reader, &top);
         check_chain(&mut reader, &environments);
         let project = project_file::PROJECT_TABLES
@@ -150,6 +157,7 @@ impl RootFile {
             variables,
             ambient,
             store,
+            runners,
             environments,
             project,
         }))
@@ -228,6 +236,32 @@ fn read_store(reader: &mut Reader<'_>, top: &Section<'_>) -> StoreTable {
         remote: reader.string(&section, "remote"),
         keep: reader.parsed(&section, "keep"),
     }
+}
+
+/// Reads each `[runner.<label>]`.
+fn read_runners(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, Platform> {
+    let mut runners = BTreeMap::new();
+    for (label, section) in reader.sections(top, "runner") {
+        reader.known_keys(&section, &RUNNER_KEYS);
+        if !runner_label::is_plain(label) {
+            reader.invalid(
+                &section,
+                label,
+                "a runner label holds only letters, digits, `-`, `_` and `.`",
+            );
+        }
+        let text = reader.string(&section, "platform");
+        let Some(text) = reader.require(&section, "platform", text) else {
+            continue;
+        };
+        match text.parse() {
+            Ok(platform) => {
+                runners.insert(label.to_owned(), platform);
+            }
+            Err(error) => reader.invalid(&section, "platform", format!("{error}")),
+        }
+    }
+    runners
 }
 
 /// Reads each `[environment.N]`.

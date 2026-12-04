@@ -70,14 +70,14 @@ A task runs on its `runner` label; without one, on the root file's `[workspace] 
 | `macos-*` | `macos-aarch64`, or `macos-x86_64` when the label ends in `-intel` |
 | `windows-*` | `windows-x86_64`, or `windows-aarch64` when the label ends in `-arm` |
 
-Any other label, such as a self-hosted runner's, needs `platform` beside it:
+Any other label, such as a self-hosted runner's, needs a platform. Declare it one time in the root file:
 
 ```toml
-[task.e2e]
-run      = "pnpm e2e"
-runner   = "linux-8cpu"
+[runner.linux-8cpu]
 platform = "linux-x86_64"
 ```
+
+Each task whose `runner` names that label gets this platform, and `[workspace] runner` can name the label too. A task can also set `platform` beside its `runner`, and that value replaces the platform of the table. When a label has no platform, `urepo ci jobs` names each task on such a label.
 
 A task with `platform = "any"` has one key for every platform, so its label needs no platform. In GitHub Actions, `urepo ci run` refuses a machine whose platform differs from the one its tasks are keyed for, since the planner would never find what it records.
 

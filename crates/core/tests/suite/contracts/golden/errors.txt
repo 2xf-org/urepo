@@ -14,7 +14,7 @@ no response from https://s3.test/bucket: timed out
 no home folder
 
 ## Ci::NoPlatform exit 2
-hub:test runs on `linux-8cpu`, which names no platform urepo knows: set `platform` beside `runner` to the runner's platform, such as "linux-aarch64"
+no platform is known for the runner of hub:test (`linux-8cpu`) and web:e2e (`gpu`): declare it once in the root file, such as `[runner.linux-8cpu]` with `platform = "linux-x86_64"`, or set `platform` beside the task's `runner`
 
 ## Ci::UnknownJob exit 2
 no task of the group `hub` runs on `macos-latest`

@@ -44,6 +44,9 @@ uv     = "0.10.9"
 remote = "s3://acme-urepo"
 keep   = "40GB"
 
+[runner.linux-8cpu]
+platform = "linux-x86_64"
+
 [environment.dev]
 source = "main"
 auto   = true
@@ -67,6 +70,7 @@ after = "qa"
 | `[env]` | variable name | string | none | A variable that each task gets. The key holds its value |
 | `[store]` | `remote` | string | none | `s3://bucket` or `s3://bucket/prefix` |
 | | `keep` | string | `"20GB"` | The maximum size of the local store |
+| `[runner.N]` | `platform` | string | required | The platform of the runner label `N`, such as `"linux-x86_64"`. Each task on the label gets this platform, unless the task sets its own `platform` |
 | `[environment.N]` | `source` | string | none | The source branch of the first environment. Exactly one environment sets it |
 | | `after` | string | none | The preceding environment in the chain. The gate `after` compares with its live commit |
 | | `auto` | bool | `false` | Release the commits that pass their checks without a request |
@@ -94,7 +98,6 @@ after    = ["core:pyext"]
 inputs   = [".", "^", "!docs/**"]
 pass     = ["CI"]
 runner   = "linux-8cpu"
-platform = "linux-x86_64"
 
 [task.seed]
 run     = "python tools/seed.py"
@@ -128,7 +131,7 @@ prepare = []
 | | `cache` | bool | `true` | `false` runs the task each time and records nothing |
 | | `local` | bool | `false` | `true` keeps the records only in the local store |
 | | `confirm` | string | none | A question that urepo asks before the task runs |
-| | `platform` | string | `"host"` | `"host"`, `"any"`, or the platform of a `runner` that GitHub does not host, such as `"linux-aarch64"`. See [Which tasks run, and where](../guides/ci.md#which-tasks-run-and-where) |
+| | `platform` | string | `"host"` | `"host"`, `"any"`, or the platform of a `runner` that GitHub does not host, such as `"linux-aarch64"`. It replaces the platform of a `[runner.N]` table. See [Which tasks run, and where](../guides/ci.md#which-tasks-run-and-where) |
 | | `runner` | string | none | The CI runner label |
 | | `cpus` | int | `1` | The number of processors that the task gets |
 | `[stack]` | `compose` | string or list | `"compose.yaml"` | Compose files. urepo gives them to Compose in order, with the files of the other stacks that a command covers |

@@ -102,6 +102,7 @@ const KEYS: &[Key] = &[
     free(File::Project, "env", "HUB_ENVIRONMENT"),
     key(File::Root, "store", "remote", Type::String),
     key(File::Root, "store", "keep", Type::String),
+    key(File::Root, "runner.gpu", "platform", Type::String),
     key(File::Root, "environment.dev", "source", Type::String),
     key(File::Root, "environment.prod", "after", Type::String),
     key(File::Root, "environment.dev", "auto", Type::Boolean),
@@ -176,6 +177,9 @@ node = "24.18.0"
 REGION = "eu"
 
 [store]
+
+[runner.gpu]
+platform = "linux-x86_64"
 
 [environment.dev]
 source = "main"

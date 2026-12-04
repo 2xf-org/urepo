@@ -1,23 +1,26 @@
 //! Why a command of the check workflow cannot do what it was asked.
 
+use std::collections::BTreeMap;
+
 use thiserror::Error;
 
 use crate::error::{ExitStatus, Fault};
-use crate::model::TaskAddress;
+use crate::model::{TaskAddress, words};
 
 /// Why `urepo ci jobs` or `urepo ci run` cannot start. A task that fails is
 /// not an error: it is a state of the view, which exits 1.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum CiError {
-    /// A task's runner label names no platform, and the task names none.
+    /// The runner labels of these tasks name no platform, and the tasks
+    /// name none.
     #[error(
-        "{task} runs on `{runner}`, which names no platform urepo knows: set `platform` beside `runner` to the runner's platform, such as \"linux-aarch64\""
+        "no platform is known for the runner of {}: declare it once in the root file, such as `[runner.{}]` with `platform = \"linux-x86_64\"`, or set `platform` beside the task's `runner`",
+        on_runners(tasks),
+        tasks.values().next().map_or("", String::as_str)
     )]
     NoPlatform {
-        /// The task.
-        task: TaskAddress,
-        /// Its runner label.
-        runner: String,
+        /// Each task, with its runner label.
+        tasks: BTreeMap<TaskAddress, String>,
     },
     /// `urepo ci run` was given a runner label and group with no task.
     #[error("no task of the group `{group}` runs on `{runner}`")]
@@ -39,6 +42,15 @@ pub enum CiError {
         /// This machine's platform.
         found: String,
     },
+}
+
+/// Each task with its runner label, such as ``hub:test (`linux-8cpu`)``.
+fn on_runners(tasks: &BTreeMap<TaskAddress, String>) -> String {
+    words::names(
+        tasks
+            .iter()
+            .map(|(task, runner)| format!("{task} (`{runner}`)")),
+    )
 }
 
 impl Fault for CiError {

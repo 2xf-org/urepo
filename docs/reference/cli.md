@@ -285,7 +285,7 @@ Commands invoked by the generated GitHub Actions workflows (see [Continuous inte
 
 ### `urepo ci jobs`
 
-Lists one job for each runner label and group that has a stale task. A group is the first segment of a project name. urepo keys each task for the platform of its runner. When `GITHUB_OUTPUT` is set, urepo appends `jobs=<json>` to it, a list of objects with `runner` and `group`. Exits 2 when the runner of a task names no platform and the task sets no `platform`.
+Lists one job for each runner label and group that has a stale task. A group is the first segment of a project name. urepo keys each task for the platform of its runner. When `GITHUB_OUTPUT` is set, urepo appends `jobs=<json>` to it, a list of objects with `runner` and `group`. Exits 2 when no platform is known for the runner label of a task, and names each such task.
 
 `--json`: `v`, `jobs` (each with `runner`, `group` and `stale`), `github_output`.
 
