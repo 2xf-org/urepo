@@ -67,7 +67,7 @@ tasks wait for each other in a cycle: a:build -> a:test -> a:build
 `hub:test` names `core:bild` in `after`, but there is no such task
 
 ## Graph::SameTask exit 2
-`cargo` and `js` both infer the task `build` of `web`; define [task.build] in its project file, or name one of them in `[workspace] skip`
+`cargo` and `js` both infer the task `build` of `web`; define [task.build] or set `build = false` under [task] in its project file, or name one of them in `[workspace] skip`
 
 ## Graph::Target exit 2
 the target is not valid: `Bad Name` is not a valid project name: it has capital letters and a space

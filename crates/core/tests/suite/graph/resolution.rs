@@ -917,3 +917,29 @@ fn two_extensions_that_infer_one_task_are_an_error_unless_the_project_file_defin
         "cargo"
     );
 }
+
+#[test]
+fn removing_a_task_two_extensions_infer_settles_the_conflict() {
+    let mut world = World::new(1);
+    world::write(
+        &mut world,
+        &[
+            (".urepo/urepo.toml", &discovery::root_file()),
+            ("Cargo.toml", "packages/core:\n"),
+            ("pyproject.toml", "packages/core:\n"),
+            (
+                "packages/core/urepo.toml",
+                "[task]\ntest = false\nlint = false\n",
+            ),
+        ],
+    );
+    let mut fakes = Fakes::new();
+    fakes.enabled = vec!["cargo", "uv"];
+    let graph = discovery::graph(&mut world, &fakes);
+    assert!(graph.task(&address("core:test")).is_none());
+    assert!(graph.task(&address("core:lint")).is_none());
+    assert_eq!(
+        graph.task(&address("core:build")).unwrap().supplier.id(),
+        "cargo"
+    );
+}

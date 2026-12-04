@@ -220,11 +220,11 @@ fn resolve_project(
     depends.extend(stated);
 
     // Two extensions that infer one task name are an error, unless the
-    // project file defines the task whole.
-    let defined: BTreeSet<TaskName> = file
+    // project file defines the task whole or removes it.
+    let settled: BTreeSet<TaskName> = file
         .tasks
         .iter()
-        .filter(|(_, entry)| matches!(entry, TaskEntry::Defined(_)))
+        .filter(|(_, entry)| matches!(entry, TaskEntry::Defined(_) | TaskEntry::Removed))
         .map(|(task_name, _)| task_name.clone())
         .collect();
     let mut suppliers: BTreeMap<TaskName, ExtensionName> = BTreeMap::new();
@@ -246,7 +246,7 @@ fn resolve_project(
         }
         for (task_name, task) in &inference.tasks {
             if let Some(first) = suppliers.get(task_name) {
-                if defined.contains(task_name) {
+                if settled.contains(task_name) {
                     continue;
                 }
                 return Err(GraphError::SameTask {

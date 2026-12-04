@@ -109,7 +109,7 @@ pub enum GraphError {
     /// Two extensions infer one task name for a project, and its file does
     /// not define the task.
     #[error(
-        "`{first}` and `{second}` both infer the task `{task}` of `{project}`; define [task.{task}] in its project file, or name one of them in `[workspace] skip`"
+        "`{first}` and `{second}` both infer the task `{task}` of `{project}`; define [task.{task}] or set `{task} = false` under [task] in its project file, or name one of them in `[workspace] skip`"
     )]
     SameTask {
         /// The project.

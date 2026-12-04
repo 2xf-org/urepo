@@ -10,7 +10,11 @@ An extension tells urepo how to find projects, infer tasks, add task inputs, or 
 - `pulumi` releases a project whose release table has `use = "pulumi"`.
 - A local extension in `.urepo/extensions/<name>.toml` acts because its file exists.
 
-Two extensions that infer the same task name for one project are an error. To correct it, define `[task.<name>]` in the project file, which replaces both tasks, or skip one of the extensions.
+Two extensions that infer the same task name for one project are an error. To correct it, use one of these methods:
+
+- Define `[task.<name>]` in the project file. It replaces both tasks.
+- Set `<name> = false` under `[task]` in the project file. It removes the task.
+- Skip one of the extensions.
 
 ## Built-in extensions
 
