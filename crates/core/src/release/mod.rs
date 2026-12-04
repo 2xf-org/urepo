@@ -12,24 +12,27 @@
 //! - A request is a dispatch of the release workflow. The run's name, which
 //!   the workflow's `run-name` writes from its inputs, says what it asks for,
 //!   and its actor is who asked. A non-automatic environment takes the newest
-//!   request for the release whose run, on the main branch, succeeded or is
-//!   still running.
+//!   request for the release on the main branch, whatever its run's
+//!   conclusion.
 //! - An automatic environment takes the newest commit of the main branch
 //!   that changes the project or a project it depends on and passes its
 //!   checks, looking no further back than the live commit.
 //! - The live commit is the commit of the newest GitHub deployment of the
 //!   environment whose task is `urepo:<project>` and whose newest status is
-//!   *success*. urepo writes one after each successful apply.
+//!   *success*. urepo writes one after each successful apply, and one with
+//!   the status *failure* after each failed `prepare` or `apply`.
+//! - A failed attempt holds the release of its commit until a newer request
+//!   asks for that commit again, or another commit is desired.
 //! - *Checks* passes when every cached task of the project and the projects
 //!   it depends on has a trusted record for the target.
-//! - *After* passes when the target is live in the preceding environment. A
-//!   request may waive it, with a reason.
+//! - *After* passes when the target is or was live in the preceding
+//!   environment. A request may waive it, with a reason.
 //!
 //! `capabilities/` holds the traits a release reaches the world through and
 //! the value types they carry, `reconciler/` the desired and live commits,
-//! the gates, the release table's commands and the apply loop, and
-//! `commands/` the `urepo release` and `urepo ci apply` entry functions and
-//! views.
+//! the gates, what holds a release, the release table's commands and the
+//! apply loop, and `commands/` the `urepo release` and `urepo ci apply`
+//! entry functions and views.
 
 mod capabilities;
 mod commands;
@@ -56,13 +59,16 @@ pub use commands::release_status_view::ReleaseStatusView;
 
 // The types the views and the requests carry.
 pub use capabilities::capabilities::Capabilities;
-pub use capabilities::github::{Answer, PastRelease, deployment_task};
+pub use capabilities::github::{
+    Answer, PastRelease, ReleaseState, TOKEN_VARIABLES, deployment_task,
+};
 pub use capabilities::release_tasks::ReleaseTasks;
 pub use capabilities::task_runner::TasksOutcome;
 pub use commands::ci_apply_list_view::{HeldRelease, PendingRelease};
 pub use commands::ci_apply_view::{ReleaseOutcome, ReleaseReport};
 pub use commands::release_status_view::ReleaseStatusRow;
 pub use reconciler::gates::{GateReport, GateState};
+pub use reconciler::hold::Hold;
 pub use reconciler::table_commands::PlanOutput;
 pub use release_error::ReleaseError;
 pub use request::{ReleaseInputs, Request, Waiver};

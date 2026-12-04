@@ -1,4 +1,4 @@
-# The release workflow of urepo. After each successful check of main, and
+# The release workflow of urepo. After each check of a push to main, and
 # on each dispatch, `pending` lists the releases whose desired commit is not
 # live and whose gates pass, and `apply` runs each one in the GitHub
 # environment of its urepo environment, which holds its deployment
@@ -41,7 +41,7 @@ defaults:
 
 jobs:
   pending:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

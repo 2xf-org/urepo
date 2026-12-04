@@ -163,7 +163,7 @@ Release commands read GitHub and require `GITHUB_TOKEN` or `GH_TOKEN`.
 
 ### `urepo release status [project]`
 
-Prints, for each project and environment, the live commit, the desired commit, the account that requested it, and the gate that holds it.
+Prints, for each project and environment, the live commit, the desired commit, the account that requested it, and the gate or the failed attempt that holds it.
 
 `--json`: `v`, `rows`.
 
@@ -181,7 +181,7 @@ Dispatches the release workflow on the main branch with the inputs `project`, `e
 
 ### `urepo release list <project@environment>`
 
-Lists the GitHub deployments that recorded releases of the project in the environment, newest first (`id`, `commit`, `created`).
+Lists the GitHub deployments that recorded attempts to release the project in the environment, newest first (`id`, `commit`, `created`, `state`, `request`). The state is `success`, `failure`, or empty for a status that urepo does not write.
 
 `--json`: `v`, `project`, `environment`, `releases`.
 
@@ -237,6 +237,6 @@ Checks staleness again and runs every stale task on the runner label, with the t
 
 ### `urepo ci apply [project@environment] [--list]`
 
-Applies one release: reads its desired and live commits and its gates again, runs `prepare` and `apply` in a checkout of the desired commit, and writes a GitHub deployment when `apply` succeeds. Exits 0 when the release is applied, live, held by a gate, or has nothing desired, and 1 when `prepare` or `apply` fails. With `--list`, prints the releases whose desired commit is not live and whose gates pass, and appends `releases=<json>` to `GITHUB_OUTPUT`; each entry holds `project`, `env`, `id`, `group` (`urepo-<env>-<project>`), and `runner`. With `GITHUB_STEP_SUMMARY` set, it appends a table of the held releases and their gates.
+Applies one release: reads its desired and live commits and its gates again, runs `prepare` and `apply` in a checkout of the desired commit, and writes a GitHub deployment with the status `success` or `failure`. Exits 0 when the release is applied, live, held by a gate or a failed attempt, or has nothing desired, and 1 when `prepare` or `apply` fails. With `--list`, prints the releases whose desired commit is not live, whose gates pass, and that no failed attempt holds, and appends `releases=<json>` to `GITHUB_OUTPUT`; each entry holds `project`, `env`, `id`, `group` (`urepo-<env>-<project>`), and `runner`. With `GITHUB_STEP_SUMMARY` set, it appends a table of the held releases and what holds each one.
 
 `--json`: `v`, `dry_run`, `release` (or `v`, `releases`, `held`, `github_output`, `step_summary` with `--list`).

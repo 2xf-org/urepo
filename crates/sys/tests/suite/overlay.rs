@@ -43,6 +43,24 @@ fn a_replaced_answer_hides_the_one_beneath() {
 }
 
 #[test]
+fn a_hidden_variable_is_unset_whatever_the_world_beneath_says() {
+    let outcome = world().run(async |sys| {
+        let overlay = Overlay::new(sys)
+            .without_variable("PEER")
+            .without_variable("UNSET");
+        (
+            overlay.variable("PEER"),
+            overlay.variable("UNSET"),
+            overlay.variables(),
+        )
+    });
+    assert_eq!(
+        outcome,
+        Outcome::Finished((None, None, vec![("PATH".to_owned(), "/usr/bin".to_owned())]))
+    );
+}
+
+#[test]
 fn every_other_call_reaches_the_world_beneath() {
     let mut world = world();
     world.serve("https://api.test/", |_: &Request, _| Response {

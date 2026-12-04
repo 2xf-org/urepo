@@ -13,9 +13,9 @@ use crate::github::wire::Run;
 const RELEASE_WORKFLOW: &str = "release.yml";
 
 /// The newest request for `address`: of the runs of the release workflow a
-/// `workflow_dispatch` started on `branch`, newest first, the first that
-/// succeeded or is still running and whose name asks for `address`. It reads
-/// one page after another and stops at the first match.
+/// `workflow_dispatch` started on `branch`, newest first, the first whose
+/// name asks for `address`, whatever its conclusion. It reads one page after
+/// another and stops at the first match.
 pub(crate) async fn newest_request(
     api: &Api<'_>,
     address: &ReleaseAddress,
@@ -32,11 +32,6 @@ pub(crate) async fn newest_request(
     let mut pages = api.paged(&list, Some("workflow_runs"));
     while let Some(runs) = pages.next::<Run>().await? {
         for run in runs {
-            let counts = run.status.as_deref() != Some("completed")
-                || run.conclusion.as_deref() == Some("success");
-            if !counts {
-                continue;
-            }
             let Some(inputs) = ReleaseInputs::from_run_name(&run.display_title) else {
                 continue;
             };

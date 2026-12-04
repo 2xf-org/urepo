@@ -12,7 +12,7 @@ urepo replaces path filters and cache steps in GitHub Actions with one check wor
 2. `run` is a matrix over those labels. Each job runs `urepo ci run <runner>` on its runner. That command runs every stale task on that label, with the tasks it waits for, and writes a table of its tasks to the job's summary page.
 3. `result` always runs and fails unless `plan` succeeded and `run` succeeded or was skipped. Make it the one required check of your branch ruleset.
 
-`release.yml` runs after each successful check of `main` and on each dispatch. Its `pending` job runs `urepo ci apply --list`, and its `apply` jobs run `urepo ci apply <project>@<environment>`, each in the GitHub environment of its urepo environment. See [Releases](../concepts/releases.md).
+`release.yml` runs after each check of a push to `main`, whatever its conclusion, and on each dispatch. Its `pending` job runs `urepo ci apply --list`, and its `apply` jobs run `urepo ci apply <project>@<environment>`, each in the GitHub environment of its urepo environment. See [Releases](../concepts/releases.md).
 
 Every job reads the version that `[workspace] urepo` pins, and installs that release with its own installer. A new release of urepo does not change a job until you change the pin.
 

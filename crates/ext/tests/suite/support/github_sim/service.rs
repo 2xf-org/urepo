@@ -331,12 +331,14 @@ impl GitHub {
     fn list_deployments(&self, target: &Target) -> Response {
         let environment = target.query("environment");
         let task = target.query("task");
+        let sha = target.query("sha");
         let items = self
             .deployments
             .iter()
             .rev()
             .filter(|deployment| environment.is_none_or(|name| deployment.environment == name))
             .filter(|deployment| task.is_none_or(|task| deployment.task == task))
+            .filter(|deployment| sha.is_none_or(|sha| deployment.commit == sha))
             .map(|deployment| {
                 json!({
                     "id": deployment.id,

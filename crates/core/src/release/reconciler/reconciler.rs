@@ -4,26 +4,28 @@
 //! deployments and the trusted records afresh, so a release that stopped
 //! halfway is applied again by the next run, until a deployment records it.
 
-use urepo_sys::Sys;
+use urepo_sys::{Overlay, Sys};
 
 use crate::error::Error;
 use crate::graph::Graph;
 use crate::model::{DryRun, TaskAddress};
-use crate::release::capabilities::capabilities::Reach;
+use crate::release::capabilities::capabilities::{self, Reach};
+use crate::release::capabilities::github::ReleaseState;
 use crate::release::capabilities::task_runner::{TaskRunner, TasksOutcome};
 use crate::release::commands::ci_apply_view::{ReleaseOutcome, ReleaseReport};
 use crate::release::reconciler::desired::Desired;
 use crate::release::reconciler::gates;
+use crate::release::reconciler::hold::{self, Hold};
 use crate::release::reconciler::survey::{self, Survey};
 use crate::release::reconciler::table_commands::{self, Applied, Checkout, Placeholders};
 use crate::release::release_error::ReleaseError;
 use crate::release::subject::Subject;
 
 /// Runs the reconciler for `subject`: reads what is live and desired,
-/// evaluates the gates, and unless `dry_run` is on or a gate holds, runs
-/// `prepare` and `apply` in a checkout of the desired commit and records the
-/// release as a deployment when `apply` succeeds. The caller already holds
-/// the concurrency group `urepo-<environment>-<project>`.
+/// evaluates the gates, and unless `dry_run` is on or something holds it,
+/// runs `prepare` and `apply` in a checkout of the desired commit and records
+/// the attempt as a deployment with the status *success* or *failure*. The
+/// caller already holds the concurrency group `urepo-<environment>-<project>`.
 ///
 /// When the tasks of `prepare` cannot be run at all (a configuration error, a
 /// store that does not answer), the run ends with [`ReleaseError::Tasks`],
@@ -64,9 +66,13 @@ pub(crate) async fn reconcile(
     };
     let gated = gates::evaluate(sys, graph, reach, subject, &survey.desired, &target).await?;
     report.gates.clone_from(&gated.gates);
-    if let Some(gate) = gated.held_by() {
+    let hold = hold::held_by(sys, reach, subject, &survey.desired, &target, &gated).await?;
+    if let Some(hold) = hold {
         report.outcome = ReleaseOutcome::Held;
-        report.reason = Some(format!("the gate {} holds it: {}", gate.gate, gate.reason));
+        report.reason = Some(match &hold {
+            Hold::Gate(gate) => format!("the gate {} holds it: {}", gate.gate, gate.reason),
+            Hold::FailedAttempt(_) => hold.reason(),
+        });
         return Ok(report);
     }
     if dry_run == DryRun::On {
@@ -78,8 +84,9 @@ pub(crate) async fn reconcile(
     let checkout = Checkout::of(sys, graph, reach.history, &target).await?;
     let applied = async {
         if !prepare.is_empty() {
+            let tokenless = capabilities::without_token(Overlay::new(sys));
             let prepared = tasks
-                .run(sys, &checkout.root, &prepare)
+                .run(&tokenless, &checkout.root, &prepare)
                 .await
                 .map_err(|error| ReleaseError::Tasks {
                     address: subject.address(),
@@ -102,29 +109,34 @@ pub(crate) async fn reconcile(
     }
     .await;
     checkout.close(sys, reach.history).await?;
-    match applied? {
+    let state = match applied? {
         None => {
             report.outcome = ReleaseOutcome::Failed;
             report.reason = Some("a task of `prepare` failed".to_owned());
+            ReleaseState::Failure
         }
         Some(Applied::Failed(output)) => {
             report.outcome = ReleaseOutcome::Failed;
             report.reason = Some("`apply` failed".to_owned());
             report.output = Some(output);
+            ReleaseState::Failure
         }
         Some(Applied::Succeeded) => {
-            reach
-                .github
-                .record_release(
-                    sys,
-                    &subject.environment.name,
-                    &subject.project.name,
-                    &target,
-                )
-                .await?;
             report.outcome = ReleaseOutcome::Applied;
+            ReleaseState::Success
         }
-    }
+    };
+    reach
+        .github
+        .record_release(
+            sys,
+            &subject.environment.name,
+            &subject.project.name,
+            &target,
+            survey.desired.request().map(|request| request.run),
+            state,
+        )
+        .await?;
     Ok(report)
 }
 

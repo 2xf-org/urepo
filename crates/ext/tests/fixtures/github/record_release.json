@@ -12,6 +12,9 @@
           "task": "urepo:hub",
           "auto_merge": false,
           "required_contexts": [],
+          "payload": {
+            "request": 4182
+          },
           "description": "urepo release of hub"
         }
       },
@@ -24,7 +27,9 @@
           "sha": "3333333333333333333333333333333333333333",
           "ref": "3333333333333333333333333333333333333333",
           "task": "urepo:hub",
-          "payload": {},
+          "payload": {
+            "request": 4182
+          },
           "original_environment": "prod",
           "environment": "prod",
           "description": "urepo release of hub",

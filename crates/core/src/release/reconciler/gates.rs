@@ -11,6 +11,7 @@ use urepo_sys::Sys;
 use crate::graph::Graph;
 use crate::model::{Commit, Gate, ProjectName};
 use crate::release::capabilities::capabilities::Reach;
+use crate::release::capabilities::github::ReleaseState;
 use crate::release::reconciler::desired::Desired;
 use crate::release::release_error::ReleaseError;
 use crate::release::subject::Subject;
@@ -132,7 +133,8 @@ pub(crate) async fn untested(
     Ok(untested)
 }
 
-/// The gate *after*: the target is live in the preceding environment.
+/// The gate *after*: a deployment of the target in the preceding environment
+/// has the status *success*, so the target is live there or was before.
 async fn after(
     sys: &dyn Sys,
     graph: &Graph,
@@ -170,21 +172,24 @@ async fn after(
         }
     };
     let preceding = &before.environment.name;
-    let live = reach
+    let released = reach
         .github
-        .live_commit(sys, preceding, &before.project.name)
+        .releases(sys, preceding, &before.project.name, Some(target))
         .await?;
-    Ok(if live.as_ref() == Some(target) {
+    let was_live = released
+        .iter()
+        .any(|release| release.state == Some(ReleaseState::Success));
+    Ok(if was_live {
         GateReport::new(
             Gate::After,
             GateState::Passed,
-            format!("{target} is live in {preceding}"),
+            format!("{target} is or was live in {preceding}"),
         )
     } else {
         GateReport::new(
             Gate::After,
             GateState::Held,
-            format!("{target} is not live in {preceding}"),
+            format!("{target} was never live in {preceding}"),
         )
     })
 }

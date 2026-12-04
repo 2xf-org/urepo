@@ -13,13 +13,14 @@ use crate::process::{Child, Command};
 use crate::signal::Signal;
 use crate::sys::{BoxFuture, Sys};
 
-/// `sys` with some of the caller's variables replaced. Every other call goes
-/// to `sys`. It is the
+/// `sys` with some of the caller's variables replaced or hidden. Every other
+/// call goes to `sys`. It is the
 /// one [`Sys`] beside the real and the simulated world, so that a new method
 /// of the trait is forwarded in one place.
 pub struct Overlay<'sys> {
     sys: &'sys dyn Sys,
-    variables: BTreeMap<String, String>,
+    /// Each variable answered differently, `None` for one hidden.
+    variables: BTreeMap<String, Option<String>>,
 }
 
 impl<'sys> Overlay<'sys> {
@@ -35,7 +36,15 @@ impl<'sys> Overlay<'sys> {
     /// Answers `value` for the caller's variable `name`, set or not beneath.
     #[must_use]
     pub fn with_variable(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
-        self.variables.insert(name.into(), value.into());
+        self.variables.insert(name.into(), Some(value.into()));
+        self
+    }
+
+    /// Answers that the caller's variable `name` is not set, set or not
+    /// beneath.
+    #[must_use]
+    pub fn without_variable(mut self, name: impl Into<String>) -> Self {
+        self.variables.insert(name.into(), None);
         self
     }
 }
@@ -107,7 +116,7 @@ impl Sys for Overlay<'_> {
 
     fn variable(&self, name: &str) -> Option<String> {
         match self.variables.get(name) {
-            Some(value) => Some(value.clone()),
+            Some(value) => value.clone(),
             None => self.sys.variable(name),
         }
     }
@@ -120,7 +129,11 @@ impl Sys for Overlay<'_> {
         let mut variables = self.sys.variables();
         if !self.variables.is_empty() {
             variables.retain(|(name, _)| !self.variables.contains_key(name));
-            variables.extend(self.variables.clone());
+            variables.extend(
+                self.variables
+                    .iter()
+                    .filter_map(|(name, value)| Some((name.clone(), value.clone()?))),
+            );
             variables.sort();
         }
         variables

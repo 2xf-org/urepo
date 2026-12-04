@@ -16,7 +16,7 @@ use urepo_sys::sim::World;
 
 use super::views;
 use crate::support::golden;
-use crate::support::release::{Lab, RunState};
+use crate::support::release::Lab;
 use crate::support::store::{self, Job};
 use crate::support::workflow::{self, OUTPUT, SUMMARY};
 use crate::support::world;
@@ -81,7 +81,6 @@ pub(crate) fn release_scenario() -> (World, String) {
         .expect("the scenario runs without faults");
     assert_eq!(prod.release.outcome, ReleaseOutcome::Applied);
     assert_eq!(prod.release.desired.as_ref(), Some(&change));
-    lab.ledger().end_runs(RunState::Succeeded);
 
     let list = lab.call(&mut world, async |session, capabilities| {
         urepo_core::release::list(session, capabilities.github, &address("a@prod")).await
@@ -101,16 +100,20 @@ pub(crate) fn release_scenario() -> (World, String) {
 
     let ledger = lab.ledger();
     assert!(ledger.violations.is_empty(), "{:?}", ledger.violations);
-    let mut text = String::from("# deployments: id environment task commit success created\n");
+    let mut text =
+        String::from("# deployments: id environment task commit state request created\n");
     for deployment in &ledger.deployments {
+        let request = deployment
+            .request
+            .map_or_else(|| "none".to_owned(), |run| run.to_string());
         writeln!(
             text,
-            "{} {} {} {} {} {}",
+            "{} {} {} {} {} {request} {}",
             deployment.id,
             deployment.environment,
             deployment.task,
             deployment.commit,
-            deployment.success,
+            deployment.state,
             deployment.created
         )
         .expect("a string");

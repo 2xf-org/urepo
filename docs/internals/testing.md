@@ -47,7 +47,7 @@ Key simulation invariants guarded across seeds:
 - Store: readable records always have both blobs present; concurrent writers for one key leave one valid record; `store clean` never deletes a blob referenced by a readable record.
 - Scheduler: tasks run at most once per run, never before prerequisites finish, and `current` tasks always have satisfying records; an interrupted run finishes cleanly on restart.
 - Keys: identical declared inputs yield identical keys across platform classes, and changing any key input field changes the key.
-- Releases: one apply per project and environment runs at a time; only tested, desired commits are applied, and none twice; a commit reaches an environment only once it is live in the one before, unless a request waives `after`; a release moves only its own project; once faults stop, every release whose gates pass ends live.
+- Releases: one apply per project and environment runs at a time; only tested, desired commits are applied, and none twice; no failed attempt is tried again for the same request; a commit reaches an environment only once it is or was live in the one before, unless a request waives `after`; no release command or task of `prepare` sees the GitHub token; a release moves only its own project; once faults stop, every release whose gates pass ends live.
 
 ## Updating golden files
 

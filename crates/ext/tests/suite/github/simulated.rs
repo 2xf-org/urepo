@@ -2,7 +2,7 @@
 
 use serde_json::json;
 use urepo_core::model::{EnvironmentName, Gate, ProjectName, ReleaseAddress};
-use urepo_core::release::{GitHub, ReleaseError, ReleaseInputs, Waiver};
+use urepo_core::release::{GitHub, ReleaseError, ReleaseInputs, ReleaseState, Waiver};
 use urepo_sys::sim::{self, World};
 use urepo_sys::{Method, Timestamp};
 
@@ -56,10 +56,17 @@ fn a_recorded_release_is_live_and_another_projects_release_hides_nothing_on_ever
         let (prod, hub, portal) = (environment("prod"), project("hub"), project("portal"));
         let lives = world
             .run(async |sys| {
+                let success = ReleaseState::Success;
                 let before = github.live_commit(sys, &prod, &hub).await?;
-                github.record_release(sys, &prod, &hub, &first).await?;
-                github.record_release(sys, &prod, &hub, &second).await?;
-                github.record_release(sys, &prod, &portal, &first).await?;
+                github
+                    .record_release(sys, &prod, &hub, &first, None, success)
+                    .await?;
+                github
+                    .record_release(sys, &prod, &hub, &second, None, success)
+                    .await?;
+                github
+                    .record_release(sys, &prod, &portal, &first, None, success)
+                    .await?;
                 let hub_live = github.live_commit(sys, &prod, &hub).await?;
                 let portal_live = github.live_commit(sys, &prod, &portal).await?;
                 let qa = github.live_commit(sys, &environment("qa"), &hub).await?;
@@ -96,8 +103,10 @@ fn run(id: u64, name: String, branch: &str, conclusion: Option<&str>) -> GitHubR
     }
 }
 
+/// A run that applies other releases too can end failed or cancelled after
+/// its own release went live, so its conclusion does not matter.
 #[test]
-fn the_newest_request_is_a_dispatched_run_on_main_that_did_not_fail() {
+fn the_newest_request_is_a_dispatched_run_on_main_whatever_its_conclusion() {
     let mut service = repository().with_page_size(2);
     let named = |digit: char| format!("release hub@prod {}", sha(digit));
     service.run(run(70, named('a'), "main", Some("success")));
@@ -105,13 +114,15 @@ fn the_newest_request_is_a_dispatched_run_on_main_that_did_not_fail() {
         71,
         format!("{} override after because qa is down", named('b')),
         "main",
-        Some("success"),
+        Some("cancelled"),
     ));
     let mut other = run(72, named('c'), "main", Some("success"));
     other.workflow = "check.yml".to_owned();
     service.run(other);
     service.run(run(73, named('c'), "feature", None));
-    service.run(run(74, named('c'), "main", Some("failure")));
+    let mut pushed = run(74, named('c'), "main", Some("success"));
+    pushed.event = "push".to_owned();
+    service.run(pushed);
     service.run(run(
         75,
         "release portal@prod ".to_owned() + &sha('c'),
@@ -137,6 +148,44 @@ fn the_newest_request_is_a_dispatched_run_on_main_that_did_not_fail() {
             reason: "qa is down".to_owned()
         })
     );
+}
+
+/// A failed attempt is a deployment with the status *failure* that names its
+/// request: the releases of its commit show it, and what is live stays.
+#[test]
+fn a_failed_attempt_is_recorded_beside_what_is_live_on_every_seed() {
+    sim::check(|world| {
+        github::caller(world);
+        github::serve(world, repository());
+        let github = github();
+        let (first, second) = (commit(&sha('a')), commit(&sha('b')));
+        let (prod, hub) = (environment("prod"), project("hub"));
+        let (live, attempts) = world
+            .run(async |sys| {
+                github
+                    .record_release(sys, &prod, &hub, &first, Some(70), ReleaseState::Success)
+                    .await?;
+                github
+                    .record_release(sys, &prod, &hub, &second, Some(71), ReleaseState::Failure)
+                    .await?;
+                let live = github.live_commit(sys, &prod, &hub).await?;
+                let attempts = github.releases(sys, &prod, &hub, Some(&second)).await?;
+                Ok::<_, ReleaseError>((live, attempts))
+            })
+            .finished()
+            .expect("the run is not killed")
+            .expect("the simulated GitHub answers");
+        assert_eq!(live, Some(first));
+        let attempts: Vec<_> = attempts
+            .into_iter()
+            .map(|attempt| (attempt.commit, attempt.state, attempt.request))
+            .collect();
+        assert_eq!(
+            attempts,
+            [(second, Some(ReleaseState::Failure), Some(71))],
+            "only the deployments of the commit"
+        );
+    });
 }
 
 #[test]
@@ -184,7 +233,11 @@ fn an_app_without_a_permission_is_told_which_one() {
     let target = commit(&sha('a'));
     let (prod, hub) = (environment("prod"), project("hub"));
     let error = world
-        .run(async |sys| github.record_release(sys, &prod, &hub, &target).await)
+        .run(async |sys| {
+            github
+                .record_release(sys, &prod, &hub, &target, None, ReleaseState::Success)
+                .await
+        })
         .finished()
         .expect("the run is not killed")
         .expect_err("denied");

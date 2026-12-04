@@ -3,7 +3,7 @@
 //! returns is what the recorded response means.
 
 use urepo_core::model::{EnvironmentName, Gate, ProjectName, ReleaseAddress};
-use urepo_core::release::{GitHub, PastRelease, ReleaseInputs, Request, Waiver};
+use urepo_core::release::{GitHub, PastRelease, ReleaseInputs, ReleaseState, Request, Waiver};
 use urepo_sys::Timestamp;
 
 use crate::support::github::{TOKEN, commit, github, sha};
@@ -58,26 +58,42 @@ fn the_live_commit_is_the_newest_deployment_whose_newest_status_is_a_success() {
     assert_complete(&mut world);
 }
 
+/// Each release has the state of its newest status, *success* or
+/// *failure*, and the run of the request its payload names.
 #[test]
 fn the_releases_of_a_project_come_back_newest_first_across_pages() {
     let mut world = replaying(fixture!("releases"));
     let github = github();
     let prod = environment("prod");
     let releases = world
-        .run(async |sys| github.releases(sys, &prod, &hub()).await)
+        .run(async |sys| github.releases(sys, &prod, &hub(), None).await)
         .finished()
         .expect("the run is not killed")
         .expect("the recordings answer");
     let expected: Vec<PastRelease> = [
-        (1003, '3', "2026-11-30T11:00:00Z"),
-        (1002, '2', "2026-11-30T10:00:00Z"),
-        (1001, '1', "2026-11-30T09:00:00Z"),
+        (
+            1003,
+            '3',
+            "2026-11-30T11:00:00Z",
+            Some(ReleaseState::Failure),
+            Some(4182),
+        ),
+        (
+            1002,
+            '2',
+            "2026-11-30T10:00:00Z",
+            Some(ReleaseState::Success),
+            Some(4181),
+        ),
+        (1001, '1', "2026-11-30T09:00:00Z", None, None),
     ]
     .into_iter()
-    .map(|(id, digit, when)| PastRelease {
+    .map(|(id, digit, when, state, request)| PastRelease {
         id,
         commit: commit(&sha(digit)),
         created: at(when),
+        state,
+        request,
     })
     .collect();
     assert_eq!(releases, expected);
@@ -85,25 +101,36 @@ fn the_releases_of_a_project_come_back_newest_first_across_pages() {
 }
 
 /// A release is recorded on the environment's own name, with the project in
-/// the task, and a success that leaves the other projects' deployments
-/// alone.
+/// the task, the request's run in the payload, and a success that leaves the
+/// other projects' deployments alone.
 #[test]
 fn a_release_is_a_deployment_of_the_environment_with_the_project_as_its_task() {
     let mut world = replaying(fixture!("record_release"));
     let github = github();
     let (prod, target) = (environment("prod"), commit(&sha('3')));
     world
-        .run(async |sys| github.record_release(sys, &prod, &hub(), &target).await)
+        .run(async |sys| {
+            github
+                .record_release(
+                    sys,
+                    &prod,
+                    &hub(),
+                    &target,
+                    Some(4182),
+                    ReleaseState::Success,
+                )
+                .await
+        })
         .finished()
         .expect("the run is not killed")
         .expect("the recordings answer");
     assert_complete(&mut world);
 }
 
-/// A failed run, a request for another project and a run of another event
-/// are passed over; the run that waives `after` is the request.
+/// Runs for another environment, for another project and with another name
+/// are passed over; the cancelled run that waives `after` is the request.
 #[test]
-fn the_newest_request_is_the_newest_run_on_main_that_asks_for_it_and_did_not_fail() {
+fn the_newest_request_is_the_newest_run_on_main_that_asks_for_it_whatever_its_conclusion() {
     let mut world = replaying(fixture!("newest_request"));
     let github = github();
     let address: ReleaseAddress = "hub@prod".parse().expect("an address");

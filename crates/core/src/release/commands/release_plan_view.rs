@@ -2,12 +2,12 @@
 //! of each gate.
 
 use serde::Serialize;
-use urepo_sys::Sys;
+use urepo_sys::{Overlay, Sys};
 
 use crate::error::{Error, ExitStatus, Exits};
 use crate::graph::Graph;
 use crate::model::{Commit, EnvironmentName, ProjectName, ReleaseAddress};
-use crate::release::capabilities::capabilities::{Capabilities, Reach};
+use crate::release::capabilities::capabilities::{self, Capabilities, Reach};
 use crate::release::capabilities::task_runner::{TaskRunner, TasksOutcome};
 use crate::release::reconciler::desired::{self, Desired};
 use crate::release::reconciler::gates::{self, GateReport};
@@ -143,7 +143,8 @@ pub(super) async fn default_target(
     }
 }
 
-/// Runs the tasks of the table's `prepare` in `checkout`.
+/// Runs the tasks of the table's `prepare` in `checkout`, without a GitHub
+/// token.
 async fn prepare(
     sys: &dyn Sys,
     graph: &Graph,
@@ -155,8 +156,9 @@ async fn prepare(
     if addresses.is_empty() {
         return Ok(());
     }
+    let tokenless = capabilities::without_token(Overlay::new(sys));
     let ran = tasks
-        .run(sys, &checkout.root, &addresses)
+        .run(&tokenless, &checkout.root, &addresses)
         .await
         .map_err(|error| ReleaseError::Tasks {
             address: subject.address(),

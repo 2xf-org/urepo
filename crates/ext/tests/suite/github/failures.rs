@@ -2,7 +2,7 @@
 //! that the token never shows.
 
 use urepo_core::model::{EnvironmentName, ProjectName};
-use urepo_core::release::{GitHub, ReleaseError};
+use urepo_core::release::{GitHub, ReleaseError, ReleaseState};
 use urepo_core::{ExitStatus, Fault};
 use urepo_sys::sim::{Behaviour, World};
 
@@ -36,9 +36,15 @@ fn each_status_names_the_endpoint_and_says_what_to_do_and_none_shows_the_token()
         .run(async |sys| {
             vec![
                 github.branch_head(sys, "unauthorized").await.err(),
-                github.record_release(sys, &prod, &hub, &first).await.err(),
+                github
+                    .record_release(sys, &prod, &hub, &first, None, ReleaseState::Success)
+                    .await
+                    .err(),
                 github.branch_head(sys, "gone").await.err(),
-                github.record_release(sys, &prod, &hub, &second).await.err(),
+                github
+                    .record_release(sys, &prod, &hub, &second, None, ReleaseState::Success)
+                    .await
+                    .err(),
                 github.branch_head(sys, "limited").await.err(),
                 github.branch_head(sys, "broken").await.err(),
             ]

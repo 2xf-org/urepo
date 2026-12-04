@@ -21,7 +21,7 @@
     {
       "gate": "after",
       "state": "passed",
-      "reason": "1000000100000000000000000000000000000000 is live in staging"
+      "reason": "1000000100000000000000000000000000000000 is or was live in staging"
     }
   ],
   "held": false

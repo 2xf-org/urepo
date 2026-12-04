@@ -12,7 +12,7 @@ pub enum Gate {
     /// Every cached task of the project and of the projects it depends on
     /// has a trusted record for the target commit.
     Checks,
-    /// The target commit is live in the preceding environment.
+    /// The target commit is or was live in the preceding environment.
     After,
 }
 
