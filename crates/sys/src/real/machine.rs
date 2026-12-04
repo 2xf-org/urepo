@@ -48,7 +48,12 @@ impl Real {
             .map_err(|error| Error::Host {
                 reason: format!("cannot start the runtime: {error}"),
             })?;
+        // A connection that never opens, or a reply that stops arriving,
+        // fails its request instead of hanging the command until a CI job's
+        // timeout ends it.
         let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(30))
+            .read_timeout(Duration::from_secs(60))
             .build()
             .map_err(|error| Error::Host {
                 reason: format!("cannot start the HTTP client: {error}"),

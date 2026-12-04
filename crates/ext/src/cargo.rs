@@ -28,22 +28,22 @@ const SHARED_FILES: [(&str, FileScope); 4] = [
     (".cargo/config.toml", FileScope::Ancestors),
 ];
 
-/// The tasks that compile a crate's tests, and so read its development
-/// dependencies.
-const WITH_DEV_DEPENDENCIES: [&str; 2] = ["test", "lint"];
-
 /// Detects Cargo workspaces and standalone crates anywhere in the repository,
 /// and supplies `build`, `test`, `lint`, and `format`.
 ///
 /// Every crate across every Cargo workspace or standalone `Cargo.toml` is a
-/// project at its folder, and any normal or build `path` dependency pointing
-/// to another discovered crate is an edge, even across separate Cargo
-/// workspaces and lockfiles. A development dependency is not an edge, because
-/// Cargo allows dev-dependency cycles and the project graph must stay acyclic;
-/// instead, `inputs` for `test` and `lint` adds the files of each crate that
-/// is a development dependency together with its transitive non-dev path
-/// dependencies. Rust itself comes through rustup and `rust-toolchain.toml`,
-/// so the extension pins no tool.
+/// project at its folder, and so is each workspace's root folder. A normal or
+/// build `path` dependency pointing to another discovered crate is an edge,
+/// even across separate Cargo workspaces and lockfiles, and the root depends
+/// on every member. A development dependency is not an edge, because Cargo
+/// allows dev-dependency cycles and the project graph must stay acyclic; the
+/// root's edges to its members cover the files its tests read.
+///
+/// The four tasks belong to the root and run Cargo once over the whole
+/// workspace, which builds the shared dependencies once and lets Cargo spread
+/// the crates over the machine. A member has no inferred task. Rust itself
+/// comes through rustup and `rust-toolchain.toml`, so the extension pins no
+/// tool.
 pub struct Cargo {
     name: ExtensionName,
     root: PathBuf,
@@ -150,73 +150,11 @@ struct CargoDependency {
     kind: Option<String>,
 }
 
-/// The `[package]`, `[workspace]`, and development-dependency tables of a
-/// Cargo manifest.
+/// The `[package]` and `[workspace]` tables of a Cargo manifest.
 #[derive(Deserialize)]
 struct Manifest {
-    package: Option<ManifestPackage>,
+    package: Option<IgnoredAny>,
     workspace: Option<IgnoredAny>,
-    #[serde(rename = "dev-dependencies")]
-    dev_dependencies: Option<BTreeMap<String, DependencySpec>>,
-    target: Option<BTreeMap<String, TargetTable>>,
-}
-
-/// A `[target.<cfg>]` table of a manifest.
-#[derive(Deserialize)]
-struct TargetTable {
-    #[serde(rename = "dev-dependencies")]
-    dev_dependencies: Option<BTreeMap<String, DependencySpec>>,
-}
-
-/// One entry in a `[dev-dependencies]` table.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum DependencySpec {
-    Table {
-        path: Option<IgnoredAny>,
-        workspace: Option<IgnoredAny>,
-    },
-    Other(IgnoredAny),
-}
-
-impl DependencySpec {
-    const fn may_be_member(&self) -> bool {
-        matches!(
-            self,
-            Self::Table { path: Some(_), .. }
-                | Self::Table {
-                    workspace: Some(_),
-                    ..
-                }
-        )
-    }
-}
-
-impl Manifest {
-    /// Whether a development dependency is written with a `path` or taken
-    /// from the workspace, and so may resolve inside the repository: only
-    /// then is `cargo metadata` worth asking.
-    fn may_have_member_dev_dependencies(&self) -> bool {
-        let targets = self.target.iter().flat_map(BTreeMap::values);
-        self.dev_dependencies
-            .iter()
-            .chain(targets.filter_map(|target| target.dev_dependencies.as_ref()))
-            .flat_map(BTreeMap::values)
-            .any(DependencySpec::may_be_member)
-    }
-}
-
-/// The `[package]` name read from a crate manifest.
-#[derive(Deserialize)]
-struct ManifestPackage {
-    name: String,
-}
-
-/// Selects whether to follow development or normal/build Cargo dependencies.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum DependencyFilter {
-    Development,
-    NonDevelopment,
 }
 
 impl Extension for Cargo {
@@ -247,23 +185,19 @@ impl Extension for Cargo {
         Box::pin(async move {
             let asking = self.asking(sys, Question::Tasks);
             let manifest = relative_path::join(&request.project, "Cargo.toml");
-            let Some(Manifest {
-                package: Some(package),
-                ..
-            }) = asking.toml(&manifest)?
-            else {
+            let Some(manifest) = asking.toml::<Manifest>(&manifest)? else {
                 return Ok(None);
             };
-            Ok(Some(TasksAnswer {
-                tasks: tasks(&package.name),
-            }))
+            let root = manifest.workspace.is_some()
+                || (manifest.package.is_some()
+                    && enclosing_cargo_root(&asking, &request.project)?
+                        == asking::normalize_folder(&request.project));
+            Ok(root.then(|| TasksAnswer { tasks: tasks() }))
         })
     }
 
-    /// The enclosing shared Cargo files, and for `test` and `lint` the folder
-    /// of every crate in the workspace that is a development dependency of
-    /// the crate, together with the crates those depend on. urepo takes the
-    /// files of each folder's tree, so a file added to one stales the task.
+    /// The shared Cargo files of the project's folder and the folders above
+    /// it. The members' own files come through the root's edges.
     fn inputs<'call>(
         &'call self,
         sys: &'call dyn Sys,
@@ -271,12 +205,8 @@ impl Extension for Cargo {
     ) -> Reply<'call, InputsAnswer> {
         Box::pin(async move {
             let asking = self.asking(sys, Question::Inputs);
-            let mut files = asking.ancestor_files(&request.project, &SHARED_FILES);
-            if WITH_DEV_DEPENDENCIES.contains(&request.task.task.as_str()) {
-                files.extend(dev_folders(self, &asking, &request.project).await?);
-            }
             Ok(Some(InputsAnswer {
-                files,
+                files: asking.ancestor_files(&request.project, &SHARED_FILES),
                 values: BTreeMap::new(),
                 present: Vec::new(),
             }))
@@ -313,6 +243,17 @@ async fn discover(
         for member in &found {
             covered.insert(member.normalized.clone());
         }
+        // The root runs the tasks of every member, so it reads their files
+        // and those of the crates they depend on through its edges.
+        let members: Vec<String> = found
+            .iter()
+            .map(|member| member.normalized.clone())
+            .filter(|folder| *folder != manifest_folder)
+            .collect();
+        discovered
+            .entry(manifest_folder.clone())
+            .or_default()
+            .extend(members);
         for member in found {
             let dep_folders: Vec<String> = member
                 .package
@@ -323,6 +264,7 @@ async fn discover(
                     let path = dependency.path.as_deref()?;
                     relative_folder_in_root(path, &canonical_root)
                 })
+                .filter(|folder| *folder != manifest_folder)
                 .collect();
             discovered
                 .entry(member.normalized)
@@ -495,62 +437,6 @@ fn enclosing_cargo_root(asking: &Asking<'_>, project: &str) -> Result<String, Ex
     Ok(normalized.to_owned())
 }
 
-/// The folders of the crates whose files the tests of the crate at `project`
-/// read but its project's edges leave out: each local path crate that is a
-/// development dependency of it, and each crate those depend on, normally or
-/// to build, transitively. The crate's own folder is left out. A crate whose
-/// manifest names no development dependency by path or from the workspace
-/// needs no `cargo metadata`.
-async fn dev_folders(
-    cargo: &Cargo,
-    asking: &Asking<'_>,
-    project: &str,
-) -> Result<Vec<String>, ExtensionError> {
-    let manifest: Option<Manifest> = asking.toml(&relative_path::join(project, "Cargo.toml"))?;
-    if !manifest.is_some_and(|manifest| manifest.may_have_member_dev_dependencies()) {
-        return Ok(Vec::new());
-    }
-    let cargo_root = enclosing_cargo_root(asking, project)?;
-    let metadata = cargo.cached_metadata(asking, &cargo_root).await?;
-    let canonical_root = canonical_workspace_root(asking, &metadata, &cargo_root)?;
-    let crates = crates(asking, &metadata, &canonical_root)?;
-    let by_path: BTreeMap<&str, &Member<'_>> = crates
-        .iter()
-        .map(|member| (member.normalized.as_str(), member))
-        .collect();
-    let start_normalized = asking::normalize_folder(project);
-    let Some(start) = by_path.get(start_normalized).copied() else {
-        return Ok(Vec::new());
-    };
-    let deps_of = |member: &Member<'_>, filter: DependencyFilter| -> Vec<String> {
-        let want_dev = filter == DependencyFilter::Development;
-        member
-            .package
-            .dependencies
-            .iter()
-            .filter(|dependency| (dependency.kind.as_deref() == Some("dev")) == want_dev)
-            .filter_map(|dependency| {
-                let path = dependency.path.as_deref()?;
-                relative_folder_in_root(path, &canonical_root)
-            })
-            .collect()
-    };
-    let mut pending = deps_of(start, DependencyFilter::Development);
-    let mut found: BTreeSet<String> = BTreeSet::new();
-    while let Some(folder) = pending.pop() {
-        if folder == start.normalized || !found.insert(folder.clone()) {
-            continue;
-        }
-        if let Some(member) = by_path.get(folder.as_str()) {
-            pending.extend(deps_of(member, DependencyFilter::NonDevelopment));
-        }
-    }
-    Ok(found
-        .into_iter()
-        .map(|folder| relative_path::shown(&folder).to_owned())
-        .collect())
-}
-
 /// The members of the Cargo workspace in `metadata`, each at its folder
 /// relative to `canonical_root`.
 fn crates<'metadata>(
@@ -618,34 +504,59 @@ struct Member<'metadata> {
     package: &'metadata CargoPackage,
 }
 
-/// The four tasks of the crate named `name`.
-fn tasks(name: &str) -> BTreeMap<TaskName, TaskTable> {
-    let task = |task: &str, run: String, description: &str| {
+/// Variables that change how Cargo builds but not what a task reports: the
+/// tasks keep no outputs, so these reach Cargo without entering the key.
+const AMBIENT: [&str; 6] = [
+    "CARGO_BUILD_JOBS",
+    "CARGO_INCREMENTAL",
+    "CARGO_PROFILE_DEV_DEBUG",
+    "CARGO_PROFILE_TEST_DEBUG",
+    "CARGO_TARGET_DIR",
+    "RUSTC_WRAPPER",
+];
+
+/// Variables that change what the compiler builds, so they are in the key.
+const PASS: [&str; 2] = ["RUSTDOCFLAGS", "RUSTFLAGS"];
+
+/// The four tasks of a Cargo workspace or standalone crate, each run once
+/// over all of its crates, which share one build of their dependencies.
+fn tasks() -> BTreeMap<TaskName, TaskTable> {
+    let names = |names: &[&str]| {
+        names
+            .iter()
+            .map(|name| name.parse().expect("a built-in variable name is valid"))
+            .collect()
+    };
+    let task = |task: &str, run: &str, description: &str| {
         (
             task.parse().expect("a built-in task name is valid"),
-            asking::default_task(run, description),
+            TaskTable {
+                ambient: Some(names(&AMBIENT)),
+                pass: Some(names(&PASS)),
+                ..asking::default_task(run.to_owned(), description)
+            },
         )
     };
     BTreeMap::from([
         task(
             "build",
-            format!("cargo build -p {name} --locked"),
-            "Compile the crate",
+            "cargo build --workspace --locked",
+            "Compile every crate",
         ),
         task(
             "test",
-            format!("cargo test -p {name} --locked"),
-            "Run the crate's tests",
+            "cargo test --workspace --locked",
+            "Run every crate's tests",
         ),
         task(
             "lint",
-            format!("cargo clippy -p {name} --all-targets --locked -- -D warnings"),
-            "Check the crate with Clippy, warnings as errors",
+            "cargo clippy --workspace --all-targets --locked -- -D warnings",
+            "Check every crate with Clippy, warnings as errors",
         ),
         task(
             "format",
-            format!("cargo fmt -p {name} --check"),
-            "Check the crate's formatting",
+            "cargo fmt --all --check",
+            "Check every crate's formatting",
         ),
     ])
 }

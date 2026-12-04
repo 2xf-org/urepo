@@ -59,7 +59,9 @@ pub enum Reason {
         /// The exit status.
         status: Option<i32>,
     },
-    /// Its process could not be started or followed.
+    /// urepo could not key, restore, start, follow or record it, such as when
+    /// a git query or a write to the local store failed. Only this task
+    /// fails; the tasks that wait for it are blocked.
     Lost {
         /// What the world reported.
         reason: String,

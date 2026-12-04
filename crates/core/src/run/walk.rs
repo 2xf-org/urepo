@@ -12,7 +12,7 @@ use futures::future::{self, Either};
 use futures::stream::FuturesUnordered;
 use urepo_sys::{BoxFuture, Sys};
 
-use crate::error::Error;
+use crate::error::{Error, ExitStatus, Fault};
 use crate::git::Tracked;
 use crate::key::{InputCache, Key};
 use crate::model::{TaskAddress, VariableName};
@@ -170,7 +170,17 @@ impl Walk<'_> {
                     cpus,
                     ports: ports.as_ref().expect("the ports were just assigned"),
                 };
-                let started = self.execute(index, *ready, &defined)?;
+                let started = match self.execute(index, *ready, &defined) {
+                    Ok(started) => started,
+                    Err(error) => {
+                        if self.settle_lost(index, Some(key), error, &mut slots)? {
+                            stopped = Some(self.plan[index].clone());
+                            break;
+                        }
+                        refused = true;
+                        continue;
+                    }
+                };
                 pending.push(Box::pin(started));
                 slots[index] = Slot::Running { cpus };
                 free -= cpus;
@@ -197,8 +207,14 @@ impl Walk<'_> {
                 }
             };
             match event {
-                Event::Evaluated { index, result } => match result? {
-                    Evaluation::Hit { document, record } => {
+                Event::Evaluated { index, result } => match result {
+                    Err(error) => {
+                        if self.settle_lost(index, None, error, &mut slots)? {
+                            stopped = Some(self.plan[index].clone());
+                            break;
+                        }
+                    }
+                    Ok(Evaluation::Hit { document, record }) => {
                         LastKey::of(&document).write(
                             self.sys,
                             &self.keying.graph.workspace().folder,
@@ -217,8 +233,8 @@ impl Walk<'_> {
                         ));
                         slots[index] = Slot::Settled(Box::new(settled));
                     }
-                    Evaluation::Miss(ready) => slots[index] = Slot::Ready(ready),
-                    Evaluation::Refused { document, reason } => {
+                    Ok(Evaluation::Miss(ready)) => slots[index] = Slot::Ready(ready),
+                    Ok(Evaluation::Refused { document, reason }) => {
                         let (_, task) = self.keying.task(&self.plan[index]);
                         if self.settle_refused(
                             index,
@@ -242,7 +258,16 @@ impl Walk<'_> {
                     }
                     running = running.saturating_sub(1);
                     self.clear_cache();
-                    let settled = result?;
+                    let settled = match result {
+                        Ok(settled) => settled,
+                        Err(error) => {
+                            if self.settle_lost(index, Some(document.key()), error, &mut slots)? {
+                                stopped = Some(self.plan[index].clone());
+                                break;
+                            }
+                            continue;
+                        }
+                    };
                     LastKey::of(&document).write(
                         self.sys,
                         &self.keying.graph.workspace().folder,
@@ -302,6 +327,40 @@ impl Walk<'_> {
         ));
         slots[index] = Slot::Settled(Box::new(settled));
         self.options.failure == FailurePolicy::Stop
+    }
+
+    /// Fails the task at `index` with `error`, a failure of the world that
+    /// stopped urepo from keying, restoring, running or recording it, and
+    /// returns whether the run stops there. The tasks that wait for it are
+    /// blocked; the others go on. An error of the configuration, which no
+    /// task can get past, ends the run instead.
+    fn settle_lost(
+        &self,
+        index: usize,
+        key: Option<Key>,
+        error: Error,
+        slots: &mut [Slot],
+    ) -> Result<bool, Error> {
+        if error.exit_status() != ExitStatus::Failed {
+            return Err(error);
+        }
+        let (_, task) = self.keying.task(&self.plan[index]);
+        let settled = Settled {
+            key,
+            local: scheduler::stays_local(task),
+            ..Settled::new(
+                TaskState::Failed,
+                Reason::Lost {
+                    reason: error.to_string(),
+                },
+            )
+        };
+        self.observer.settled(&scheduler::report(
+            self.plan[index].clone(),
+            settled.clone(),
+        ));
+        slots[index] = Slot::Settled(Box::new(settled));
+        Ok(self.options.failure == FailurePolicy::Stop)
     }
 
     /// Settles or starts evaluating every waiting task whose predecessors
