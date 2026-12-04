@@ -3,8 +3,9 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use futures::future;
+use futures::lock::Mutex;
 use urepo_sys::{Platform, Sys};
 
 use crate::config::{LockFile, LockedArchive};
@@ -26,6 +27,9 @@ pub struct Toolbox {
     folder: PathBuf,
     lock: LockFile,
     catalog: Catalog,
+    /// Held while tools are installed, so that tasks running together
+    /// download each missing tool once instead of once each.
+    installing: Arc<Mutex<()>>,
 }
 
 impl Toolbox {
@@ -50,6 +54,7 @@ impl Toolbox {
             folder: tools_folder(sys)?,
             lock: lock.clone(),
             catalog: catalog.clone(),
+            installing: Arc::new(Mutex::new(())),
         })
     }
 
@@ -148,13 +153,32 @@ impl Toolbox {
 
     /// Installs each tool of `project` that the lock file records for this
     /// platform and this machine lacks, from the archive the lock records,
-    /// so that a task finds every tool it needs. The tools proceed together.
+    /// so that a task finds every tool it needs. Installs wait for each other,
+    /// across every task sharing this toolbox, so each archive is downloaded
+    /// once.
     ///
     /// # Errors
     ///
     /// [`ToolError::NotLocked`] for a tool the lock lacks, and the first
     /// failure to download, check or unpack an archive.
     pub async fn install(&self, sys: &dyn Sys, project: &Project) -> Result<(), ToolError> {
+        if self.missing(sys, project)?.is_empty() {
+            return Ok(());
+        }
+        let _turn = self.installing.lock().await;
+        for (locked, folder) in self.missing(sys, project)? {
+            archive::install(sys, locked, &folder).await?;
+        }
+        Ok(())
+    }
+
+    /// The archives of `project`'s tools that this machine has not unpacked,
+    /// each with the folder it unpacks into.
+    fn missing(
+        &self,
+        sys: &dyn Sys,
+        project: &Project,
+    ) -> Result<Vec<(&LockedArchive, PathBuf)>, ToolError> {
         let mut missing = Vec::new();
         for (tool, version) in self.resolve(project) {
             let locked = self.locked(&tool, &version)?;
@@ -163,15 +187,7 @@ impl Toolbox {
                 missing.push((locked, folder));
             }
         }
-        let installed = future::join_all(
-            missing
-                .iter()
-                .map(|(locked, folder)| archive::install(sys, locked, folder)),
-        )
-        .await;
-        installed
-            .into_iter()
-            .try_for_each(|result| result.map(drop))
+        Ok(missing)
     }
 
     fn locked(&self, tool: &ToolName, version: &Version) -> Result<&LockedArchive, ToolError> {

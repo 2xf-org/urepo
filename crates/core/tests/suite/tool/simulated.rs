@@ -1049,6 +1049,31 @@ fn two_installations_polled_together_leave_one_tool() {
     });
 }
 
+/// Tasks that run together share one toolbox and each ask it for the same
+/// missing tool: its archive is downloaded once, not once per task.
+#[test]
+fn tasks_installing_one_tool_together_download_it_once() {
+    let workspace = workspace(&[("python", "3.13.2")]);
+    let hub = project("hub", &[]);
+    let (mut world, requests) = locked_world(32, &[("python", "3.13.2")]);
+    let outcome = world.run(async |sys| {
+        let toolbox = toolbox(sys, &workspace)?;
+        let installs = (0..20).map(|_| toolbox.install(sys, &hub));
+        for installed in futures::future::join_all(installs).await {
+            installed?;
+        }
+        Ok::<_, Error>(())
+    });
+    outcome.finished().expect("not killed").expect("installs");
+    assert_eq!(count(&requests), 1, "{:?}", requested(&requests));
+    let folders = world
+        .files()
+        .paths()
+        .filter(|path| path.parent() == Some(Path::new(HOME_TOOLS)))
+        .count();
+    assert_eq!(folders, 1);
+}
+
 #[test]
 fn a_staging_folder_nobody_wrote_to_for_an_hour_is_removed_and_a_fresh_one_stays() {
     let workspace = workspace(&[("python", "3.13.2")]);
