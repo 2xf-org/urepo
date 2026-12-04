@@ -31,7 +31,6 @@ $ urepo --json project show lib
         "pass": [],
         "secrets": [],
         "ambient": [],
-        "images": [],
         "cache": true,
         "local": false,
         "confirm": null,
@@ -57,7 +56,6 @@ $ urepo --json project show lib
         "pass": [],
         "secrets": [],
         "ambient": [],
-        "images": [],
         "cache": true,
         "local": false,
         "confirm": null,
@@ -70,7 +68,6 @@ $ urepo --json project show lib
         }
       }
     },
-    "images": {},
     "stack": null,
     "releases": {}
   },

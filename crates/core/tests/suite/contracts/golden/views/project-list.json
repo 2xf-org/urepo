@@ -2,12 +2,6 @@
   "v": 1,
   "projects": [
     {
-      "name": "api",
-      "origin": "explicit",
-      "extensions": [],
-      "path": "apps/api"
-    },
-    {
       "name": "atlas",
       "origin": "explicit",
       "extensions": [],

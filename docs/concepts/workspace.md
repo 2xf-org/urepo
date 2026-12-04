@@ -42,7 +42,7 @@ A folder becomes a project in either of two ways:
 
 A folder with a `urepo.toml` that has no `[project]` table and is not detected by any extension is an error, so stray files are never ignored silently.
 
-A project's default name is its relative path with any matching prefix from `[workspace] roots` removed; `[project] name` overrides it. Any project-level table (`[project]`, `[task.N]`, `[image.N]`, `[stack]`, `[release.N]`) in `.urepo/urepo.toml` makes the workspace root a project too, taking `[workspace] name` unless overridden.
+A project's default name is its relative path with any matching prefix from `[workspace] roots` removed; `[project] name` overrides it. Any project-level table (`[project]`, `[task.N]`, `[stack]`, `[release.N]`) in `.urepo/urepo.toml` makes the workspace root a project too, taking `[workspace] name` unless overridden.
 
 Each project owns all non-ignored files in its folder except files owned by nested projects and `.urepo/`.
 

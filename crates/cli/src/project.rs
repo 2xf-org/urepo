@@ -102,10 +102,6 @@ impl View for ProjectShowView {
                 .collect();
             owned.push(("stack", files.join(", ")));
         }
-        if !project.images.is_empty() {
-            let images: Vec<_> = project.images.keys().collect();
-            owned.push(("images", names::list(&images)));
-        }
         if !project.releases.is_empty() {
             let environments: Vec<_> = project.releases.keys().collect();
             owned.push(("releases", names::list(&environments)));

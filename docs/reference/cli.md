@@ -215,7 +215,7 @@ Displays the workspace header: its name, the pinned `urepo`, the store, and the 
 
 ### `urepo config check`
 
-Validates configuration files, graph, tools, lock file, and Dockerfiles. It reads only the workspace and never the network; `urepo store status` asks the remote store. Each check passes or fails, and exits 2 on any problem.
+Validates configuration files, graph, tools, and lock file. It reads only the workspace and never the network; `urepo store status` asks the remote store. Each check passes or fails, and exits 2 on any problem.
 
 `--json`: `v`, `problems`, `files`, `checks`.
 

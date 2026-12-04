@@ -130,11 +130,6 @@ segment_name!(
     "extension name"
 );
 segment_name!(
-    /// The name of an image of a project, such as `hub-backend-test`.
-    ImageName,
-    "image name"
-);
-segment_name!(
     /// The name of a tool, such as `python`.
     ToolName,
     "tool name"

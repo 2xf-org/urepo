@@ -5,12 +5,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::config::reader::{Reader, Section};
 use crate::model::relative_path;
-use crate::model::{
-    ImageName, Pattern, PlatformScope, Supplier, Task, TaskName, TaskReference, VariableName,
-};
+use crate::model::{Pattern, PlatformScope, Supplier, Task, TaskName, TaskReference, VariableName};
 
 /// The keys `[task.N]` knows.
-pub(crate) const TASK_KEYS: [&str; 15] = [
+pub(crate) const TASK_KEYS: [&str; 14] = [
     "run",
     "description",
     "after",
@@ -19,7 +17,6 @@ pub(crate) const TASK_KEYS: [&str; 15] = [
     "pass",
     "secrets",
     "ambient",
-    "images",
     "cache",
     "local",
     "confirm",
@@ -62,9 +59,6 @@ pub struct TaskTable {
     /// Variables copied from the caller and kept out of the key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ambient: Option<Vec<VariableName>>,
-    /// Images whose keys join the task's key.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub images: Option<Vec<ImageName>>,
     /// When false, always run and never record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache: Option<bool>,
@@ -104,7 +98,6 @@ impl TaskTable {
             pass: self.pass.clone().unwrap_or_default(),
             secrets: self.secrets.clone().unwrap_or_default(),
             ambient: self.ambient.clone().unwrap_or_default(),
-            images: self.images.clone().unwrap_or_default(),
             cache: self.cache.unwrap_or(true),
             local: self.local.unwrap_or(false),
             confirm: self.confirm.clone(),
@@ -135,7 +128,6 @@ impl TaskTable {
             pass: self.pass.clone().unwrap_or(task.pass),
             secrets: self.secrets.clone().unwrap_or(task.secrets),
             ambient: self.ambient.clone().unwrap_or(task.ambient),
-            images: self.images.clone().unwrap_or(task.images),
             cache: self.cache.unwrap_or(
                 self.outputs
                     .as_ref()
@@ -184,7 +176,6 @@ impl TaskTable {
             pass: reader.parsed_list(section, "pass"),
             secrets: reader.parsed_list(section, "secrets"),
             ambient: reader.parsed_list(section, "ambient"),
-            images: reader.parsed_list(section, "images"),
             cache: reader.boolean(section, "cache"),
             local: reader.boolean(section, "local"),
             confirm: reader.string(section, "confirm"),

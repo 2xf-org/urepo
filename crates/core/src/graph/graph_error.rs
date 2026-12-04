@@ -8,8 +8,7 @@ use thiserror::Error;
 use crate::error::{ExitStatus, Fault};
 use crate::ignore::IgnoreFileError;
 use crate::model::{
-    ExtensionName, ImageName, NameError, ProjectName, ReleaseAddress, TaskAddress, TaskName,
-    TaskReference,
+    ExtensionName, NameError, ProjectName, ReleaseAddress, TaskAddress, TaskName, TaskReference,
 };
 
 /// Why the graph cannot be resolved, or why a target selects nothing.
@@ -122,34 +121,6 @@ pub enum GraphError {
         /// The other.
         second: ExtensionName,
     },
-    /// Two projects declare one image name.
-    #[error("`{first}` and `{second}` both declare the image `{image}`; image names are unique")]
-    DuplicateImage {
-        /// The image's name.
-        image: ImageName,
-        /// One project that declares it.
-        first: ProjectName,
-        /// The other.
-        second: ProjectName,
-    },
-    /// A task names an image in `images` that no project declares.
-    #[error("`{task}` names `{image}` in `images`, but no project declares [image.{image}]")]
-    UnknownImage {
-        /// The task.
-        task: TaskAddress,
-        /// The image as named.
-        image: ImageName,
-    },
-    /// A task names a declared image, and no task builds it.
-    #[error(
-        "a task names the image `{image}` in `images`, but there is no task `{builder}` to build it; enable the docker extension"
-    )]
-    NoImageTask {
-        /// The image.
-        image: ImageName,
-        /// The task that would build it.
-        builder: TaskAddress,
-    },
     /// A target is neither a project name nor a task address.
     #[error("the target is not valid: {source}")]
     Target {
@@ -214,9 +185,6 @@ impl Fault for GraphError {
             | Self::TaskCycle { .. }
             | Self::UnknownTask { .. }
             | Self::SameTask { .. }
-            | Self::DuplicateImage { .. }
-            | Self::UnknownImage { .. }
-            | Self::NoImageTask { .. }
             | Self::Target { .. }
             | Self::NoProject { .. }
             | Self::NoTask { .. }

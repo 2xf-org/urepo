@@ -23,7 +23,7 @@
 | `run/` | 5 | `Scheduler` (`Scheduler::new`, `graph()`), concurrent `walk.rs`, `survey.rs`, `keys/`, `execution/`, `task run` / `why` / `list` views, and the keys of continuous integration |
 | `session/` | 6 | `Session`: opens a workspace once and builds `configuration`, `registry`, `graph`, `toolbox`, `store`, `scheduler`, and `stacks` lazily |
 | `release/` | 7 | `capabilities/` (the `GitHub`, `History`, `Trusted` and `TaskRunner` seams), `reconciler/` (desired and live commits, the two gates, the release table's commands, the apply loop), the request's run name, and `release status` / `plan` / `request` / `list` / `ci apply` views |
-| `check/` | 7 | `config check`: `configuration/` (graph, tools, lock, and images through `ProjectChecks`) |
+| `check/` | 7 | `config check`: `configuration/` (graph, tools, and lock) |
 | `init/` | 7 | `config init` (`init::workspace`, `init::default_files`) |
 | `ci/` | 8 | `ci jobs`, `ci run`, the tasks of continuous integration by runner label, and `TrustedRecords` |
 

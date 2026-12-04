@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display};
 
-use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 use urepo_sys::Platform;
 
@@ -11,15 +10,15 @@ use crate::key::canonical;
 use crate::key::key::Key;
 use crate::key::tool_pin::ToolPin;
 use crate::model::Hash;
-use crate::model::{ImageName, PlatformScope, Supplier, TaskAddress, ToolName, VariableName};
+use crate::model::{PlatformScope, Supplier, TaskAddress, ToolName, VariableName};
 
 /// Every input field that determines a task's identity.
 ///
 /// Its canonical JSON hash is the task's [`Key`]. The scheduler fills it:
 /// `run`, `secrets`, `ext`, and `platform` come from the
 /// [`Task`](crate::model::Task), `inputs` from
-/// [`InputFiles::hash`](crate::key::InputFiles::hash), and `after` and `images`
-/// from the records of earlier tasks.
+/// [`InputFiles::hash`](crate::key::InputFiles::hash), and `after` from the
+/// records of earlier tasks.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct KeyDocument {
     /// The version of this definition, [`KeyDocument::VERSION`]. It changes
@@ -48,9 +47,6 @@ pub struct KeyDocument {
     pub inputs: Hash,
     /// For each task in `after`, what of it the key depends on.
     pub after: BTreeMap<TaskAddress, After>,
-    /// For each image in `images`, the key of the task that builds it.
-    #[serde(serialize_with = "image_keys")]
-    pub images: BTreeMap<ImageName, Key>,
 }
 
 impl KeyDocument {
@@ -131,16 +127,4 @@ impl Serialize for After {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)
     }
-}
-
-/// Serializes each image dependency key with the `key:` prefix (`key:b3:...`).
-fn image_keys<S: Serializer>(
-    images: &BTreeMap<ImageName, Key>,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    let mut map = serializer.serialize_map(Some(images.len()))?;
-    for (image, key) in images {
-        map.serialize_entry(image, &After::Key(*key))?;
-    }
-    map.end()
 }

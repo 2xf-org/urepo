@@ -12,7 +12,7 @@ use crate::error::Error;
 use crate::extension::{InputsRequest, Registry};
 use crate::graph::Graph;
 use crate::key::{After, InputCache, InputFile, InputFiles, Key, KeyDocument, KeyPlatform};
-use crate::model::{Hash, ImageName, Project, Supplier, Task, TaskAddress, ToolName, Version};
+use crate::model::{Hash, Project, Supplier, Task, TaskAddress, ToolName, Version};
 use crate::run::commands::task_state::Reason;
 use crate::tool::{Catalog, ToolError, Toolbox};
 
@@ -102,12 +102,10 @@ fn unsupported(
 }
 
 /// What a task takes from the tasks it waits for: for each task of its
-/// `after`, its key or outputs hash, and for each image, the key of the task
-/// that builds it.
+/// `after`, its key or outputs hash.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Earlier {
     pub(crate) after: BTreeMap<TaskAddress, After>,
-    pub(crate) images: BTreeMap<ImageName, Key>,
 }
 
 /// What a later task's key takes from an earlier one.
@@ -138,8 +136,7 @@ fn contribution(task: &Task, key: Option<Key>, outputs: Option<Hash>) -> Contrib
     value.map_or(Contribution::Unknown, Contribution::Value)
 }
 
-/// Collects what the key of `address` takes from its predecessors and image
-/// builders, returning the known values alongside any predecessors whose
+/// Collects what the key of `address` takes from its predecessors, returning the known values alongside any predecessors whose
 /// contribution is not yet known.
 pub(crate) fn earlier(
     graph: &Graph,
@@ -159,11 +156,6 @@ pub(crate) fn earlier(
         .filter_map(|reference| graph.resolve(&project.name, reference).ok())
         .flatten()
         .collect();
-    let image_tasks: BTreeMap<ImageName, TaskAddress> = task
-        .images
-        .iter()
-        .filter_map(|image| Some((image.clone(), graph.image_task(image)?)))
-        .collect();
     let mut earlier = Earlier::default();
     let mut waiting = Vec::new();
     for first in after {
@@ -177,15 +169,6 @@ pub(crate) fn earlier(
                 earlier.after.insert(first, value);
             }
             Contribution::Unknown => waiting.push(first),
-        }
-    }
-    for (image, builder) in image_tasks {
-        let (key, _) = lookup(&builder);
-        match key {
-            Some(key) => {
-                earlier.images.insert(image, key);
-            }
-            None => waiting.push(builder),
         }
     }
     (earlier, waiting)
@@ -386,7 +369,6 @@ impl<'call> Keying<'call> {
             platform: KeyPlatform::of(task.platform, self.toolbox.platform()),
             inputs: InputFiles::digest(&files, &values),
             after: earlier.after,
-            images: earlier.images,
         };
         Ok(TaskDocument::new(document, files, values, present))
     }

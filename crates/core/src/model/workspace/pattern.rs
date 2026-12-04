@@ -1,4 +1,4 @@
-//! Input patterns of tasks and images.
+//! Input patterns of tasks.
 
 use std::fmt::{self, Display};
 use std::str::FromStr;
@@ -7,8 +7,7 @@ use crate::model::names::name::NameError;
 use crate::model::relative_path;
 use crate::model::text::text_serde;
 
-/// One entry of `inputs`, or of the `context` of an image, relative to the
-/// project folder, or to the workspace root after a `/`. The patterns of a
+/// One entry of `inputs`, relative to the project folder, or to the workspace root after a `/`. The patterns of a
 /// list apply in order, so an exclusion removes files that earlier patterns
 /// added.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -60,13 +60,12 @@ after = "qa"
 | `[tools]` | tool name | string | none | Exact tool version (`python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`; `rust` is refused) |
 | `[env]` | variable name | string | none | Variable passed to every task and hashed by value |
 | `[store]` | `remote` | string | none | `s3://bucket` or `s3://bucket/prefix` |
-| | `images` | string | none | Container registry for `[image.N]` pushes |
 | | `keep` | string | `"20GB"` | Local store size cap |
 | `[environment.N]` | `source` | string | none | Source branch of the first environment (exactly one environment sets it) |
 | | `after` | string | none | Preceding environment in the chain, whose live commit the gate `after` compares with |
 | | `auto` | bool | `false` | Release passing commits automatically, without a request |
 
-The root file may also contain any project-file table (`[project]`, `[task.N]`, `[image.N]`, `[stack]`, `[release.N]`), making the workspace root a project.
+The root file may also contain any project-file table (`[project]`, `[task.N]`, `[stack]`, `[release.N]`), making the workspace root a project.
 
 ## Project file
 
@@ -87,7 +86,6 @@ HUB_ENVIRONMENT = "test"
 run      = "node tools/testing/python.mjs hub-api"
 after    = ["core:pyext"]
 inputs   = [".", "^", "!docs/**"]
-images   = ["hub-backend-test"]
 pass     = ["CI"]
 runner   = "linux-8cpu"
 platform = "linux-x86_64"
@@ -125,17 +123,15 @@ A project file has no top-level `ambient`: urepo refuses one and asks to move it
 | | `pass` | list | `[]` | Caller variables copied and hashed by value |
 | | `secrets` | list | `[]` | Caller variables copied, masked, and hashed by name (stays local) |
 | | `ambient` | list | `[]` | Caller variables copied and not hashed, added to the root file's top-level `ambient` |
-| | `images` | list | `[]` | Image names folded into this task's key |
 | | `cache` | bool | `true` | `false` always runs and never records |
 | | `local` | bool | `false` | `true` keeps records local only |
 | | `confirm` | string | none | Confirmation prompt before running |
 | | `platform` | string | `"host"` | `"host"`, `"any"`, or the platform of a `runner` GitHub does not host, such as `"linux-aarch64"` (see [Which tasks run, and where](../guides/ci.md#which-tasks-run-and-where)) |
 | | `runner` | string | none | CI runner label |
 | | `cpus` | int | `1` | Processors granted to the task |
-| `[image.N]` | `dockerfile`, `target`, `context` | | `"Dockerfile"`, none, `[".", "^"]` | Dockerfile path, optional stage, build context patterns (the same forms as `inputs`) |
 | `[stack]` | `compose` | string or list | `"compose.yaml"` | Compose files, passed to Compose in order with the files of the other stacks a command covers |
 | | `profiles`, `ports` | list | `[]` | Compose profiles, published port names |
-| | `build` | bool | `false` | `true` builds the images on `up` |
+| | `build` | bool | `false` | `true` builds the images of the Compose services on `up` |
 | `[release.N]` | `use`, `apply`, `plan` | string | none | Extension name or inline commands (`apply` required without `use`) |
 | | `prepare` | list | `[]` | Tasks run in the release's checkout before `plan` and `apply` |
 | | `runner` | string | `"ubuntu-latest"` | CI runner label of the job that applies the release |

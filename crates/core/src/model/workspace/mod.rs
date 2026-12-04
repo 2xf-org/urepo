@@ -1,8 +1,7 @@
-//! The workspace as urepo resolved it: projects, tasks, images, stacks, environments and
-//! release tables.
+//! The workspace as urepo resolved it: projects, tasks, stacks, environments and release
+//! tables.
 
 pub(super) mod environment;
-pub(super) mod image;
 pub(super) mod pattern;
 pub(super) mod project;
 pub(super) mod release_table;

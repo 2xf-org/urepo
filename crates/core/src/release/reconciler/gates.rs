@@ -3,17 +3,15 @@
 //! *Checks* always applies. *After* is absent when the release follows no
 //! environment, and a request may waive it with a reason.
 
-use std::collections::BTreeMap;
 use std::fmt::{self, Display};
 
 use serde::Serialize;
 use urepo_sys::Sys;
 
 use crate::graph::Graph;
-use crate::model::{Commit, Gate, ImageName, ProjectName};
+use crate::model::{Commit, Gate, ProjectName};
 use crate::release::capabilities::capabilities::Reach;
 use crate::release::reconciler::desired::Desired;
-use crate::release::reconciler::table_commands;
 use crate::release::release_error::ReleaseError;
 use crate::release::subject::Subject;
 
@@ -70,13 +68,10 @@ impl GateReport {
     }
 }
 
-/// The gates of a release at one target, and the trusted digest of every
-/// image its `apply` passes on.
+/// The gates of a release at one target.
 pub(crate) struct Gated {
     /// *Checks*, then *after*.
     pub(crate) gates: Vec<GateReport>,
-    /// The digest of each image, when *checks* found them all.
-    pub(crate) images: BTreeMap<ImageName, String>,
 }
 
 impl Gated {
@@ -97,19 +92,12 @@ pub(crate) async fn evaluate(
     target: &Commit,
 ) -> Result<Gated, ReleaseError> {
     let untested = untested(sys, graph, reach, subject, target).await?;
-    let mut images = BTreeMap::new();
     let checks = if untested.is_empty() {
-        match table_commands::digests(sys, reach, subject, target).await? {
-            Ok(digests) => {
-                images = digests;
-                GateReport::new(
-                    Gate::Checks,
-                    GateState::Passed,
-                    format!("every task has a trusted record for {target}"),
-                )
-            }
-            Err(reason) => GateReport::new(Gate::Checks, GateState::Held, reason),
-        }
+        GateReport::new(
+            Gate::Checks,
+            GateState::Passed,
+            format!("every task has a trusted record for {target}"),
+        )
     } else {
         let names: Vec<String> = untested.iter().map(ToString::to_string).collect();
         GateReport::new(
@@ -121,7 +109,6 @@ pub(crate) async fn evaluate(
     let after = after(sys, graph, reach, subject, desired, target).await?;
     Ok(Gated {
         gates: vec![checks, after],
-        images,
     })
 }
 

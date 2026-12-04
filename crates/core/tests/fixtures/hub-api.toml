@@ -13,7 +13,6 @@ HUB_ENVIRONMENT = "test"     # given to every task, and hashed
 run    = "node tools/testing/python.mjs hub-api"
 after  = ["core:pyext"]
 inputs = [".", "^", "!docs/**"]
-images = ["hub-backend-test"]
 pass   = ["CI"]
 runner = "linux-8cpu"
 

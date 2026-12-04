@@ -148,8 +148,8 @@ fn a_target_selects_its_project_and_what_it_waits_for() {
     );
 }
 
-/// The machine state under `.urepo/local`, such as an image's digest, is
-/// never an input, at the root or in a project.
+/// The machine state under `.urepo/local` is never an input, at the root or
+/// in a project.
 #[test]
 fn machine_state_is_never_an_input() {
     let mut world = cloud::cloud(9);
@@ -157,7 +157,7 @@ fn machine_state_is_never_an_input() {
     world::write(
         &mut world,
         &[
-            ("apps/hub/.urepo/local/image-hub.digest", "sha256:1\n"),
+            ("apps/hub/.urepo/local/keys", "state\n"),
             (".urepo/local/other", "state\n"),
         ],
     );

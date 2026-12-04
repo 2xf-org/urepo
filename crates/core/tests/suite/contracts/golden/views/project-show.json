@@ -31,7 +31,6 @@
         "pass": [],
         "secrets": [],
         "ambient": [],
-        "images": [],
         "cache": true,
         "local": false,
         "confirm": null,
@@ -57,7 +56,6 @@
         "pass": [],
         "secrets": [],
         "ambient": [],
-        "images": [],
         "cache": true,
         "local": false,
         "confirm": null,
@@ -91,7 +89,6 @@
           "API_TOKEN"
         ],
         "ambient": [],
-        "images": [],
         "cache": true,
         "local": false,
         "confirm": null,
@@ -104,7 +101,6 @@
         }
       }
     },
-    "images": {},
     "stack": null,
     "releases": {}
   },

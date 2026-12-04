@@ -444,7 +444,7 @@ fn why_a_task_waits_names_what_already_changed_and_what_decides_the_rest() {
     let text = workspace.urepo(&["task", "why", "app:build"]);
     assert!(
         text.stdout
-            .contains("after and images wait for the outputs of lib:build"),
+            .contains("after waits for the outputs of lib:build"),
         "{}",
         text.stdout
     );

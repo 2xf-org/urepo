@@ -67,7 +67,6 @@ fn project(name: &str, tools: &[(&str, &str)]) -> Project {
         tools: pairs(tools),
         variables: BTreeMap::new(),
         tasks: BTreeMap::new(),
-        images: BTreeMap::new(),
         stack: None,
         releases: BTreeMap::new(),
     }

@@ -4,7 +4,6 @@
   "urepo": "0.1.0",
   "store": {
     "remote": null,
-    "images": null,
     "keep": "20GB"
   },
   "environments": []

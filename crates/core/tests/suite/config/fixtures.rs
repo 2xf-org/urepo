@@ -16,7 +16,7 @@ const SINGLE_CRATE: &str = include_str!("../../fixtures/single-crate.toml");
 
 /// The built-in extensions.
 fn builtins() -> Vec<ExtensionName> {
-    ["cargo", "uv", "js", "docker", "compose", "github"]
+    ["cargo", "uv", "js", "compose", "github"]
         .iter()
         .map(|name| name.parse().expect("a valid name"))
         .collect()

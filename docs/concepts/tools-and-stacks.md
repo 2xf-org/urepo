@@ -1,6 +1,6 @@
-# Tools, stacks, and images
+# Tools and stacks
 
-urepo locks runtime versions for every project, isolates local Docker Compose stacks across git worktrees, and binds container images into task keys.
+urepo locks runtime versions for every project and isolates local Docker Compose stacks across git worktrees.
 
 ## Tools
 
@@ -83,21 +83,3 @@ profiles = ["web"]
 Each git worktree receives its own Compose project, and so its own network and volumes, and a block of 64 host ports between 20000 and 32735, which a hash of the worktree's folder picks, so nothing records it. The port names in `ports` take the block's ports in the order projects declare them, sorted by project name. Before `urepo up` starts a stack, it checks that no other program holds one of its ports and names the port that clashes. Every named port is exposed to Compose and to workspace tasks as `UREPO_PORT_<PROJECT>_<PORT>` (upper case with `/`, `-`, and `.` replaced by `_`), so two worktrees can run full stacks side by side without port or volume collisions. Tasks also get `UREPO_STACK_<PROJECT>`, the worktree's Compose project name, so a task can read a service's logs (`docker compose --project-name "$UREPO_STACK_API" logs db`) or run a container on the stack's network.
 
 Stop stacks with `urepo stack down [project]` (add `--volumes` to remove volumes after confirmation), inspect running services with `urepo stack status`, and tail the logs of a project's stack and the stacks it requires with `urepo stack logs <project>`.
-
-## Images
-
-`[image.<name>]` in a project file creates a cached `image-<name>` build task:
-
-```toml
-# apps/api/urepo.toml
-[project]
-name = "api"
-
-[image.api]
-dockerfile = "Dockerfile"
-context    = [".", "^"]
-```
-
-`context` takes the same patterns as `inputs`. The build context is the project folder, or the workspace root when `context` holds `^` or a pattern starting with `/`.
-
-Other tasks can list `images = ["api"]` to wait for `image-api` and fold its key into theirs. When `[store] images` names a container registry, the build pushes the image and records its digest under `.urepo/local/image-<name>.digest` for [releases](releases.md). `urepo config check` notes each base image without an `@sha256:...` digest: its tag can move while the task key stays the same. It fails when git does not ignore the digest files.

@@ -8,7 +8,7 @@ use serde::{Serialize, Serializer};
 use urepo_sys::Platform;
 
 use crate::model::names::address::TaskReference;
-use crate::model::names::name::{ExtensionName, ImageName, NameError, TaskName, VariableName};
+use crate::model::names::name::{ExtensionName, NameError, TaskName, VariableName};
 use crate::model::runner_label;
 use crate::model::text::text_serde;
 use crate::model::workspace::pattern::Pattern;
@@ -37,8 +37,6 @@ pub struct Task {
     /// Variables copied from the caller and kept out of the key: the task's
     /// own `ambient` and the root file's.
     pub ambient: Vec<VariableName>,
-    /// The images whose keys join this task's key.
-    pub images: Vec<ImageName>,
     /// When false, the task always runs and is never recorded.
     pub cache: bool,
     /// When true, the result is never written to the shared store.

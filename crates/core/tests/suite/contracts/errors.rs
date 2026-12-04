@@ -255,31 +255,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Graph::DuplicateImage",
-            GraphError::DuplicateImage {
-                image: parse("api"),
-                first: parse("hub"),
-                second: parse("portal"),
-            }
-            .into(),
-        ),
-        (
-            "Graph::UnknownImage",
-            GraphError::UnknownImage {
-                task: parse("hub:test"),
-                image: parse("api"),
-            }
-            .into(),
-        ),
-        (
-            "Graph::NoImageTask",
-            GraphError::NoImageTask {
-                image: parse("api"),
-                builder: parse("hub:image-api"),
-            }
-            .into(),
-        ),
-        (
             "Graph::Target",
             GraphError::Target {
                 source: name_error(),

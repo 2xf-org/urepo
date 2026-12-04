@@ -69,15 +69,6 @@ tasks wait for each other in a cycle: a:build -> a:test -> a:build
 ## Graph::SameTask exit 2
 `cargo` and `js` both infer the task `build` of `web`; define [task.build] in its project file, or name one of them in `[workspace] skip`
 
-## Graph::DuplicateImage exit 2
-`hub` and `portal` both declare the image `api`; image names are unique
-
-## Graph::UnknownImage exit 2
-`hub:test` names `api` in `images`, but no project declares [image.api]
-
-## Graph::NoImageTask exit 2
-a task names the image `api` in `images`, but there is no task `hub:image-api` to build it; enable the docker extension
-
 ## Graph::Target exit 2
 the target is not valid: `Bad Name` is not a valid project name: it has capital letters and a space
 

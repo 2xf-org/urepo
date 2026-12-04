@@ -23,14 +23,13 @@ pub use values::gate::Gate;
 pub use values::hash::Hash;
 pub(crate) use values::hash::sha256_hex;
 pub use values::version::Version;
-pub use workspace::image::Image;
 pub use workspace::pattern::Pattern;
 pub use workspace::project::{Origin, Project};
 pub use workspace::task::{PlatformScope, Supplier};
 
 // Exported for the suite, which tests these below the commands.
 pub use names::address::{ReleaseAddress, TaskReference};
-pub use names::name::{ImageName, NameError, VariableName};
+pub use names::name::{NameError, VariableName};
 pub use values::size::Size;
 pub use workspace::task::Task;
 pub use workspace::workspace::{StoreSettings, Workspace};

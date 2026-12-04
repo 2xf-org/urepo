@@ -52,7 +52,7 @@ After a successful `apply`, urepo writes a GitHub deployment on the environment'
 
 | Gate | Passes when |
 | --- | --- |
-| `checks` | Every cached task of the project and the projects it depends on has a `trusted` store record at the target commit, and every `{image:NAME}` in `apply` has a trusted digest |
+| `checks` | Every cached task of the project and the projects it depends on has a `trusted` store record at the target commit |
 | `after` | The target commit is live for the project in the preceding environment |
 
 A request can waive `after` with a reason. `checks` cannot be waived.
@@ -85,7 +85,6 @@ runner  = "ubuntu-24.04"
 | `{project}`, `{environment}` | The release's project and environment |
 | `{commit}` | The target commit |
 | `{from}` | The commit live before the release, empty when none is |
-| `{image:NAME}` | The image's digest from the trusted records at the target commit |
 
 Set `use = "pulumi"` to delegate `plan` and `apply` to the built-in `pulumi` extension instead.
 

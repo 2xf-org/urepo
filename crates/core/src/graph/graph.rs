@@ -10,8 +10,8 @@ use crate::graph::graph_error::GraphError;
 use crate::graph::order;
 use crate::model::relative_path;
 use crate::model::{
-    ExtensionName, ImageName, Origin, Project, ProjectName, ReleaseAddress, Task, TaskAddress,
-    TaskName, TaskReference, Workspace,
+    ExtensionName, Origin, Project, ProjectName, ReleaseAddress, Task, TaskAddress, TaskName,
+    TaskReference, Workspace,
 };
 
 /// The workspace with every project resolved, the edges between projects,
@@ -30,9 +30,6 @@ pub struct Graph {
     detected_by: BTreeMap<ProjectName, Vec<ExtensionName>>,
     /// The projects that depend on each project directly.
     dependents: BTreeMap<ProjectName, BTreeSet<ProjectName>>,
-    /// The project that declares each image; image names are unique across
-    /// the workspace.
-    images: BTreeMap<ImageName, ProjectName>,
     /// Every project, each after the projects it depends on.
     order: Vec<ProjectName>,
     /// The tasks each task waits for directly.
@@ -49,7 +46,6 @@ impl Graph {
         folders: BTreeMap<String, ProjectName>,
         detected_by: BTreeMap<ProjectName, Vec<ExtensionName>>,
         dependents: BTreeMap<ProjectName, BTreeSet<ProjectName>>,
-        images: BTreeMap<ImageName, ProjectName>,
         order: Vec<ProjectName>,
     ) -> Self {
         Self {
@@ -58,7 +54,6 @@ impl Graph {
             folders,
             detected_by,
             dependents,
-            images,
             order,
             predecessors: BTreeMap::new(),
             successors: BTreeMap::new(),
@@ -72,35 +67,6 @@ impl Graph {
     ) {
         self.predecessors = predecessors;
         self.successors = successors;
-    }
-
-    pub(super) fn image_owner(&self, image: &ImageName) -> Option<&ProjectName> {
-        self.images.get(image)
-    }
-
-    /// The name of the task that builds `image` in the project that declares
-    /// it, as the `docker` extension supplies it: `image-` and the image's
-    /// name.
-    ///
-    /// # Panics
-    ///
-    /// Never: `image-` followed by an image name is a task name.
-    #[must_use]
-    pub fn image_task_name(image: &ImageName) -> TaskName {
-        format!("image-{image}")
-            .parse()
-            .expect("`image-` and an image name is a task name")
-    }
-
-    /// The task that builds `image`, or `None` when no project declares it
-    /// or the project has no such task.
-    #[must_use]
-    pub fn image_task(&self, image: &ImageName) -> Option<TaskAddress> {
-        let builder = TaskAddress {
-            project: self.images.get(image)?.clone(),
-            task: Self::image_task_name(image),
-        };
-        self.task(&builder).map(|_| builder)
     }
 
     /// The workspace, with the defaults of its root file applied.
@@ -190,7 +156,6 @@ impl Graph {
                 tools: BTreeMap::new(),
                 variables: BTreeMap::new(),
                 tasks: BTreeMap::new(),
-                images: BTreeMap::new(),
                 stack: None,
                 releases: BTreeMap::new(),
             })),

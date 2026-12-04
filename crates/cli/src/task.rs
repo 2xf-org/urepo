@@ -241,7 +241,7 @@ impl View for TaskWhyView {
             (TaskState::Waiting, Reason::Waiting { on }) if self.previous.is_some() => {
                 sections.push(changes_text(self));
                 sections.push(format!(
-                    "after and images wait for the outputs of {}",
+                    "after waits for the outputs of {}",
                     names::list(on)
                 ));
             }

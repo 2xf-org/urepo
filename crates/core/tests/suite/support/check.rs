@@ -1,15 +1,9 @@
 //! A workspace in a simulated world and the call that checks.
 
 use urepo_core::check;
-use urepo_core::check::{
-    Check, CheckName, CheckStatus, ConfigCheckRequest, ConfigCheckView, ProjectChecks,
-    ProjectFindings,
-};
+use urepo_core::check::{Check, CheckName, CheckStatus, ConfigCheckView};
 use urepo_core::config::LockFile;
-use urepo_core::extension::ExtensionError;
-use urepo_core::model::Project;
 use urepo_core::tool::Catalog;
-use urepo_sys::Sys;
 use urepo_sys::sim::World;
 
 use super::session;
@@ -66,24 +60,10 @@ pub(crate) fn world() -> World {
     world
 }
 
-/// Images that every project has no problem with.
-pub(crate) struct NoImageProblems;
-
-impl ProjectChecks for NoImageProblems {
-    fn check(&self, _sys: &dyn Sys, _project: &Project) -> Result<ProjectFindings, ExtensionError> {
-        Ok(ProjectFindings::default())
-    }
-}
-
 /// Runs `urepo config check` in `world`.
 pub(crate) fn check(world: &mut World) -> ConfigCheckView {
     world
-        .run(async |sys| {
-            let request = ConfigCheckRequest {
-                images: &NoImageProblems,
-            };
-            check::workspace(&session::empty(sys), &request).await
-        })
+        .run(async |sys| check::workspace(&session::empty(sys)).await)
         .finished()
         .expect("the run is not killed")
         .expect("the workspace reads")

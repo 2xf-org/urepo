@@ -301,7 +301,6 @@ impl Configuration {
             variables: root.variables.clone(),
             store: StoreSettings {
                 remote: root.store.remote.clone(),
-                images: root.store.images.clone(),
                 keep: root.store.keep.unwrap_or(StoreSettings::DEFAULT_KEEP),
             },
             environments: root

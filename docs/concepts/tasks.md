@@ -52,7 +52,6 @@ Before running a cached task, `urepo` builds a canonical JSON key document and h
 - Platform (`<os>-<arch>` or `"any"`).
 - Content hash of every declared input file (plus executable bits) and any extra inputs from extensions, respecting `.gitignore`, the repository's exclude file, and your global excludes file. The repository's exclude file is `.git/info/exclude`, or in a linked worktree or a submodule, the `info/exclude` of the git folder its `.git` file points to. The global excludes file is the one `core.excludesFile` names in `~/.gitconfig` or `$XDG_CONFIG_HOME/git/config`, or else `$XDG_CONFIG_HOME/git/ignore` (`~/.config/git/ignore` when `XDG_CONFIG_HOME` is unset). It differs between machines, so ignore files that matter to a task in the repository's `.gitignore`.
 - For every task in `after`, the hash of its `outputs` archive, or its key if it declares no outputs. Local-only setup tasks with no outputs (`local = true` and `outputs = []`, such as `js` `install`) order execution without folding machine-local keys into downstream portable keys.
-- Keys of any images listed in `images`.
 
 Because `after` hashes the upstream task's output archive, urepo gets early cutoff automatically: if an upstream task reruns after an edit but produces byte-identical outputs, downstream keys do not change and downstream tasks stay `current`.
 

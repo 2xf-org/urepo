@@ -4,12 +4,11 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use clap::{Args, Subcommand};
-use urepo_core::check::{CheckStatus, ConfigCheckRequest, ConfigCheckView};
+use urepo_core::check::{CheckStatus, ConfigCheckView};
 use urepo_core::config::ConfigShowView;
 use urepo_core::init::{ConfigInitRequest, ConfigInitView, FileAction, StoreCredentials};
 use urepo_core::model::{DryRun, Version, words};
 use urepo_core::{check, init};
-use urepo_ext::Docker;
 
 use crate::context::Context;
 use crate::exit::Exit;
@@ -41,7 +40,7 @@ enum Action {
         #[command(flatten)]
         dry_run: DryRunFlag,
     },
-    /// Validate every file, the graph, the tools, the lock, and Dockerfiles, offline.
+    /// Validate every file, the graph, the tools, and the lock, offline.
     Check,
 }
 
@@ -70,9 +69,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             context.report(&view)
         }
         Action::Check => {
-            let docker = Docker::new(context.folder(), None);
-            let request = ConfigCheckRequest { images: &docker };
-            let view = check::workspace(context.session(), &request).await?;
+            let view = check::workspace(context.session()).await?;
             context.report(&view)
         }
     }
@@ -195,11 +192,6 @@ impl View for ConfigCheckView {
                     message,
                 })
             })));
-        }
-        for check in &self.checks {
-            for note in &check.notes {
-                text.push_str(&format!("\nnote, {}: {note}", check.name.as_str()));
-            }
         }
         text
     }

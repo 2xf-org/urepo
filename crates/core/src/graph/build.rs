@@ -16,7 +16,7 @@ use crate::graph::graph_error::GraphError;
 use crate::graph::order;
 use crate::model::relative_path;
 use crate::model::{
-    ExtensionName, ImageName, Origin, Project, ProjectName, Supplier, Task, TaskAddress, TaskName,
+    ExtensionName, Origin, Project, ProjectName, Supplier, Task, TaskAddress, TaskName,
     TaskReference, VariableName, Workspace,
 };
 
@@ -128,33 +128,13 @@ impl Graph {
         }
         let order = order::sort(&depends).map_err(|cycle| GraphError::ProjectCycle { cycle })?;
 
-        let mut images: BTreeMap<ImageName, ProjectName> = BTreeMap::new();
-        for project in projects.values() {
-            for image in project.images.keys() {
-                if let Some(first) = images.insert(image.clone(), project.name.clone()) {
-                    return Err(GraphError::DuplicateImage {
-                        image: image.clone(),
-                        first,
-                        second: project.name.clone(),
-                    });
-                }
-            }
-        }
-
-        let mut graph = Self::from_parts(
-            workspace,
-            projects,
-            folders,
-            detected_by,
-            dependents,
-            images,
-            order,
-        );
+        let mut graph =
+            Self::from_parts(workspace, projects, folders, detected_by, dependents, order);
         graph.link_tasks()?;
         Ok(graph)
     }
 
-    /// Resolves every `after` and every image into the task graph, checks it
+    /// Resolves every `after` into the task graph, checks it
     /// is acyclic, and checks the task references of every release table.
     fn link_tasks(&mut self) -> Result<(), GraphError> {
         let mut predecessors: BTreeMap<TaskAddress, BTreeSet<TaskAddress>> = BTreeMap::new();
@@ -171,9 +151,6 @@ impl Graph {
                         }
                     })?;
                     before.extend(resolved);
-                }
-                for image in &task.images {
-                    before.insert(self.builder(&address, image)?);
                 }
                 predecessors.insert(address, before);
             }
@@ -204,28 +181,6 @@ impl Graph {
         }
         self.set_task_edges(predecessors, successors);
         Ok(())
-    }
-
-    /// The task that builds `image`, which a task naming the image in
-    /// `images` waits for.
-    fn builder(&self, task: &TaskAddress, image: &ImageName) -> Result<TaskAddress, GraphError> {
-        let Some(project) = self.image_owner(image) else {
-            return Err(GraphError::UnknownImage {
-                task: task.clone(),
-                image: image.clone(),
-            });
-        };
-        let builder = TaskAddress {
-            project: project.clone(),
-            task: Self::image_task_name(image),
-        };
-        if self.task(&builder).is_none() {
-            return Err(GraphError::NoImageTask {
-                image: image.clone(),
-                builder,
-            });
-        }
-        Ok(builder)
     }
 }
 
@@ -375,11 +330,6 @@ fn resolve_project(
         tools: file.tools,
         variables: file.variables,
         tasks,
-        images: file
-            .images
-            .iter()
-            .map(|(image, table)| (image.clone(), table.to_image(image.clone())))
-            .collect(),
         stack: file.stack.as_ref().map(|stack| stack.to_stack()),
         releases,
     })

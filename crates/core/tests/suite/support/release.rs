@@ -16,7 +16,7 @@ use urepo_core::config::Configuration;
 use urepo_core::extension::Registry;
 use urepo_core::graph::Graph;
 use urepo_core::model::{
-    Commit, DryRun, EnvironmentName, Gate, ImageName, ProjectName, ReleaseAddress, TaskAddress,
+    Commit, DryRun, EnvironmentName, Gate, ProjectName, ReleaseAddress, TaskAddress,
 };
 use urepo_core::release::{
     Answer, Capabilities, CiApplyListView, CiApplyView, GitHub, History, PastRelease, ReleaseError,
@@ -139,7 +139,6 @@ pub(crate) struct Ledger {
     /// `(project, index of the commit that last changed it)` with trusted
     /// records.
     pub(crate) passed: BTreeSet<(String, usize)>,
-    pub(crate) images: BTreeMap<(String, String, Commit), String>,
     pub(crate) deployments: Vec<Deployment>,
     /// The runs of the release workflow, oldest first.
     pub(crate) runs: Vec<Run>,
@@ -686,20 +685,6 @@ impl Trusted for FakeTrusted {
         Box::pin(async move {
             pause(sys, &self.shared).await;
             Ok(lock(&self.shared).tested_alone(project.as_str(), commit))
-        })
-    }
-
-    fn image_digest<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        project: &'call ProjectName,
-        image: &'call ImageName,
-        commit: &'call Commit,
-    ) -> Answer<'call, Option<String>> {
-        Box::pin(async move {
-            pause(sys, &self.shared).await;
-            let key = (project.to_string(), image.to_string(), commit.clone());
-            Ok(lock(&self.shared).images.get(&key).cloned())
         })
     }
 }

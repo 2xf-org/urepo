@@ -6,7 +6,7 @@
 //! - `PATH` after the project's tools is a fixed list per operating system:
 //!   rustup's `~/.cargo/bin`, then the system's folders. It is not part of
 //!   the key, so machines with different programs there share records; pin
-//!   what matters as a tool or an image.
+//!   what matters as a tool.
 //! - A task is not applicable on this platform when a tool its project
 //!   resolves has no archive for the platform in the catalog, or when it
 //!   waits for a task that is not applicable.

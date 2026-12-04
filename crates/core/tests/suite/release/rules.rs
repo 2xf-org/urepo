@@ -367,40 +367,6 @@ fn a_dry_run_evaluates_everything_and_applies_nothing() {
     assert_eq!(ledger.live("a", "prod"), None);
 }
 
-#[test]
-fn an_image_placeholder_takes_the_trusted_digest_or_holds_checks() {
-    let mut files = release::standard_files();
-    files[1].1 = files[1].1.replacen(
-        "[release.staging]\napply = \"deploy {project} {environment} {commit}\"",
-        "[release.staging]\napply = \"ship {image:api}\"",
-        1,
-    );
-    let mut world = World::new(4);
-    let lab = Lab::custom(files, &[("a", &[]), ("b", &["a"]), ("c", &[])]);
-    let shipped = Arc::new(Mutex::new(Vec::new()));
-    let seen = Arc::clone(&shipped);
-    world.process(move |invocation| {
-        let script = invocation.script()?;
-        script.starts_with("ship ").then(|| {
-            seen.lock().unwrap().push(script.to_owned());
-            Behaviour::exit(0)
-        })
-    });
-    lab.install(&mut world);
-    let change = lab.ledger().push(&["a"]);
-    lab.ledger().pass_all();
-    let view = apply(&lab, &mut world, "a@staging");
-    assert_eq!(view.release.outcome, ReleaseOutcome::Held);
-    assert!(gate(&view, Gate::Checks).reason.contains("image `api`"));
-    lab.ledger().images.insert(
-        ("a".to_owned(), "api".to_owned(), change),
-        "sha256:41d7".to_owned(),
-    );
-    let view = apply(&lab, &mut world, "a@staging");
-    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
-    assert_eq!(*shipped.lock().unwrap(), ["ship sha256:41d7"]);
-}
-
 /// A release command runs in the release job, so it sees the deployment
 /// credentials whatever the deploy tooling calls them.
 #[test]

@@ -1,4 +1,4 @@
-//! A project with its tasks, images, stack and release tables resolved.
+//! A project with its tasks, stack and release tables resolved.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display};
@@ -7,11 +7,10 @@ use std::path::PathBuf;
 use serde::{Serialize, Serializer};
 
 use crate::model::names::name::{
-    EnvironmentName, ExtensionName, ImageName, ProjectName, TaskName, ToolName, VariableName,
+    EnvironmentName, ExtensionName, ProjectName, TaskName, ToolName, VariableName,
 };
 use crate::model::relative_path;
 use crate::model::values::version::Version;
-use crate::model::workspace::image::Image;
 use crate::model::workspace::release_table::ReleaseTable;
 use crate::model::workspace::stack::Stack;
 use crate::model::workspace::task::Task;
@@ -36,8 +35,6 @@ pub struct Project {
     pub variables: BTreeMap<VariableName, String>,
     /// Its tasks, inferred and explicit.
     pub tasks: BTreeMap<TaskName, Task>,
-    /// Its images.
-    pub images: BTreeMap<ImageName, Image>,
     /// Its stack, when it has one.
     pub stack: Option<Stack>,
     /// Its release tables, by environment.

@@ -10,7 +10,7 @@ use std::str::FromStr;
 use toml_edit::{Document, Item, TableLike, Value};
 
 use crate::config::problem::{Problem, ProblemKind};
-use crate::model::{NameError, relative_path};
+use crate::model::NameError;
 
 /// What a key wants, as messages write it.
 pub(crate) const STRING: &str = "a string";
@@ -231,25 +231,6 @@ impl<'source> Reader<'source> {
             path: section.key(key),
             line: header.or(line),
         })
-    }
-
-    /// Records a problem at `key` of `section` unless `path` is a path a
-    /// configuration may name ([`relative_path::check`]) inside `folder`,
-    /// such as `the project folder`.
-    pub(crate) fn check_path(
-        &mut self,
-        section: &Section<'_>,
-        key: &str,
-        path: &str,
-        folder: &str,
-    ) {
-        if let Err(reason) = relative_path::check(path) {
-            self.invalid(
-                section,
-                key,
-                format!("`{path}` is not a path inside {folder}: {reason}"),
-            );
-        }
     }
 
     /// The string at `key`.

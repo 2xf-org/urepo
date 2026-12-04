@@ -19,7 +19,7 @@ use crate::model::{
 
 /// Top-level tables accepted in the root file: workspace-only tables plus
 /// [`project_file::PROJECT_TABLES`].
-const TOP_KEYS: [&str; 11] = [
+const TOP_KEYS: [&str; 10] = [
     "ambient",
     "workspace",
     "tools",
@@ -28,12 +28,11 @@ const TOP_KEYS: [&str; 11] = [
     "environment",
     "project",
     "task",
-    "image",
     "stack",
     "release",
 ];
 const WORKSPACE_KEYS: [&str; 5] = ["name", "urepo", "skip", "roots", "runner"];
-const STORE_KEYS: [&str; 3] = ["remote", "images", "keep"];
+const STORE_KEYS: [&str; 2] = ["remote", "keep"];
 const ENVIRONMENT_KEYS: [&str; 3] = ["source", "auto", "after"];
 
 /// The root file of a workspace: `.urepo/urepo.toml` at the workspace
@@ -53,8 +52,7 @@ pub struct RootFile {
     pub store: StoreTable,
     /// Each `[environment.N]`, in the order of the file.
     pub environments: Vec<EnvironmentTable>,
-    /// The `[project]`, `[task.N]`, `[image.N]`, `[stack]` and `[release.N]`
-    /// tables, when the file has any of them, which make the workspace root a
+    /// The `[project]`, `[task.N]`, `[stack]` and `[release.N]` tables, when the file has any of them, which make the workspace root a
     /// project. Its `tools` and `variables` are empty: the root's are the
     /// workspace's, and so the root project's too.
     pub project: Option<ProjectFile>,
@@ -84,8 +82,6 @@ pub struct WorkspaceTable {
 pub struct StoreTable {
     /// `remote`: the address of the bucket.
     pub remote: Option<String>,
-    /// `images`: the registry for image tasks.
-    pub images: Option<String>,
     /// `keep`: the size limit of the local store.
     pub keep: Option<Size>,
 }
@@ -230,7 +226,6 @@ fn read_store(reader: &mut Reader<'_>, top: &Section<'_>) -> StoreTable {
     reader.known_keys(&section, &STORE_KEYS);
     StoreTable {
         remote: reader.string(&section, "remote"),
-        images: reader.string(&section, "images"),
         keep: reader.parsed(&section, "keep"),
     }
 }

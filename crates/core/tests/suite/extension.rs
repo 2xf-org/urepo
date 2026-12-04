@@ -17,7 +17,6 @@ fn an_extension_answers_the_questions_it_implements() {
         let extension: &dyn Extension = registry.iter().next().unwrap();
         let request = TasksRequest {
             project: "portal".to_owned(),
-            images: Vec::new(),
         };
         let answer = extension.tasks(sys, &request).await.unwrap().unwrap();
         let names: Vec<&str> = answer.tasks.keys().map(|task| task.as_str()).collect();

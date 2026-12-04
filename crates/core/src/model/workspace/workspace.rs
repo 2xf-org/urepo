@@ -93,8 +93,6 @@ impl Workspace {
 pub struct StoreSettings {
     /// The address of the bucket, such as `s3://acme-urepo`.
     pub remote: Option<String>,
-    /// The registry image tasks push to.
-    pub images: Option<String>,
     /// The size limit of the local store.
     pub keep: Size,
 }
@@ -108,7 +106,6 @@ impl Default for StoreSettings {
     fn default() -> Self {
         Self {
             remote: None,
-            images: None,
             keep: Self::DEFAULT_KEEP,
         }
     }

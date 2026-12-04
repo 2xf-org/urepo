@@ -7,7 +7,6 @@ $ urepo --json config show
   "urepo": "202612.4.1",
   "store": {
     "remote": null,
-    "images": null,
     "keep": "20GB"
   },
   "environments": []

@@ -26,8 +26,8 @@ use crate::store::{Failure, Record};
 /// what changed since the key document this machine last saw for the task,
 /// when it last ran or was current here: the fields of the key, and the
 /// input files added, removed or changed. A waiting one lists the same for
-/// every field but `after` and `images`, which the outputs of the tasks it
-/// waits for decide.
+/// every field but `after`, which the outputs of the tasks it waits for
+/// decide.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TaskWhyView {
     /// The version of the view.
@@ -177,10 +177,10 @@ pub enum InputChangeKind {
 }
 
 /// The fields whose values are tables, which are compared entry by entry.
-const TABLES: [&str; 5] = ["env", "pass", "tools", "after", "images"];
+const TABLES: [&str; 4] = ["env", "pass", "tools", "after"];
 
-/// The fields the outputs of the tasks a task waits for decide.
-const DECIDED_LATER: [&str; 2] = ["after", "images"];
+/// The field the outputs of the tasks a task waits for decide.
+const DECIDED_LATER: &str = "after";
 
 impl Scheduler<'_> {
     /// `urepo task why <project:task>`: the task's state, the record that
@@ -272,7 +272,7 @@ impl Scheduler<'_> {
             if view.state == TaskState::Waiting {
                 view.changes.retain(|change| {
                     let field = change.field.split('.').next().unwrap_or_default();
-                    !DECIDED_LATER.contains(&field)
+                    field != DECIDED_LATER
                 });
             }
             view.files = file_changes(&last.files, &document);

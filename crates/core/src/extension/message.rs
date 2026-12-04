@@ -7,7 +7,7 @@ use std::fmt::{self, Display};
 use serde::Serialize;
 
 use crate::config::TaskTable;
-use crate::model::{Commit, EnvironmentName, Image, ImageName, ProjectName, TaskAddress, TaskName};
+use crate::model::{Commit, EnvironmentName, ProjectName, TaskAddress, TaskName};
 
 /// One of the five questions urepo asks an extension.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -88,8 +88,6 @@ pub struct ProjectTask {
 pub struct TasksRequest {
     /// The project's folder, as `discover` reported it.
     pub project: String,
-    /// The `[image.N]` tables of the project's file, with their defaults.
-    pub images: Vec<Image>,
 }
 
 /// The answer to `tasks`.
@@ -158,9 +156,9 @@ pub struct Step {
     /// What it does, such as `change` or `run`.
     #[serde(rename = "do")]
     pub action: String,
-    /// What it changes or runs, such as `image`.
+    /// What it changes or runs, such as `aws:s3/bucket:Bucket`.
     pub what: String,
-    /// How it is undone, such as `previous image`, or `none`.
+    /// How it is undone, such as `delete it`, or `none`.
     pub undo: String,
 }
 
@@ -178,8 +176,6 @@ pub struct ApplyRequest {
     pub environment: EnvironmentName,
     /// The commit to release.
     pub commit: Commit,
-    /// The digest of each image recorded under `trusted` for the commit.
-    pub images: BTreeMap<ImageName, String>,
 }
 
 /// The answer to `apply`.

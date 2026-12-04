@@ -21,8 +21,7 @@
 //!   environment whose task is `urepo:<project>` and whose newest status is
 //!   *success*. urepo writes one after each successful apply.
 //! - *Checks* passes when every cached task of the project and the projects
-//!   it depends on has a trusted record for the target, and every
-//!   `{image:NAME}` has a trusted digest.
+//!   it depends on has a trusted record for the target.
 //! - *After* passes when the target is live in the preceding environment. A
 //!   request may waive it, with a reason.
 //!

@@ -30,7 +30,7 @@
 | Remote store HTTP | Up to 3 attempts, 10-minute request timeout |
 | GitHub API HTTP | 60-second request timeout, 100-page pagination cap with cycle detection |
 | Forges and rollbacks | Releases target GitHub directly and do not automatically undo database migrations |
-| Inferred tasks | `js` maps `:` to `-` in script names, and a `build` whose `package.json` declares no output directory is cached with no outputs until a project file extends the task with `outputs`; `docker` does not read `.dockerignore` |
+| Inferred tasks | `js` maps `:` to `-` in script names, and a `build` whose `package.json` declares no output directory is cached with no outputs until a project file extends the task with `outputs` |
 
 ## What urepo has not verified against live systems
 

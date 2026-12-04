@@ -95,7 +95,6 @@ pub(crate) async fn reconcile(
             subject,
             commit: &target,
             from: survey.live.as_ref(),
-            images: &gated.images,
         };
         let applied =
             table_commands::apply(&tooled, reach.registry, &placeholders, &checkout.root).await?;

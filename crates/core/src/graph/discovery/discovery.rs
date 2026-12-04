@@ -22,7 +22,7 @@ pub(crate) struct Inference {
     /// The extension.
     pub(crate) extension: ExtensionName,
     /// Whether this extension detected the folder as a project, as opposed to
-    /// only supplying tasks (such as `docker` for projects with `[image.*]`).
+    /// only supplying tasks, as a local extension without `detect` does.
     pub(crate) detected: bool,
     /// The folders of the projects this one depends on, from its manifest.
     pub(crate) depends: BTreeSet<String>,
@@ -47,7 +47,7 @@ pub(crate) type Inferences = BTreeMap<String, Vec<Inference>>;
 
 /// Asks each extension `discover` with the folders of `walk`, and `tasks`
 /// for each folder it detects, or for every project folder when it does not
-/// answer `discover`, such as `docker`. Questions to different extensions,
+/// answer `discover`, such as a local extension without `detect`. Questions to different extensions,
 /// and `tasks` questions to one, are polled together.
 ///
 /// # Errors
@@ -92,15 +92,8 @@ pub(crate) async fn discover(
                 None => all_projects.iter().collect(),
             };
             targets.into_iter().map(move |folder| {
-                let images = files
-                    .get(folder)
-                    .into_iter()
-                    .flat_map(|file| &file.images)
-                    .map(|(name, table)| table.to_image(name.clone()))
-                    .collect();
                 let request = TasksRequest {
                     project: relative_path::shown(folder).to_owned(),
-                    images,
                 };
                 (index, folder.clone(), request)
             })
