@@ -133,6 +133,7 @@ fn workspace(tools: &BTreeMap<String, String>) -> (Workspace, Project) {
         urepo: "0.1.0".parse().expect("a valid version"),
         skip: Vec::new(),
         roots: Vec::new(),
+        runner: None,
         tools,
         variables: BTreeMap::new(),
         store: StoreSettings::default(),

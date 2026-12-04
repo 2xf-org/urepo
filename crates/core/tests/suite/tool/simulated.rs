@@ -49,6 +49,7 @@ fn workspace(tools: &[(&str, &str)]) -> Workspace {
         urepo: "0.1.0".parse().expect("a valid version"),
         skip: Vec::new(),
         roots: Vec::new(),
+        runner: None,
         tools: pairs(tools),
         variables: BTreeMap::new(),
         store: StoreSettings::default(),

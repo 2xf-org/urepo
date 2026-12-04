@@ -26,7 +26,7 @@ urepo reads five TOML file kinds. Unknown keys are errors naming the file, line,
 # .urepo/urepo.toml
 [workspace]
 name       = "cloud"
-urepo      = "202612.3.12"
+urepo      = "202612.3.13"
 roots      = ["apps/service", "apps/misc", "packages"]
 
 [tools]
@@ -56,6 +56,7 @@ after = "qa"
 | | `urepo` | string | required | Exact version of `urepo`; an installed `urepo` of another version downloads and runs this one |
 | | `skip` | list | `[]` | Extensions that look for no projects, such as `["uv"]` |
 | | `roots` | list | `[]` | Folder prefixes stripped from project names |
+| | `runner` | string | `"ubuntu-latest"` | CI runner label of every task without its own `runner`, such as a larger runner of the organization |
 | `[tools]` | tool name | string | none | Exact tool version (`python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`; `rust` is refused) |
 | `[env]` | variable name | string | none | Variable passed to every task and hashed by value |
 | `[store]` | `remote` | string | none | `s3://bucket` or `s3://bucket/prefix` |

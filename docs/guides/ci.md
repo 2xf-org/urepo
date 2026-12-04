@@ -45,7 +45,7 @@ error: SIGTERM stopped the run while these tasks were running: lib:test
 
 Continuous integration runs every task except tasks with `confirm` and local tasks without outputs, such as a dependency install. A local task still runs before the tasks that wait for it. The `ci` column of `urepo task list` shows the same rule for each task: `cached`, `uncached` for a task with `cache = false`, which runs in every check, or `no`.
 
-A task runs on its `runner` label, or `ubuntu-latest` without one. urepo keys each task for the platform of its runner, so a laptop plans what each runner will find. It reads the platform from labels GitHub hosts:
+A task runs on its `runner` label; without one, on the root file's `[workspace] runner`, such as a larger runner of the organization; and without that, on `ubuntu-latest`. urepo keys each task for the platform of its runner, so a laptop plans what each runner will find. It reads the platform from labels GitHub hosts:
 
 | Label | Platform |
 | --- | --- |
