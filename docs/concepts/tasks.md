@@ -58,6 +58,8 @@ Because `after` hashes the upstream task's output archive, urepo gets early cuto
 
 Extensions may also name required on-disk paths in their `inputs` answer (`present`, such as `node_modules` for `js` `install`). If a required path is absent on disk, `urepo` marks the task stale (`missing <path>`) and reruns it even when its key already sits in the local store.
 
+urepo keeps the hash of each input file in `.urepo/local/hashes.json`, with the size, the executable bit, and the modification time of the file. The next command reads the metadata of each file. If the metadata is the same, urepo uses the kept hash and does not read the file. urepo reads a file again if it changed less than two seconds before urepo kept its hash. A dry run uses the kept hashes but does not write them.
+
 Run `urepo task why <project>:<task>` to compare the current key document against the previous run saved under `.urepo/local/keys/` and print the exact changed fields and modified files.
 
 ## Scheduling and states

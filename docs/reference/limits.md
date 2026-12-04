@@ -25,6 +25,7 @@
 | Whole lock files | Changes to an enclosing `Cargo.lock`, `uv.lock`, or JS lockfile invalidate tasks under that workspace or project |
 | Name segment | 64 ASCII characters |
 | Task outputs | Archived in memory before writing to the store |
+| Kept file hashes | A tool that writes new contents but keeps the size and the modification time of a file, such as `cp -p` or `rsync -a`, can make urepo use an old hash. Delete `.urepo/local/hashes.json` to read every file again |
 | Stack ports | 199 blocks of 64 host ports (`20000` to `32735`), picked by a hash of the worktree folder, so two worktrees can share a block; `urepo up` then names the port that clashes |
 | Remote store HTTP | Up to 3 attempts, 10-minute request timeout |
 | GitHub API HTTP | 60-second request timeout, 100-page pagination cap with cycle detection |

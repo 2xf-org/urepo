@@ -130,6 +130,7 @@ pub(crate) async fn survey(
     plan: &[TaskAddress],
     store: StoreUse,
     partial: &BTreeSet<TaskAddress>,
+    cache: &mut InputCache,
 ) -> Result<Vec<Surveyed>, Error> {
     let catalog = keying.toolbox.catalog();
     let workspace_root = &keying.graph.workspace().folder;
@@ -139,7 +140,6 @@ pub(crate) async fn survey(
         .map(|(index, address)| (address, index))
         .collect();
     let mut surveyed: Vec<Surveyed> = Vec::with_capacity(plan.len());
-    let mut cache = InputCache::default();
     for address in plan {
         let found = |earlier: &TaskAddress| -> &Surveyed { &surveyed[positions[earlier]] };
         let predecessors = keying
@@ -173,11 +173,7 @@ pub(crate) async fn survey(
             surveyed.push(Surveyed::KeyUnknown { reason });
             continue;
         }
-        let document = Box::new(
-            keying
-                .document_cached(sys, address, earlier, &mut cache)
-                .await?,
-        );
+        let document = Box::new(keying.document_cached(sys, address, earlier, cache).await?);
         let (_, task) = keying.task(address);
         let key = document.key();
         let missing = document.missing_on_disk(sys, workspace_root);

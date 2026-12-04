@@ -39,6 +39,7 @@
 /home/user/.urepo/store/v1/used/d9/d97772547144f7dc74703c5016e14c99d08c295552c38f7ec594e0a18232d331
 /home/user/.urepo/store/v1/used/f3/f3aa59415d52f163dab5a9a955e766adf02cff7c7d5df9693449e5d5ec2c9e00
 /home/user/.urepo/store/v1/used/f7/f73345038333fc13e20d8e75076c0f6ef1f8788c719281c1b58c440ab1b2385c
+/work/.urepo/local/hashes.json
 /work/.urepo/local/keys/api/image-api.json
 /work/.urepo/local/keys/api/test.json
 /work/.urepo/local/keys/atlas/lint.json

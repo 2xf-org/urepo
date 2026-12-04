@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 use urepo_sys::{Sys, Timestamp};
 
 use crate::error::{Error, Exits};
+use crate::key::InputCache;
 use crate::key::{InputFile, Key};
 use crate::model::Hash;
 use crate::model::{TaskAddress, Version};
@@ -199,6 +200,7 @@ impl Scheduler<'_> {
         let address = self.graph.task_address(address)?;
         let plan = self.graph.task_order([&address]);
         let keying = self.keying();
+        let mut cache = InputCache::load(sys, &self.graph.workspace().folder);
         let surveyed = survey::survey(
             sys,
             keying,
@@ -206,8 +208,10 @@ impl Scheduler<'_> {
             &plan,
             StoreUse::Use,
             &BTreeSet::new(),
+            &mut cache,
         )
         .await?;
+        cache.save(sys, &self.graph.workspace().folder);
         let target = surveyed
             .into_iter()
             .zip(&plan)
