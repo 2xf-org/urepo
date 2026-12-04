@@ -76,7 +76,7 @@ const DOT_OUTPUT_DIRS: [&str; 4] = [".next", ".nuxt", ".output", ".svelte-kit"];
 ///
 /// Each workspace root or standalone project with dependencies or a lockfile
 /// gets a local-only `install` task that runs before script tasks and checks
-/// `node_modules` on disk. Every script waits on `^build`. `build` is cached
+/// `node_modules` on disk. Every script waits on `^install` and `^build`. `build` is cached
 /// with `outputs` inferred from `package.json` artifact fields (`main`,
 /// `module`, `types`, `typings`, `exports`, `files`, `bin`) and runs in CI;
 /// `test` and `lint` are cached and run in CI; every other script is local
@@ -761,9 +761,14 @@ fn build_tasks(
         if owns_install {
             after.push(TaskReference::Local(install_name.clone()));
         }
-        after.push(TaskReference::Dependencies(
-            "build".parse().expect("`build` is a valid task name"),
-        ));
+        // A package linked with `file:` resolves its own imports from its own
+        // `node_modules`, so a script waits for the install of each package
+        // it depends on as well as for their builds.
+        for upstream in ["install", "build"] {
+            after.push(TaskReference::Dependencies(
+                upstream.parse().expect("a built-in task name is valid"),
+            ));
+        }
         // `build` is cached with the outputs package.json names, `test` and
         // `lint` are cached with none, and both run in CI; every other script
         // is local and uncached.

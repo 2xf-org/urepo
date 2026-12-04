@@ -190,6 +190,7 @@ fn a_root_workspace_with_scripts_runs_them_after_install() {
         Some(
             &[
                 TaskReference::Local("install".parse().unwrap()),
+                TaskReference::Dependencies("install".parse().unwrap()),
                 TaskReference::Dependencies("build".parse().unwrap()),
             ][..]
         )
@@ -258,6 +259,7 @@ fn standalone_mini_apps_connect_through_relative_path_deps_and_mix_package_manag
         Some(
             &[
                 TaskReference::Local("install".parse().unwrap()),
+                TaskReference::Dependencies("install".parse().unwrap()),
                 TaskReference::Dependencies("build".parse().unwrap()),
             ][..]
         )
@@ -491,7 +493,12 @@ fn each_script_maps_colons_to_hyphens_and_infers_build_outputs_and_after() {
     assert_eq!(build.cache, Some(true));
     assert_eq!(
         build.after.as_deref(),
-        Some(&[TaskReference::Dependencies("build".parse().unwrap())][..])
+        Some(
+            &[
+                TaskReference::Dependencies("install".parse().unwrap()),
+                TaskReference::Dependencies("build".parse().unwrap())
+            ][..]
+        )
     );
 
     // `apps/web:build` has no output fields in package.json, so it is cached with no outputs.
@@ -612,7 +619,12 @@ fn build_test_and_lint_run_in_ci_and_every_other_script_is_local_and_uncached() 
     for task in answer.tasks.values() {
         assert_eq!(
             task.after.as_deref(),
-            Some(&[TaskReference::Dependencies("build".parse().unwrap())][..])
+            Some(
+                &[
+                    TaskReference::Dependencies("install".parse().unwrap()),
+                    TaskReference::Dependencies("build".parse().unwrap())
+                ][..]
+            )
         );
     }
 }
