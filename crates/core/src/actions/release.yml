@@ -56,7 +56,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
+      - run: |
+          version=$(sed -n 's/^urepo *= *"\([^"]*\)".*/\1/p' .urepo/urepo.toml | head -n 1)
+          curl -fsSL "https://github.com/2xf-org/urepo/releases/download/v$version/install.sh" | UREPO_VERSION="$version" sh
       # urepo:store-credentials
       - id: urepo
         env:
@@ -90,10 +92,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - if: runner.os != 'Windows'
-        run: curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
+        run: |
+          version=$(sed -n 's/^urepo *= *"\([^"]*\)".*/\1/p' .urepo/urepo.toml | head -n 1)
+          curl -fsSL "https://github.com/2xf-org/urepo/releases/download/v$version/install.sh" | UREPO_VERSION="$version" sh
       - if: runner.os == 'Windows'
         shell: pwsh
-        run: irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex
+        run: |
+          $env:UREPO_VERSION = (Select-String -Path .urepo/urepo.toml -Pattern '^urepo\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          irm "https://github.com/2xf-org/urepo/releases/download/v$env:UREPO_VERSION/install.ps1" | iex
       # urepo:store-credentials
       - env:
           GITHUB_TOKEN: ${{ github.token }}

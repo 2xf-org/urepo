@@ -14,7 +14,7 @@ urepo replaces path filters and cache steps in GitHub Actions with one check wor
 
 `release.yml` runs after each successful check of `main` and on each dispatch. Its `pending` job runs `urepo ci apply --list`, and its `apply` jobs run `urepo ci apply <project>@<environment>`, each in the GitHub environment of its urepo environment. See [Releases](../concepts/releases.md).
 
-Every job installs urepo with the installer, which then runs the version `[workspace] urepo` pins.
+Every job reads the version that `[workspace] urepo` pins, and installs that release with its own installer. A new release of urepo does not change a job until you change the pin.
 
 Try the planner locally in `examples/tally`:
 

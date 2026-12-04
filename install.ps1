@@ -2,7 +2,8 @@
 #
 #   irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex
 #
-# It reads the release's SHA256SUMS, downloads the Windows archive, checks it,
+# $env:UREPO_VERSION = '<version>' installs that release instead. It reads the
+# release's SHA256SUMS, downloads the Windows archive, checks it,
 # and puts ~\.urepo\bin on the user's Path, and on $env:GITHUB_PATH when it is
 # set. A workspace that pins another version gets it from the installed urepo,
 # which downloads that release on first use. Windows on Arm runs the x64 build.
@@ -13,7 +14,13 @@
     [Net.ServicePointManager]::SecurityProtocol =
         [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-    $releases = 'https://github.com/2xf-org/urepo/releases/latest/download'
+    if ($env:UREPO_VERSION) {
+        $release = "release $env:UREPO_VERSION"
+        $releases = "https://github.com/2xf-org/urepo/releases/download/v$env:UREPO_VERSION"
+    } else {
+        $release = 'the latest release'
+        $releases = 'https://github.com/2xf-org/urepo/releases/latest/download'
+    }
     $target = 'x86_64-pc-windows-msvc'
     if (-not [Environment]::Is64BitOperatingSystem) {
         throw 'urepo install: urepo needs 64-bit Windows'
@@ -35,7 +42,7 @@
             }
         }
         if (-not $file) {
-            throw "urepo install: the latest release has no archive for $target"
+            throw "urepo install: $release has no archive for $target"
         }
         $name = $file -replace '\.zip$', ''
         $version = $name -replace '^urepo-v', '' -replace "-$target$", ''
