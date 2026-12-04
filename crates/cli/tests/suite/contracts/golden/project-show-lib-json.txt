@@ -31,12 +31,12 @@ $ urepo --json project show lib
         "pass": [],
         "secrets": [],
         "ambient": [],
-        "images": [],
         "cache": true,
         "local": false,
         "confirm": null,
         "platform": "host",
         "runner": null,
+        "job": null,
         "cpus": 1,
         "supplier": {
           "id": "explicit",
@@ -57,12 +57,12 @@ $ urepo --json project show lib
         "pass": [],
         "secrets": [],
         "ambient": [],
-        "images": [],
         "cache": true,
         "local": false,
         "confirm": null,
         "platform": "host",
         "runner": null,
+        "job": null,
         "cpus": 1,
         "supplier": {
           "id": "explicit",
@@ -70,7 +70,6 @@ $ urepo --json project show lib
         }
       }
     },
-    "images": {},
     "stack": null,
     "releases": {}
   },

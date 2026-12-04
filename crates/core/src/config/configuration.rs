@@ -297,11 +297,11 @@ impl Configuration {
             skip: root.workspace.skip.clone().unwrap_or_default(),
             roots: root.workspace.roots.clone().unwrap_or_default(),
             runner: root.workspace.runner.clone(),
+            runners: root.runners.clone(),
             tools: root.tools.clone(),
             variables: root.variables.clone(),
             store: StoreSettings {
                 remote: root.store.remote.clone(),
-                images: root.store.images.clone(),
                 keep: root.store.keep.unwrap_or(StoreSettings::DEFAULT_KEEP),
             },
             environments: root

@@ -47,6 +47,16 @@ pub(crate) async fn text(
     url: &str,
 ) -> Result<String, ToolError> {
     let bytes = archive::download(sys, tool, version, url).await?;
+    utf8(tool, version, url, bytes)
+}
+
+/// `bytes`, read from `url`, as text.
+fn utf8(
+    tool: &ToolName,
+    version: &Version,
+    url: &str,
+    bytes: Vec<u8>,
+) -> Result<String, ToolError> {
     String::from_utf8(bytes).map_err(|_| ToolError::Download {
         tool: tool.clone(),
         version: version.clone(),
@@ -73,7 +83,7 @@ pub(crate) struct Found {
 
 /// The newest release tag of `repository` whose checksum file lists the
 /// archive of `version` of `tool`. The hundred newest tags are searched,
-/// newest first.
+/// newest first, and a tag without a checksum file is passed over.
 ///
 /// # Errors
 ///
@@ -126,7 +136,12 @@ pub(crate) async fn tag(
             let Some(checksums) = source.checksums else {
                 return Ok::<_, ToolError>(None);
             };
-            let text = text(sys, tool, version, &checksums).await?;
+            let Some(bytes) =
+                archive::download_if_published(sys, tool, version, &checksums).await?
+            else {
+                return Ok(None);
+            };
+            let text = utf8(tool, version, &checksums, bytes)?;
             Ok(listed(&text, file_name(&source.url)).map(|_| Found {
                 tag: tag.name,
                 checksums,

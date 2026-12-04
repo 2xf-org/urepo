@@ -23,9 +23,9 @@
 use toml_edit::{DocumentMut, Item, Table, value};
 use urepo_sys::Platform;
 
-use crate::config::problem::Problem;
+use crate::config::problem::{Problem, ProblemKind};
 use crate::config::reader::{Reader, Section};
-use crate::model::{Checksum, NameError, ToolName, Version};
+use crate::model::{Checksum, Hash, NameError, ToolName, Version};
 
 /// The version of the lock file's form.
 const LOCK_VERSION: u32 = 1;
@@ -103,9 +103,11 @@ impl LockFile {
     }
 }
 
-/// Reads `[tools.<tool>.<version>.<platform>]`.
+/// Reads `[tools.<tool>.<version>.<platform>]`. BLAKE3 checksums, which an
+/// older urepo wrote, are one problem for the whole file.
 fn read_archives(reader: &mut Reader<'_>, tools: &Section<'_>) -> Vec<LockedArchive> {
     let mut archives = Vec::new();
+    let mut older = None;
     for (tool, versions) in reader.children(tools) {
         let tool: Option<ToolName> = reader.parse_text(tools, tool, tool);
         for (version, platforms) in reader.children(&versions) {
@@ -126,7 +128,13 @@ fn read_archives(reader: &mut Reader<'_>, tools: &Section<'_>) -> Vec<LockedArch
                 let url = reader.string(&archive, "url");
                 let url = reader.require(&archive, "url", url);
                 let tag = reader.string(&archive, "tag");
-                let hash = reader.parsed(&archive, "hash");
+                let hash = match reader.item(&archive, "hash").and_then(Item::as_str) {
+                    Some(text) if text.starts_with(Hash::PREFIX) => {
+                        older.get_or_insert(reader.key_line(&archive, "hash"));
+                        continue;
+                    }
+                    _ => reader.parsed(&archive, "hash"),
+                };
                 let hash = reader.require(&archive, "hash", hash);
                 if let (Some(tool), Some(version), Some(platform), Some(url), Some(hash)) =
                     (tool.clone(), version.clone(), platform, url, hash)
@@ -142,6 +150,9 @@ fn read_archives(reader: &mut Reader<'_>, tools: &Section<'_>) -> Vec<LockedArch
                 }
             }
         }
+    }
+    if let Some(line) = older {
+        reader.report(line, ProblemKind::OlderLock);
     }
     archives
 }

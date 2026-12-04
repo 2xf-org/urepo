@@ -14,30 +14,10 @@ use urepo_sys::{Sys, Timestamp};
 use crate::support::session;
 use crate::support::store::{self, BASE, Job};
 use crate::support::workflow::{self, Commits};
-use crate::support::world::{self, ROOT};
+use crate::support::world::ROOT;
 
 /// Hub at the commit the main branch tested.
 const TESTED: &str = "c0ffee01";
-
-/// The `web` project, whose image task writes its digest as the `docker`
-/// extension does.
-const WEB: [(&str, &str); 2] = [
-    (
-        "apps/web/urepo.toml",
-        r#"[project]
-name = "web"
-
-[image.web]
-dockerfile = "Dockerfile"
-
-[task.image-web]
-run     = "fake sha256:41d7 in=Dockerfile out=.urepo/local/image-web.digest"
-inputs  = ["Dockerfile"]
-outputs = [".urepo/local/image-web.digest"]
-"#,
-    ),
-    ("apps/web/Dockerfile", "FROM base\n"),
-];
 
 fn commit(text: &str) -> Commit {
     text.parse().expect("a commit")
@@ -47,31 +27,25 @@ fn project(text: &str) -> ProjectName {
     text.parse().expect("a project name")
 }
 
-/// The trees of the tested commit, with `web` as the commit has it, and of
-/// commits with one change each.
-fn commits(web: &[(&str, &str)]) -> Commits {
-    let tested: Vec<(&str, &str)> = web.to_vec();
+/// The trees of the tested commit and of commits with one change each.
+fn commits() -> Commits {
     let mut commits = Commits::new();
-    commits.insert(TESTED.to_owned(), workflow::tree(&tested));
-    let mut api = tested.clone();
-    api.push(("apps/hub/api/handler.txt", "fn handler two\n"));
-    commits.insert("a11a11a1".to_owned(), workflow::tree(&api));
-    let mut core = tested;
-    core.push(("packages/core/src.txt", "fn core two\n"));
-    commits.insert("c04ec04e".to_owned(), workflow::tree(&core));
+    commits.insert(TESTED.to_owned(), workflow::tree(&[]));
+    commits.insert(
+        "a11a11a1".to_owned(),
+        workflow::tree(&[("apps/hub/api/handler.txt", "fn handler two\n")]),
+    );
+    commits.insert(
+        "c04ec04e".to_owned(),
+        workflow::tree(&[("packages/core/src.txt", "fn core two\n")]),
+    );
     commits
 }
 
 /// A machine on `branch` whose every job ran on the workspace as it is at
 /// the tested commit.
 fn after_every_job(seed: u64, branch: Job) -> World {
-    after_every_job_with(seed, branch, &WEB)
-}
-
-/// As [`after_every_job`], with `web` for the `web` project.
-fn after_every_job_with(seed: u64, branch: Job, web: &[(&str, &str)]) -> World {
-    let mut world = workflow::machine_with(seed, branch, commits(web));
-    world::write(&mut world, web);
+    let mut world = workflow::machine_with(seed, branch, commits());
     workflow::run_every_job(&mut world);
     world
 }
@@ -111,7 +85,7 @@ async fn tested(sys: &dyn Sys, project_name: &str, at: &str) -> bool {
 #[test]
 fn a_commit_whose_tasks_all_have_trusted_records_is_tested() {
     let mut world = after_every_job(1, Job::Main);
-    for name in ["core", "hub", "hub/api", "portal", "web"] {
+    for name in ["core", "hub", "hub/api", "portal"] {
         assert_eq!(
             untested(&mut world, name, TESTED),
             Vec::<String>::new(),
@@ -163,75 +137,6 @@ fn an_untested_dependency_fails_the_project() {
     );
 }
 
-/// `{image:NAME}`: the digest file of the image task's trusted record.
-#[test]
-fn the_digest_comes_back() {
-    let mut world = after_every_job(5, Job::Main);
-    let digest = world.run(async |sys| {
-        let session = session::empty(sys);
-        let records = TrustedRecords::new(&session).expect("the workspace loads");
-        records
-            .image_digest(
-                sys,
-                &project("web"),
-                &"web".parse().expect("an image name"),
-                &commit(TESTED),
-            )
-            .await
-    });
-    assert_eq!(
-        digest
-            .finished()
-            .expect("not killed")
-            .expect("the records can be read"),
-        Some("sha256:41d7".to_owned())
-    );
-}
-
-/// The core never names the digest's file: an image task whose archive
-/// holds another number of files than one cannot say which it is.
-#[test]
-fn an_image_archive_of_two_files_is_an_error_that_says_so() {
-    let two = [
-        (
-            "apps/web/urepo.toml",
-            r#"[project]
-name = "web"
-
-[image.web]
-dockerfile = "Dockerfile"
-
-[task.image-web]
-run     = "fake sha256:41d7 in=Dockerfile out=dist/digest"
-inputs  = ["Dockerfile"]
-outputs = ["dist/digest", "Dockerfile"]
-"#,
-        ),
-        ("apps/web/Dockerfile", "FROM base\n"),
-    ];
-    let mut world = after_every_job_with(7, Job::Main, &two);
-    let error = world
-        .run(async |sys| {
-            let session = session::empty(sys);
-            let records = TrustedRecords::new(&session).expect("the workspace loads");
-            records
-                .image_digest(
-                    sys,
-                    &project("web"),
-                    &"web".parse().expect("an image name"),
-                    &commit(TESTED),
-                )
-                .await
-        })
-        .finished()
-        .expect("not killed")
-        .expect_err("two files are not one digest");
-    assert!(
-        error.to_string().contains("its archive holds 2 files"),
-        "{error}"
-    );
-}
-
 #[test]
 fn a_commit_the_clone_lacks_is_an_error_that_says_to_fetch_the_history() {
     let mut world = after_every_job(6, Job::Main);
@@ -266,8 +171,7 @@ fn a_kill_while_a_tree_exists_leaves_nothing_that_breaks_the_next_run() {
             .collect()
     };
     let fresh = |seed: u64| {
-        let mut world = workflow::machine_with(seed, Job::Main, commits(&WEB));
-        world::write(&mut world, &WEB);
+        let mut world = workflow::machine_with(seed, Job::Main, commits());
         let bucket = world.service_mut::<Bucket>(BASE).expect("served");
         for (key, bytes) in &objects {
             bucket.put_object(key, bytes.clone(), Timestamp::from_unix(Duration::ZERO));
@@ -317,17 +221,16 @@ fn a_kill_while_a_tree_exists_leaves_nothing_that_breaks_the_next_run() {
 /// tested it, so nothing reads its old layout.
 #[test]
 fn a_commit_with_the_root_file_in_the_old_place_is_refused() {
-    let mut old = workflow::tree(&WEB);
+    let mut old = workflow::tree(&[]);
     let at = old
         .iter()
         .position(|(path, _)| path == ".urepo/urepo.toml")
         .expect("the tree has a root file");
     let (_, root) = old.remove(at);
     old.push(("urepo.toml".to_owned(), root));
-    let mut commits = commits(&WEB);
+    let mut commits = commits();
     commits.insert("01d01d01".to_owned(), old);
     let mut world = workflow::machine_with(9, Job::Main, commits);
-    world::write(&mut world, &WEB);
     let error = world
         .run(async |sys| {
             let session = session::empty(sys);

@@ -31,12 +31,12 @@
         "pass": [],
         "secrets": [],
         "ambient": [],
-        "images": [],
         "cache": true,
         "local": false,
         "confirm": null,
         "platform": "host",
         "runner": null,
+        "job": null,
         "cpus": 1,
         "supplier": {
           "id": "explicit",
@@ -57,12 +57,12 @@
         "pass": [],
         "secrets": [],
         "ambient": [],
-        "images": [],
         "cache": true,
         "local": false,
         "confirm": null,
         "platform": "any",
         "runner": null,
+        "job": null,
         "cpus": 1,
         "supplier": {
           "id": "explicit",
@@ -91,12 +91,12 @@
           "API_TOKEN"
         ],
         "ambient": [],
-        "images": [],
         "cache": true,
         "local": false,
         "confirm": null,
         "platform": "host",
         "runner": null,
+        "job": null,
         "cpus": 1,
         "supplier": {
           "id": "explicit",
@@ -104,7 +104,6 @@
         }
       }
     },
-    "images": {},
     "stack": null,
     "releases": {}
   },

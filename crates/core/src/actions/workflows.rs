@@ -121,14 +121,13 @@ mod tests {
         }
     }
 
-    /// Every job that runs urepo installs it with the installer first, the
-    /// PowerShell one on a Windows runner, and calls it as `urepo`.
+    /// Every job that runs urepo installs the version the workspace pins with
+    /// that release's own installer, the PowerShell one on a Windows runner,
+    /// and calls it as `urepo`; none installs whatever release is latest.
     #[test]
-    fn every_job_that_runs_urepo_installs_it() {
-        const SH: &str =
-            "curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh";
-        const PWSH: &str =
-            "irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex";
+    fn every_job_that_runs_urepo_installs_the_pinned_release() {
+        const SH: &str = "curl -fsSL \"https://github.com/2xf-org/urepo/releases/download/v$version/install.sh\" | UREPO_VERSION=\"$version\" sh";
+        const PWSH: &str = "irm \"https://github.com/2xf-org/urepo/releases/download/v$env:UREPO_VERSION/install.ps1\" | iex";
         for (_, text) in every_workflow() {
             let (_, jobs) = text.split_once("\njobs:\n").expect("a jobs table");
             let mut each: Vec<String> = Vec::new();
@@ -153,6 +152,7 @@ mod tests {
                 }
             }
             assert!(!text.contains("./urepo"), "{text}");
+            assert!(!text.contains("latest/download"), "{text}");
             assert!(!text.contains("urepo install"), "{text}");
         }
     }
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn the_workflows_read_the_outputs_the_commands_write() {
         let [(_, check), (_, release)] = workflow_files(StoreCredentials::Keys);
-        assert!(check.contains("runners: ${{ steps.urepo.outputs.runners }}"));
+        assert!(check.contains("jobs: ${{ steps.urepo.outputs.jobs }}"));
         assert!(release.contains("releases: ${{ steps.urepo.outputs.releases }}"));
     }
 

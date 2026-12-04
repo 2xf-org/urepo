@@ -1,6 +1,6 @@
 # Configuration and variables
 
-urepo reads five TOML file kinds. Unknown keys are errors naming the file, line, and nearest valid key, and every problem across every file reports together. Paths are relative to the file that states them, except in `.urepo/urepo.toml` where paths are relative to the workspace root.
+This page lists each configuration file of urepo, each key, and each environment variable. urepo reads five kinds of TOML files:
 
 | File | Path | Written by |
 | --- | --- | --- |
@@ -10,14 +10,21 @@ urepo reads five TOML file kinds. Unknown keys are errors naming the file, line,
 | Extension file | `.urepo/extensions/<name>.toml` | You |
 | Tool file | `.urepo/tools/<tool>.toml` | You |
 
+These rules apply to all files:
+
+- An unknown key is an error. The message names the file, the line, and the nearest valid key.
+- A key that urepo removed is an error. The message tells what to do in its place.
+- urepo reports all problems of all files together.
+- A path is relative to the file that states it. In `.urepo/urepo.toml`, a path is relative to the workspace root.
+
 ## Value formats
 
 | Kind | Rules | Examples |
 | --- | --- | --- |
-| Name | ASCII letters, digits, `-`, `_`, `.`, starting with a letter or digit, max 64 chars per segment (`/` joins project segments) | `hub/api`, `test`, `prod` |
-| Variable name | ASCII letter or `_`, followed by letters, digits, or `_` | `HUB_ENVIRONMENT` |
-| Exact version | Starts with a digit; letters, digits, `.`, `-`, `+` (no ranges or wildcards) | `3.11.14`, `0.1.0` |
-| Size | Whole number and unit (`B`..`TB` decimal or `KiB`..`TiB` binary, no space) | `"40GB"`, `"512MiB"` |
+| Name | ASCII letters, digits, `-`, `_`, and `.`. It starts with a letter or a digit. Each segment has a maximum of 64 characters, and `/` joins the segments of a project name | `hub/api`, `test`, `prod` |
+| Variable name | An ASCII letter or `_`, then letters, digits, or `_` | `HUB_ENVIRONMENT` |
+| Exact version | Starts with a digit, then letters, digits, `.`, `-`, and `+`. No ranges and no wildcards | `3.11.14`, `0.1.0` |
+| Size | A whole number and a unit, with no space. The units are `B` to `TB` (decimal) or `KiB` to `TiB` (binary) | `"40GB"`, `"512MiB"` |
 | Commit | 4 to 64 lowercase hexadecimal digits | `7c1e0d4a9b1f` |
 
 ## Root file
@@ -26,7 +33,7 @@ urepo reads five TOML file kinds. Unknown keys are errors naming the file, line,
 # .urepo/urepo.toml
 [workspace]
 name       = "cloud"
-urepo      = "202612.4.1"
+urepo      = "202612.4.2"
 roots      = ["apps/service", "apps/misc", "packages"]
 
 [tools]
@@ -37,6 +44,9 @@ uv     = "0.10.9"
 [store]
 remote = "s3://acme-urepo"
 keep   = "40GB"
+
+[runner.linux-8cpu]
+platform = "linux-x86_64"
 
 [environment.dev]
 source = "main"
@@ -51,22 +61,22 @@ after = "qa"
 
 | Table | Key | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| top level | `ambient` | list | `[]` | Caller variables every task copies without hashing them (written before the first table) |
-| `[workspace]` | `name` | string | required | Workspace name (used in stack and network names) |
-| | `urepo` | string | required | Exact version of `urepo`; an installed `urepo` of another version downloads and runs this one |
+| top level | `ambient` | list | `[]` | Caller variables that each task gets without a hash. Write this list before the first table |
+| `[workspace]` | `name` | string | required | The name of the workspace, used in the names of stacks and networks |
+| | `urepo` | string | required | The exact version of `urepo`. An installed `urepo` of a different version downloads and runs this version |
 | | `skip` | list | `[]` | Extensions that look for no projects, such as `["uv"]` |
-| | `roots` | list | `[]` | Folder prefixes stripped from project names |
-| | `runner` | string | `"ubuntu-latest"` | CI runner label of every task without its own `runner`, such as a larger runner of the organization |
-| `[tools]` | tool name | string | none | Exact tool version (`python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`; `rust` is refused) |
-| `[env]` | variable name | string | none | Variable passed to every task and hashed by value |
+| | `roots` | list | `[]` | Folder prefixes that urepo removes from project names |
+| | `runner` | string | `"ubuntu-latest"` | The CI runner label of each task without its own `runner`, such as a larger runner of the organization |
+| `[tools]` | tool name | string | none | The exact version of a tool: `python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`, or a tool file. urepo refuses `rust` |
+| `[env]` | variable name | string | none | A variable that each task gets. The key holds its value |
 | `[store]` | `remote` | string | none | `s3://bucket` or `s3://bucket/prefix` |
-| | `images` | string | none | Container registry for `[image.N]` pushes |
-| | `keep` | string | `"20GB"` | Local store size cap |
-| `[environment.N]` | `source` | string | none | Source branch of the first environment (exactly one environment sets it) |
-| | `after` | string | none | Preceding environment in the chain, whose live commit the gate `after` compares with |
-| | `auto` | bool | `false` | Release passing commits automatically, without a request |
+| | `keep` | string | `"20GB"` | The maximum size of the local store |
+| `[runner.N]` | `platform` | string | required | The platform of the runner label `N`, such as `"linux-x86_64"`. Each task on the label gets this platform, unless the task sets its own `platform` |
+| `[environment.N]` | `source` | string | none | The source branch of the first environment. Exactly one environment sets it |
+| | `after` | string | none | The preceding environment in the chain. The gate `after` compares with its live commit |
+| | `auto` | bool | `false` | Release the commits that pass their checks without a request |
 
-The root file may also contain any project-file table (`[project]`, `[task.N]`, `[image.N]`, `[stack]`, `[release.N]`), making the workspace root a project.
+The root file can also hold any table of a project file: `[project]`, `[task.N]`, `[stack]`, or `[release.N]`. Such a table makes the workspace root a project.
 
 ## Project file
 
@@ -87,10 +97,8 @@ HUB_ENVIRONMENT = "test"
 run      = "node tools/testing/python.mjs hub-api"
 after    = ["core:pyext"]
 inputs   = [".", "^", "!docs/**"]
-images   = ["hub-backend-test"]
 pass     = ["CI"]
 runner   = "linux-8cpu"
-platform = "linux-x86_64"
 
 [task.seed]
 run     = "python tools/seed.py"
@@ -106,40 +114,43 @@ apply   = "tools/release/deploy {project} {commit}"
 prepare = []
 ```
 
-Remove an inferred task with `[task] lint = false`. A `[task.N]` without `run` extends the task an extension infers under that name: the keys it states replace the inferred task's, and the rest stay, so `[task.build] outputs = ["build"]` caches a `build` task whose outputs the extension cannot infer: stating `outputs` without `cache` caches the task. Without an inferred task of that name, the table is refused.
-
-A project file has no top-level `ambient`: urepo refuses one and asks to move its names to the `ambient` of each task that needs them. The root file's top-level `ambient` still adds names to every task of the workspace.
-
 | Table | Key | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `[project]` | `name` | string | from path | Project name |
-| | `depends` | list | `[]` | Extra project dependencies |
+| `[project]` | `name` | string | from path | The name of the project |
+| | `depends` | list | `[]` | More project dependencies |
 | | `requires` | list | `[]` | Projects whose stacks start with this project |
-| `[tools]` | tool name | string | none | Overrides the workspace tool pin |
-| `[env]` | variable name | string | none | Overrides workspace `[env]` for this project |
-| `[task.N]` | `run` | string or list | required, unless the table extends an inferred task | Commands executed by `sh -c` in the project folder |
-| | `description` | string | none | Summary for `urepo task list` |
-| | `after` | list | `[]` | Prerequisite task references (`build`, `lib:build`, `^build`) |
+| `[tools]` | tool name | string | none | Replaces the tool pin of the workspace |
+| `[env]` | variable name | string | none | Replaces the `[env]` of the workspace for this project |
+| `[task.N]` | `run` | string or list | required, except in a table that changes an inferred task | Commands that `sh -c` runs in the project folder |
+| | `description` | string | none | The summary for `urepo task list` |
+| | `after` | list | `[]` | The tasks that run first (`build`, `lib:build`, `^build`) |
 | | `inputs` | list | `[".", "^"]` | Input patterns (`.`, `^`, glob, `!glob`, `/glob`, `!/glob`) |
-| | `outputs` | list | `[]` | Output globs inside the project folder |
-| | `pass` | list | `[]` | Caller variables copied and hashed by value |
-| | `secrets` | list | `[]` | Caller variables copied, masked, and hashed by name (stays local) |
-| | `ambient` | list | `[]` | Caller variables copied and not hashed, added to the root file's top-level `ambient` |
-| | `images` | list | `[]` | Image names folded into this task's key |
-| | `cache` | bool | `true` | `false` always runs and never records |
-| | `local` | bool | `false` | `true` keeps records local only |
-| | `confirm` | string | none | Confirmation prompt before running |
-| | `platform` | string | `"host"` | `"host"`, `"any"`, or the platform of a `runner` GitHub does not host, such as `"linux-aarch64"` (see [Which tasks run, and where](../guides/ci.md#which-tasks-run-and-where)) |
-| | `runner` | string | none | CI runner label |
-| | `cpus` | int | `1` | Processors granted to the task |
-| `[image.N]` | `dockerfile`, `target`, `context` | | `"Dockerfile"`, none, `[".", "^"]` | Dockerfile path, optional stage, build context patterns (the same forms as `inputs`) |
-| `[stack]` | `compose` | string or list | `"compose.yaml"` | Compose files, passed to Compose in order with the files of the other stacks a command covers |
-| | `profiles`, `ports` | list | `[]` | Compose profiles, published port names |
-| | `build` | bool | `false` | `true` builds the images on `up` |
-| `[release.N]` | `use`, `apply`, `plan` | string | none | Extension name or inline commands (`apply` required without `use`) |
-| | `prepare` | list | `[]` | Tasks run in the release's checkout before `plan` and `apply` |
-| | `runner` | string | `"ubuntu-latest"` | CI runner label of the job that applies the release |
-| | `after` | string or `false` | from environment | An earlier environment this release follows, or `false` to follow none |
+| | `outputs` | list | `[]` | Output globs in the project folder |
+| | `pass` | list | `[]` | Caller variables that the task gets. The key holds their values |
+| | `secrets` | list | `[]` | Caller variables that the task gets, masked in the output. The key holds only their names, and the records stay local |
+| | `ambient` | list | `[]` | Caller variables that the task gets. The key does not hold them. urepo adds the top-level `ambient` of the root file |
+| | `cache` | bool | `true` | `false` runs the task each time and records nothing |
+| | `local` | bool | `false` | `true` keeps the records only in the local store |
+| | `confirm` | string | none | A question that urepo asks before the task runs |
+| | `platform` | string | `"host"` | `"host"`, `"any"`, or the platform of a `runner` that GitHub does not host, such as `"linux-aarch64"`. It replaces the platform of a `[runner.N]` table. See [Which tasks run, and where](../guides/ci.md#which-tasks-run-and-where) |
+| | `runner` | string | none | The CI runner label |
+| | `job` | string | none | A CI job of its own. The task runs in the group `<group>/<job>`. See [One job for each product](../guides/ci.md#one-job-for-each-product) |
+| | `cpus` | int | `1` | The number of processors that the task gets |
+| `[stack]` | `compose` | string or list | `"compose.yaml"` | Compose files. urepo gives them to Compose in order, with the files of the other stacks that a command covers |
+| | `profiles`, `ports` | list | `[]` | Compose profiles, and the names of the published ports |
+| | `build` | bool | `false` | `true` builds the images of the Compose services on `up` |
+| `[release.N]` | `use`, `apply`, `plan` | string | none | The name of an extension, or inline commands. `apply` is required without `use` |
+| | `prepare` | list | `[]` | Tasks that run in the checkout of the release before `plan` and `apply` |
+| | `runner` | string | `"ubuntu-latest"` | The CI runner label of the job that applies the release |
+| | `after` | string or `false` | from environment | An earlier environment that this release follows, or `false` to follow no environment |
+
+These rules apply to tasks that an extension infers:
+
+- `[task] lint = false` removes the inferred task `lint`.
+- A `[task.N]` without `run` changes the inferred task with the same name. The keys that the table states replace the keys of the inferred task, and the other keys stay. For example, `[task.build] outputs = ["build"]` gives outputs to a `build` task whose outputs the extension cannot infer. A table that states `outputs` without `cache` makes the task cached.
+- urepo refuses a `[task.N]` without `run` when no extension infers a task with that name.
+
+A project file cannot have a top-level `ambient`. urepo refuses it and tells you to move its names to the `ambient` of each task that needs them.
 
 ## Lock file
 
@@ -157,7 +168,7 @@ tag  = "20251010"
 hash = "sha256:0e5ad7a53b3d7a85df9a43e10a87fd1b6b3a2f4d60a1c7a9e2c5b86c71b0f2d4"
 ```
 
-`urepo tool lock` is the only command that writes this file. It records every platform's archive with its SHA-256 checksum (`sha256:`), and for a tool addressed by a release tag, the tag. Platforms are `linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-aarch64`, `windows-x86_64`, and `windows-aarch64`.
+`urepo tool lock` is the only command that writes this file. For each platform, the file holds the archive address and its SHA-256 checksum (`sha256:`). For a tool that a release tag addresses, it also holds the tag. The platforms are `linux-x86_64`, `linux-aarch64`, `macos-x86_64`, `macos-aarch64`, `windows-x86_64`, and `windows-aarch64`.
 
 ## Extension file
 
@@ -174,11 +185,13 @@ file = "go.mod"
 run = "go test ./..."
 ```
 
-`[extension] name` must match the file stem and cannot be a built-in name or `explicit`. `[detect] file` matches a filename without slashes; `[task.N]` attaches default tasks to detected projects.
+- `[extension] name` must be the same as the file name without `.toml`. It cannot be the name of a built-in extension or `explicit`.
+- `[detect] file` is a file name without slashes.
+- Each `[task.N]` gives a default task to each project that the extension detects.
 
 ## Tool file
 
-A tool file defines one tool for `[tools]` in the built-in catalog's form. Its name is the file stem, which must be a valid name other than `rust`.
+A tool file defines one tool for `[tools]`, in the form of the built-in catalog. The name of the tool is the file name without `.toml`. It must be a valid name, and it cannot be `rust`.
 
 ```toml
 # .urepo/tools/example-tool.toml
@@ -198,22 +211,28 @@ bin    = ["example-tool-v{version}-{target}"]
 
 | Table | Key | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| top level | `url` | string | required | Address of an archive |
-| | `checksums` | string | none | Address of the vendor's checksum file, in the form `sha256sum` writes; without it, `urepo tool lock` downloads and hashes each archive |
-| | `tags` | string | none | GitHub repository (`owner/name`) whose release tags address the tool; needs `checksums` |
-| `[platform.N]` | `target` | string | required | The platform's name in the vendor's addresses |
+| top level | `url` | string | required | The address of an archive |
+| | `checksums` | string | none | The address of the checksum file of the vendor, in the format that `sha256sum` writes. Without it, `urepo tool lock` downloads and hashes each archive |
+| | `tags` | string | none | The GitHub repository (`owner/name`) whose release tags address the tool. It needs `checksums` |
+| `[platform.N]` | `target` | string | required | The name of the platform in the addresses of the vendor |
 | | `format` | string | required | `tar.gz` or `zip` |
-| | `bin` | list | required | Folders of the unpacked archive that go first on `PATH`, in order (`.` for its root) |
+| | `bin` | list | required | Folders of the unpacked archive that go first on `PATH`, in order. `.` is the root of the archive |
 
-`url`, `checksums`, and each `bin` folder may use `{version}` (the version from `[tools]`), `{tag}` (its release tag), `{target}`, and `{format}`. With `tags`, `urepo tool lock` searches the repository's 100 newest tags, newest first, for the first whose checksum file lists the version's archive, and records that tag in the lock. `N` is a platform as the lock file writes it (`linux-x86_64`, `macos-aarch64`, ...); a tool runs only on the platforms its file lists. A tool file named after a built-in tool replaces that tool, such as to download it from a mirror.
+These rules apply to tool files:
+
+- `url`, `checksums`, and each `bin` folder can use these placeholders: `{version}` (the version in `[tools]`), `{tag}` (its release tag), `{target}`, and `{format}`.
+- With `tags`, `urepo tool lock` searches the 100 newest tags of the repository, newest first. It records the first tag whose checksum file lists the archive of the version. It skips a tag that has no checksum file.
+- `N` is a platform in the form that the lock file uses, such as `linux-x86_64` or `macos-aarch64`. A tool runs only on the platforms that its file lists.
+- A tool file with the name of a built-in tool replaces that tool, for example to download it from a mirror.
 
 ## Environment variables
 
 | Variable | Role |
 | --- | --- |
-| `UREPO_CPUS`, `UREPO_ROOT`, `UREPO_PORT_<PROJECT>_<PORT>`, `UREPO_STACK_<PROJECT>` | Set by `urepo` for tasks (granted CPUs, absolute workspace root, the worktree's stack ports, stack Compose project names) |
-| `UREPO_STORE_REMOTE` | `off` makes this process ignore `[store] remote`: no reads and no writes, as if none were configured, while the local store works as usual. Unset or empty leaves the remote on; any other value is an error |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_ENDPOINT_URL` | S3-compatible remote store credentials, region (`us-east-1` default), and custom endpoint |
-| `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` | GitHub REST API authentication, `owner/name` (falls back to `origin`), and endpoint |
-| `GITHUB_ACTIONS`, `GITHUB_EVENT_NAME`, `GITHUB_REF`, `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY` | GitHub Actions runner detection; the event and ref, which decide whether a job writes `trusted` (only a push to the main branch does, see [The store](../guides/ci.md#the-store)); matrix outputs; and the step summary, where `urepo ci run` writes its task table and `urepo ci apply --list` writes held releases |
-| `UREPO_SEEDS`, `UREPO_SEED`, `UREPO_BLESS` | Test controls for simulation seed count, single-seed trace replay, and snapshot/golden blessing |
+| `UREPO_CPUS`, `UREPO_ROOT`, `UREPO_PORT_<PROJECT>_<PORT>`, `UREPO_STACK_<PROJECT>` | urepo sets these variables for tasks. They give the processors of the task, the absolute path of the workspace root, the stack ports, and the Compose project names. [The variables of a task](../concepts/tasks.md#the-variables-of-a-task) gives all variables that a task gets |
+| `UREPO_STORE_REMOTE` | `off` makes this process ignore `[store] remote`. Not set or empty leaves the remote store on. Any other value is an error. See [The remote store](../concepts/tasks.md#the-remote-store) |
+| `UREPO_VERSION` | The release that `install.sh` and `install.ps1` install. Without it, they install the latest release |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_ENDPOINT_URL` | The credentials, the region (default `us-east-1`), and a custom endpoint for an S3-compatible remote store |
+| `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` | The authentication for the GitHub REST API, the repository as `owner/name` (the default comes from the `origin` remote), and the API address |
+| `GITHUB_ACTIONS`, `GITHUB_EVENT_NAME`, `GITHUB_REF`, `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY` | The detection of a GitHub Actions runner. The event and the ref decide if a job writes `trusted` (only a push to the main branch does, see [The store](../guides/ci.md#the-store)). The matrix outputs. The step summary, where `urepo ci run` writes its task table and `urepo ci apply --list` writes the held releases |
+| `UREPO_SEEDS`, `UREPO_SEED`, `UREPO_BLESS` | Test controls: the number of simulation seeds, the replay of one seed with its trace, and the update of snapshot and golden files |

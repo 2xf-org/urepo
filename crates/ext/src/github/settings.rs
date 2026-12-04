@@ -4,7 +4,7 @@ use std::fmt::{self, Debug};
 use std::sync::OnceLock;
 
 use urepo_core::git::Repository;
-use urepo_core::release::ReleaseError;
+use urepo_core::release::{ReleaseError, TOKEN_VARIABLES};
 use urepo_sys::Sys;
 
 /// The address of GitHub's API when `GITHUB_API_URL` is not set.
@@ -36,9 +36,6 @@ pub(crate) struct Settings {
     /// The API's address without a trailing `/`.
     pub(crate) api: String,
 }
-
-/// The variables that hold the caller's token, in the order they are read.
-const TOKEN_VARIABLES: [&str; 2] = ["GITHUB_TOKEN", "GH_TOKEN"];
 
 impl Settings {
     /// Reads `GITHUB_TOKEN` or `GH_TOKEN`, `GITHUB_REPOSITORY` or else the

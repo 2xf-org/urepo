@@ -6,7 +6,7 @@ Print the status and the plan of releases, request one, and list past ones
 Usage: urepo release [OPTIONS] <COMMAND>
 
 Commands:
-  status   Print per project and environment the live commit, the desired commit and the gate that holds it
+  status   Print per project and environment the live commit, the desired commit and the gate or the failed attempt that holds it
   plan     Print what a release would do and the state of each gate; exit 3 when a gate holds it
   request  Request a release: dispatch the release workflow for it; `--override after` with `--reason` waives the gate after
   list     Print past releases from the deployments

@@ -1,7 +1,7 @@
 //! Lists that GitHub pages, and a `Link` that must not be followed.
 
 use urepo_core::model::{EnvironmentName, ProjectName};
-use urepo_core::release::GitHub;
+use urepo_core::release::{GitHub, ReleaseState};
 use urepo_sys::{Request, Response, Timestamp};
 
 use crate::support::github::{API, PREFIX, TOKEN, commit, github, sha, world};
@@ -27,9 +27,11 @@ fn every_page_of_a_long_list_is_read() {
     let records = world
         .run(async |sys| {
             for _ in 0..5 {
-                github.record_release(sys, &prod(), &hub(), &target).await?;
+                github
+                    .record_release(sys, &prod(), &hub(), &target, None, ReleaseState::Success)
+                    .await?;
             }
-            github.releases(sys, &prod(), &hub()).await
+            github.releases(sys, &prod(), &hub(), None).await
         })
         .finished()
         .expect("the run is not killed")
@@ -38,16 +40,19 @@ fn every_page_of_a_long_list_is_read() {
     ids.sort_unstable();
     ids.dedup();
     assert_eq!(ids.len(), 5, "five records, each once");
-    // Three pages of deployments, and no statuses.
-    let sent = world
-        .trace()
-        .steps()
-        .iter()
-        .filter(|step| {
-            step.to_string().contains("http GET") && step.to_string().contains("/deployments?")
-        })
-        .count();
-    assert_eq!(sent, 3);
+    let sent = |path: &str| {
+        world
+            .trace()
+            .steps()
+            .iter()
+            .filter(|step| {
+                let step = step.to_string();
+                step.contains("http GET") && step.contains(path)
+            })
+            .count()
+    };
+    assert_eq!(sent("/deployments?"), 3, "three pages of deployments");
+    assert_eq!(sent("/statuses?"), 5, "the statuses of each deployment");
 }
 
 #[test]
@@ -63,7 +68,7 @@ fn a_next_page_outside_the_api_is_not_followed_with_the_token() {
     });
     let github = github();
     let error = world
-        .run(async |sys| github.releases(sys, &prod(), &hub()).await)
+        .run(async |sys| github.releases(sys, &prod(), &hub(), None).await)
         .finished()
         .expect("the run is not killed")
         .expect_err("the link leaves the API");
@@ -83,7 +88,7 @@ fn a_next_page_that_repeats_the_page_ends_the_loop_with_an_error() {
     });
     let github = github();
     let error = world
-        .run(async |sys| github.releases(sys, &prod(), &hub()).await)
+        .run(async |sys| github.releases(sys, &prod(), &hub(), None).await)
         .finished()
         .expect("the run is not killed")
         .expect_err("the link loops");
@@ -106,7 +111,7 @@ fn a_next_page_sharing_only_a_host_prefix_is_not_followed() {
     });
     let github = github();
     let error = world
-        .run(async |sys| github.releases(sys, &prod(), &hub()).await)
+        .run(async |sys| github.releases(sys, &prod(), &hub(), None).await)
         .finished()
         .expect("the run is not killed")
         .expect_err("the spoofed host leaves the API");
@@ -130,7 +135,7 @@ fn a_two_page_link_cycle_ends_with_an_error() {
     });
     let github = github();
     let error = world
-        .run(async |sys| github.releases(sys, &prod(), &hub()).await)
+        .run(async |sys| github.releases(sys, &prod(), &hub(), None).await)
         .finished()
         .expect("the run is not killed")
         .expect_err("the two-page cycle must abort");

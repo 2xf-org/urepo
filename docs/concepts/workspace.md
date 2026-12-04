@@ -1,58 +1,73 @@
 # Workspaces and projects
 
-A repository using urepo has one root configuration file, `.urepo/urepo.toml`, which defines the workspace. Inside that workspace, folders are organized into projects connected by directed dependency edges.
+A workspace is a repository with the root file `.urepo/urepo.toml`. The workspace holds projects, and dependency edges connect the projects. urepo finds the projects and the edges itself, from the manifests and the `urepo.toml` files of the repository.
 
-## Vocabulary
+## The nine words
 
-urepo uses nine canonical words across commands, configuration keys, and output:
+urepo uses nine words in its commands, configuration keys, messages, and docs. It uses no other words for these concepts.
 
 | Word | Meaning |
 | --- | --- |
-| workspace | The repository root containing `.urepo/urepo.toml` |
-| project | A folder that owns files, tasks, tools, stacks, or release rules |
-| task | One named command or list of commands belonging to a project |
-| store | Content-addressed cache of task records and output blobs, locally and in S3 |
-| tool | A pinned runtime or CLI (`python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`) locked in `.urepo/urepo.lock` |
-| stack | A project's local Docker Compose services with isolated worktree ports |
-| environment | One stage in a release chain (`dev`, `qa`, `prod`) |
-| release | Moving a project in an environment to a target commit |
-| extension | A built-in or local plugin that detects projects, tasks, inputs, or release steps |
+| workspace | The repository root that holds `.urepo/urepo.toml` |
+| project | A folder that owns files, and can have tasks, tools, a stack, and release tables |
+| task | A named command, or a list of commands, of a project |
+| store | The place that keeps task records and outputs by key, on the machine and in S3 |
+| tool | A program at a pinned version, such as `node` or `uv`, that `.urepo/urepo.lock` locks |
+| stack | The Docker Compose services of a project, on host ports of its worktree |
+| environment | One step in a release chain, such as `dev`, `qa`, or `prod` |
+| release | The move of a project in an environment to a commit |
+| extension | A built-in or local part of urepo that finds projects, tasks, inputs, or release steps |
 
-## Addresses and targets
+## Addresses
 
-Every task and release has a stable address that needs no shell quoting:
+Each project, task, and release has an address. An address needs no quotes in a shell.
 
-| Form | Example | Refers to |
+| Form | Example | Selects |
 | --- | --- | --- |
-| `<project>` | `hub/api` | One project, or a subtree prefix (`hub` matches `hub` and `hub/*`) |
-| `<project>+` | `hub/api+` | The same projects and every project they depend on, directly or not |
+| `<project>` | `hub/api` | One project. A prefix such as `hub` selects `hub` and each project below it, such as `hub/api` |
+| `<project>+` | `hub/api+` | The same projects, and each project that they depend on, directly or not |
 | `<project>:<task>` | `hub/api:test` | One task of a project |
-| `<project>@<environment>` | `hub/api@prod` | One project's release in an environment |
+| `<project>@<environment>` | `hub/api@prod` | The release of one project in one environment |
 
-When a command omits its target, `urepo` selects the project of the current folder and every project nested beneath it. Running from the workspace root selects the whole workspace.
+A command without a target selects the project of the current folder and each project below it. At the workspace root, a command without a target selects the whole workspace.
 
-## Project discovery and ownership
+## How urepo finds the workspace
 
-urepo finds the workspace by walking upward from the current folder to the nearest `.urepo/urepo.toml` containing a `[workspace]` table. Nested workspaces stop the walk.
+urepo goes up from the current folder to the nearest `.urepo/urepo.toml` that has a `[workspace]` table. That folder is the workspace root.
 
-A folder becomes a project in either of two ways:
+## How urepo finds projects
 
-1. An extension detects it anywhere in the workspace (for example a `Cargo.toml`, `pyproject.toml`, `package.json`, or `pnpm-workspace.yaml`, whether inside a language workspace or standalone).
-2. It contains a `urepo.toml` with a `[project]` table.
+A folder is a project when one of these conditions is true:
 
-A folder with a `urepo.toml` that has no `[project]` table and is not detected by any extension is an error, so stray files are never ignored silently.
+- An extension detects the folder from a manifest, such as `Cargo.toml`, `pyproject.toml`, `package.json`, or `pnpm-workspace.yaml`. The manifest can be in a language workspace, or it can stand alone.
+- The folder holds a `urepo.toml` with a `[project]` table.
 
-A project's default name is its relative path with any matching prefix from `[workspace] roots` removed; `[project] name` overrides it. Any project-level table (`[project]`, `[task.N]`, `[image.N]`, `[stack]`, `[release.N]`) in `.urepo/urepo.toml` makes the workspace root a project too, taking `[workspace] name` unless overridden.
+A `urepo.toml` without a `[project]` table, in a folder that no extension detects, is an error. Thus urepo never ignores a stray file without a message.
 
-Each project owns all non-ignored files in its folder except files owned by nested projects and `.urepo/`.
+urepo walks the workspace one time for each command. The walk skips the files that git ignores, hidden folders, `node_modules`, and nested workspaces. Each extension looks for its manifests in the folders of the walk.
 
-## Dependency edges and discovery
+urepo keeps one result between commands: the output of `cargo metadata`, in `.urepo/local/cargo-metadata.json`. It uses this output again while each `Cargo.toml` and `Cargo.lock` that the output came from has the same hash.
 
-Edges come from language manifests discovered by extensions plus any extra entries in `[project] depends`. Cycles between projects or tasks are refused before any task runs.
+## Project names
 
-urepo walks the workspace once per command, skipping what git ignores, hidden folders, `node_modules`, and nested workspaces, and gives every extension the list of folders it found. Each extension looks for its manifests in those folders. Only `cargo metadata` is cached: its output lives in `.urepo/local/cargo-metadata.json` and is reused while every `Cargo.toml` and `Cargo.lock` it read hashes the same.
+The default name of a project is its path from the workspace root. urepo removes a matching prefix of `[workspace] roots` from this path. For example, with `roots = ["apps"]`, the folder `apps/api` is the project `api`. `[project] name` sets a different name.
 
-Inspect the resolved graph at any time:
+A project table in `.urepo/urepo.toml` makes the workspace root a project. These tables are `[project]`, `[task.<name>]`, `[stack]`, and `[release.<name>]`. The root project has the name in `[workspace] name`. `[project] name` can set a different name.
+
+## What a project owns
+
+A project owns each file in its folder that git does not ignore. It does not own the files of the projects below it, or the files in `.urepo/`.
+
+## Dependency edges
+
+Edges come from two sources:
+
+- The dependencies that the manifests declare, which the extensions read.
+- The project names in `[project] depends`.
+
+A cycle between projects, or between tasks, is an error. urepo finds it before any task runs.
+
+To see the projects, the edges, and the tasks, use these commands:
 
 ```bash
 urepo project list

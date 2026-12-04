@@ -119,7 +119,6 @@ fn apply() -> ApplyRequest {
         path: "apps/site/infra".to_owned(),
         environment: "dev".parse().expect("a valid value"),
         commit: "7c1e0d4a9b1f".parse().expect("a valid value"),
-        images: Default::default(),
     }
 }
 

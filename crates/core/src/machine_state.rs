@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn machine_state_is_local_at_any_depth_and_nowhere_else() {
         assert!(is_local(".urepo/local/keys"));
-        assert!(is_local("apps/hub/.urepo/local/image-hub.digest"));
+        assert!(is_local("apps/hub/.urepo/local/keys"));
         assert!(!is_local(".urepo/extensions/cmake.toml"));
         assert!(!is_local("local/.urepo"));
         assert!(!is_local("x.urepo/local/a"));

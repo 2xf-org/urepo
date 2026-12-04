@@ -25,6 +25,9 @@
           "task": "urepo:hub",
           "auto_merge": false,
           "required_contexts": [],
+          "payload": {
+            "request": null
+          },
           "description": "urepo release of hub"
         }
       },
@@ -59,6 +62,9 @@
           "task": "urepo:hub",
           "auto_merge": false,
           "required_contexts": [],
+          "payload": {
+            "request": null
+          },
           "description": "urepo release of hub"
         }
       },

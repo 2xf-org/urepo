@@ -13,7 +13,6 @@
 //!                              verify: after core:check (key:) and notify (nothing)
 //! py           tools/py        test, fmt (platform any): python locked
 //! web          apps/web        bundle: node not locked, so no key
-//! api          apps/api        image-api builds the image `api`; test uses it
 //! tools/gen    tools/gen       generate: supplied by the extension `schema`
 //! ```
 //!
@@ -47,7 +46,7 @@ pub(crate) const MACOS: Platform = Platform {
 };
 
 /// The files of the workspace, relative to the root.
-pub(crate) const ATLAS: [(&str, &str); 22] = [
+pub(crate) const ATLAS: [(&str, &str); 19] = [
     (
         ".urepo/urepo.toml",
         r#"[workspace]
@@ -159,26 +158,6 @@ node = "24.18.0"
 run = "fake web-bundle"
 "#,
     ),
-    (
-        "apps/api/urepo.toml",
-        r#"[project]
-name = "api"
-
-[image.api]
-dockerfile = "Dockerfile"
-
-[task.image-api]
-run    = "fake image-api in=Dockerfile"
-inputs = ["Dockerfile"]
-
-[task.test]
-run    = "fake api-test in=tests.txt"
-inputs = ["tests.txt"]
-images = ["api"]
-"#,
-    ),
-    ("apps/api/Dockerfile", "FROM base@sha256:1\n"),
-    ("apps/api/tests.txt", "test one\n"),
     ("tools/gen/schema.txt", "message Hello {}\n"),
     ("schema.lock", "locked one\n"),
     ("README.md", "# atlas\n"),
@@ -196,7 +175,7 @@ pub(crate) const RUNS: [&str; 8] = [
 ];
 
 /// Every task of the workspace, in the order the key table prints them.
-pub(crate) const TASKS: [&str; 14] = [
+pub(crate) const TASKS: [&str; 12] = [
     "atlas:lint",
     "core:build",
     "core:test",
@@ -208,8 +187,6 @@ pub(crate) const TASKS: [&str; 14] = [
     "py:test",
     "py:fmt",
     "web:bundle",
-    "api:image-api",
-    "api:test",
     "tools/gen:generate",
 ];
 

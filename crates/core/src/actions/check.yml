@@ -1,6 +1,7 @@
-# The check workflow of urepo. `plan` lists the runner labels with stale
-# work, `run` runs that work on each label, and `result` is the one check a
-# ruleset requires.
+# The check workflow of urepo. `plan` lists the jobs with stale work, one
+# for each runner label and group (the first segment of a project's name,
+# and `/<job>` for a task that sets `job`),
+# `run` runs each job, and `result` is the one check a ruleset requires.
 #
 # Pull requests read the store and write nothing to it. Pushes to main write
 # `trusted`, with the key of the GitHub environment `main`, named for the branch, whose
@@ -38,23 +39,26 @@ jobs:
       contents: read
       # urepo:store-permissions
     outputs:
-      runners: ${{ steps.urepo.outputs.runners }}
+      jobs: ${{ steps.urepo.outputs.jobs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
+      - run: |
+          version=$(sed -n 's/^urepo *= *"\([^"]*\)".*/\1/p' .urepo/urepo.toml | head -n 1)
+          curl -fsSL "https://github.com/2xf-org/urepo/releases/download/v$version/install.sh" | UREPO_VERSION="$version" sh
       # urepo:store-credentials
       - id: urepo
         run: urepo ci jobs
 
   run:
+    name: ${{ matrix.group }} (${{ matrix.runner }})
     needs: plan
-    if: needs.plan.outputs.runners != '[]'
+    if: needs.plan.outputs.jobs != '[]'
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(needs.plan.outputs.runners) }}
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     environment:
@@ -68,14 +72,19 @@ jobs:
         with:
           persist-credentials: false
       - if: runner.os != 'Windows'
-        run: curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
+        run: |
+          version=$(sed -n 's/^urepo *= *"\([^"]*\)".*/\1/p' .urepo/urepo.toml | head -n 1)
+          curl -fsSL "https://github.com/2xf-org/urepo/releases/download/v$version/install.sh" | UREPO_VERSION="$version" sh
       - if: runner.os == 'Windows'
         shell: pwsh
-        run: irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex
+        run: |
+          $env:UREPO_VERSION = (Select-String -Path .urepo/urepo.toml -Pattern '^urepo\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          irm "https://github.com/2xf-org/urepo/releases/download/v$env:UREPO_VERSION/install.ps1" | iex
       # urepo:store-credentials
       - env:
           RUNNER: ${{ matrix.runner }}
-        run: urepo ci run "$RUNNER"
+          GROUP: ${{ matrix.group }}
+        run: urepo ci run "$RUNNER" "$GROUP"
 
   result:
     needs: [plan, run]

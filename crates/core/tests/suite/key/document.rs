@@ -69,12 +69,6 @@ fn full_document() -> KeyDocument {
             "core:pyext".parse().expect("the test writes a valid value"),
             After::Outputs(hash("88a1")),
         )]),
-        images: BTreeMap::from([(
-            "hub-backend-test"
-                .parse()
-                .expect("the test writes a valid value"),
-            Key::from_hash(hash("c44e")),
-        )]),
     }
 }
 
@@ -84,13 +78,12 @@ fn a_full_document_is_canonical_json_byte_for_byte() {
     let expected = format!(
         concat!(
             r#"{{"after":{{"core:pyext":"out:b3:{}"}},"env":{{"HUB_ENVIRONMENT":"test"}},"#,
-            r#""ext":{{"id":"explicit","schema":1}},"images":{{"hub-backend-test":"key:b3:{}"}},"#,
+            r#""ext":{{"id":"explicit","schema":1}},"#,
             r#""inputs":"b3:{}","pass":{{"CI":"true"}},"platform":"linux-x86_64","#,
             r#""run":["node tools/testing/python.mjs hub-api"],"secrets":[],"task":"hub/api:test","#,
             r#""tools":{{"node":"24.18.0+sha256:{}","python":"3.13.2+sha256:{}"}},"v":1}}"#,
         ),
         zeros("88a1"),
-        zeros("c44e"),
         zeros("7d19"),
         zeros("9e2f"),
         zeros("41c0"),
@@ -199,9 +192,5 @@ each_field_changes_the_key! {
     after_changes_the_key: |document| document.after.insert(
         "core:pyext".parse().unwrap(),
         After::Key(Key::from_hash(hash("88a1"))),
-    );
-    images_changes_the_key: |document| document.images.insert(
-        "hub-backend-test".parse().unwrap(),
-        Key::from_hash(hash("c44f")),
     );
 }

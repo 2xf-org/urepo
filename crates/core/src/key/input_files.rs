@@ -155,6 +155,17 @@ impl InputFiles<'_> {
                 cache.files.insert(path, None);
                 continue;
             };
+            if let Some(hash) = cache.reuse(&path, &metadata) {
+                cache
+                    .files
+                    .insert(path.clone(), Some((metadata.executable, hash)));
+                files.push(InputFile {
+                    path,
+                    executable: metadata.executable,
+                    hash,
+                });
+                continue;
+            }
             let bytes = match (metadata.kind, sys.read(&absolute)) {
                 (_, Ok(bytes)) => bytes,
                 // A link to a folder or to nothing is not a file to hash.
@@ -165,6 +176,7 @@ impl InputFiles<'_> {
                 (_, Err(error)) => return Err(error.into()),
             };
             let hash = Hash::of(&bytes);
+            cache.remember(&path, &metadata, hash);
             cache
                 .files
                 .insert(path.clone(), Some((metadata.executable, hash)));

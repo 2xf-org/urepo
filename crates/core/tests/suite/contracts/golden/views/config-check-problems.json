@@ -30,22 +30,19 @@
       "status": "failed",
       "problems": [
         "the graph cannot be resolved while project files have problems, listed under the files"
-      ],
-      "notes": []
+      ]
     },
     {
       "name": "tools",
       "title": "every tool is in the catalog for this platform",
       "status": "passed",
-      "problems": [],
-      "notes": []
+      "problems": []
     },
     {
       "name": "lock",
       "title": "the lock matches the tools",
       "status": "passed",
-      "problems": [],
-      "notes": []
+      "problems": []
     }
   ]
 }

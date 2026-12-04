@@ -3,9 +3,7 @@
 
 mod cargo;
 mod catalog;
-mod check;
 mod compose;
-mod docker;
 mod github;
 mod js;
 mod local;

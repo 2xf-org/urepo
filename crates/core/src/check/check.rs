@@ -13,9 +13,6 @@ pub enum CheckName {
     Tools,
     /// The lock matches the tools and pins `urepo`.
     Lock,
-    /// The digest folder of the images is ignored; a base image that is not
-    /// pinned by digest is a note.
-    Images,
 }
 
 impl CheckName {
@@ -27,7 +24,6 @@ impl CheckName {
             Self::Graph => "graph",
             Self::Tools => "tools",
             Self::Lock => "lock",
-            Self::Images => "images",
         }
     }
 
@@ -38,7 +34,6 @@ impl CheckName {
             Self::Graph => "the configuration resolves into projects and tasks",
             Self::Tools => "every tool is in the catalog for this platform",
             Self::Lock => "the lock matches the tools",
-            Self::Images => "the digest files of images are ignored by git",
         }
     }
 }
@@ -64,26 +59,18 @@ pub struct Check {
     pub status: CheckStatus,
     /// What does not hold, one sentence each.
     pub problems: Vec<String>,
-    /// What a person should know that does not fail the check.
-    pub notes: Vec<String>,
 }
 
 /// What a check collects while it runs.
 #[derive(Debug, Default)]
 pub(crate) struct Findings {
     problems: Vec<String>,
-    notes: Vec<String>,
 }
 
 impl Findings {
     /// Records something that does not hold.
     pub(crate) fn problem(&mut self, sentence: impl Into<String>) {
         self.problems.push(sentence.into());
-    }
-
-    /// Records a remark that does not change the outcome.
-    pub(crate) fn note(&mut self, sentence: impl Into<String>) {
-        self.notes.push(sentence.into());
     }
 
     /// The check `name` with what was collected.
@@ -98,7 +85,6 @@ impl Findings {
             title: name.title(),
             status,
             problems: self.problems,
-            notes: self.notes,
         }
     }
 }

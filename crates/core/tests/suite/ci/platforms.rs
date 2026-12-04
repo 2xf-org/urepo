@@ -92,7 +92,8 @@ const LINUX: Platform = Platform {
 /// recorded for the desktop application.
 fn linux_after_macos(seed: u64) -> World {
     let mut macos = machine(seed, Job::Main, MACOS, MACOS_HASH);
-    let view = world::finished(macos.run(async |sys| workflow::run(sys, "macos-latest").await));
+    let view =
+        world::finished(macos.run(async |sys| workflow::run(sys, "macos-latest", "desktop").await));
     assert_eq!(view.run.tasks[0].state, TaskState::Ran);
     let mut linux = machine(seed + 1, Job::Main, LINUX, LINUX_HASH);
     store::carry(&mut macos, &mut linux);
@@ -184,7 +185,7 @@ fn the_planner_names_every_task_whose_tool_is_locked_for_no_platform() {
 #[test]
 fn a_job_on_another_platform_than_its_runner_names_is_refused() {
     let mut world = machine(5, Job::Main, LINUX, LINUX_HASH);
-    let outcome = world.run(async |sys| workflow::run(sys, "macos-latest").await);
+    let outcome = world.run(async |sys| workflow::run(sys, "macos-latest", "desktop").await);
     let error = outcome
         .finished()
         .expect("not killed")
@@ -195,8 +196,8 @@ fn a_job_on_another_platform_than_its_runner_names_is_refused() {
     );
 }
 
-/// A runner label GitHub does not host names no platform, so its task
-/// names one.
+/// A runner label GitHub does not host names no platform. The error names
+/// every task on such a label, not only the first.
 #[test]
 fn a_self_hosted_runner_needs_a_platform() {
     let mut world = machine(6, Job::Main, LINUX, LINUX_HASH);
@@ -204,7 +205,9 @@ fn a_self_hosted_runner_needs_a_platform() {
         &mut world,
         &[(
             "apps/desktop/urepo.toml",
-            "[project]\nname = \"desktop\"\n\n[task.build]\nrun    = \"fake desktop-build in=app.txt\"\nrunner = \"mac-mini\"\n",
+            "[project]\nname = \"desktop\"\n\n\
+             [task.build]\nrun    = \"fake desktop-build in=app.txt\"\nrunner = \"mac-mini\"\n\n\
+             [task.test]\nrun    = \"fake desktop-test in=app.txt\"\nrunner = \"mac-studio\"\n",
         )],
     );
     let outcome = world.run(async |sys| workflow::jobs(sys).await);
@@ -213,10 +216,55 @@ fn a_self_hosted_runner_needs_a_platform() {
         .expect("not killed")
         .expect_err("mac-mini names no platform");
     assert_eq!(error.exit_status(), ExitStatus::Invalid);
-    assert!(
-        error
-            .to_string()
-            .starts_with("desktop:build runs on `mac-mini`, which names no platform urepo knows"),
-        "{error}"
+    assert_eq!(
+        error.to_string(),
+        "no platform is known for the runner of desktop:build (`mac-mini`) and desktop:test \
+         (`mac-studio`): declare it once in the root file, such as `[runner.mac-mini]` with \
+         `platform = \"linux-x86_64\"`, or set `platform` beside the task's `runner`"
     );
+}
+
+/// A `[runner.<label>]` table of the root file gives its label a platform,
+/// for a task's `runner` and for `[workspace] runner` alike.
+#[test]
+fn a_runner_table_names_the_platform_of_its_label() {
+    let mut world = machine(7, Job::Main, MACOS, MACOS_HASH);
+    let (_, cloud_root) = workflow::CLOUD[0];
+    let root = format!(
+        "{}\n[runner.mac-mini]\nplatform = \"macos-aarch64\"\n",
+        cloud_root.replace(
+            "urepo = \"0.1.0\"\n",
+            "urepo = \"0.1.0\"\nrunner = \"mac-mini\"\n"
+        )
+    );
+    world::write(
+        &mut world,
+        &[
+            (".urepo/urepo.toml", &root),
+            (
+                "apps/desktop/urepo.toml",
+                "[project]\nname = \"desktop\"\n\n[tools]\nnode = \"24.18.0\"\n\n\
+                 [task.build]\nrun    = \"fake desktop-build in=app.txt\"\nrunner = \"mac-mini\"\n",
+            ),
+        ],
+    );
+    let view = world::finished(world.run(async |sys| workflow::jobs(sys).await));
+    let runner_of = |group: &str| {
+        view.jobs
+            .iter()
+            .find(|job| job.group == group)
+            .unwrap_or_else(|| panic!("{group} has a job: {:?}", view.jobs))
+            .runner
+            .clone()
+    };
+    assert_eq!(runner_of("desktop"), "mac-mini");
+    assert_eq!(
+        runner_of("core"),
+        "mac-mini",
+        "[workspace] runner names the label"
+    );
+
+    let ran =
+        world::finished(world.run(async |sys| workflow::run(sys, "mac-mini", "desktop").await));
+    assert_eq!(ran.run.tasks[0].state, TaskState::Ran);
 }

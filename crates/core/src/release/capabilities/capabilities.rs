@@ -6,7 +6,7 @@ use crate::error::Error;
 use crate::extension::Registry;
 use crate::graph::Graph;
 use crate::model::Project;
-use crate::release::capabilities::github::GitHub;
+use crate::release::capabilities::github::{GitHub, TOKEN_VARIABLES};
 use crate::release::capabilities::history::History;
 use crate::release::capabilities::trusted::Trusted;
 use crate::session::Session;
@@ -83,9 +83,9 @@ impl<'call> Reach<'call> {
         Ok(Self::new(capabilities, session.registry()?, toolbox))
     }
 
-    /// `sys` with the tools of `project` first on the `PATH`, for the
-    /// commands and extensions of its release. A locked tool this machine
-    /// lacks is installed first, as it is for a task.
+    /// `sys` with the tools of `project` first on the `PATH` and without a
+    /// GitHub token, for the commands and extensions of its release. A locked
+    /// tool this machine lacks is installed first, as it is for a task.
     ///
     /// # Errors
     ///
@@ -96,12 +96,21 @@ impl<'call> Reach<'call> {
         sys: &'sys dyn Sys,
         project: &Project,
     ) -> Result<Overlay<'sys>, Error> {
-        match self.toolbox {
+        let overlay = match self.toolbox {
             Some(toolbox) => {
                 toolbox.install(sys, project).await?;
-                toolbox.overlay(sys, project)
+                toolbox.overlay(sys, project)?
             }
-            None => Ok(Overlay::new(sys)),
-        }
+            None => Overlay::new(sys),
+        };
+        Ok(without_token(overlay))
     }
+}
+
+/// `overlay` without the variables of [`TOKEN_VARIABLES`], for the tasks and
+/// commands of a release.
+pub(crate) fn without_token(overlay: Overlay<'_>) -> Overlay<'_> {
+    TOKEN_VARIABLES
+        .into_iter()
+        .fold(overlay, |overlay, name| overlay.without_variable(name))
 }

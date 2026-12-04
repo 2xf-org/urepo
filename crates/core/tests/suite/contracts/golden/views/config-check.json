@@ -16,22 +16,19 @@
       "name": "graph",
       "title": "the configuration resolves into projects and tasks",
       "status": "passed",
-      "problems": [],
-      "notes": []
+      "problems": []
     },
     {
       "name": "tools",
       "title": "every tool is in the catalog for this platform",
       "status": "passed",
-      "problems": [],
-      "notes": []
+      "problems": []
     },
     {
       "name": "lock",
       "title": "the lock matches the tools",
       "status": "passed",
-      "problems": [],
-      "notes": []
+      "problems": []
     }
   ]
 }

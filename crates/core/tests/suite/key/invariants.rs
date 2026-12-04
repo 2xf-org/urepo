@@ -134,6 +134,7 @@ fn workspace(tools: &BTreeMap<String, String>) -> (Workspace, Project) {
         skip: Vec::new(),
         roots: Vec::new(),
         runner: None,
+        runners: BTreeMap::new(),
         tools,
         variables: BTreeMap::new(),
         store: StoreSettings::default(),
@@ -148,7 +149,6 @@ fn workspace(tools: &BTreeMap<String, String>) -> (Workspace, Project) {
         tools: BTreeMap::new(),
         variables: BTreeMap::new(),
         tasks: BTreeMap::new(),
-        images: BTreeMap::new(),
         stack: None,
         releases: BTreeMap::new(),
     };
@@ -197,7 +197,6 @@ fn key(world: &mut World, seed: u64, patterns: &[&str], reversed: bool) -> Key {
                 platform: KeyPlatform::of(PlatformScope::Any, sys.platform()),
                 inputs: inputs.hash(sys).expect("the fault-free world allows it"),
                 after: BTreeMap::new(),
-                images: BTreeMap::new(),
             }
             .key()
         })

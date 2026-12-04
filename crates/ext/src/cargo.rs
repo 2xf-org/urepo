@@ -154,7 +154,24 @@ struct CargoDependency {
 #[derive(Deserialize)]
 struct Manifest {
     package: Option<ManifestPackage>,
-    workspace: Option<IgnoredAny>,
+    workspace: Option<ManifestWorkspace>,
+}
+
+/// The `[workspace]` table, read only for `default-members`.
+#[derive(Deserialize)]
+struct ManifestWorkspace {
+    #[serde(rename = "default-members")]
+    default_members: Option<IgnoredAny>,
+}
+
+/// Which crates of a Cargo workspace `cargo build`, `test` and `clippy` cover.
+#[derive(Clone, Copy)]
+enum Members {
+    /// Every member: `--workspace`.
+    All,
+    /// The `default-members` of the root manifest, which Cargo takes
+    /// without `--workspace`.
+    Default,
 }
 
 /// The `[package]` table, read only for `workspace`: a member outside its
@@ -211,7 +228,15 @@ impl Extension for Cargo {
                 return Ok(None);
             };
             let root = manifest.is_root(&asking, &request.project)?;
-            Ok(root.then(|| TasksAnswer { tasks: tasks() }))
+            let members = match &manifest.workspace {
+                Some(ManifestWorkspace {
+                    default_members: Some(_),
+                }) => Members::Default,
+                _ => Members::All,
+            };
+            Ok(root.then(|| TasksAnswer {
+                tasks: tasks(members),
+            }))
         })
     }
 
@@ -538,8 +563,9 @@ const AMBIENT: [&str; 6] = [
 const PASS: [&str; 2] = ["RUSTDOCFLAGS", "RUSTFLAGS"];
 
 /// The four tasks of a Cargo workspace or standalone crate, each run once
-/// over all of its crates, which share one build of their dependencies.
-fn tasks() -> BTreeMap<TaskName, TaskTable> {
+/// over its `members`, which share one build of their dependencies.
+/// `cargo fmt` takes no `default-members`, so it always checks every crate.
+fn tasks(members: Members) -> BTreeMap<TaskName, TaskTable> {
     let names = |names: &[&str]| {
         names
             .iter()
@@ -556,21 +582,25 @@ fn tasks() -> BTreeMap<TaskName, TaskTable> {
             },
         )
     };
+    let (scope, crates, owners) = match members {
+        Members::All => (" --workspace", "every crate", "every crate's"),
+        Members::Default => ("", "the default members", "the default members'"),
+    };
     BTreeMap::from([
         task(
             "build",
-            "cargo build --workspace --locked",
-            "Compile every crate",
+            &format!("cargo build{scope} --locked"),
+            &format!("Compile {crates}"),
         ),
         task(
             "test",
-            "cargo test --workspace --locked",
-            "Run every crate's tests",
+            &format!("cargo test{scope} --locked"),
+            &format!("Run {owners} tests"),
         ),
         task(
             "lint",
-            "cargo clippy --workspace --all-targets --locked -- -D warnings",
-            "Check every crate with Clippy, warnings as errors",
+            &format!("cargo clippy{scope} --all-targets --locked -- -D warnings"),
+            &format!("Check {crates} with Clippy, warnings as errors"),
         ),
         task(
             "format",

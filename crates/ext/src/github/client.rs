@@ -5,7 +5,9 @@ use std::sync::OnceLock;
 
 use urepo_core::git::Repository;
 use urepo_core::model::{Commit, EnvironmentName, ProjectName, ReleaseAddress};
-use urepo_core::release::{Answer, GitHub, PastRelease, ReleaseError, ReleaseInputs, Request};
+use urepo_core::release::{
+    Answer, GitHub, PastRelease, ReleaseError, ReleaseInputs, ReleaseState, Request,
+};
 use urepo_sys::Sys;
 
 use crate::github::api::Api;
@@ -60,10 +62,11 @@ impl GitHub for Github {
         sys: &'call dyn Sys,
         environment: &'call EnvironmentName,
         project: &'call ProjectName,
+        commit: Option<&'call Commit>,
     ) -> Answer<'call, Vec<PastRelease>> {
-        Box::pin(
-            async move { deployments::releases(&self.api(sys).await?, environment, project).await },
-        )
+        Box::pin(async move {
+            deployments::releases(&self.api(sys).await?, environment, project, commit).await
+        })
     }
 
     fn record_release<'call>(
@@ -72,9 +75,19 @@ impl GitHub for Github {
         environment: &'call EnvironmentName,
         project: &'call ProjectName,
         commit: &'call Commit,
+        request: Option<u64>,
+        state: ReleaseState,
     ) -> Answer<'call, ()> {
         Box::pin(async move {
-            deployments::record(&self.api(sys).await?, environment, project, commit).await
+            deployments::record(
+                &self.api(sys).await?,
+                environment,
+                project,
+                commit,
+                request,
+                state,
+            )
+            .await
         })
     }
 

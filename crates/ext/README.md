@@ -1,42 +1,64 @@
 # urepo-ext
 
-`urepo-ext` holds the built-in extensions compiled into `urepo`, the `Local` extension runner, and the Compose and GitHub capability drivers. It depends only on `urepo-core` and `urepo-sys`, and never names Tokio.
+`urepo-ext` holds the built-in extensions of `urepo`, the runner of local extensions (`Local`), and the drivers for Compose and GitHub. It depends only on `urepo-core` and `urepo-sys`, and it never names Tokio. [Extensions](../../docs/concepts/extensions.md) tells what each extension does for a user.
 
 ## Public surface
 
-`urepo-ext` exports 10 names:
+`urepo-ext` exports 9 names:
 
-- `built_in_names()` and `available(&Configuration)`: wire built-in and local extensions into `Configuration::load` and `Registry::new`. Adding a built-in extension is one entry in `BUILT_IN` and one in `available` (`src/catalog.rs`).
-- `Cargo`, `Uv`, `Js`, `Docker`, `Pulumi`, `Local`: each exposes `::new(...)` and implements `Extension`; `Docker` also implements `ProjectChecks`.
-- `Compose` and `Github` are not extensions: `Compose` implements `StackDriver`, and `Github` implements `GitHub`.
+- `built_in_names()` and `available(&Configuration)` connect the built-in and local extensions to `Configuration::load` and `Registry::new`. To add a built-in extension, add one entry to `BUILT_IN` and one to `available`, in `src/catalog.rs`.
+- `Cargo`, `Uv`, `Js`, `Pulumi`, and `Local` each have `::new(...)` and implement `Extension`.
+- `Compose` and `Github` are not extensions. `Compose` implements `StackDriver`, and `Github` implements `GitHub`.
 
 ## Built-in extensions
 
 | Extension | Detects | Edges | Tasks | Extra inputs |
 | --- | --- | --- | --- | --- |
-| `cargo` | Cargo workspaces and standalone `Cargo.toml` packages anywhere in the repository (`cargo metadata --format-version 1 --no-deps`) | `path` normal and build dependencies across workspaces or standalone crates, and each Cargo workspace's root to its members | `build`, `test`, `lint`, `format` once per Cargo workspace (`--workspace`) | Enclosing `Cargo.lock`, `Cargo.toml`, `rust-toolchain.toml`, `.cargo/config.toml` |
-| `uv` | `[tool.uv.workspace]` roots and standalone `[project]` packages anywhere in the repository | Dependencies with `workspace = true` or relative `path` in `[tool.uv.sources]` | `test` (pytest/`tests`), `lint` (ruff), `types` (mypy/pyright/ty) | Enclosing `uv.lock`, `pyproject.toml` |
-| `js` | `pnpm-workspace.yaml`, `package.json` `workspaces`, and standalone `package.json` packages anywhere in the repository | Sibling workspace package names and relative path specifiers (`file:`, `link:`, `portal:`, relative `workspace:`) | Local `install` plus one task per `package.json` script (`:` replaced by `-`, so `build:prod` runs as `build-prod`), with `^build` ordering and inferred build outputs | Enclosing lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`), `pnpm-workspace.yaml`, ancestor `package.json`; `node_modules` presence on `install` |
-| `docker` | None (projects declare `[image.N]` in `urepo.toml`) | None | `image-<name>` per `[image.<name>]`, from the parsed tables the `tasks` request carries | `context` patterns + Dockerfile |
+| `cargo` | Cargo workspaces and standalone `Cargo.toml` packages, in any folder (`cargo metadata --format-version 1 --no-deps`) | Normal and build `path` dependencies between workspaces and standalone crates, and from the root of each Cargo workspace to its members | `build`, `test`, `lint`, and `format`, one time for each Cargo workspace (`--workspace`) | The enclosing `Cargo.lock`, `Cargo.toml`, `rust-toolchain.toml`, and `.cargo/config.toml` |
+| `uv` | `[tool.uv.workspace]` roots and standalone `[project]` packages, in any folder | Dependencies with `workspace = true` or a relative `path` in `[tool.uv.sources]` | `test` (pytest, or a `tests` folder), `lint` and `format` (Ruff), and `types` (mypy, Pyright, or ty) | The enclosing `uv.lock` and `pyproject.toml` |
+| `js` | `pnpm-workspace.yaml`, `package.json` `workspaces`, and standalone `package.json` packages, in any folder | Package names in the same workspace, and relative path specifiers (`file:`, `link:`, `portal:`, relative `workspace:`) | A local `install`, and one task for each `package.json` script. `-` replaces `:`, so `build:prod` runs as `build-prod`. Each script waits for `^install` and `^build`, and `build` gets inferred outputs | The enclosing lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`), `pnpm-workspace.yaml`, and the `package.json` files above the project. `install` needs `node_modules` on disk |
 
-Notes on specific extensions:
+Notes about each extension:
 
-- `cargo` discovers Cargo workspaces and standalone crates anywhere in the tree, caches `cargo metadata` per Cargo root in `.urepo/local/cargo-metadata.json` while its `Cargo.toml` files and `Cargo.lock` hash identically, gives each Cargo workspace's root the four tasks and an edge to every member, and omits `[dev-dependencies]` from edges to keep the graph acyclic. Its tasks pass Cargo's settings through: `RUSTFLAGS` and `RUSTDOCFLAGS` in the key, and the build-only ones such as `RUSTC_WRAPPER` outside it. `target/` stays out of store outputs.
-- `uv` discovers nested `[tool.uv.workspace]` roots and standalone `[project]` folders across the tree (skipping virtual `[tool.uv] package = false` workspace containers with no dependencies or tasks), inherits root `[tool.uv.sources]`, and connects relative `path` sources across standalone projects.
-- `js` auto-detects `npm`, `pnpm`, `yarn`, or `bun` per workspace or standalone project (`packageManager` first, then nearest enclosing lockfile or `pnpm-workspace.yaml`, fallback `npm`), maps `:` to `-` in script names (collisions or invalid names return an error), emits one local-only `install` task with `node_modules` presence checks, orders every script after `^build`, and supplies script tasks by the rule in [`docs/concepts/extensions.md`](../../docs/concepts/extensions.md).
-- `docker` runs `docker build --iidfile`, tags with the first 12 hex digits of the image id, pushes to `[store] images` when configured (recording the registry digest via `docker image inspect`), and writes `.urepo/local/image-<name>.digest`. Its `ProjectChecks` impl notes floating base tags in Dockerfiles (`src/floating_tag.rs`) and fails when `.urepo/local` is not git-ignored.
-- `compose` implements `urepo_core::stack::StackDriver`, generating worktree-scoped network overrides, `docker compose up --wait`, `down`, `ps` parsing, and `logs --follow`.
-- `cargo`, `uv`, `js`, and `Local` look for their manifests in the folders of the core's one walk, which skips hidden dot-folders, `node_modules`, and git-ignored folders.
+- `cargo`:
+  - It finds Cargo workspaces and standalone crates in the whole tree.
+  - It keeps the output of `cargo metadata` for each Cargo root in `.urepo/local/cargo-metadata.json`, while its `Cargo.toml` files and `Cargo.lock` have the same hashes.
+  - It gives the root of each Cargo workspace the four tasks and an edge to each member.
+  - It omits `[dev-dependencies]` from the edges, to keep the graph acyclic.
+  - Its tasks get the Cargo variables of the caller. `RUSTFLAGS` and `RUSTDOCFLAGS` go into the key. The variables that change only how Cargo builds, such as `RUSTC_WRAPPER`, stay out of the key.
+  - `target/` is not an output in the store.
+- `uv`:
+  - It finds nested `[tool.uv.workspace]` roots and standalone `[project]` folders in the whole tree.
+  - It skips a virtual workspace container (`[tool.uv] package = false`) that has no dependencies and no tasks.
+  - It uses the `[tool.uv.sources]` of the root, and connects relative `path` sources between standalone projects.
+- `js`:
+  - It finds the package manager of each workspace or standalone project: `npm`, `pnpm`, `yarn`, or `bun`. It reads `packageManager` first, then the nearest enclosing lockfile or `pnpm-workspace.yaml`, and uses `npm` without these.
+  - It changes `:` to `-` in script names. A collision or a name that is not valid is an error.
+  - It gives one local `install` task that checks for `node_modules`, and puts each script after `^install` and `^build`.
+  - [`docs/concepts/extensions.md`](../../docs/concepts/extensions.md#js) gives the rule for the script tasks.
+- `compose` implements `urepo_core::stack::StackDriver`. It makes the network overrides of each worktree, and runs `docker compose up --wait`, `down`, `ps`, and `logs --follow`. It parses the output of `ps`.
+- `cargo`, `uv`, `js`, and `Local` look for their manifests in the folders of the one walk of the core. The walk skips hidden folders, `node_modules`, and the folders that git ignores.
 
-## `github`
+## github
 
-`Github::new(root)` implements `urepo_core::release::GitHub` over GitHub's REST API through `Sys::http` (git history lives in `urepo_core::git::Repository`, not here): the deployments that record releases (task `urepo:<project>`, status `success` with `auto_inactive: false`), the live commit read newest first, the release workflow's `workflow_dispatch` runs on the main branch read newest first as requests, branch heads, and workflow dispatch.
+`Github::new(root)` implements `urepo_core::release::GitHub` on the REST API of GitHub, through `Sys::http`. The git history is in `urepo_core::git::Repository`, not here. `Github` does these operations:
 
-Environment variables: `GITHUB_TOKEN` (else `GH_TOKEN`), `GITHUB_REPOSITORY` (falls back to `git remote get-url origin`, cached via `OnceLock`), and `GITHUB_API_URL` (default `https://api.github.com`). The release workflow is `.github/workflows/release.yml`. Pagination enforces same-origin `Link` boundaries, visited-URL cycle detection, a 100-page cap, and a 60-second request timeout. Internal `ApiError` converts directly to `ReleaseError`, preserving 403 rate-limit handling.
+- It writes the deployments that record releases, with the task `urepo:<project>` and the status `success` with `auto_inactive: false`.
+- It reads the live commit, newest first.
+- It reads as requests the `workflow_dispatch` runs of the release workflow on the main branch, newest first.
+- It reads branch heads, and dispatches the workflow.
 
-## `Local`
+It reads these environment variables:
 
-`Local::new(file, root)` runs repository extensions in `.urepo/extensions/<name>.toml`. It detects the folders of the workspace walk that hold its `[detect] file` and supplies the `[task.N]` tables to each detected project.
+- `GITHUB_TOKEN`, or else `GH_TOKEN`.
+- `GITHUB_REPOSITORY`. Without it, `Github` uses `git remote get-url origin`, and keeps the result in a `OnceLock`.
+- `GITHUB_API_URL`. The default is `https://api.github.com`.
+
+The release workflow is `.github/workflows/release.yml`. Pagination stays on the same origin of the `Link` header, detects cycles of visited URLs, and stops at 100 pages. Each request has a timeout of 60 seconds. The internal `ApiError` converts directly to `ReleaseError`, and keeps the handling of 403 rate limits.
+
+## Local
+
+`Local::new(file, root)` runs a repository extension in `.urepo/extensions/<name>.toml`. It detects the folders of the workspace walk that hold its `[detect] file`. It gives the `[task.N]` tables to each project that it detects.
 
 ## Tests
 
@@ -44,6 +66,6 @@ Environment variables: `GITHUB_TOKEN` (else `GH_TOKEN`), `GITHUB_REPOSITORY` (fa
 cargo test -p urepo-ext
 ```
 
-- `tests/fixtures/cargo-metadata.json`: recorded Cargo metadata fixture.
-- `tests/fixtures/github/`: hand-written REST API replay fixtures tested by `tests/suite/github/replay.rs`.
-- `tests/suite/support/github_sim/`: simulated GitHub HTTP service implementing `urepo_sys::sim::Service` for end-to-end release, CI, and permission tests.
+- `tests/fixtures/cargo-metadata.json`: a recorded output of `cargo metadata`.
+- `tests/fixtures/github/`: hand-written REST API replay fixtures, which `tests/suite/github/replay.rs` tests.
+- `tests/suite/support/github_sim/`: a simulated GitHub HTTP service that implements `urepo_sys::sim::Service`, for end-to-end tests of releases, CI, and permissions.

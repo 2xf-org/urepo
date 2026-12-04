@@ -3,6 +3,7 @@
 //! reads, and the status (2 for a wrong command or configuration, 4 for a
 //! failure of urepo or the world) is a contract per variant.
 
+use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -11,7 +12,7 @@ use std::str::FromStr;
 use urepo_core::ci::CiError;
 use urepo_core::config::{ConfigError, FileProblems, Problem, ProblemKind};
 use urepo_core::extension::{ExtensionError, Question};
-use urepo_core::graph::GraphError;
+use urepo_core::graph::{GraphError, RootTask};
 use urepo_core::init::InitError;
 use urepo_core::key::KeyError;
 use urepo_core::model::NameError;
@@ -109,15 +110,18 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Ci::NoPlatform",
             CiError::NoPlatform {
-                task: parse("hub:test"),
-                runner: "linux-8cpu".to_owned(),
+                tasks: BTreeMap::from([
+                    (parse("hub:test"), "linux-8cpu".to_owned()),
+                    (parse("web:e2e"), "gpu".to_owned()),
+                ]),
             }
             .into(),
         ),
         (
-            "Ci::UnknownRunner",
-            CiError::UnknownRunner {
+            "Ci::UnknownJob",
+            CiError::UnknownJob {
                 runner: "macos-latest".to_owned(),
+                group: "hub".to_owned(),
             }
             .into(),
         ),
@@ -255,31 +259,6 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Graph::DuplicateImage",
-            GraphError::DuplicateImage {
-                image: parse("api"),
-                first: parse("hub"),
-                second: parse("portal"),
-            }
-            .into(),
-        ),
-        (
-            "Graph::UnknownImage",
-            GraphError::UnknownImage {
-                task: parse("hub:test"),
-                image: parse("api"),
-            }
-            .into(),
-        ),
-        (
-            "Graph::NoImageTask",
-            GraphError::NoImageTask {
-                image: parse("api"),
-                builder: parse("hub:image-api"),
-            }
-            .into(),
-        ),
-        (
             "Graph::Target",
             GraphError::Target {
                 source: name_error(),
@@ -296,8 +275,12 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Graph::NoTask",
             GraphError::NoTask {
-                task: parse("deploy"),
-                target: "hub".to_owned(),
+                task: parse("test"),
+                target: "contracts".to_owned(),
+                roots: vec![RootTask {
+                    extension: parse("cargo"),
+                    task: parse("cloud:test"),
+                }],
             }
             .into(),
         ),

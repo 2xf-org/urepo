@@ -6,11 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::error::Error;
-use crate::graph::graph_error::GraphError;
+use crate::graph::graph_error::{GraphError, RootTask};
 use crate::graph::order;
 use crate::model::relative_path;
 use crate::model::{
-    ExtensionName, ImageName, Origin, Project, ProjectName, ReleaseAddress, Task, TaskAddress,
+    ExtensionName, Origin, Project, ProjectName, ReleaseAddress, Supplier, Task, TaskAddress,
     TaskName, TaskReference, Workspace,
 };
 
@@ -30,9 +30,6 @@ pub struct Graph {
     detected_by: BTreeMap<ProjectName, Vec<ExtensionName>>,
     /// The projects that depend on each project directly.
     dependents: BTreeMap<ProjectName, BTreeSet<ProjectName>>,
-    /// The project that declares each image; image names are unique across
-    /// the workspace.
-    images: BTreeMap<ImageName, ProjectName>,
     /// Every project, each after the projects it depends on.
     order: Vec<ProjectName>,
     /// The tasks each task waits for directly.
@@ -49,7 +46,6 @@ impl Graph {
         folders: BTreeMap<String, ProjectName>,
         detected_by: BTreeMap<ProjectName, Vec<ExtensionName>>,
         dependents: BTreeMap<ProjectName, BTreeSet<ProjectName>>,
-        images: BTreeMap<ImageName, ProjectName>,
         order: Vec<ProjectName>,
     ) -> Self {
         Self {
@@ -58,7 +54,6 @@ impl Graph {
             folders,
             detected_by,
             dependents,
-            images,
             order,
             predecessors: BTreeMap::new(),
             successors: BTreeMap::new(),
@@ -72,35 +67,6 @@ impl Graph {
     ) {
         self.predecessors = predecessors;
         self.successors = successors;
-    }
-
-    pub(super) fn image_owner(&self, image: &ImageName) -> Option<&ProjectName> {
-        self.images.get(image)
-    }
-
-    /// The name of the task that builds `image` in the project that declares
-    /// it, as the `docker` extension supplies it: `image-` and the image's
-    /// name.
-    ///
-    /// # Panics
-    ///
-    /// Never: `image-` followed by an image name is a task name.
-    #[must_use]
-    pub fn image_task_name(image: &ImageName) -> TaskName {
-        format!("image-{image}")
-            .parse()
-            .expect("`image-` and an image name is a task name")
-    }
-
-    /// The task that builds `image`, or `None` when no project declares it
-    /// or the project has no such task.
-    #[must_use]
-    pub fn image_task(&self, image: &ImageName) -> Option<TaskAddress> {
-        let builder = TaskAddress {
-            project: self.images.get(image)?.clone(),
-            task: Self::image_task_name(image),
-        };
-        self.task(&builder).map(|_| builder)
     }
 
     /// The workspace, with the defaults of its root file applied.
@@ -190,7 +156,6 @@ impl Graph {
                 tools: BTreeMap::new(),
                 variables: BTreeMap::new(),
                 tasks: BTreeMap::new(),
-                images: BTreeMap::new(),
                 stack: None,
                 releases: BTreeMap::new(),
             })),
@@ -429,6 +394,7 @@ impl Graph {
                 return Err(GraphError::NoTask {
                     task: address.task,
                     target: target.to_owned(),
+                    roots: Vec::new(),
                 }
                 .into());
             }
@@ -437,20 +403,57 @@ impl Graph {
         let name: TaskName = task
             .parse()
             .map_err(|source| GraphError::Target { source })?;
-        let selected: Vec<TaskAddress> = self
-            .select_projects(target, current)?
-            .into_iter()
+        let projects = self.select_projects(target, current)?;
+        let selected: Vec<TaskAddress> = projects
+            .iter()
             .filter(|project| project.tasks.contains_key(&name))
             .map(|project| address(&project.name, &name))
             .collect();
         if selected.is_empty() {
+            let roots = self.root_tasks(&projects, &name);
             let target = match target {
                 Some(target) => target.to_owned(),
                 None => relative_path::shown(&self.scope(current)?).to_owned(),
             };
-            return Err(GraphError::NoTask { task: name, target }.into());
+            return Err(GraphError::NoTask {
+                task: name,
+                target,
+                roots,
+            }
+            .into());
         }
         Ok(selected)
+    }
+
+    /// The task `name` of each project that depends on one of `projects`
+    /// and gets the task from an extension that also detects that project:
+    /// the root of a workspace, such as a Cargo workspace, over its member.
+    fn root_tasks(&self, projects: &[&Project], name: &TaskName) -> Vec<RootTask> {
+        let mut roots: Vec<RootTask> = Vec::new();
+        for member in projects {
+            let detected = self.extensions_of(&member.name);
+            for root in self.dependents.get(&member.name).into_iter().flatten() {
+                let supplier = self
+                    .projects
+                    .get(root)
+                    .and_then(|root| root.tasks.get(name))
+                    .map(|task| &task.supplier);
+                if let Some(Supplier::Extension {
+                    name: extension, ..
+                }) = supplier
+                    && detected.contains(extension)
+                {
+                    let found = RootTask {
+                        extension: extension.clone(),
+                        task: address(root, name),
+                    };
+                    if !roots.contains(&found) {
+                        roots.push(found);
+                    }
+                }
+            }
+        }
+        roots
     }
 
     /// The task that `text`, such as `hub/api:test`, names.

@@ -33,8 +33,8 @@ fn race(world: &mut World) {
         let first = session::empty(sys).with_store(first);
         let second = session::empty(sys).with_store(second);
         let (core, hub) = futures::join!(
-            ci::run(&first, "ubuntu-latest", &Unobserved),
-            ci::run(&second, "ubuntu-latest", &Unobserved),
+            ci::run(&first, "ubuntu-latest", "hub", &Unobserved),
+            ci::run(&second, "ubuntu-latest", "hub", &Unobserved),
         );
         Ok::<_, urepo_core::Error>((core?, hub?))
     });
@@ -54,7 +54,11 @@ fn two_jobs_polled_together_leave_one_readable_record_per_key() {
             .filter(|key| key.starts_with("trusted/v1/records/"))
             .map(str::to_owned)
             .collect();
-        assert_eq!(names.len(), 6, "the build and test of core, hub and portal");
+        assert_eq!(
+            names.len(),
+            3,
+            "the build of core and the build and test of hub"
+        );
         for name in names {
             let record = Record::parse(bucket.object(&name).expect("listed"))
                 .expect("every record in the bucket is whole");

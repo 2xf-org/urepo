@@ -17,12 +17,15 @@ impl View for ReleaseListView {
         if self.releases.is_empty() {
             return format!("no releases of {}@{}", self.project, self.environment);
         }
-        let mut table = Table::new(["id", "commit", "released"]);
+        let mut table = Table::new(["id", "commit", "released", "state"]);
         for release in &self.releases {
             table.push([
                 release.id.to_string(),
                 release.commit.to_string(),
                 release.created.to_string(),
+                release
+                    .state
+                    .map_or_else(String::new, |state| state.to_string()),
             ]);
         }
         table.render()
@@ -53,7 +56,7 @@ impl View for ReleaseStatusView {
                 row.requested_by.clone().unwrap_or_default(),
                 row.held_by
                     .as_ref()
-                    .map_or_else(String::new, |gate| gate.gate.to_string()),
+                    .map_or_else(String::new, ToString::to_string),
             ]);
         }
         table.render()
@@ -136,13 +139,13 @@ impl View for CiApplyListView {
             sections.push(table.render());
         }
         if !self.held.is_empty() {
-            let mut table = Table::new(["held release", "desired", "gate", "reason"]);
+            let mut table = Table::new(["held release", "desired", "held by", "reason"]);
             for held in &self.held {
                 table.push([
                     format!("{}@{}", held.project, held.environment),
                     held.desired.to_string(),
-                    held.gate.gate.to_string(),
-                    held.gate.reason.clone(),
+                    held.held_by.to_string(),
+                    held.held_by.reason(),
                 ]);
             }
             sections.push(table.render());
@@ -220,7 +223,7 @@ fn indented(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use urepo_core::model::Gate;
-    use urepo_core::release::{GateState, ReleaseStatusRow};
+    use urepo_core::release::{GateState, Hold, PastRelease, ReleaseState, ReleaseStatusRow};
     use urepo_core::{ExitStatus, Exits};
 
     use super::*;
@@ -237,7 +240,7 @@ mod tests {
             gates: vec![GateReport {
                 gate: Gate::After,
                 state: GateState::Held,
-                reason: "9f2b7c10 is not live in qa".to_owned(),
+                reason: "9f2b7c10 was never live in qa".to_owned(),
             }],
             held: true,
         }
@@ -276,14 +279,46 @@ mod tests {
                 live: Some("7c1e0d4a".parse().expect("a commit")),
                 desired: Some("9f2b7c10".parse().expect("a commit")),
                 requested_by: Some("mara".to_owned()),
-                held_by: Some(GateReport {
+                held_by: Some(Hold::Gate(GateReport {
                     gate: Gate::After,
                     state: GateState::Held,
-                    reason: "9f2b7c10 is not live in qa".to_owned(),
-                }),
+                    reason: "9f2b7c10 was never live in qa".to_owned(),
+                })),
             }],
         };
         let text = view.text();
         assert!(text.contains("mara") && text.contains("after"), "{text}");
+    }
+
+    #[test]
+    fn a_failed_attempt_shows_in_the_status_and_the_list() {
+        let attempt = PastRelease {
+            id: 1004,
+            commit: "9f2b7c10".parse().expect("a commit"),
+            created: "2026-11-30T12:00:00Z".parse().expect("a time"),
+            state: Some(ReleaseState::Failure),
+            request: Some(4182),
+        };
+        let status = ReleaseStatusView {
+            v: 1,
+            rows: vec![ReleaseStatusRow {
+                project: "portal".parse().expect("a project"),
+                environment: "prod".parse().expect("an environment"),
+                live: None,
+                desired: Some(attempt.commit.clone()),
+                requested_by: Some("mara".to_owned()),
+                held_by: Some(Hold::FailedAttempt(attempt.clone())),
+            }],
+        };
+        let text = status.text();
+        assert!(text.contains("failed attempt"), "{text}");
+        let list = ReleaseListView {
+            v: 1,
+            project: "portal".parse().expect("a project"),
+            environment: "prod".parse().expect("an environment"),
+            releases: vec![attempt],
+        };
+        let text = list.text();
+        assert!(text.contains("failure"), "{text}");
     }
 }

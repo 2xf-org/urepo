@@ -125,6 +125,32 @@ fn a_workspace_that_pins_another_version_runs_it_from_the_home_folder() {
 }
 
 #[test]
+fn a_version_folder_without_the_command_is_installed_again() {
+    let (mut world, requests) = world("0.2.0", release());
+    world
+        .files_mut()
+        .write("/home/user/.urepo/versions/0.2.0/urepo", b"older layout");
+    let program = switch(&mut world, "/work")
+        .expect("the release installs")
+        .expect("another version is pinned");
+    assert!(
+        world
+            .files()
+            .metadata(program.to_str().expect("a text path"))
+            .is_some(),
+        "the command is unpacked"
+    );
+    assert!(
+        world
+            .files()
+            .metadata("/home/user/.urepo/versions/0.2.0/urepo")
+            .is_none(),
+        "the older folder is replaced whole"
+    );
+    assert_eq!(count(&requests), 2);
+}
+
+#[test]
 fn the_running_version_or_no_workspace_runs_this_urepo() {
     let (mut world, requests) = world("0.1.0", release());
     assert_eq!(switch(&mut world, "/work").expect("no switch"), None);

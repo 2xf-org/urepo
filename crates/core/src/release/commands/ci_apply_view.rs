@@ -58,7 +58,7 @@ pub enum ReleaseOutcome {
     Nothing,
     /// The desired commit is live.
     Live,
-    /// A gate holds the release.
+    /// A gate or a failed attempt holds the release.
     Held,
     /// A dry run: the gates pass and the release would be applied.
     WouldApply,

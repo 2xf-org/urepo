@@ -5,12 +5,14 @@ use std::sync::{Arc, Mutex};
 
 use urepo_core::model::{Commit, DryRun, Gate, ReleaseAddress};
 use urepo_core::release::{
-    CiApplyView, GateReport, GateState, PlanOutput, ReleaseError, ReleaseOutcome, TasksOutcome,
+    CiApplyView, GateReport, GateState, Hold, PlanOutput, ReleaseError, ReleaseOutcome,
+    ReleaseState, TasksOutcome,
 };
 use urepo_core::{Error, ExitStatus, Exits, Fault};
 use urepo_sys::sim::{Behaviour, World};
 
-use crate::support::release::{self, Lab, RunState};
+use crate::support::extension::FakeExtension;
+use crate::support::release::{self, Lab};
 use crate::support::world::ROOT;
 
 fn standard() -> (World, Lab) {
@@ -93,7 +95,7 @@ fn a_change_to_a_dependency_moves_the_dependent() {
 }
 
 #[test]
-fn a_request_is_the_newest_dispatched_run_on_main_that_did_not_fail() {
+fn a_request_is_the_newest_dispatched_run_on_main_that_asks_for_it() {
     let (mut world, lab) = standard();
     let older = in_staging(&lab, &mut world, "a");
     let newer = lab.ledger().push(&["a"]);
@@ -101,9 +103,6 @@ fn a_request_is_the_newest_dispatched_run_on_main_that_did_not_fail() {
     {
         let mut ledger = lab.ledger();
         ledger.requested("a", "prod", &older, "mara", None);
-        ledger.end_runs(RunState::Succeeded);
-        ledger.requested("a", "prod", &newer, "felipe", None);
-        ledger.end_runs(RunState::Failed);
         let name = release::inputs("a", "prod", &newer, None).run_name();
         ledger.start_run(name.clone(), "mallory", "feature");
         let run = ledger.start_run(name.clone(), "mallory", "main");
@@ -117,11 +116,7 @@ fn a_request_is_the_newest_dispatched_run_on_main_that_did_not_fail() {
 
     lab.ledger().requested("a", "prod", &newer, "felipe", None);
     let view = apply(&lab, &mut world, "a@prod");
-    assert_eq!(
-        view.release.desired.as_ref(),
-        Some(&newer),
-        "a running run counts"
-    );
+    assert_eq!(view.release.desired.as_ref(), Some(&newer));
     assert_eq!(view.release.requested_by.as_deref(), Some("felipe"));
 }
 
@@ -154,8 +149,10 @@ fn live_is_the_newest_deployment_whose_newest_status_is_a_success() {
     let (mut world, lab) = standard();
     let live = in_staging(&lab, &mut world, "a");
     let failed = lab.ledger().push(&["a"]);
-    lab.ledger().deploy("a", "staging", &failed, false);
-    lab.ledger().deploy("b", "staging", &failed, true);
+    lab.ledger()
+        .deploy("a", "staging", &failed, ReleaseState::Failure, None);
+    lab.ledger()
+        .deploy("b", "staging", &failed, ReleaseState::Success, None);
     let view = apply(&lab, &mut world, "a@staging");
     assert_eq!(view.release.live.as_ref(), Some(&live));
 }
@@ -187,11 +184,38 @@ fn after_holds_until_the_target_is_live_in_the_preceding_environment() {
     lab.ledger().requested("a", "prod", &change, "felipe", None);
     let view = apply(&lab, &mut world, "a@prod");
     assert_eq!(view.release.outcome, ReleaseOutcome::Held);
-    assert!(view.release.reason.unwrap().contains("not live in staging"));
+    assert!(
+        view.release
+            .reason
+            .unwrap()
+            .contains("was never live in staging")
+    );
     apply(&lab, &mut world, "a@staging");
     let view = apply(&lab, &mut world, "a@prod");
     assert_eq!(gate(&view, Gate::After).state, GateState::Passed);
     assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
+}
+
+/// A rollback, and a request that the preceding environment moved past,
+/// pass *after* without a waiver.
+#[test]
+fn after_passes_for_a_commit_that_was_live_in_the_preceding_environment() {
+    let (mut world, lab) = standard();
+    let first = in_staging(&lab, &mut world, "a");
+    let second = in_staging(&lab, &mut world, "a");
+    lab.ledger().requested("a", "prod", &second, "felipe", None);
+    assert_eq!(
+        apply(&lab, &mut world, "a@prod").release.outcome,
+        ReleaseOutcome::Applied
+    );
+    in_staging(&lab, &mut world, "a");
+    lab.ledger().requested("a", "prod", &first, "mara", None);
+    let view = apply(&lab, &mut world, "a@prod");
+    let after = gate(&view, Gate::After);
+    assert_eq!(after.state, GateState::Passed, "{}", after.reason);
+    assert!(after.reason.contains("is or was live in staging"));
+    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
+    assert_eq!(lab.ledger().live("a", "prod"), Some(first));
 }
 
 #[test]
@@ -304,18 +328,103 @@ fn a_project_missing_from_the_preceding_environment_is_held_with_the_way_out() {
 }
 
 #[test]
-fn a_failed_apply_records_nothing_and_exits_1() {
+fn a_failed_apply_records_a_failure_and_exits_1() {
     let (mut world, lab) = standard();
     let live = in_staging(&lab, &mut world, "a");
-    lab.ledger().push(&["a"]);
+    let change = lab.ledger().push(&["a"]);
     lab.ledger().pass_all();
     lab.ledger().fail_applies.insert("staging:a".to_owned());
     let view = apply(&lab, &mut world, "a@staging");
     assert_eq!(view.release.outcome, ReleaseOutcome::Failed);
     assert_eq!(view.exit_status(), ExitStatus::TaskFailed);
     assert_eq!(view.release.reason.as_deref(), Some("`apply` failed"));
-    assert_eq!(lab.ledger().live("a", "staging"), Some(live));
-    assert_eq!(lab.ledger().deployments.len(), 1);
+    let ledger = lab.ledger();
+    assert_eq!(ledger.live("a", "staging"), Some(live));
+    let attempt = ledger.deployments.last().expect("the attempt is recorded");
+    assert_eq!(
+        (&attempt.commit, attempt.state, attempt.request),
+        (&change, ReleaseState::Failure, None)
+    );
+}
+
+/// In an automatic environment, a failed attempt holds the commit, and a
+/// newer commit of the project is released.
+#[test]
+fn a_failed_attempt_holds_its_commit_until_a_newer_commit() {
+    let (mut world, lab) = standard();
+    in_staging(&lab, &mut world, "a");
+    let broken = lab.ledger().push(&["a"]);
+    lab.ledger().pass_all();
+    lab.ledger().fail_applies.insert("staging:a".to_owned());
+    apply(&lab, &mut world, "a@staging");
+    lab.ledger().fail_applies.clear();
+    let applies = lab.ledger().applies.len();
+    let view = apply(&lab, &mut world, "a@staging");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Held);
+    assert_eq!(view.exit_status(), ExitStatus::Success);
+    let reason = view.release.reason.unwrap_or_default();
+    assert!(
+        reason.contains(&format!("the last attempt to release {broken} failed")),
+        "{reason}"
+    );
+    assert_eq!(lab.ledger().applies.len(), applies, "no retry");
+    let listed = lab.list(&mut world).finished().unwrap().unwrap();
+    assert!(
+        listed
+            .releases
+            .iter()
+            .all(|release| release.id != "a@staging"),
+        "{:?}",
+        listed.releases
+    );
+    let held: Vec<(&str, &Hold)> = listed
+        .held
+        .iter()
+        .map(|held| (held.project.as_str(), &held.held_by))
+        .collect();
+    assert!(
+        matches!(held[..], [("a", Hold::FailedAttempt(_))]),
+        "{held:?}"
+    );
+
+    let fixed = lab.ledger().push(&["a"]);
+    lab.ledger().pass_all();
+    let view = apply(&lab, &mut world, "a@staging");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
+    assert_eq!(lab.ledger().live("a", "staging"), Some(fixed));
+}
+
+/// A request whose attempt failed stays desired, so no older request takes
+/// its place, and holds until a newer request asks for the commit again.
+#[test]
+fn a_failed_attempt_holds_a_request_until_it_is_requested_again() {
+    let (mut world, lab) = standard();
+    let first = in_staging(&lab, &mut world, "a");
+    lab.ledger().requested("a", "prod", &first, "mara", None);
+    apply(&lab, &mut world, "a@prod");
+    let second = ready_for_prod(&lab, &mut world);
+    lab.ledger().fail_applies.insert("prod:a".to_owned());
+    let view = apply(&lab, &mut world, "a@prod");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Failed);
+    lab.ledger().fail_applies.clear();
+
+    let view = apply(&lab, &mut world, "a@prod");
+    assert_eq!(view.release.desired.as_ref(), Some(&second));
+    assert_eq!(view.release.outcome, ReleaseOutcome::Held);
+    assert!(
+        view.release
+            .reason
+            .as_deref()
+            .is_some_and(|reason| reason.ends_with("request it again")),
+        "{:?}",
+        view.release.reason
+    );
+    assert_eq!(lab.ledger().live("a", "prod"), Some(first));
+
+    lab.ledger().requested("a", "prod", &second, "felipe", None);
+    let view = apply(&lab, &mut world, "a@prod");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
+    assert_eq!(lab.ledger().live("a", "prod"), Some(second));
 }
 
 #[test]
@@ -348,7 +457,13 @@ fn a_failing_prepare_fails_the_release_before_it_applies() {
             .iter()
             .all(|line| !line.contains(" prod "))
     );
-    assert_eq!(lab.ledger().live("a", "prod"), None);
+    let ledger = lab.ledger();
+    assert_eq!(ledger.live("a", "prod"), None);
+    let attempt = ledger.deployments.last().expect("the attempt is recorded");
+    assert_eq!(
+        (attempt.environment.as_str(), attempt.state),
+        ("prod", ReleaseState::Failure)
+    );
 }
 
 #[test]
@@ -367,44 +482,11 @@ fn a_dry_run_evaluates_everything_and_applies_nothing() {
     assert_eq!(ledger.live("a", "prod"), None);
 }
 
-#[test]
-fn an_image_placeholder_takes_the_trusted_digest_or_holds_checks() {
-    let mut files = release::standard_files();
-    files[1].1 = files[1].1.replacen(
-        "[release.staging]\napply = \"deploy {project} {environment} {commit}\"",
-        "[release.staging]\napply = \"ship {image:api}\"",
-        1,
-    );
-    let mut world = World::new(4);
-    let lab = Lab::custom(files, &[("a", &[]), ("b", &["a"]), ("c", &[])]);
-    let shipped = Arc::new(Mutex::new(Vec::new()));
-    let seen = Arc::clone(&shipped);
-    world.process(move |invocation| {
-        let script = invocation.script()?;
-        script.starts_with("ship ").then(|| {
-            seen.lock().unwrap().push(script.to_owned());
-            Behaviour::exit(0)
-        })
-    });
-    lab.install(&mut world);
-    let change = lab.ledger().push(&["a"]);
-    lab.ledger().pass_all();
-    let view = apply(&lab, &mut world, "a@staging");
-    assert_eq!(view.release.outcome, ReleaseOutcome::Held);
-    assert!(gate(&view, Gate::Checks).reason.contains("image `api`"));
-    lab.ledger().images.insert(
-        ("a".to_owned(), "api".to_owned(), change),
-        "sha256:41d7".to_owned(),
-    );
-    let view = apply(&lab, &mut world, "a@staging");
-    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
-    assert_eq!(*shipped.lock().unwrap(), ["ship sha256:41d7"]);
-}
-
 /// A release command runs in the release job, so it sees the deployment
-/// credentials whatever the deploy tooling calls them.
+/// credentials whatever the deploy tooling calls them, but not the GitHub
+/// token, which can write deployments.
 #[test]
-fn a_release_command_sees_the_callers_whole_environment() {
+fn a_release_command_sees_the_callers_environment_but_the_github_token() {
     let mut files = release::standard_files();
     files[1].1 = files[1].1.replacen(
         "[release.staging]\napply = \"deploy {project} {environment} {commit}\"",
@@ -413,14 +495,20 @@ fn a_release_command_sees_the_callers_whole_environment() {
     );
     let mut world = World::new(4);
     world.set_variable("FLY_API_TOKEN", "secret");
+    world.set_variable("GITHUB_TOKEN", "ghs_release_job");
+    world.set_variable("GH_TOKEN", "ghs_release_job");
     let lab = Lab::custom(files, &[("a", &[]), ("b", &["a"]), ("c", &[])]);
     let tokens = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&tokens);
     world.process(move |invocation| {
         let script = invocation.script()?;
         (script == "ship").then(|| {
-            let token = invocation.variable("FLY_API_TOKEN").map(str::to_owned);
-            seen.lock().unwrap().push(token);
+            let token = |name: &str| invocation.variable(name).map(str::to_owned);
+            seen.lock().unwrap().push([
+                token("FLY_API_TOKEN"),
+                token("GITHUB_TOKEN"),
+                token("GH_TOKEN"),
+            ]);
             Behaviour::exit(0)
         })
     });
@@ -429,7 +517,40 @@ fn a_release_command_sees_the_callers_whole_environment() {
     lab.ledger().pass_all();
     let view = apply(&lab, &mut world, "a@staging");
     assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
-    assert_eq!(*tokens.lock().unwrap(), [Some("secret".to_owned())]);
+    assert_eq!(
+        *tokens.lock().unwrap(),
+        [[Some("secret".to_owned()), None, None]]
+    );
+
+    let head = lab.ledger().head();
+    lab.ledger().requested("a", "prod", &head, "felipe", None);
+    let view = apply(&lab, &mut world, "a@prod");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
+    let ledger = lab.ledger();
+    assert_eq!(ledger.prepared.len(), 1);
+    assert!(ledger.violations.is_empty(), "{:?}", ledger.violations);
+}
+
+#[test]
+fn an_extension_applies_a_release_without_the_github_token() {
+    let mut files = release::standard_files();
+    files[1].1 = files[1].1.replacen(
+        "[release.staging]\napply = \"deploy {project} {environment} {commit}\"",
+        "[release.staging]\nuse = \"deployer\"",
+        1,
+    );
+    let mut world = World::new(4);
+    world.set_variable("GITHUB_TOKEN", "ghs_release_job");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut lab = Lab::custom(files, &[("a", &[]), ("b", &["a"]), ("c", &[])]);
+    lab.extensions
+        .push(FakeExtension::new("deployer").deploys("GITHUB_TOKEN", &seen));
+    lab.install(&mut world);
+    lab.ledger().push(&["a"]);
+    lab.ledger().pass_all();
+    let view = apply(&lab, &mut world, "a@staging");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
+    assert_eq!(*seen.lock().unwrap(), [None]);
 }
 
 #[test]
@@ -454,7 +575,11 @@ fn the_list_names_the_releases_whose_gates_pass_and_holds_the_rest() {
     assert_eq!(json["env"], "staging");
     assert_eq!(json["runner"], "ubuntu-latest");
     assert_eq!(listed.held.len(), 1);
-    assert_eq!(listed.held[0].gate.gate, Gate::After);
+    assert!(
+        matches!(&listed.held[0].held_by, Hold::Gate(gate) if gate.gate == Gate::After),
+        "{:?}",
+        listed.held[0].held_by
+    );
     let summary = world.files().read("/runner/summary").expect("the summary");
     let summary = String::from_utf8(summary.to_vec()).unwrap();
     assert!(summary.contains("| `c@prod` |"), "{summary}");
@@ -645,7 +770,7 @@ fn status_shows_live_desired_who_asked_and_the_gate_that_holds_it() {
                 row.live.clone(),
                 row.desired.clone(),
                 row.requested_by.clone(),
-                row.held_by.as_ref().map(|gate| gate.gate),
+                row.held_by.as_ref().map(ToString::to_string),
             )
         })
         .collect();
@@ -658,7 +783,7 @@ fn status_shows_live_desired_who_asked_and_the_gate_that_holds_it() {
                 None,
                 Some(newer),
                 Some("mara".to_owned()),
-                Some(Gate::After)
+                Some("after".to_owned())
             ),
         ]
     );
@@ -680,6 +805,11 @@ fn list_shows_past_releases_newest_first() {
         .map(|release| &release.commit)
         .collect();
     assert_eq!(commits, [&second, &first]);
+    assert!(
+        view.releases
+            .iter()
+            .all(|release| release.state == Some(ReleaseState::Success))
+    );
 }
 
 fn tooled_lab(installed: bool) -> (World, Lab, Arc<Mutex<Vec<String>>>) {

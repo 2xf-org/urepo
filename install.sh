@@ -3,13 +3,20 @@
 #
 #   curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
 #
-# It reads the release's SHA256SUMS, downloads the archive for this platform,
-# checks it, and puts ~/.urepo/bin on PATH through your shell's profile, and
-# through $GITHUB_PATH when it is set. A workspace that pins another version
-# gets it from the installed urepo, which downloads that release on first use.
+# UREPO_VERSION=<version> installs that release instead. It reads the
+# release's SHA256SUMS, downloads the archive for this platform, checks it,
+# and puts ~/.urepo/bin on PATH: through $GITHUB_PATH in GitHub Actions, and
+# through your shell's profile elsewhere. A workspace that pins another
+# version gets it from the installed urepo, which downloads it on first use.
 set -eu
 
-releases="https://github.com/2xf-org/urepo/releases/latest/download"
+if [ -n "${UREPO_VERSION:-}" ]; then
+  release="release $UREPO_VERSION"
+  releases="https://github.com/2xf-org/urepo/releases/download/v$UREPO_VERSION"
+else
+  release="the latest release"
+  releases="https://github.com/2xf-org/urepo/releases/latest/download"
+fi
 
 fail() {
   printf 'urepo install: %s\n' "$*" >&2
@@ -42,7 +49,7 @@ trap 'exit 1' HUP INT TERM
 curl -fsSL --retry 2 -o "$work/SHA256SUMS" "$releases/SHA256SUMS" ||
   fail "cannot download $releases/SHA256SUMS"
 line=$(grep -E "^[0-9a-f]{64} [ *]?urepo-v[^ ]+-$target\.tar\.gz\$" "$work/SHA256SUMS" | head -n 1)
-[ -n "$line" ] || fail "the latest release has no archive for $target"
+[ -n "$line" ] || fail "$release has no archive for $target"
 expected=${line%% *}
 file=${line##* }
 file=${file#\*}
@@ -65,6 +72,8 @@ mv -f "$bin/urepo.new" "$bin/urepo"
 
 if [ -n "${GITHUB_PATH:-}" ]; then
   printf '%s\n' "$bin" >>"$GITHUB_PATH"
+  printf 'urepo: installed %s in %s\n' "$version" "$bin"
+  exit 0
 fi
 
 case ":${PATH:-}:" in

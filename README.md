@@ -1,18 +1,12 @@
 # urepo
 
-A tool for managing large monorepos.
+urepo is one command-line program that builds, tests, and releases the projects of a repository. It finds Rust, Python, and JavaScript projects from their manifests, and it runs a task again only when its inputs change. It also installs the tools that the repository pins and starts the local services of each git worktree.
 
 [Tutorial](docs/tutorial.md) · [Documentation](docs/README.md) · [Examples](#examples)
 
-## How it works
+## Install
 
-urepo is a command-line tool that builds, tests and releases multi-language monorepos. It reads the `Cargo.toml`, `pyproject.toml` and `package.json` files a repository already has, works out how its Rust, Python and JavaScript projects depend on each other, and runs their tasks, such as `build` and `test`. It reruns only what changed and restores everything else from a cache on your machine or shared through S3.
-
-Around that, urepo pins Python, Node, uv, pnpm and bun so everyone runs the same versions, and gives each git worktree its own Docker Compose stacks on its own ports. It plans CI so only stale work runs, and moves releases through environments like `dev` and `prod`, each gated by passing checks and by what is live in the environment before. Its configuration is one file at the repository root, `.urepo/urepo.toml`.
-
-## Getting started
-
-Installing, on Linux and macOS:
+On Linux and macOS:
 
 ```bash
 curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
@@ -24,68 +18,49 @@ On Windows, in PowerShell:
 irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex
 ```
 
-You install urepo once. In a repository whose `.urepo/urepo.toml` pins another version, `urepo` downloads that version, checks it, and runs it in its own place.
+The installer puts `urepo` in `~/.urepo/bin` and adds that folder to your `PATH`. Open a new shell after it runs.
 
-Using:
+Install urepo one time on each machine. Each repository pins its version of urepo in `.urepo/urepo.toml`. When the pin is a different version, `urepo` downloads that version, checks it, and runs it. [The requirements](docs/reference/limits.md#requirements) list what urepo needs.
 
-```bash
-urepo config init        # create .urepo/ and the workflows
-urepo install            # install every tool the workspace pins
-eval "$(urepo activate zsh)" # in ~/.zshrc: the current project's tools on PATH as you cd
-urepo project list       # list every project urepo found
-urepo run build          # run stale build tasks in parallel, restoring cached outputs
-urepo task why lib:build # see the exact file or variable that made a task stale
-urepo x cargo test -p lib # run any program with the project's tools
-urepo up api             # start a project's Compose stack on isolated worktree ports
-```
+## Start in two minutes
 
-The [tutorial](docs/tutorial.md) goes through each step, and [the requirements](docs/reference/limits.md#requirements) list what urepo needs to run.
+Do these steps in a repository that uses urepo.
+
+1. Install every tool that the repository pins:
+
+   ```bash
+   urepo install
+   ```
+
+2. Add this line to `~/.zshrc`, then open a new shell. The hook puts the tools of the current project first on `PATH` when you change folders.
+
+   ```bash
+   eval "$(urepo activate zsh)"
+   ```
+
+   For bash, use `eval "$(urepo activate bash)"` in `~/.bashrc`. For fish, use `urepo activate fish | source` in `~/.config/fish/config.fish`.
+
+3. Run the `build` task of every project. urepo runs only the stale tasks, in parallel.
+
+   ```bash
+   urepo run build
+   ```
+
+4. Run a program of the language with the pinned tools:
+
+   ```bash
+   urepo x cargo test -p core
+   ```
+
+To use urepo in a new repository, run `urepo config init` at its root. The command makes `.urepo/urepo.toml` and two GitHub Actions workflows. The [tutorial](docs/tutorial.md) makes a full workspace from an empty folder.
 
 ## What urepo does
 
-Every part below uses one repository, `acme`, with Rust, JavaScript and Python projects:
-
-```text
-acme/
-├── .urepo/
-│   └── urepo.toml             # the workspace: tools, environments
-├── apps/
-│   ├── api/
-│   │   ├── Cargo.toml         # depends on shared = { path = "../../packages/shared" }
-│   │   ├── compose.yaml       # the api's local services
-│   │   ├── urepo.toml         # the api's stack and releases
-│   │   └── src/main.rs
-│   └── web/
-│       ├── package.json       # depends on "@acme/ui": "file:../../packages/ui"
-│       ├── bun.lock
-│       └── src/app.js
-└── packages/
-    ├── shared/
-    │   ├── Cargo.toml
-    │   └── src/lib.rs
-    ├── ui/
-    │   ├── package.json       # "build" writes dist/index.js
-    │   └── src/button.js
-    └── worker/
-        ├── pyproject.toml     # uv project, tested with pytest
-        └── tests/test_worker.py
-```
-
-```toml
-# .urepo/urepo.toml
-[workspace]
-name       = "acme"
-urepo      = "202612.4.1"
-roots      = ["apps", "packages"]
-
-[tools]
-bun = "1.3.10"
-uv  = "0.10.9"
-```
+Each section gives one feature and a link to its page.
 
 ### Projects
 
-urepo finds each project from its manifest and links projects through the dependencies those manifests declare. [Workspaces and projects](docs/concepts/workspace.md)
+urepo finds the projects of a repository from their manifests, such as `Cargo.toml`, `pyproject.toml`, and `package.json`. It connects the projects through the dependencies that these manifests declare. A `urepo.toml` file makes a project of any other folder. [Workspaces and projects](docs/concepts/workspace.md)
 
 ```bash
 $ urepo project list
@@ -95,129 +70,58 @@ shared   packages/shared  cargo
 ui       packages/ui      js
 web      apps/web         js
 worker   packages/worker  uv
-
-$ urepo task list web
-task         state    supplier  after                  description
-web:build    waiting  js        ui:build, web:install  bun script: vite build
-web:install  stale    js                               Install dependencies with bun
 ```
 
-### Tasks and the cache
+### Tasks and the store
 
-Extensions give each project its usual tasks, such as `build`, `test` and `lint`. `urepo run build` runs every stale `build` in parallel and stores what it produced. The second run finds everything in the store. Set `[store] remote` to an S3 bucket to share it with CI and the team. [Tasks, keys and the store](docs/concepts/tasks.md)
+Extensions give each project its usual tasks, such as `build`, `test`, and `lint`. urepo calculates a key from the inputs of each task. When the store has a record for that key, urepo restores the outputs and does not run the task. [Tasks, keys, and the store](docs/concepts/tasks.md)
 
 ```bash
 $ urepo run build
 task          state  time
-api:build     ran    175ms
 shared:build  ran    115ms
-ui:build      ran    49ms
-web:install   ran    32ms
-web:build     ran    12ms
+api:build     ran    175ms
 
 $ urepo run build
 task          state
-api:build     current
 shared:build  current
-ui:build      current
-web:install   current
-web:build     current
-```
-
-### Why a task is stale
-
-Edit `packages/ui/src/button.js` and urepo names the change. The rebuild reruns `ui:build`, then `web:build`, which uses its output.
-
-```bash
-$ urepo task why ui:build
-task    ui:build
-state   stale
-reason  no record under its key
-key     ff72171
-
-changed  before   after
-inputs   b5c5fcf  fb148f4
-
-input file                 change
-packages/ui/src/button.js  modified
-
-$ urepo run build
-task          state    time
 api:build     current
-shared:build  current
-ui:build      ran      13ms
-web:install   current
-web:build     ran      12ms
 ```
 
-### CI
-
-`urepo ci jobs` turns stale work into a GitHub Actions matrix with one job per runner label. After the `button.js` edit, only `ui:build` and `web:build` are stale. `urepo config init` writes the workflow that calls it. [CI workflows](docs/guides/ci.md)
-
-```bash
-$ urepo ci jobs
-runner         stale tasks
-ubuntu-latest  ui:build, web:build
-```
+`urepo task why <task>` names the file or the variable that made a task stale. A remote store in an S3 bucket shares the records with CI and with your team.
 
 ### Tools
 
-`[tools]` pins exact versions of Python, Node, uv, pnpm and bun. `urepo tool lock` records every platform's archive checksum from the vendor's published checksums in `.urepo/urepo.lock`, every download is checked against it, and tasks install the tools they need and run with them first on `PATH`. Rust stays with rustup and `rust-toolchain.toml`. [Tools](docs/concepts/tools-and-stacks.md#tools)
+The `[tools]` table pins exact versions of Python, Node, uv, pnpm, bun, Pulumi, and the Railway CLI. `urepo tool lock` writes the checksum of each archive to `.urepo/urepo.lock`. Each machine checks its downloads against these checksums. Rust stays with rustup and `rust-toolchain.toml`. [Tools](docs/concepts/tools-and-stacks.md#tools)
 
 ### Stacks
 
-A project lists its Docker Compose file and the ports it needs:
+A project can declare a Docker Compose stack. `urepo up api` starts the stack of `api` and follows its logs. Each git worktree gets its own Compose project and its own block of host ports. Thus two worktrees can run the same stack at the same time. [Stacks](docs/concepts/tools-and-stacks.md#stacks)
 
-```toml
-# apps/api/urepo.toml
-[stack]
-compose = "compose.yaml"
-ports   = ["api"]
-```
+### Continuous integration
 
-`urepo up api` starts the stack and streams its logs. Each git worktree gets its own Compose project and its own block of host ports, passed in as `UREPO_PORT_API_API`, so two worktrees can run the same stack side by side. [Stacks](docs/concepts/tools-and-stacks.md#stacks)
+`urepo config init` writes a GitHub Actions workflow that runs only the stale tasks. The workflow makes one job for each product of the workspace. A push to `main` writes its results to the remote store, and pull requests read them. [Continuous integration](docs/guides/ci.md)
 
 ### Releases
 
-Environments form a chain in the root file, and each project says how to deploy itself:
+Environments, such as `dev` and `prod`, form a chain. urepo releases a project to an environment when two gates pass: the checks of the commit, and the release in the preceding environment. GitHub holds all release state, so you do not operate a release server. [Releases](docs/concepts/releases.md)
 
-```toml
-# .urepo/urepo.toml
-[environment.dev]
-source = "main"
-auto   = true
+### Extensions
 
-[environment.prod]
-after = "dev"
-```
-
-```toml
-# apps/api/urepo.toml
-[release.dev]
-apply = "sh deploy.sh {environment} {commit}"
-
-[release.prod]
-apply = "sh deploy.sh {environment} {commit}"
-```
-
-Each passing commit on `main` that touches `api` goes to `dev` on its own. `urepo release request api@prod` dispatches the release workflow for the commit live in `dev`, and that run applies it to `prod`. The run is the request and GitHub deployments record what is live, so there is no release server to run. [Releases](docs/concepts/releases.md)
-
-### Extensions and views
-
-A language urepo doesn't know is one file in `.urepo/extensions/`, such as a `go.mod` detector with a `go test ./...` task. [Extensions](docs/concepts/extensions.md)
+Built-in extensions read Cargo, uv, and JavaScript projects, and release Pulumi projects. A local extension adds a different language with one file in `.urepo/extensions/`. [Extensions](docs/concepts/extensions.md)
 
 Every command prints text, or one JSON document with `--json`. [Commands](docs/reference/cli.md)
 
 ## Documentation
 
-- [Tutorial](docs/tutorial.md): build `tally` from an empty folder.
-- [Documentation index](docs/README.md): concepts, guides, references, and internals.
-- [Commands](docs/reference/cli.md) and [configuration](docs/reference/config.md): every subcommand, flag, and key.
-- [Architecture](docs/internals/architecture.md), [testing](docs/internals/testing.md), and [releases](docs/internals/releases.md): how urepo itself is built and tested.
+- [Documentation map](docs/README.md): every page, in the order to read them.
+- [Tutorial](docs/tutorial.md): make the `tally` workspace from an empty folder.
+- [Commands](docs/reference/cli.md) and [configuration](docs/reference/config.md): every command, flag, and key.
+- [Architecture](docs/internals/architecture.md), [testing](docs/internals/testing.md), and [releases of urepo](docs/internals/releases.md): the design, the tests, and the releases of urepo itself, for contributors.
 
 ### Examples
 
 | Example | Shows |
 | --- | --- |
 | [`tally`](examples/tally) | Three projects with `inputs`, `outputs`, `after`, `cache = false`, early cutoff, and a root task |
-| [`release`](examples/release) | Three environments, and a release that prepares its checkout, plans, and runs on its own runner |
+| [`release`](examples/release) | Three environments, and a release that prepares its checkout, prints a plan, and runs on its own runner |

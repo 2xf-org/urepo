@@ -36,14 +36,14 @@ fn names(extensions: &[Box<dyn Extension>]) -> Vec<&str> {
 }
 
 #[test]
-fn the_five_built_in_names_are_reserved() {
+fn the_four_built_in_names_are_reserved() {
     let reserved: Vec<String> = built_in_names().iter().map(ToString::to_string).collect();
-    assert_eq!(reserved, ["cargo", "uv", "js", "docker", "pulumi"]);
+    assert_eq!(reserved, ["cargo", "uv", "js", "pulumi"]);
 }
 
 #[test]
 fn a_local_extension_may_not_take_a_reserved_name() {
-    for reserved in ["cargo", "uv", "js", "docker", "pulumi"] {
+    for reserved in ["cargo", "uv", "js", "pulumi"] {
         let mut world = World::new(1);
         world
             .files_mut()
@@ -68,7 +68,7 @@ fn the_extensions_are_the_built_in_ones_then_the_local_ones() {
     let configuration = configuration();
     assert_eq!(
         names(&available(&configuration)),
-        ["cargo", "uv", "js", "docker", "pulumi", "cmake"]
+        ["cargo", "uv", "js", "pulumi", "cmake"]
     );
 }
 

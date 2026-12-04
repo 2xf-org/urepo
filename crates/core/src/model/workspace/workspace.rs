@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::Serialize;
+use urepo_sys::Platform;
 
 use crate::model::names::name::{
     EnvironmentName, ExtensionName, ToolName, VariableName, WorkspaceName,
@@ -29,6 +30,9 @@ pub struct Workspace {
     /// The CI runner label of every task that names none, when the root file
     /// sets one; otherwise such a task runs on `ubuntu-latest`.
     pub runner: Option<String>,
+    /// The platform of each runner label GitHub does not host, from the
+    /// root file's `[runner.<label>]` tables.
+    pub runners: BTreeMap<String, Platform>,
     /// The tool versions every project uses unless its file replaces one.
     pub tools: BTreeMap<ToolName, Version>,
     /// The variables of the root `[env]` table, given to every task.
@@ -93,8 +97,6 @@ impl Workspace {
 pub struct StoreSettings {
     /// The address of the bucket, such as `s3://acme-urepo`.
     pub remote: Option<String>,
-    /// The registry image tasks push to.
-    pub images: Option<String>,
     /// The size limit of the local store.
     pub keep: Size,
 }
@@ -108,7 +110,6 @@ impl Default for StoreSettings {
     fn default() -> Self {
         Self {
             remote: None,
-            images: None,
             keep: Self::DEFAULT_KEEP,
         }
     }

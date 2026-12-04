@@ -99,7 +99,7 @@ pub(crate) fn variables(
 /// `sh.exe` and `git.exe` from the caller's `PATH`, then `System32` and the
 /// system root). `PATH`, `CARGO_HOME`, and `RUSTUP_HOME` are excluded from the
 /// task key, so machines with different install paths share keys and records.
-/// Pin what a task's result depends on as a tool, or run it in an image;
+/// Pin what a task's result depends on as a tool;
 /// rustup's toolchain is named by `rust-toolchain.toml`, which the cargo
 /// extension adds to the inputs.
 pub fn system_path(sys: &dyn Sys, operating_system: OperatingSystem) -> Vec<PathBuf> {

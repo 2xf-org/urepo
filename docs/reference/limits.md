@@ -1,45 +1,52 @@
 # Limits and requirements
 
+This page lists what urepo needs, the platforms that it runs on, its known limits, and the areas that have no test against live services.
+
 ## Requirements
 
 | Area | Requires |
 | --- | --- |
-| Building `urepo` | Rust 1.94 or newer (pinned in `rust-toolchain.toml`) |
-| Running tasks | `sh`, plus `git` on `PATH` for tracked and ignored files |
+| Building `urepo` | Rust 1.94 or newer, pinned in `rust-toolchain.toml` |
+| Running tasks | `sh`, and `git` on `PATH` for the files that git tracks and ignores |
 | Stacks | Docker with Compose (`docker compose up --wait`) |
-| Releases | A GitHub repository and token (`GITHUB_TOKEN` or `GH_TOKEN`) |
+| Releases | A GitHub repository and a token (`GITHUB_TOKEN` or `GH_TOKEN`) |
 | Remote store | An S3-compatible bucket |
+| `install.sh` | `curl`, `tar`, and `sha256sum` or `shasum` |
+| `install.ps1` | Windows PowerShell 5.1 or PowerShell 7 |
 
 ## Platforms
 
-`urepo` targets Linux, macOS, and Windows across `x86_64` and `aarch64` (`windows-aarch64` is covered in the bundled tool catalog; release archives target Linux x86_64/aarch64, macOS x86_64/aarch64, and Windows x86_64, which Windows on Arm also runs).
+`urepo` runs on Linux, macOS, and Windows, on `x86_64` and `aarch64`.
 
-`install.sh` needs `curl`, `tar`, and `sha256sum` or `shasum`; `install.ps1` needs Windows PowerShell 5.1 or PowerShell 7. On Windows, stopping a child process terminates the process itself rather than a POSIX process group.
+- The release archives are for Linux `x86_64` and `aarch64`, macOS `x86_64` and `aarch64`, and Windows `x86_64`. Windows on Arm runs the Windows `x86_64` archive.
+- The built-in tool catalog also has archives for `windows-aarch64`.
+- On Windows, urepo stops a child process itself, and not a POSIX process group.
 
 ## Design and operational limits
 
 | Subject | Limit |
 | --- | --- |
-| Sandboxing | Tasks are not sandboxed; a task that reads a file its inputs do not declare can reuse a record it should not |
-| Tool catalog | Ships `python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, and `railway`; Rust uses rustup via `rust-toolchain.toml` |
-| Whole lock files | Changes to an enclosing `Cargo.lock`, `uv.lock`, or JS lockfile invalidate tasks under that workspace or project |
+| Sandbox | urepo does not isolate tasks. A task that reads a file that its inputs do not declare can use a record that is not correct |
+| Tool catalog | The catalog has `python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, and `railway`. Rust uses rustup and `rust-toolchain.toml` |
+| Lock files of languages | A change to an enclosing `Cargo.lock`, `uv.lock`, or JS lockfile makes stale all tasks of that workspace or project |
 | Name segment | 64 ASCII characters |
-| Task outputs | Archived in memory before writing to the store |
-| Stack ports | 199 blocks of 64 host ports (`20000` to `32735`), picked by a hash of the worktree folder, so two worktrees can share a block; `urepo up` then names the port that clashes |
-| Remote store HTTP | Up to 3 attempts, 10-minute request timeout |
-| GitHub API HTTP | 60-second request timeout, 100-page pagination cap with cycle detection |
-| Forges and rollbacks | Releases target GitHub directly and do not automatically undo database migrations |
-| Inferred tasks | `js` maps `:` to `-` in script names, and a `build` whose `package.json` declares no output directory is cached with no outputs until a project file extends the task with `outputs`; `docker` does not read `.dockerignore` |
+| Task outputs | urepo makes the archive of the outputs in memory before it writes the archive to the store |
+| Kept file hashes | Some tools, such as `cp -p` or `rsync -a`, write new contents but keep the size and the modification time of a file. Then urepo can use an old hash. Delete `.urepo/local/hashes.json` to make urepo read each file again |
+| Stack ports | 199 blocks of 64 host ports (`20000` to `32735`). A hash of the worktree folder selects the block, so two worktrees can get the same block. `urepo up` then names the port that is in use |
+| Remote store HTTP | A maximum of 3 attempts, and a timeout of 10 minutes for each request |
+| GitHub API HTTP | A timeout of 60 seconds for each request, and a maximum of 100 pages, with detection of page cycles |
+| Forges and rollbacks | Releases use only GitHub. urepo does not undo database migrations |
+| Inferred tasks | `js` changes `:` to `-` in script names. A `build` whose `package.json` declares no output folder has no outputs, until a project file gives it `outputs` |
 
-## What urepo has not verified against live systems
+## What has no test against live services
 
-Most tests run inside the deterministic simulator (`urepo_sys::sim::World`), which cannot catch discrepancies against live external services:
+Most tests run in the deterministic simulator, `urepo_sys::sim::World`. The simulator cannot find differences from live external services:
 
-| Area | Current verification state |
+| Area | Current state |
 | --- | --- |
-| GitHub API | Replay fixtures in `crates/ext/tests/fixtures/github/` and `github_sim` were written from GitHub REST API docs, not live recordings |
-| Remote S3 store | Verified against `urepo_sys::sim::Bucket` (access-key prefix grants without live SigV4 checks); not tested against a real bucket |
-| Docker and Compose | Verified with simulated processes and parsed sample output; not tested against a live Docker daemon |
-| Tool catalog | Archive URLs and inner layouts have not been downloaded end to end on a clean machine |
+| GitHub API | The replay fixtures in `crates/ext/tests/fixtures/github/` and `github_sim` come from the GitHub REST API documentation, not from live recordings |
+| Remote S3 store | Tests use `urepo_sys::sim::Bucket`, with access-key prefix grants and without live SigV4 checks. No test uses a real bucket |
+| Docker and Compose | Tests use simulated processes and parsed sample output. No test uses a live Docker daemon |
+| Tool catalog | No test downloads the archives and checks their layouts on a clean machine |
 
-See [Testing and simulation](../internals/testing.md) for what the workspace test suite covers.
+[Testing and simulation](../internals/testing.md) tells what the test suite covers.

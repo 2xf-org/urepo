@@ -4,34 +4,12 @@
   "partial": false,
   "tasks": [
     {
-      "task": "api:image-api",
-      "state": "stale",
-      "reason": {
-        "why": "unrecorded"
-      },
-      "key": "b3:a8268d8ca1bdcd300053dcfc91cad56ce767a0b17c7a5b0ec342d8fa47e401aa",
-      "milliseconds": null,
-      "local": false,
-      "output": null
-    },
-    {
-      "task": "api:test",
-      "state": "stale",
-      "reason": {
-        "why": "unrecorded"
-      },
-      "key": "b3:37870a1d076c1d2d8edffcc11875de1401ef115c780e4ab5a98df0176786e8c2",
-      "milliseconds": null,
-      "local": false,
-      "output": null
-    },
-    {
       "task": "core:build",
       "state": "stale",
       "reason": {
         "why": "unrecorded"
       },
-      "key": "b3:d97772547144f7dc74703c5016e14c99d08c295552c38f7ec594e0a18232d331",
+      "key": "b3:d5fda4a6a1eea255e3955fe962671a408101ef4340aab36c5c0031d29e320ae8",
       "milliseconds": null,
       "local": false,
       "output": null
@@ -56,7 +34,7 @@
       "reason": {
         "why": "unrecorded"
       },
-      "key": "b3:985f312e89a85c45054617ddb275c17365788c2b538ac6b0f234fe4f88631181",
+      "key": "b3:1e7af6491d8abcb6a1b4947bae7db6f821aa25e63a3db52781c63fdc766b1998",
       "milliseconds": null,
       "local": false,
       "output": null
@@ -67,7 +45,7 @@
       "reason": {
         "why": "unrecorded"
       },
-      "key": "b3:2dcb7e05efddb40cfe36cbb3a8a950316f20c6c43039b2cebbeceeae484ea2c7",
+      "key": "b3:43e5fdc06570577f077ae7178c7fcceecb33478880efc439920fb5c3aaff778a",
       "milliseconds": null,
       "local": false,
       "output": null

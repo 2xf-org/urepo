@@ -19,8 +19,8 @@ pub struct ProjectShowView {
     pub path: String,
     /// Every extension that detects it, in the order of the root file.
     pub extensions: Vec<ExtensionName>,
-    /// The project, with its direct dependencies, `requires`, tasks, images,
-    /// stack and release tables.
+    /// The project, with its direct dependencies, `requires`, tasks, stack
+    /// and release tables.
     pub project: Project,
     /// Every project it depends on, directly or not, by name.
     pub dependencies: Vec<ProjectName>,

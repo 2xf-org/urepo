@@ -1,10 +1,10 @@
 # Testing and simulation
 
-Most tests drive real `urepo-core` and `urepo-ext` code inside `urepo_sys::sim::World` so virtual clocks, concurrent task completion order, process crashes, write faults, and lost HTTP replies replay deterministically from a single `u64` seed.
+Most tests run the real `urepo-core` and `urepo-ext` code in `urepo_sys::sim::World`. One `u64` seed controls the simulated clocks, the order in which concurrent tasks finish, process crashes, write faults, and lost HTTP replies. Thus each test run with the same seed gives the same result.
 
 ## Verification commands
 
-Run checks in this order before merging or handing off:
+Run these checks in this order before you merge or hand off a change:
 
 ```bash
 cargo fmt --all --check
@@ -13,49 +13,63 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 cargo test --workspace --locked
 ```
 
-Run a single crate during development:
+To test one crate during development, use one of these commands:
 
 | Command | Covers |
 | --- | --- |
-| `cargo test -p urepo-sys` | Real OS seam, simulator, simulated S3 bucket, and `Real`/`World` file conformance |
-| `cargo test -p urepo-core` | Domain rules, key and view golden contracts, and multi-seed simulation invariants |
-| `cargo test -p urepo-ext` | Built-in and local extensions, recorded `cargo metadata`, GitHub replay fixtures, and `github_sim` |
-| `cargo test -p urepo-cli` | Real `urepo` binary exit codes, JSON views, examples, and doc sample validation |
-| `cargo test -p urepo-import` | The `mise.toml` translation in the simulator, its view and error golden contracts, and the real `urepo-import` binary |
-| `cargo test -p urepo-policies` | Crate layers, seam isolation, and doc links |
+| `cargo test -p urepo-sys` | The real operating system seam, the simulator, the simulated S3 bucket, and the file conformance of `Real` and `World` |
+| `cargo test -p urepo-core` | The domain rules, the golden contracts of keys and views, and the simulation invariants over many seeds |
+| `cargo test -p urepo-ext` | The built-in and local extensions, the recorded `cargo metadata`, the GitHub replay fixtures, and `github_sim` |
+| `cargo test -p urepo-cli` | The exit codes and JSON views of the real `urepo` binary, the examples, and the doc samples |
+| `cargo test -p urepo-policies` | The crate layers, the seam isolation, and the doc links |
 
 ## Test layers
 
 | Layer | Location | Verifies |
 | --- | --- | --- |
-| Unit tests | `#[cfg(test)]` in source files | Names, sizes, gates, ignore matching, canonical hashing |
-| Golden contracts | `crates/core/tests/suite/contracts`, `crates/cli/tests/suite/contracts`, `crates/import/tests/suite/contracts` | Key stability, archive bytes, JSON view schemas, CLI help text (`UREPO_BLESS=1` to update) |
-| Simulation invariants | `sim::check` in `crates/core/tests/suite` and `crates/sys/tests/suite` | Store durability, scheduler ordering, key determinism, and release safety under injected kills and faults |
-| End-to-end CLI | `crates/cli/tests/suite/command` | Real `urepo` binary exit codes and JSON output |
-| Policies and docs | `crates/policies/tests/`, `crates/cli/tests/suite/{docs,examples}.rs` | Architecture rules, doc links, valid TOML/JSON doc samples, CLI command coverage, runnable examples |
+| Unit tests | `#[cfg(test)]` in source files | Names, sizes, gates, ignore rules, and canonical hashes |
+| Golden contracts | `crates/core/tests/suite/contracts`, `crates/cli/tests/suite/contracts` | Key stability, archive bytes, JSON view schemas, and CLI help text. `UREPO_BLESS=1` updates them |
+| Simulation invariants | `sim::check` in `crates/core/tests/suite` and `crates/sys/tests/suite` | The durability of the store, the order of the scheduler, the determinism of keys, and the safety of releases, with injected kills and faults |
+| End-to-end CLI | `crates/cli/tests/suite/command` | The exit codes and the JSON output of the real `urepo` binary |
+| Policies and docs | `crates/policies/tests/`, `crates/cli/tests/suite/{docs,examples}.rs` | Architecture rules, doc links, valid TOML and JSON doc samples, CLI command coverage, and the examples |
 
 ## Deterministic simulation
 
-`urepo_sys::sim::check` runs `DEFAULT_SEEDS` seeds per invariant test (200 in debug builds, 1000 in release builds). Override the count with `UREPO_SEEDS`, or replay one failing seed with its full call trace using `UREPO_SEED`:
+`urepo_sys::sim::check` runs `DEFAULT_SEEDS` seeds for each invariant test: 200 in debug builds, and 1000 in release builds. `UREPO_SEEDS` sets a different number. `UREPO_SEED` runs one failed seed again and prints its full call trace:
 
 ```bash
 UREPO_SEED=42 cargo test -p urepo-core --test suite store::invariants -- --nocapture
 UREPO_SEEDS=10000 cargo test --release -p urepo-core --test suite key::invariants
 ```
 
-Key simulation invariants guarded across seeds:
+The simulation tests check these invariants over many seeds:
 
-- Store: readable records always have both blobs present; concurrent writers for one key leave one valid record; `store clean` never deletes a blob referenced by a readable record.
-- Scheduler: tasks run at most once per run, never before prerequisites finish, and `current` tasks always have satisfying records; an interrupted run finishes cleanly on restart.
-- Keys: identical declared inputs yield identical keys across platform classes, and changing any key input field changes the key.
-- Releases: one apply per project and environment runs at a time; only tested, desired commits are applied, and none twice; a commit reaches an environment only once it is live in the one before, unless a request waives `after`; a release moves only its own project; once faults stop, every release whose gates pass ends live.
+- Store:
+  - A valid record always has both of its blobs.
+  - Concurrent writers for one key leave one valid record.
+  - `store clean` never deletes a blob that a valid record uses.
+- Scheduler:
+  - A task runs a maximum of one time in each run, and never before the tasks that it waits for finish.
+  - A `current` task always has a record that matches its key.
+  - A run that stopped finishes correctly when it starts again.
+- Keys:
+  - The same declared inputs give the same key on each platform class.
+  - A change to any field of the key document changes the key.
+- Releases:
+  - Only one apply for each project and environment runs at a time.
+  - urepo applies only tested, desired commits, and none two times.
+  - urepo does not try a failed attempt again for the same request.
+  - A commit gets to an environment only when it is live, or was live, in the environment before. A request that waives `after` is the only exception.
+  - No release command and no task of `prepare` sees the GitHub token.
+  - A release moves only its own project.
+  - After the faults stop, each release whose gates pass becomes live.
 
-## Updating golden files
+## Update golden files
 
-When you change a view or another golden contract on purpose, rewrite the golden files and read the `git diff`:
+When you change a view or a different golden contract on purpose, write the golden files again and read the `git diff`:
 
 ```bash
 UREPO_BLESS=1 cargo test -p urepo-core --test suite contracts::
 ```
 
-Use `-p urepo-cli` or `-p urepo-import` for the goldens of those crates.
+Use `-p urepo-cli` for the golden files of that crate.

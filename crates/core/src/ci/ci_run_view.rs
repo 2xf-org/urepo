@@ -1,4 +1,4 @@
-//! `urepo ci run <runner>`: one job of the check workflow's matrix.
+//! `urepo ci run <runner> <group>`: one job of the check workflow's matrix.
 
 use std::path::PathBuf;
 
@@ -19,6 +19,8 @@ pub struct CiRunView {
     pub v: u32,
     /// The runner label.
     pub runner: String,
+    /// The group: the first segment of the name of each task's project.
+    pub group: String,
     /// The run of the job's tasks; its outcome decides the exit status.
     pub run: TaskRunView,
     /// The file `GITHUB_STEP_SUMMARY` names, to which the table of the
@@ -26,8 +28,9 @@ pub struct CiRunView {
     pub step_summary: Option<PathBuf>,
 }
 
-/// Runs the job of `runner`: every task continuous integration runs on that
-/// label that is still stale, with what it waits for. It resolves again
+/// Runs the job of `runner` and `group`: every task of the group that
+/// continuous integration runs on that label and that is still stale, with
+/// what it waits for, whatever its group. It resolves again
 /// rather than trusting `urepo ci jobs`, because another job may have
 /// recorded what it needed since. In GitHub Actions, a machine of another
 /// platform than its tasks are keyed for is refused, since the planner
@@ -36,7 +39,7 @@ pub struct CiRunView {
 ///
 /// # Errors
 ///
-/// When no task runs on `runner`, this job of GitHub Actions is not on the
+/// When no task of `group` runs on `runner`, this job of GitHub Actions is not on the
 /// platform its tasks are keyed for, a key cannot be computed, the scheduler
 /// cannot run, or the summary cannot be written.
 ///
@@ -46,18 +49,20 @@ pub struct CiRunView {
 pub async fn run(
     session: &Session<'_>,
     runner: &str,
+    group: &str,
     observer: &dyn RunObserver,
 ) -> Result<CiRunView, Error> {
     let sys = session.sys();
     let scheduler = session.scheduler().await?;
     let owned: Vec<TaskAddress> = ci_tasks::ci_tasks(scheduler.graph)
         .into_iter()
-        .filter(|(_, label)| *label == runner)
+        .filter(|(_, placement)| placement.runner == runner && placement.group == group)
         .map(|(task, _)| task)
         .collect();
     if owned.is_empty() {
-        return Err(CiError::UnknownRunner {
+        return Err(CiError::UnknownJob {
             runner: runner.to_owned(),
+            group: group.to_owned(),
         }
         .into());
     }
@@ -87,19 +92,20 @@ pub async fn run(
     let ran = scheduler
         .run(sys, &stale, &TaskRunRequest::default(), observer)
         .await?;
-    let step_summary = actions::append_summary(sys, &summary(runner, &ran))?;
+    let step_summary = actions::append_summary(sys, &summary(runner, group, &ran))?;
     Ok(CiRunView {
         v: 1,
         runner: runner.to_owned(),
+        group: group.to_owned(),
         run: ran,
         step_summary,
     })
 }
 
 /// The run's tasks as a Markdown table, under a heading that names the
-/// runner.
-fn summary(runner: &str, run: &TaskRunView) -> String {
-    let mut text = format!("### {runner}\n\n");
+/// group and the runner.
+fn summary(runner: &str, group: &str, run: &TaskRunView) -> String {
+    let mut text = format!("### {group} on {runner}\n\n");
     if run.tasks.is_empty() {
         text.push_str("Every task is current.\n");
         return text;

@@ -206,18 +206,16 @@ pub(crate) async fn jobs(sys: &dyn Sys) -> Result<CiJobsView, Error> {
     ci::jobs(&session::empty(sys)).await
 }
 
-/// `urepo ci run <runner>`.
-pub(crate) async fn run(sys: &dyn Sys, runner: &str) -> Result<CiRunView, Error> {
-    ci::run(&session::empty(sys), runner, &Unobserved).await
+/// `urepo ci run <runner> <group>`.
+pub(crate) async fn run(sys: &dyn Sys, runner: &str, group: &str) -> Result<CiRunView, Error> {
+    ci::run(&session::empty(sys), runner, group, &Unobserved).await
 }
 
-/// Runs `urepo ci jobs` and then `urepo ci run` for each runner it printed,
-/// in `world`, and returns the runners.
-pub(crate) fn run_every_job(world: &mut World) -> Vec<String> {
+/// Runs `urepo ci jobs` and then `urepo ci run` for each job it printed, in
+/// `world`.
+pub(crate) fn run_every_job(world: &mut World) {
     let view = world::finished(world.run(async |sys| jobs(sys).await));
-    let runners: Vec<String> = view.jobs.iter().map(|job| job.runner.clone()).collect();
-    for runner in &runners {
-        world::finished(world.run(async |sys| run(sys, runner).await));
+    for job in &view.jobs {
+        world::finished(world.run(async |sys| run(sys, &job.runner, &job.group).await));
     }
-    runners
 }

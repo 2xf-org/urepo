@@ -1,24 +1,24 @@
 ## atlas:lint linux-x86_64
-key       b3:f3aa59415d52f163dab5a9a955e766adf02cff7c7d5df9693449e5d5ec2c9e00
+key       b3:fe26833c1f6f2bb5f6c1f5ba500d0cf2f118cd4d47cdd2339e12849c9fd10db7
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:eb4f8dafbbab2f0f8ffb06bebec0d19b6c50ea00a925e997be01c1bab315f4ac","pass":{},"platform":"linux-x86_64","run":["fake atlas-lint in=scripts/check.sh"],"secrets":[],"task":"atlas:lint","tools":{},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:eb4f8dafbbab2f0f8ffb06bebec0d19b6c50ea00a925e997be01c1bab315f4ac","pass":{},"platform":"linux-x86_64","run":["fake atlas-lint in=scripts/check.sh"],"secrets":[],"task":"atlas:lint","tools":{},"v":1}
 file      x b3:c2ff6327e10630e0ee32a0c8c28f8b46428610e5eb491da3fe8c8c3f96e909a3 scripts/check.sh
 file      - b3:cefe475939d15788b8bb79685fee49f6d216b824c4028b55994b527fbb98f320 scripts/notes.txt
 values    {}
 
 ## core:build linux-x86_64
-key       b3:d97772547144f7dc74703c5016e14c99d08c295552c38f7ec594e0a18232d331
+key       b3:d5fda4a6a1eea255e3955fe962671a408101ef4340aab36c5c0031d29e320ae8
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"LEVEL":"debug","REGION":"core","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:f969f0a38ca648cdabe8ee5b1bc9938d5b3f5744cbe8f258c5a9539b9a166fb6","pass":{},"platform":"linux-x86_64","run":["fake core-build in=src/lib.txt out=dist/core.txt strip"],"secrets":[],"task":"core:build","tools":{},"v":1}
+document  {"after":{},"env":{"LEVEL":"debug","REGION":"core","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:f969f0a38ca648cdabe8ee5b1bc9938d5b3f5744cbe8f258c5a9539b9a166fb6","pass":{},"platform":"linux-x86_64","run":["fake core-build in=src/lib.txt out=dist/core.txt strip"],"secrets":[],"task":"core:build","tools":{},"v":1}
 file      x b3:bc1f407a11c9377c8b9b13f956b279c8462775105eb958fc9ae3c40de87cc96e packages/core/run.sh
 file      - b3:4dbe6e262c0ad0dfff38b109f43df33a35c93f6e40f09e6aba8ba3f1e21305e8 packages/core/src/lib.txt
 file      - b3:e1338be52f558f6a23da1d20df6bd1b1c6ab8efde915810f29ec4f2925e0cd52 packages/core/urepo.toml
 values    {}
 
 ## core:test linux-x86_64
-key       b3:c83e314d6faf144747b15151f143a3b339ec7f23e96bb422fb56dcda263c262c
+key       b3:0fc6e267df7c6dcb5a3ae6fe4f7688a3b058444e4f50b08382d780238f5866e6
 state     "current" {"why":"recorded"}
-document  {"after":{"core:build":"out:b3:c281cc921e0fe58c7db7afb1fa559e499101eb39b6af7342a5f44af229695ba7"},"env":{"LEVEL":"debug","REGION":"core","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:8f521f59061229fe21ac01b3e67d36b645bf7c1efc2ab8823bcdda28d8131041","pass":{"DEPLOY_REGION":"eu-west-1","UNSET_VARIABLE":null},"platform":"linux-x86_64","run":["fake core-test in=dist/core.txt echo=DEPLOY_REGION"],"secrets":["API_TOKEN"],"task":"core:test","tools":{},"v":1}
+document  {"after":{"core:build":"out:b3:c281cc921e0fe58c7db7afb1fa559e499101eb39b6af7342a5f44af229695ba7"},"env":{"LEVEL":"debug","REGION":"core","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:8f521f59061229fe21ac01b3e67d36b645bf7c1efc2ab8823bcdda28d8131041","pass":{"DEPLOY_REGION":"eu-west-1","UNSET_VARIABLE":null},"platform":"linux-x86_64","run":["fake core-test in=dist/core.txt echo=DEPLOY_REGION"],"secrets":["API_TOKEN"],"task":"core:test","tools":{},"v":1}
 file      - b3:4d737527d5a5f4e88e943da86635b2e550e4a1abb3a586044b82472f023c7764 packages/core/dist/core.txt
 file      - b3:4ee2a22dea78fbe04cbc1eeb7007393299691b70f54aee255213753965d0ffd7 packages/core/docs/guide.md
 file      x b3:bc1f407a11c9377c8b9b13f956b279c8462775105eb958fc9ae3c40de87cc96e packages/core/run.sh
@@ -27,24 +27,24 @@ file      - b3:e1338be52f558f6a23da1d20df6bd1b1c6ab8efde915810f29ec4f2925e0cd52 
 values    {}
 
 ## core:check linux-x86_64
-key       b3:00335a69f5cb8d7434e0557668e2464251bc460962b1f2cc6a12ec16e56715a4
+key       b3:e8dd1722d0cb864a0e5451833f2339e97a0fbeb3569614f9efdb8d23732a28e0
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"LEVEL":"debug","REGION":"core","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:7dd2138ea8c80633573e30562ec71fbfb096ebc80a43110abe83239263c7f8b9","pass":{},"platform":"any","run":["fake core-check in=src/lib.txt"],"secrets":[],"task":"core:check","tools":{},"v":1}
+document  {"after":{},"env":{"LEVEL":"debug","REGION":"core","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:7dd2138ea8c80633573e30562ec71fbfb096ebc80a43110abe83239263c7f8b9","pass":{},"platform":"any","run":["fake core-check in=src/lib.txt"],"secrets":[],"task":"core:check","tools":{},"v":1}
 file      - b3:4dbe6e262c0ad0dfff38b109f43df33a35c93f6e40f09e6aba8ba3f1e21305e8 packages/core/src/lib.txt
 values    {}
 
 ## core/plugin:test linux-x86_64
-key       b3:985f312e89a85c45054617ddb275c17365788c2b538ac6b0f234fe4f88631181
+key       b3:1e7af6491d8abcb6a1b4947bae7db6f821aa25e63a3db52781c63fdc766b1998
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:116b07907f77defd7adf99a5b0bbc1e1c0c2b472f6007ed55ead390ba1b4c25a","pass":{},"platform":"linux-x86_64","run":["fake plugin-test in=plugin.txt"],"secrets":[],"task":"core/plugin:test","tools":{},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:116b07907f77defd7adf99a5b0bbc1e1c0c2b472f6007ed55ead390ba1b4c25a","pass":{},"platform":"linux-x86_64","run":["fake plugin-test in=plugin.txt"],"secrets":[],"task":"core/plugin:test","tools":{},"v":1}
 file      - b3:f31abb62be7583210f26a9478d858ad20ab67dc833825a3ae82e1aa5c3c540ce packages/core/plugin/plugin.txt
 file      - b3:6395396970e59089b20288442262d5dfdb3c93d1fcba2ed6cdf45333790064c1 packages/core/plugin/urepo.toml
 values    {}
 
 ## hub:build linux-x86_64
-key       b3:882fa7d854a04f3aacaed9ec0d34c2130a3ff39b8e1f9eae08a8931ea32dcc27
+key       b3:5a4178387467ce7bb6ab5d71c01cad88b91fa5673b727864d92b4a2a1f28c637
 state     "current" {"why":"recorded"}
-document  {"after":{"core:build":"out:b3:c281cc921e0fe58c7db7afb1fa559e499101eb39b6af7342a5f44af229695ba7"},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:e6071576fe968f00216273ce7f2b0aaf47dcd21a76de3f7b0ed389e07aeea063","pass":{},"platform":"linux-x86_64","run":["fake hub-build in=main.txt in=../../packages/core/dist/core.txt out=dist/hub.txt"],"secrets":[],"task":"hub:build","tools":{},"v":1}
+document  {"after":{"core:build":"out:b3:c281cc921e0fe58c7db7afb1fa559e499101eb39b6af7342a5f44af229695ba7"},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:e6071576fe968f00216273ce7f2b0aaf47dcd21a76de3f7b0ed389e07aeea063","pass":{},"platform":"linux-x86_64","run":["fake hub-build in=main.txt in=../../packages/core/dist/core.txt out=dist/hub.txt"],"secrets":[],"task":"hub:build","tools":{},"v":1}
 file      - b3:6aad27e0238275d451df1ef942b3eeb9dc35dcf24816ac9207bbdbca9a19030d apps/hub/main.txt
 file      - b3:a32c7cd68b89b59072479e1fa93d898155d08cbda88b1a7d0ef1f0774294ed6c apps/hub/urepo.toml
 file      - b3:4d737527d5a5f4e88e943da86635b2e550e4a1abb3a586044b82472f023c7764 packages/core/dist/core.txt
@@ -55,9 +55,9 @@ file      - b3:e1338be52f558f6a23da1d20df6bd1b1c6ab8efde915810f29ec4f2925e0cd52 
 values    {}
 
 ## hub:notify linux-x86_64
-key       b3:589fd03a9f880dd90c2fbb6bd7667a18a440f1fd532768eec24f27dc60990772
+key       b3:dbf9a2ec451525a253769c9ff0ada8dc46a7e69ff7b047aa79f46fc3de6b0bdf
 state     "stale" {"why":"uncached"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:a4a73cc7b173d9b2499fcc3932bd5483e6612b4b6a14bb56d589d4a33c3f1b31","pass":{},"platform":"linux-x86_64","run":["fake hub-notify"],"secrets":[],"task":"hub:notify","tools":{},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:a4a73cc7b173d9b2499fcc3932bd5483e6612b4b6a14bb56d589d4a33c3f1b31","pass":{},"platform":"linux-x86_64","run":["fake hub-notify"],"secrets":[],"task":"hub:notify","tools":{},"v":1}
 file      - b3:38af27f2bd4d9af545a6b43994559dbea92fd5c4d239cff8e8b3b99bd49bba65 apps/hub/dist/hub.txt
 file      - b3:6aad27e0238275d451df1ef942b3eeb9dc35dcf24816ac9207bbdbca9a19030d apps/hub/main.txt
 file      - b3:a32c7cd68b89b59072479e1fa93d898155d08cbda88b1a7d0ef1f0774294ed6c apps/hub/urepo.toml
@@ -69,22 +69,22 @@ file      - b3:e1338be52f558f6a23da1d20df6bd1b1c6ab8efde915810f29ec4f2925e0cd52 
 values    {}
 
 ## hub:verify linux-x86_64
-key       b3:ab4fe80aa4176fee77094fdb6fd07e4c92238568c1e512692291f729c729e080
+key       b3:5e3de25073662d3f5490cbee4a5b3284c9e3fb6a8136f0aeee47bc7cb1fb001c
 state     "current" {"why":"recorded"}
-document  {"after":{"core:check":"key:b3:00335a69f5cb8d7434e0557668e2464251bc460962b1f2cc6a12ec16e56715a4"},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:f1eb83c2447e151f1b91f6fc391fdf28a1d0c7a9e1ee3b86ec79cd325279fdd1","pass":{},"platform":"any","run":["fake hub-verify"],"secrets":[],"task":"hub:verify","tools":{},"v":1}
+document  {"after":{"core:check":"key:b3:e8dd1722d0cb864a0e5451833f2339e97a0fbeb3569614f9efdb8d23732a28e0"},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:f1eb83c2447e151f1b91f6fc391fdf28a1d0c7a9e1ee3b86ec79cd325279fdd1","pass":{},"platform":"any","run":["fake hub-verify"],"secrets":[],"task":"hub:verify","tools":{},"v":1}
 values    {}
 
 ## py:test linux-x86_64
-key       b3:2dcb7e05efddb40cfe36cbb3a8a950316f20c6c43039b2cebbeceeae484ea2c7
+key       b3:43e5fdc06570577f077ae7178c7fcceecb33478880efc439920fb5c3aaff778a
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"linux-x86_64","run":["fake py-test in=test.py"],"secrets":[],"task":"py:test","tools":{"python":"3.13.2+sha256:1111111111111111111111111111111111111111111111111111111111111111"},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"linux-x86_64","run":["fake py-test in=test.py"],"secrets":[],"task":"py:test","tools":{"python":"3.13.2+sha256:1111111111111111111111111111111111111111111111111111111111111111"},"v":1}
 file      - b3:51de231aafb896c7c8f4562e17f9106bd1a415f4d40890e68943560a93d06bb7 tools/py/test.py
 values    {}
 
 ## py:fmt linux-x86_64
-key       b3:868b894e7f6f03b2338668c3123270b6bf9af96ad56df468c5c02ddbda8adb10
+key       b3:358cda6f7a8c207cb29dbb470babca3a381ec0b8f3c5f7c4a3fca576bde42a17
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"any","run":["fake py-fmt in=test.py"],"secrets":[],"task":"py:fmt","tools":{"python":"3.13.2+linux-x86_64=sha256:1111111111111111111111111111111111111111111111111111111111111111,macos-aarch64=sha256:2222222222222222222222222222222222222222222222222222222222222222"},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"any","run":["fake py-fmt in=test.py"],"secrets":[],"task":"py:fmt","tools":{"python":"3.13.2+linux-x86_64=sha256:1111111111111111111111111111111111111111111111111111111111111111,macos-aarch64=sha256:2222222222222222222222222222222222222222222222222222222222222222"},"v":1}
 file      - b3:51de231aafb896c7c8f4562e17f9106bd1a415f4d40890e68943560a93d06bb7 tools/py/test.py
 values    {}
 
@@ -93,49 +93,35 @@ key       none
 state     "key_unknown" {"why":"tool_not_locked","tool":"node","version":"24.18.0"}
 document  none
 
-## api:image-api linux-x86_64
-key       b3:a8268d8ca1bdcd300053dcfc91cad56ce767a0b17c7a5b0ec342d8fa47e401aa
-state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:649c0fd43bc5fb590f58175088ed56004cf0f022080533df5f2560fd4cb1ed2f","pass":{},"platform":"linux-x86_64","run":["fake image-api in=Dockerfile"],"secrets":[],"task":"api:image-api","tools":{},"v":1}
-file      - b3:8476e3a5c4fd1320b016221dc4c90b0604020afd91ae9adc6631a5ba5bf3ce60 apps/api/Dockerfile
-values    {}
-
-## api:test linux-x86_64
-key       b3:37870a1d076c1d2d8edffcc11875de1401ef115c780e4ab5a98df0176786e8c2
-state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{"api":"key:b3:a8268d8ca1bdcd300053dcfc91cad56ce767a0b17c7a5b0ec342d8fa47e401aa"},"inputs":"b3:7e5f153f994cc5e6f8139e1609827c17630d75cd1bed84baefd03b599e66dfba","pass":{},"platform":"linux-x86_64","run":["fake api-test in=tests.txt"],"secrets":[],"task":"api:test","tools":{},"v":1}
-file      - b3:5b1011403c86492b7fff3d304a3cd1aa46b2c03e5f9e90d3999cc4a603c8c65e apps/api/tests.txt
-values    {}
-
 ## tools/gen:generate linux-x86_64
-key       b3:f73345038333fc13e20d8e75076c0f6ef1f8788c719281c1b58c440ab1b2385c
+key       b3:bd2fd87c51335a4bb1655a5c87f5085313845eb4a5f6d9b70aff2b5758137a1d
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"schema","schema":2},"images":{},"inputs":"b3:9595e2803165b1400923864592555bc52b0f89db672ad3db49e4abb7880a08fe","pass":{},"platform":"linux-x86_64","run":["fake gen-generate in=schema.txt"],"secrets":[],"task":"tools/gen:generate","tools":{},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"schema","schema":2},"inputs":"b3:9595e2803165b1400923864592555bc52b0f89db672ad3db49e4abb7880a08fe","pass":{},"platform":"linux-x86_64","run":["fake gen-generate in=schema.txt"],"secrets":[],"task":"tools/gen:generate","tools":{},"v":1}
 file      - b3:e135f8e4673c424b80abe10ce2df71906841dfbbfb6f267bff1d5f5ea0cabe66 schema.lock
 file      - b3:5033d2f14ec1825dddb1ec3c24caf601e65bbab2eac5e06ff013a612b4144897 tools/gen/schema.txt
 values    {"mode":"strict"}
 
 ## atlas:lint macos-aarch64
-key       b3:a94267ed3a567cef2c8dacee818a8351c9b05deb7c5bf8f4b79e171525a5ab34
+key       b3:d43398701c60aae3c5f47e2643d05708dcb8fb7a8a12302535f70c6a8c73c96d
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:eb4f8dafbbab2f0f8ffb06bebec0d19b6c50ea00a925e997be01c1bab315f4ac","pass":{},"platform":"macos-aarch64","run":["fake atlas-lint in=scripts/check.sh"],"secrets":[],"task":"atlas:lint","tools":{},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:eb4f8dafbbab2f0f8ffb06bebec0d19b6c50ea00a925e997be01c1bab315f4ac","pass":{},"platform":"macos-aarch64","run":["fake atlas-lint in=scripts/check.sh"],"secrets":[],"task":"atlas:lint","tools":{},"v":1}
 file      x b3:c2ff6327e10630e0ee32a0c8c28f8b46428610e5eb491da3fe8c8c3f96e909a3 scripts/check.sh
 file      - b3:cefe475939d15788b8bb79685fee49f6d216b824c4028b55994b527fbb98f320 scripts/notes.txt
 values    {}
 
 ## core:build macos-aarch64
-key       b3:4bd4aa06f8bef05ebc47b89ac7cac1c3b8c5f036db2d543e3873114ec86d6009
+key       b3:128b701151d5f4e2ff21a9648246fb64a01bbe0eb540169a3df1c945c6ddb15e
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"LEVEL":"debug","REGION":"core","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:f969f0a38ca648cdabe8ee5b1bc9938d5b3f5744cbe8f258c5a9539b9a166fb6","pass":{},"platform":"macos-aarch64","run":["fake core-build in=src/lib.txt out=dist/core.txt strip"],"secrets":[],"task":"core:build","tools":{},"v":1}
+document  {"after":{},"env":{"LEVEL":"debug","REGION":"core","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:f969f0a38ca648cdabe8ee5b1bc9938d5b3f5744cbe8f258c5a9539b9a166fb6","pass":{},"platform":"macos-aarch64","run":["fake core-build in=src/lib.txt out=dist/core.txt strip"],"secrets":[],"task":"core:build","tools":{},"v":1}
 file      x b3:bc1f407a11c9377c8b9b13f956b279c8462775105eb958fc9ae3c40de87cc96e packages/core/run.sh
 file      - b3:4dbe6e262c0ad0dfff38b109f43df33a35c93f6e40f09e6aba8ba3f1e21305e8 packages/core/src/lib.txt
 file      - b3:e1338be52f558f6a23da1d20df6bd1b1c6ab8efde915810f29ec4f2925e0cd52 packages/core/urepo.toml
 values    {}
 
 ## core:test macos-aarch64
-key       b3:55de979bb8aad1c70a74bf53ee9e7f27701260eedb4caa5bde4a7b95c1837143
+key       b3:74b89218816cf2c534617af50572ee63bfc3e5161a54faf8989258d7ecd1b262
 state     "current" {"why":"recorded"}
-document  {"after":{"core:build":"out:b3:c281cc921e0fe58c7db7afb1fa559e499101eb39b6af7342a5f44af229695ba7"},"env":{"LEVEL":"debug","REGION":"core","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:8f521f59061229fe21ac01b3e67d36b645bf7c1efc2ab8823bcdda28d8131041","pass":{"DEPLOY_REGION":"eu-west-1","UNSET_VARIABLE":null},"platform":"macos-aarch64","run":["fake core-test in=dist/core.txt echo=DEPLOY_REGION"],"secrets":["API_TOKEN"],"task":"core:test","tools":{},"v":1}
+document  {"after":{"core:build":"out:b3:c281cc921e0fe58c7db7afb1fa559e499101eb39b6af7342a5f44af229695ba7"},"env":{"LEVEL":"debug","REGION":"core","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:8f521f59061229fe21ac01b3e67d36b645bf7c1efc2ab8823bcdda28d8131041","pass":{"DEPLOY_REGION":"eu-west-1","UNSET_VARIABLE":null},"platform":"macos-aarch64","run":["fake core-test in=dist/core.txt echo=DEPLOY_REGION"],"secrets":["API_TOKEN"],"task":"core:test","tools":{},"v":1}
 file      - b3:4d737527d5a5f4e88e943da86635b2e550e4a1abb3a586044b82472f023c7764 packages/core/dist/core.txt
 file      - b3:4ee2a22dea78fbe04cbc1eeb7007393299691b70f54aee255213753965d0ffd7 packages/core/docs/guide.md
 file      x b3:bc1f407a11c9377c8b9b13f956b279c8462775105eb958fc9ae3c40de87cc96e packages/core/run.sh
@@ -144,24 +130,24 @@ file      - b3:e1338be52f558f6a23da1d20df6bd1b1c6ab8efde915810f29ec4f2925e0cd52 
 values    {}
 
 ## core:check macos-aarch64
-key       b3:00335a69f5cb8d7434e0557668e2464251bc460962b1f2cc6a12ec16e56715a4
+key       b3:e8dd1722d0cb864a0e5451833f2339e97a0fbeb3569614f9efdb8d23732a28e0
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"LEVEL":"debug","REGION":"core","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:7dd2138ea8c80633573e30562ec71fbfb096ebc80a43110abe83239263c7f8b9","pass":{},"platform":"any","run":["fake core-check in=src/lib.txt"],"secrets":[],"task":"core:check","tools":{},"v":1}
+document  {"after":{},"env":{"LEVEL":"debug","REGION":"core","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:7dd2138ea8c80633573e30562ec71fbfb096ebc80a43110abe83239263c7f8b9","pass":{},"platform":"any","run":["fake core-check in=src/lib.txt"],"secrets":[],"task":"core:check","tools":{},"v":1}
 file      - b3:4dbe6e262c0ad0dfff38b109f43df33a35c93f6e40f09e6aba8ba3f1e21305e8 packages/core/src/lib.txt
 values    {}
 
 ## core/plugin:test macos-aarch64
-key       b3:09e0ab20c7123d5b1caf81b99709c331c4d0811da1c1752f7f2344e0d1b7fa22
+key       b3:a9fbe271fd14f2dfc7a4d6cb783c817ec2554c9708195c732bcdfdb1162185aa
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:116b07907f77defd7adf99a5b0bbc1e1c0c2b472f6007ed55ead390ba1b4c25a","pass":{},"platform":"macos-aarch64","run":["fake plugin-test in=plugin.txt"],"secrets":[],"task":"core/plugin:test","tools":{},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:116b07907f77defd7adf99a5b0bbc1e1c0c2b472f6007ed55ead390ba1b4c25a","pass":{},"platform":"macos-aarch64","run":["fake plugin-test in=plugin.txt"],"secrets":[],"task":"core/plugin:test","tools":{},"v":1}
 file      - b3:f31abb62be7583210f26a9478d858ad20ab67dc833825a3ae82e1aa5c3c540ce packages/core/plugin/plugin.txt
 file      - b3:6395396970e59089b20288442262d5dfdb3c93d1fcba2ed6cdf45333790064c1 packages/core/plugin/urepo.toml
 values    {}
 
 ## hub:build macos-aarch64
-key       b3:f2301f5338da251940724b91c550e2e65d31c6e0fed7e9c07d8753f3cef40aad
+key       b3:97b1b7b7705fc49d5df2f5f751db8031247433498099fb9de8da55b4b87207b5
 state     "current" {"why":"recorded"}
-document  {"after":{"core:build":"out:b3:c281cc921e0fe58c7db7afb1fa559e499101eb39b6af7342a5f44af229695ba7"},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:e6071576fe968f00216273ce7f2b0aaf47dcd21a76de3f7b0ed389e07aeea063","pass":{},"platform":"macos-aarch64","run":["fake hub-build in=main.txt in=../../packages/core/dist/core.txt out=dist/hub.txt"],"secrets":[],"task":"hub:build","tools":{},"v":1}
+document  {"after":{"core:build":"out:b3:c281cc921e0fe58c7db7afb1fa559e499101eb39b6af7342a5f44af229695ba7"},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:e6071576fe968f00216273ce7f2b0aaf47dcd21a76de3f7b0ed389e07aeea063","pass":{},"platform":"macos-aarch64","run":["fake hub-build in=main.txt in=../../packages/core/dist/core.txt out=dist/hub.txt"],"secrets":[],"task":"hub:build","tools":{},"v":1}
 file      - b3:6aad27e0238275d451df1ef942b3eeb9dc35dcf24816ac9207bbdbca9a19030d apps/hub/main.txt
 file      - b3:a32c7cd68b89b59072479e1fa93d898155d08cbda88b1a7d0ef1f0774294ed6c apps/hub/urepo.toml
 file      - b3:4d737527d5a5f4e88e943da86635b2e550e4a1abb3a586044b82472f023c7764 packages/core/dist/core.txt
@@ -172,9 +158,9 @@ file      - b3:e1338be52f558f6a23da1d20df6bd1b1c6ab8efde915810f29ec4f2925e0cd52 
 values    {}
 
 ## hub:notify macos-aarch64
-key       b3:f264851a2e2a4a2ba7b0f44c3be7ff083d8e0443439eb5a1a0239a648958bdef
+key       b3:39979b7b102879de18e95c41b41ac5381a5af94fbec9848ee9f1edcdf244af60
 state     "stale" {"why":"uncached"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:a4a73cc7b173d9b2499fcc3932bd5483e6612b4b6a14bb56d589d4a33c3f1b31","pass":{},"platform":"macos-aarch64","run":["fake hub-notify"],"secrets":[],"task":"hub:notify","tools":{},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:a4a73cc7b173d9b2499fcc3932bd5483e6612b4b6a14bb56d589d4a33c3f1b31","pass":{},"platform":"macos-aarch64","run":["fake hub-notify"],"secrets":[],"task":"hub:notify","tools":{},"v":1}
 file      - b3:38af27f2bd4d9af545a6b43994559dbea92fd5c4d239cff8e8b3b99bd49bba65 apps/hub/dist/hub.txt
 file      - b3:6aad27e0238275d451df1ef942b3eeb9dc35dcf24816ac9207bbdbca9a19030d apps/hub/main.txt
 file      - b3:a32c7cd68b89b59072479e1fa93d898155d08cbda88b1a7d0ef1f0774294ed6c apps/hub/urepo.toml
@@ -186,22 +172,22 @@ file      - b3:e1338be52f558f6a23da1d20df6bd1b1c6ab8efde915810f29ec4f2925e0cd52 
 values    {}
 
 ## hub:verify macos-aarch64
-key       b3:ab4fe80aa4176fee77094fdb6fd07e4c92238568c1e512692291f729c729e080
+key       b3:5e3de25073662d3f5490cbee4a5b3284c9e3fb6a8136f0aeee47bc7cb1fb001c
 state     "current" {"why":"recorded"}
-document  {"after":{"core:check":"key:b3:00335a69f5cb8d7434e0557668e2464251bc460962b1f2cc6a12ec16e56715a4"},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:f1eb83c2447e151f1b91f6fc391fdf28a1d0c7a9e1ee3b86ec79cd325279fdd1","pass":{},"platform":"any","run":["fake hub-verify"],"secrets":[],"task":"hub:verify","tools":{},"v":1}
+document  {"after":{"core:check":"key:b3:e8dd1722d0cb864a0e5451833f2339e97a0fbeb3569614f9efdb8d23732a28e0"},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:f1eb83c2447e151f1b91f6fc391fdf28a1d0c7a9e1ee3b86ec79cd325279fdd1","pass":{},"platform":"any","run":["fake hub-verify"],"secrets":[],"task":"hub:verify","tools":{},"v":1}
 values    {}
 
 ## py:test macos-aarch64
-key       b3:24c0c0f0688e22b3d2c093d416d852d8cd8cae7a14d982a4a23c650cd0967d08
+key       b3:d8276dcc5e49835ab4745adf6fd2e2d7494c596ca5fcd43cdb0ab2ab943b6af6
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"macos-aarch64","run":["fake py-test in=test.py"],"secrets":[],"task":"py:test","tools":{"python":"3.13.2+sha256:2222222222222222222222222222222222222222222222222222222222222222"},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"macos-aarch64","run":["fake py-test in=test.py"],"secrets":[],"task":"py:test","tools":{"python":"3.13.2+sha256:2222222222222222222222222222222222222222222222222222222222222222"},"v":1}
 file      - b3:51de231aafb896c7c8f4562e17f9106bd1a415f4d40890e68943560a93d06bb7 tools/py/test.py
 values    {}
 
 ## py:fmt macos-aarch64
-key       b3:868b894e7f6f03b2338668c3123270b6bf9af96ad56df468c5c02ddbda8adb10
+key       b3:358cda6f7a8c207cb29dbb470babca3a381ec0b8f3c5f7c4a3fca576bde42a17
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"any","run":["fake py-fmt in=test.py"],"secrets":[],"task":"py:fmt","tools":{"python":"3.13.2+linux-x86_64=sha256:1111111111111111111111111111111111111111111111111111111111111111,macos-aarch64=sha256:2222222222222222222222222222222222222222222222222222222222222222"},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"inputs":"b3:2d5c7255f527dba802c34d8e8a3b95f88909c933dc35b7fbfcd9ade9c148860a","pass":{},"platform":"any","run":["fake py-fmt in=test.py"],"secrets":[],"task":"py:fmt","tools":{"python":"3.13.2+linux-x86_64=sha256:1111111111111111111111111111111111111111111111111111111111111111,macos-aarch64=sha256:2222222222222222222222222222222222222222222222222222222222222222"},"v":1}
 file      - b3:51de231aafb896c7c8f4562e17f9106bd1a415f4d40890e68943560a93d06bb7 tools/py/test.py
 values    {}
 
@@ -210,24 +196,10 @@ key       none
 state     "key_unknown" {"why":"tool_not_locked","tool":"node","version":"24.18.0"}
 document  none
 
-## api:image-api macos-aarch64
-key       b3:a4bf2cfce2c6b3ffc663ddb3f8bc11d130345bcd6c41db5c7bbd59e7d953d5ec
-state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{},"inputs":"b3:649c0fd43bc5fb590f58175088ed56004cf0f022080533df5f2560fd4cb1ed2f","pass":{},"platform":"macos-aarch64","run":["fake image-api in=Dockerfile"],"secrets":[],"task":"api:image-api","tools":{},"v":1}
-file      - b3:8476e3a5c4fd1320b016221dc4c90b0604020afd91ae9adc6631a5ba5bf3ce60 apps/api/Dockerfile
-values    {}
-
-## api:test macos-aarch64
-key       b3:9dc32c041071f4423cc5c950ec6bda6a03d29111a2a3c40e654571cd70b4f928
-state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"explicit","schema":1},"images":{"api":"key:b3:a4bf2cfce2c6b3ffc663ddb3f8bc11d130345bcd6c41db5c7bbd59e7d953d5ec"},"inputs":"b3:7e5f153f994cc5e6f8139e1609827c17630d75cd1bed84baefd03b599e66dfba","pass":{},"platform":"macos-aarch64","run":["fake api-test in=tests.txt"],"secrets":[],"task":"api:test","tools":{},"v":1}
-file      - b3:5b1011403c86492b7fff3d304a3cd1aa46b2c03e5f9e90d3999cc4a603c8c65e apps/api/tests.txt
-values    {}
-
 ## tools/gen:generate macos-aarch64
-key       b3:470e3fc509d1993420da3a7f7c6b8074f47a358755e23893bab2c0a02699946d
+key       b3:e623ab6ca424a1be526deffb6220a54dc21d46221c984a896a7c86cbf8e5ce61
 state     "current" {"why":"recorded"}
-document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"schema","schema":2},"images":{},"inputs":"b3:9595e2803165b1400923864592555bc52b0f89db672ad3db49e4abb7880a08fe","pass":{},"platform":"macos-aarch64","run":["fake gen-generate in=schema.txt"],"secrets":[],"task":"tools/gen:generate","tools":{},"v":1}
+document  {"after":{},"env":{"REGION":"workspace","SHARED":"workspace"},"ext":{"id":"schema","schema":2},"inputs":"b3:9595e2803165b1400923864592555bc52b0f89db672ad3db49e4abb7880a08fe","pass":{},"platform":"macos-aarch64","run":["fake gen-generate in=schema.txt"],"secrets":[],"task":"tools/gen:generate","tools":{},"v":1}
 file      - b3:e135f8e4673c424b80abe10ce2df71906841dfbbfb6f267bff1d5f5ea0cabe66 schema.lock
 file      - b3:5033d2f14ec1825dddb1ec3c24caf601e65bbab2eac5e06ff013a612b4144897 tools/gen/schema.txt
 values    {"mode":"strict"}

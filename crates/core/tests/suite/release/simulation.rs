@@ -3,24 +3,26 @@
 //!
 //! The world has three projects, `b` depending on `a`, in an automatic
 //! `staging` and a requested `prod`. People push, pass checks and request,
-//! sometimes an untested commit and sometimes waiving *after*; runs of the
-//! release workflow succeed or fail; someone dispatches runs the core must
-//! not count. The reconciler's jobs run together, each in its concurrency
-//! group, and are killed at seed-chosen steps. The `deploy` command and the
-//! fake GitHub check *no overlap*, *only tested commits*, *only desired
-//! commits*, *no replay*, *after* and *independence* as they happen; at the
-//! end, with no more faults, every release whose gates pass must be live.
+//! sometimes an untested commit, sometimes waiving *after*, and sometimes the
+//! same commit again; someone dispatches runs the core must not count. The
+//! reconciler's jobs run together, each in its concurrency group, with the
+//! GitHub token set, and are killed at seed-chosen steps. The `deploy`
+//! command, `prepare` and the fake GitHub check *no overlap*, *only tested
+//! commits*, *only desired commits*, *no replay*, *no retry* of a failed
+//! attempt, *after*, *no token* and *independence* as they happen; at the
+//! end, with no more faults and every failed attempt asked for again, every
+//! release whose gates pass must be live.
 
 use std::sync::OnceLock;
 use std::time::Duration;
 
 use urepo_core::graph::Graph;
 use urepo_core::model::{Commit, DryRun, ReleaseAddress};
-use urepo_core::release::ReleaseError;
+use urepo_core::release::{Hold, ReleaseError};
 use urepo_core::{Error, ExitStatus, Exits};
 use urepo_sys::sim::{self, Chance, Faults, Kill, Outcome, World};
 
-use crate::support::release::{self, Lab, RunState};
+use crate::support::release::{self, Lab};
 
 /// The standard world's graph, loaded once for every seed.
 fn graph() -> Graph {
@@ -61,8 +63,11 @@ fn act(lab: &Lab, world: &mut World) {
             ledger.pass(project, &target);
         }
         3..=5 => request(lab, world),
-        6 => lab.ledger().end_runs(RunState::Succeeded),
-        7 => lab.ledger().end_runs(RunState::Failed),
+        6 | 7 => {
+            let mut ledger = lab.ledger();
+            let project = PROJECTS[(ledger.next() % 3) as usize];
+            request_again(&mut ledger, project);
+        }
         8 => forge(lab),
         9 => {
             let minutes = lab.ledger().next() % 360 + 10;
@@ -70,6 +75,16 @@ fn act(lab: &Lab, world: &mut World) {
         }
         _ => lab.ledger().pass_all(),
     }
+}
+
+/// Dispatches the newest request for `project@prod` again, as the Actions
+/// tab would, when there is one.
+fn request_again(ledger: &mut release::Ledger, project: &str) {
+    let Some((run, inputs)) = ledger.newest_request(project, "prod") else {
+        return;
+    };
+    let (name, actor) = (inputs.run_name(), run.actor.clone());
+    ledger.start_run(name, &actor, "main");
 }
 
 /// Someone dispatches a run that is no request: on another branch, started
@@ -157,19 +172,23 @@ fn assert_guarantees(lab: &Lab) {
     );
 }
 
-/// With no more faults, every release that desires a commit and whose gates
-/// pass becomes live.
+/// With no more faults, a newer commit of every project, and every request
+/// asked for again, every release that desires a commit and whose gates pass
+/// becomes live.
 fn assert_progress(lab: &Lab, world: &mut World) {
     world.set_faults(Faults::NONE);
     {
         let mut ledger = lab.ledger();
         ledger.failure_one_in = 0;
-        ledger.end_runs(RunState::Succeeded);
+        ledger.push(&PROJECTS);
         let commits: Vec<Commit> = ledger.main.iter().map(|entry| entry.id.clone()).collect();
         for commit in &commits {
             for project in PROJECTS {
                 ledger.pass(project, commit);
             }
+        }
+        for project in PROJECTS {
+            request_again(&mut ledger, project);
         }
     }
     for _ in 0..3 {
@@ -181,6 +200,12 @@ fn assert_progress(lab: &Lab, world: &mut World) {
         urepo_core::release::status(session, capabilities, &projects).await
     });
     for row in status.expect("the status reads").rows {
+        assert!(
+            !matches!(row.held_by, Some(Hold::FailedAttempt(_))),
+            "{}@{} is held by an attempt asked for again",
+            row.project,
+            row.environment
+        );
         if row.held_by.is_none() && row.desired.is_some() {
             assert_eq!(
                 row.live, row.desired,
@@ -211,6 +236,8 @@ fn schedule_quietly(lab: &Lab, world: &mut World) {
 fn scenario(world: &mut World) {
     let lab = lab(world);
     lab.install(world);
+    world.set_variable("GITHUB_TOKEN", "ghs_release_job");
+    world.set_variable("GH_TOKEN", "ghs_release_job");
     {
         let mut ledger = lab.ledger();
         ledger.oracle = true;

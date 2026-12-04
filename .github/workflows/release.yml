@@ -131,7 +131,7 @@ jobs:
       - name: Publish the crates to crates.io
         run: |
           version="${GITHUB_REF_NAME#v}"
-          for crate in urepo-sys urepo-core urepo-ext urepo-cli urepo-import; do
+          for crate in urepo-sys urepo-core urepo-ext urepo-cli; do
             status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
               --user-agent 'urepo release workflow (https://github.com/2xf-org/urepo)' \
               "https://crates.io/api/v1/crates/$crate/$version")"
@@ -167,9 +167,7 @@ jobs:
 
           You can also build the command from crates.io with \`cargo install --locked urepo-cli@$version\`.
 
-          To translate a repository's \`mise.toml\` once, install the importer with \`cargo install --locked urepo-import@$version\`.
-
-          The crates are [urepo-cli](https://crates.io/crates/urepo-cli/$version), [urepo-import](https://crates.io/crates/urepo-import/$version), [urepo-core](https://crates.io/crates/urepo-core/$version), [urepo-ext](https://crates.io/crates/urepo-ext/$version) and [urepo-sys](https://crates.io/crates/urepo-sys/$version).
+          The crates are [urepo-cli](https://crates.io/crates/urepo-cli/$version), [urepo-core](https://crates.io/crates/urepo-core/$version), [urepo-ext](https://crates.io/crates/urepo-ext/$version) and [urepo-sys](https://crates.io/crates/urepo-sys/$version).
           EOF
           gh release create "$GITHUB_REF_NAME" archives/* --title "$GITHUB_REF_NAME" --notes-file notes.md --generate-notes
         env:

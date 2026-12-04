@@ -3,6 +3,7 @@
 //! fields.
 
 use serde::Deserialize;
+use serde_json::Value;
 use urepo_core::model::Commit;
 use urepo_core::release::ReleaseError;
 use urepo_sys::Timestamp;
@@ -12,14 +13,14 @@ pub(crate) struct Deployment {
     pub(crate) id: u64,
     pub(crate) sha: String,
     pub(crate) created_at: String,
+    #[serde(default)]
+    pub(crate) payload: Value,
 }
 
 #[derive(Deserialize)]
 pub(crate) struct Run {
     pub(crate) id: u64,
     pub(crate) display_title: String,
-    pub(crate) status: Option<String>,
-    pub(crate) conclusion: Option<String>,
     pub(crate) actor: Option<Account>,
     pub(crate) triggering_actor: Option<Account>,
 }

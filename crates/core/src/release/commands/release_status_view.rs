@@ -1,12 +1,13 @@
 //! `urepo release status [project]`: per project and environment, what is
-//! live, what is desired, who asked for it, and the gate that holds it.
+//! live, what is desired, who asked for it, and what holds it.
 
 use serde::Serialize;
 
 use crate::error::{Error, Exits};
 use crate::model::{Commit, EnvironmentName, Project, ProjectName};
 use crate::release::capabilities::capabilities::{Capabilities, Reach};
-use crate::release::reconciler::gates::{self, GateReport};
+use crate::release::reconciler::gates;
+use crate::release::reconciler::hold::{self, Hold};
 use crate::release::reconciler::survey::{self, Survey};
 use crate::release::subject::Subject;
 use crate::session::Session;
@@ -34,9 +35,9 @@ pub struct ReleaseStatusRow {
     pub desired: Option<Commit>,
     /// The account that requested the desired commit, when a request set it.
     pub requested_by: Option<String>,
-    /// The first gate that holds the release, when the desired commit is
-    /// not live and a gate holds it.
-    pub held_by: Option<GateReport>,
+    /// What holds the release, when the desired commit is not live: the
+    /// first gate that holds it, or a failed attempt at the desired commit.
+    pub held_by: Option<Hold>,
 }
 
 /// The status of every release of `projects`.
@@ -59,10 +60,10 @@ pub async fn status(
             let survey = Survey::take(sys, graph, reach, &subject, &main).await?;
             let held_by = match survey.pending() {
                 Some(target) => {
-                    gates::evaluate(sys, graph, reach, &subject, &survey.desired, target)
-                        .await?
-                        .held_by()
-                        .cloned()
+                    let gated =
+                        gates::evaluate(sys, graph, reach, &subject, &survey.desired, target)
+                            .await?;
+                    hold::held_by(sys, reach, &subject, &survey.desired, target, &gated).await?
                 }
                 None => None,
             };

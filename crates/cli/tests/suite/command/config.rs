@@ -124,7 +124,9 @@ fn config_init_writes_the_two_workflows() {
             .expect("the workflow");
         assert!(text.contains(command), "{file}");
         assert!(
-            text.contains("run: curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh"),
+            text.contains(
+                "releases/download/v$version/install.sh\" | UREPO_VERSION=\"$version\" sh"
+            ),
             "{file}"
         );
         assert!(!text.contains("./urepo"), "{file}");

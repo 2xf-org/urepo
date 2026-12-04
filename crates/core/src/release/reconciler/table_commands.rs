@@ -3,7 +3,7 @@
 //!
 //! An inline command runs as `sh -c` in the workspace root of the checkout the
 //! release runs in, after urepo replaces `{project}`, `{environment}`,
-//! `{commit}`, `{from}` and `{image:NAME}`. Any other text in braces, such
+//! `{commit}` and `{from}`. Any other text in braces, such
 //! as `${HOME}`, is left to the shell. Both run in a [`Checkout`] of the
 //! target commit, so what they deploy is that commit's files. The tasks of
 //! the table's `prepare` run in that checkout first. An extension gets the
@@ -15,9 +15,10 @@
 //! every variable it reads. An extension's processes see the same.
 //! Nothing a release command prints is stored under a key, and it runs in the
 //! release job, the only place deployment credentials exist, so whatever
-//! credentials the repository's deploy tooling reads must reach it.
+//! credentials the repository's deploy tooling reads must reach it. The
+//! GitHub token is the exception: `GITHUB_TOKEN` and `GH_TOKEN` are unset, as
+//! the release job's token can write the deployments that say what is live.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -26,8 +27,7 @@ use urepo_sys::{Command, Sys, Variables};
 use crate::error::Error;
 use crate::extension::{ApplyRequest, Extension, PlanRequest, Registry, Step};
 use crate::graph::Graph;
-use crate::model::{Commit, ImageName, relative_path};
-use crate::release::capabilities::capabilities::Reach;
+use crate::model::{Commit, relative_path};
 use crate::release::capabilities::history::History;
 use crate::release::release_error::ReleaseError;
 use crate::release::subject::Subject;
@@ -109,8 +109,6 @@ pub(crate) struct Placeholders<'call> {
     /// The commit live before the release, `None` when none is. `{from}` is
     /// empty then.
     pub(crate) from: Option<&'call Commit>,
-    /// The trusted digest of each image the command names.
-    pub(crate) images: &'call BTreeMap<ImageName, String>,
 }
 
 impl Placeholders<'_> {
@@ -145,59 +143,9 @@ impl Placeholders<'_> {
             "environment" => Some(self.subject.environment.name.to_string()),
             "commit" => Some(self.commit.to_string()),
             "from" => Some(self.from.map(ToString::to_string).unwrap_or_default()),
-            _ => {
-                let image: ImageName = name.strip_prefix("image:")?.parse().ok()?;
-                self.images.get(&image).cloned()
-            }
+            _ => None,
         }
     }
-}
-
-/// The images whose digests a release of `subject` passes on: every
-/// `{image:NAME}` of the `apply` command, and every image of the project
-/// when an extension applies it.
-pub(crate) fn images_named(subject: &Subject<'_>) -> BTreeSet<ImageName> {
-    let mut names: BTreeSet<ImageName> = BTreeSet::new();
-    if subject.table.extension.is_some() {
-        names.extend(subject.project.images.keys().cloned());
-    }
-    let mut rest = subject.table.apply.as_deref().unwrap_or_default();
-    while let Some(start) = rest.find("{image:") {
-        let after = &rest[start + "{image:".len()..];
-        let Some(close) = after.find('}') else {
-            break;
-        };
-        if let Ok(name) = after[..close].parse() {
-            names.insert(name);
-        }
-        rest = &after[close..];
-    }
-    names
-}
-
-/// The trusted digest of every image [`images_named`] names at `commit`, or
-/// the first image that has none, as a sentence.
-pub(crate) async fn digests(
-    sys: &dyn Sys,
-    reach: Reach<'_>,
-    subject: &Subject<'_>,
-    commit: &Commit,
-) -> Result<Result<BTreeMap<ImageName, String>, String>, ReleaseError> {
-    let mut digests = BTreeMap::new();
-    for name in images_named(subject) {
-        let digest = reach
-            .trusted
-            .image_digest(sys, &subject.project.name, &name, commit)
-            .await?;
-        let Some(digest) = digest else {
-            return Ok(Err(format!(
-                "the image `{name}` of {} has no trusted digest for {commit}",
-                subject.project.name
-            )));
-        };
-        digests.insert(name, digest);
-    }
-    Ok(Ok(digests))
 }
 
 /// Applies the release.
@@ -215,7 +163,6 @@ pub(crate) async fn apply(
             path: path(subject),
             environment: subject.environment.name.clone(),
             commit: placeholders.commit.clone(),
-            images: placeholders.images.clone(),
         };
         match extension.apply(sys, &request).await {
             Ok(Some(answer)) if answer.ok => return Ok(Applied::Succeeded),
@@ -275,12 +222,10 @@ pub(crate) async fn plan(
         key: "plan",
         reason,
     };
-    let no_images = BTreeMap::new();
     let script = Placeholders {
         subject,
         commit: to,
         from,
-        images: &no_images,
     }
     .fill(template);
     let ran = run(sys, root, &script)
@@ -319,7 +264,8 @@ struct Ran {
 }
 
 /// Runs `script` with `sh -c` in the workspace root `root`, with the
-/// whole environment of `sys`, and waits for it.
+/// whole environment of `sys`, and waits for it. The caller hands a `sys`
+/// without the GitHub token.
 async fn run(sys: &dyn Sys, root: &Path, script: &str) -> urepo_sys::Result<Ran> {
     let command = Command {
         variables: Variables::all(sys).into(),
@@ -341,44 +287,35 @@ async fn run(sys: &dyn Sys, root: &Path, script: &str) -> urepo_sys::Result<Ran>
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
     use crate::model::{Environment, Origin, Project, ReleaseTable};
 
     #[test]
     fn a_template_keeps_braces_it_does_not_know() {
-        let mut images = BTreeMap::new();
-        images.insert("api".parse().unwrap(), "sha256:41d7".to_owned());
         let filled = fill_with(
-            "deploy {project} {environment} {commit} {image:api} ${HOME} {other}",
-            &images,
+            "deploy {project} {environment} {commit} ${HOME} {other}",
             None,
         );
-        assert_eq!(
-            filled,
-            "deploy hub prod 7c1e0d4a sha256:41d7 ${HOME} {other}"
-        );
+        assert_eq!(filled, "deploy hub prod 7c1e0d4a ${HOME} {other}");
     }
 
     #[test]
     fn from_is_the_live_commit_or_empty() {
-        let images = BTreeMap::new();
         let live = "5b02a91c".parse().unwrap();
         assert_eq!(
-            fill_with("diff '{from}' {commit}", &images, Some(&live)),
+            fill_with("diff '{from}' {commit}", Some(&live)),
             "diff '5b02a91c' 7c1e0d4a"
         );
         assert_eq!(
-            fill_with("diff '{from}' {commit}", &images, None),
+            fill_with("diff '{from}' {commit}", None),
             "diff '' 7c1e0d4a"
         );
     }
 
     /// Fills `template` for `hub@prod` at `7c1e0d4a` from `from`.
-    fn fill_with(
-        template: &str,
-        images: &BTreeMap<ImageName, String>,
-        from: Option<&Commit>,
-    ) -> String {
+    fn fill_with(template: &str, from: Option<&Commit>) -> String {
         let project = Project {
             name: "hub".parse().unwrap(),
             folder: "hub".into(),
@@ -388,7 +325,6 @@ mod tests {
             tools: BTreeMap::new(),
             variables: BTreeMap::new(),
             tasks: BTreeMap::new(),
-            images: BTreeMap::new(),
             stack: None,
             releases: BTreeMap::new(),
         };
@@ -417,7 +353,6 @@ mod tests {
             subject: &subject,
             commit: &commit,
             from,
-            images,
         }
         .fill(template)
     }

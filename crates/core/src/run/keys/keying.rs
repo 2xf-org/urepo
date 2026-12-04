@@ -12,7 +12,7 @@ use crate::error::Error;
 use crate::extension::{InputsRequest, Registry};
 use crate::graph::Graph;
 use crate::key::{After, InputCache, InputFile, InputFiles, Key, KeyDocument, KeyPlatform};
-use crate::model::{Hash, ImageName, Project, Supplier, Task, TaskAddress, ToolName, Version};
+use crate::model::{Hash, Project, Supplier, Task, TaskAddress, ToolName, Version};
 use crate::run::commands::task_state::Reason;
 use crate::tool::{Catalog, ToolError, Toolbox};
 
@@ -102,12 +102,33 @@ fn unsupported(
 }
 
 /// What a task takes from the tasks it waits for: for each task of its
-/// `after`, its key or outputs hash, and for each image, the key of the task
-/// that builds it.
+/// `after`, its key or outputs hash.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Earlier {
     pub(crate) after: BTreeMap<TaskAddress, After>,
-    pub(crate) images: BTreeMap<ImageName, Key>,
+}
+
+/// What keying reads of a task that another task waits for.
+#[derive(Clone, Copy)]
+pub(crate) struct Predecessor {
+    /// Whether it cannot run on this platform.
+    pub(crate) not_applicable: bool,
+    /// Its key, when known.
+    pub(crate) key: Option<Key>,
+    /// The hash of its outputs, when known.
+    pub(crate) outputs: Option<Hash>,
+}
+
+/// Whether the key of a task can be computed now.
+pub(crate) enum Keyable {
+    /// It can, from what it takes from the tasks it waits for.
+    Ready(Earlier),
+    /// It depends on values from these tasks that are not known yet.
+    Waiting { on: Vec<TaskAddress> },
+    /// The task cannot run on this platform.
+    NotApplicable { reason: Reason },
+    /// It cannot be computed: a tool its project needs is not locked.
+    KeyUnknown { reason: Reason },
 }
 
 /// What a later task's key takes from an earlier one.
@@ -138,59 +159,6 @@ fn contribution(task: &Task, key: Option<Key>, outputs: Option<Hash>) -> Contrib
     value.map_or(Contribution::Unknown, Contribution::Value)
 }
 
-/// Collects what the key of `address` takes from its predecessors and image
-/// builders, returning the known values alongside any predecessors whose
-/// contribution is not yet known.
-pub(crate) fn earlier(
-    graph: &Graph,
-    address: &TaskAddress,
-    lookup: impl Fn(&TaskAddress) -> (Option<Key>, Option<Hash>),
-) -> (Earlier, Vec<TaskAddress>) {
-    let project = graph
-        .project(&address.project)
-        .expect("a planned task's project is in the graph");
-    let task = project
-        .tasks
-        .get(&address.task)
-        .expect("a planned task is in its project");
-    let after: BTreeSet<TaskAddress> = task
-        .after
-        .iter()
-        .filter_map(|reference| graph.resolve(&project.name, reference).ok())
-        .flatten()
-        .collect();
-    let image_tasks: BTreeMap<ImageName, TaskAddress> = task
-        .images
-        .iter()
-        .filter_map(|image| Some((image.clone(), graph.image_task(image)?)))
-        .collect();
-    let mut earlier = Earlier::default();
-    let mut waiting = Vec::new();
-    for first in after {
-        let earlier_task = graph
-            .task(&first)
-            .expect("a predecessor task is in the graph");
-        let (key, outputs) = lookup(&first);
-        match contribution(earlier_task, key, outputs) {
-            Contribution::Nothing => {}
-            Contribution::Value(value) => {
-                earlier.after.insert(first, value);
-            }
-            Contribution::Unknown => waiting.push(first),
-        }
-    }
-    for (image, builder) in image_tasks {
-        let (key, _) = lookup(&builder);
-        match key {
-            Some(key) => {
-                earlier.images.insert(image, key);
-            }
-            None => waiting.push(builder),
-        }
-    }
-    (earlier, waiting)
-}
-
 impl<'call> Keying<'call> {
     /// The project and the task at `address`.
     ///
@@ -210,29 +178,64 @@ impl<'call> Keying<'call> {
         (project, task)
     }
 
-    /// What the key of `address` takes from its predecessors, alongside any
-    /// whose contribution is not yet known.
-    pub(crate) fn earlier(
+    /// Whether the key of `address` can be computed, given what
+    /// `predecessor` knows of each task it waits for. The task is not
+    /// applicable when a task it waits for is not, or when its project
+    /// resolves a tool that the catalog has no archive of for this platform.
+    /// Otherwise it waits while a value its key takes from such a task is
+    /// unknown, and its key is unknown while a tool of its project is not
+    /// locked.
+    pub(crate) fn keyable(
         &self,
         address: &TaskAddress,
-        lookup: impl Fn(&TaskAddress) -> (Option<Key>, Option<Hash>),
-    ) -> (Earlier, Vec<TaskAddress>) {
-        earlier(self.graph, address, lookup)
-    }
-
-    /// The first tool of the project of `address` that the catalog has no
-    /// archive of for this platform, or `None` when the task can run here.
-    pub(crate) fn unsupported(
-        &self,
-        catalog: &Catalog,
-        address: &TaskAddress,
-    ) -> Option<Unsupported> {
-        let (project, _) = self.task(address);
-        unsupported(
-            catalog,
-            self.toolbox.resolve(project),
-            self.toolbox.platform(),
-        )
+        predecessor: impl Fn(&TaskAddress) -> Predecessor,
+    ) -> Keyable {
+        let predecessors = self
+            .graph
+            .predecessors(address)
+            .expect("a planned task is in the graph");
+        if let Some(from) = predecessors
+            .iter()
+            .find(|first| predecessor(first).not_applicable)
+        {
+            let reason = Reason::Inherited { from: from.clone() };
+            return Keyable::NotApplicable { reason };
+        }
+        let (project, task) = self.task(address);
+        let tools = self.toolbox.resolve(project);
+        if let Some(missing) = unsupported(self.toolbox.catalog(), tools, self.toolbox.platform()) {
+            let reason = Reason::Unsupported(missing);
+            return Keyable::NotApplicable { reason };
+        }
+        let after: BTreeSet<TaskAddress> = task
+            .after
+            .iter()
+            .filter_map(|reference| self.graph.resolve(&project.name, reference).ok())
+            .flatten()
+            .collect();
+        let mut earlier = Earlier::default();
+        let mut on = Vec::new();
+        for first in after {
+            let earlier_task = self
+                .graph
+                .task(&first)
+                .expect("a predecessor task is in the graph");
+            let Predecessor { key, outputs, .. } = predecessor(&first);
+            match contribution(earlier_task, key, outputs) {
+                Contribution::Nothing => {}
+                Contribution::Value(value) => {
+                    earlier.after.insert(first, value);
+                }
+                Contribution::Unknown => on.push(first),
+            }
+        }
+        if !on.is_empty() {
+            return Keyable::Waiting { on };
+        }
+        if let Some(reason) = self.unlocked(address) {
+            return Keyable::KeyUnknown { reason };
+        }
+        Keyable::Ready(earlier)
     }
 
     /// Why the key of `address` cannot be computed on this machine: the
@@ -250,7 +253,9 @@ impl<'call> Keying<'call> {
     }
 
     /// The key document of `address`, given what it takes from the tasks it
-    /// waits for.
+    /// waits for, reusing walked trees and file hashes in `cache`. The lock
+    /// on `cache` is held only while files are collected, never across an
+    /// `.await`.
     ///
     /// # Errors
     ///
@@ -261,62 +266,16 @@ impl<'call> Keying<'call> {
         sys: &dyn Sys,
         address: &TaskAddress,
         earlier: Earlier,
-    ) -> Result<TaskDocument, Error> {
-        let mut cache = InputCache::default();
-        self.document_cached(sys, address, earlier, &mut cache)
-            .await
-    }
-
-    /// As [`Keying::document`], reusing walked trees and file hashes in
-    /// `cache`.
-    ///
-    /// # Errors
-    ///
-    /// As [`Keying::document`].
-    pub(crate) async fn document_cached(
-        &self,
-        sys: &dyn Sys,
-        address: &TaskAddress,
-        earlier: Earlier,
-        cache: &mut InputCache,
+        cache: &Mutex<InputCache>,
     ) -> Result<TaskDocument, Error> {
         let (project, task) = self.task(address);
         let extra = self.extension_inputs(sys, address, task).await?;
-        let files = self.collect_inputs(sys, project, task, &extra.files, &extra.values, cache)?;
-        self.assemble(sys, address, earlier, files, extra.values, extra.present)
-    }
-
-    /// As [`Keying::document_cached`], acquiring `cache` only for synchronous
-    /// file collection so no lock is ever held across an `.await`.
-    ///
-    /// # Errors
-    ///
-    /// As [`Keying::document`].
-    pub(crate) async fn document_shared(
-        &self,
-        sys: &dyn Sys,
-        address: &TaskAddress,
-        earlier: Earlier,
-        cache: Option<&Mutex<InputCache>>,
-    ) -> Result<TaskDocument, Error> {
-        let (project, task) = self.task(address);
-        let extra = self.extension_inputs(sys, address, task).await?;
-        let files = match cache {
-            Some(shared) => {
-                let mut guard = shared
-                    .lock()
-                    .expect("input cache lock is only held for non-panicking map operations");
-                self.collect_inputs(sys, project, task, &extra.files, &extra.values, &mut guard)?
-            }
-            None => self.collect_inputs(
-                sys,
-                project,
-                task,
-                &extra.files,
-                &extra.values,
-                &mut InputCache::default(),
-            )?,
-        };
+        let mut guard = cache
+            .lock()
+            .expect("input cache lock is only held for non-panicking map operations");
+        let files =
+            self.collect_inputs(sys, project, task, &extra.files, &extra.values, &mut guard)?;
+        drop(guard);
         self.assemble(sys, address, earlier, files, extra.values, extra.present)
     }
 
@@ -386,7 +345,6 @@ impl<'call> Keying<'call> {
             platform: KeyPlatform::of(task.platform, self.toolbox.platform()),
             inputs: InputFiles::digest(&files, &values),
             after: earlier.after,
-            images: earlier.images,
         };
         Ok(TaskDocument::new(document, files, values, present))
     }

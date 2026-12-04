@@ -1,51 +1,98 @@
 # Extensions
 
-Extensions teach urepo how to discover projects, infer tasks, add extra task inputs, or drive deployments. You turn nothing on: each one acts when what it reads exists.
+An extension tells urepo how to find projects, infer tasks, add task inputs, or release a project. You do not turn an extension on. Each extension acts when the files that it reads exist.
 
-- `cargo`, `uv`, and `js` look for their manifests in every folder of the workspace. To stop one, name it in `[workspace] skip`, such as `skip = ["uv"]`.
-- `docker` builds the images a `[image.<name>]` table declares.
-- Docker Compose runs the stacks a `[stack]` table declares.
-- GitHub serves releases once the root file has an `[environment.<name>]` or a project has a release table.
-- `pulumi` releases a project whose release table says `use = "pulumi"`.
+## When an extension acts
+
+- `cargo`, `uv`, and `js` look for their manifests in each folder of the workspace. To stop one, name it in `[workspace] skip`, such as `skip = ["uv"]`.
+- Docker Compose runs the stacks that a `[stack]` table declares.
+- GitHub serves releases when the root file has an `[environment.<name>]` table, or a project has a release table.
+- `pulumi` releases a project whose release table has `use = "pulumi"`.
 - A local extension in `.urepo/extensions/<name>.toml` acts because its file exists.
 
-Two extensions that infer the same task name for one project are an error. Define `[task.<name>]` in the project file to replace both, or skip one of them.
+Two extensions that infer the same task name for one project are an error. To correct it, use one of these methods:
+
+- Define `[task.<name>]` in the project file. It replaces both tasks.
+- Set `<name> = false` under `[task]` in the project file. It removes the task.
+- Skip one of the extensions.
 
 ## Built-in extensions
 
-Five extensions ship compiled into `urepo`, beside the Docker Compose and GitHub support:
+urepo has four built-in extensions, and also uses Docker Compose and GitHub:
 
 | Extension | Detects | Edges | Inferred tasks | Extra inputs |
 | --- | --- | --- | --- | --- |
-| `cargo` | Cargo workspaces and standalone `Cargo.toml` packages anywhere in the repository (`cargo metadata --format-version 1 --no-deps`) | Normal and build `path` dependencies across workspaces or standalone crates, and from each Cargo workspace's root to its members | `build`, `test`, `lint`, `format` on the root of each Cargo workspace or standalone crate (`--workspace` and `--all`, with `--locked` so a task never rewrites `Cargo.lock`) | Enclosing `Cargo.lock`, `Cargo.toml`, `rust-toolchain.toml`, `.cargo/config.toml` |
-| `uv` | `[tool.uv.workspace]` roots and standalone `[project]` packages anywhere in the repository | `[tool.uv.sources]` with `workspace = true` or relative `path` | `test` (pytest), `lint` and `format` (ruff), `types` (mypy, pyright, or ty), each under `uv run --locked` | Enclosing `uv.lock`, `pyproject.toml` |
-| `js` | `pnpm-workspace.yaml`, `package.json` `workspaces`, and standalone `package.json` packages anywhere in the repository | Sibling workspace package names and relative path specifiers (`file:`, `link:`, `portal:`, relative `workspace:`) | Local `install` (when dependencies or a lockfile exist) plus one task per script (`:` mapped to `-`), with `^build` ordering and inferred build outputs | Enclosing lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`), `pnpm-workspace.yaml`, ancestor `package.json`; `node_modules` presence on `install` |
-| `docker` | None (uses `[image.<name>]` in `urepo.toml`) | None | `image-<name>` per declared image | `context` patterns and Dockerfile |
-| `pulumi` | None (named by `use = "pulumi"` in a release table) | None | None (supplies `plan` and `apply` for a Pulumi project) | None |
+| `cargo` | Cargo workspaces and standalone `Cargo.toml` packages, in any folder (`cargo metadata --format-version 1 --no-deps`) | Normal and build `path` dependencies between workspaces and standalone crates, and from the root of each Cargo workspace to its members | `build`, `test`, `lint`, and `format`, at the root of each Cargo workspace or standalone crate | The enclosing `Cargo.lock`, `Cargo.toml`, `rust-toolchain.toml`, and `.cargo/config.toml` |
+| `uv` | `[tool.uv.workspace]` roots and standalone `[project]` packages, in any folder | `[tool.uv.sources]` with `workspace = true` or a relative `path` | `test` (pytest), `lint` and `format` (Ruff), and `types` (mypy, Pyright, or ty), each under `uv run --locked` | The enclosing `uv.lock` and `pyproject.toml` |
+| `js` | `pnpm-workspace.yaml`, `package.json` `workspaces`, and standalone `package.json` packages, in any folder | Package names in the same workspace, and relative path specifiers (`file:`, `link:`, `portal:`, relative `workspace:`) | A local `install` task, and one task for each script | The enclosing lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb`), `pnpm-workspace.yaml`, and the `package.json` files above the project |
+| `pulumi` | Nothing. A release table names it with `use = "pulumi"` | None | None. It supplies `plan` and `apply` for a Pulumi project | None |
 
-`cargo` runs `cargo metadata` with the folders a task's `PATH` has after its tools (rustup's `bin` folder, then the system's) ahead of your `PATH`, so it finds the `cargo` that tasks run before a shim earlier on your `PATH`.
+No language extension needs a manifest at the root of the repository. `cargo`, `uv`, and `js` find nested workspaces and standalone projects in the whole tree. They skip hidden folders, such as `.railway` or `.github`. They connect projects through relative path dependencies, also when there is no root workspace file.
 
-None of the language extensions require a manifest at the repository root. `cargo`, `uv`, and `js` each discover nested sub-workspaces and standalone projects across the tree (skipping hidden dot-folders such as `.railway` or `.github`), connecting projects through relative path dependencies even when no root workspace file exists.
+### cargo
 
-`cargo` runs each task once per Cargo workspace, so the crates share one build of their dependencies and Cargo spreads them over the machine. The tasks belong to the project at the Cargo workspace's folder, which depends on every member, so an edit to any member stales them. A member has no inferred task. `[dev-dependencies]` stay out of the graph's edges, so test-only cycles between crates remain valid.
+`cargo` gives each Cargo workspace, or each standalone crate, four tasks:
 
-A `cargo` task passes Cargo's own settings through from the caller. `RUSTFLAGS` and `RUSTDOCFLAGS` change what the compiler builds, so they are in the task's key, like `pass`. `CARGO_BUILD_JOBS`, `CARGO_INCREMENTAL`, `CARGO_PROFILE_DEV_DEBUG`, `CARGO_PROFILE_TEST_DEBUG`, `CARGO_TARGET_DIR` and `RUSTC_WRAPPER` change only how it builds, so they are not, like `ambient`. A compile cache such as sccache therefore works by setting `RUSTC_WRAPPER` before urepo runs; see [A compile cache for Rust](../guides/ci.md#a-compile-cache-for-rust).
+| Task | Command |
+| --- | --- |
+| `build` | `cargo build --workspace --locked` |
+| `test` | `cargo test --workspace --locked` |
+| `lint` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| `format` | `cargo fmt --all --check` |
 
-`js` auto-detects `npm`, `pnpm`, `yarn`, or `bun` per workspace or standalone project by checking `packageManager` fields first, then the nearest enclosing lockfile or `pnpm-workspace.yaml`, falling back to `npm`. Each workspace root or standalone project with dependencies or a lockfile owns one local-only `install` task (`local = true`) that checks `node_modules` on disk, runs before script tasks, and stays out of standalone CI job targets and portable remote keys. Every script waits on `^build`, so shared packages build before apps. Three script names run in CI:
+Each task runs one time for the whole Cargo workspace, in the folder of the Cargo workspace. Thus the crates share one build of their dependencies, and Cargo spreads the work over the processors. `--locked` makes sure that a task never changes `Cargo.lock`.
+
+When the root `Cargo.toml` declares `[workspace] default-members`, `build`, `test`, and `lint` run without `--workspace`. Cargo then uses only the default members. `format` always checks all crates.
+
+- The tasks belong to the project at the folder of the Cargo workspace. This project depends on each member, so a change to any member makes the tasks stale.
+- A member has no inferred task. A command that asks a member for `test` fails, and the error names the task of the root, such as `cloud:test`. To test one crate, run `urepo x cargo test -p <crate>`.
+- `[dev-dependencies]` do not make edges. Thus a cycle between crates that only the tests cause is not an error.
+
+The `cargo` tasks get the Cargo variables of the caller:
+
+- `RUSTFLAGS` and `RUSTDOCFLAGS` change what the compiler makes, so they are in the key, as with `pass`.
+- `CARGO_BUILD_JOBS`, `CARGO_INCREMENTAL`, `CARGO_PROFILE_DEV_DEBUG`, `CARGO_PROFILE_TEST_DEBUG`, `CARGO_TARGET_DIR`, and `RUSTC_WRAPPER` change only how it builds. They are not in the key, as with `ambient`.
+
+Thus a compile cache such as sccache works when you set `RUSTC_WRAPPER` before urepo runs. See [A compile cache for Rust](../guides/ci.md#a-compile-cache-for-rust).
+
+To read the crates, `cargo` runs `cargo metadata`. Its `PATH` starts with the folders that a task `PATH` has after the tools: the `bin` folder of rustup, then the system folders. Your `PATH` comes after them. Thus `cargo metadata` uses the same `cargo` as the tasks, and not a shim that is earlier on your `PATH`.
+
+### uv
+
+`uv` infers a task only when the project configures its tool:
+
+| Task | Command | When |
+| --- | --- | --- |
+| `test` | `uv run --locked pytest` | `pyproject.toml` has `[tool.pytest.ini_options]`, or the project has a `tests` folder |
+| `lint` | `uv run --locked ruff check .` | `pyproject.toml` has `[tool.ruff]` |
+| `format` | `uv run --locked ruff format --check .` | `pyproject.toml` has `[tool.ruff]` |
+| `types` | `uv run --locked mypy .`, `uv run --locked pyright`, or `uv run --locked ty check` | `pyproject.toml` has `[tool.mypy]`, `[tool.pyright]`, or `[tool.ty]`, in this order of preference |
+
+### js
+
+`js` finds the package manager of each workspace or standalone project: `npm`, `pnpm`, `yarn`, or `bun`. It reads the `packageManager` field first. Then it looks for the nearest enclosing lockfile or `pnpm-workspace.yaml`. Without these, it uses `npm`.
+
+Each workspace root or standalone project with dependencies or a lockfile has one `install` task:
+
+- The task is local (`local = true`). Its records stay on the machine, and its key does not go into portable keys.
+- The task is stale when `node_modules` is missing on disk.
+- CI does not run it as a job of its own. It runs before the tasks that wait for it.
+
+Each script of `package.json` is a task. A `:` in the script name becomes `-`, so `build:prod` is the task `build-prod`. Each script waits for `^install` and `^build`. Thus a shared package that you link with `file:` installs its dependencies and builds before the apps that use it.
+
+Three script names are cached and run in CI:
 
 | Script | Cached | Runs in CI | `outputs` |
 | --- | --- | --- | --- |
-| `build` | yes | yes | Inferred from `package.json` (`main`, `module`, `types`, `typings`, `exports`, `files`, `bin`), except a `files` entry naming one file inside a folder, such as `server/proxy.mjs`, which ships a source file |
+| `build` | yes | yes | From `package.json`: `main`, `module`, `types`, `typings`, `exports`, `files`, and `bin`. A `files` entry that names one file in a folder, such as `server/proxy.mjs`, is a source file, and is not an output |
 | `test`, `lint` | yes | yes | none |
 | every other script | no | no (local) | none |
 
-A project file changes any of this for one task, such as `[task.build-storybook] cache = true` with `outputs = ["storybook-static"]` and `local = false`.
+A project file changes this for one task. For example, `[task.build-storybook]` with `cache = true`, `outputs = ["storybook-static"]`, and `local = false` caches the Storybook build and runs it in CI.
 
 ## Local extensions
 
-Add support for another language by creating `.urepo/extensions/<name>.toml`.
-
-A declarative local extension detects folders holding a marker file and attaches shared tasks to every detected project:
+A local extension adds a different language with one file, `.urepo/extensions/<name>.toml`. The file detects folders that hold a marker file. It gives tasks to each folder that it detects:
 
 ```toml
 # .urepo/extensions/go.toml
@@ -61,4 +108,4 @@ description = "Run Go tests"
 run         = "go test ./..."
 ```
 
-A local extension answers only from its file. Built-in extensions are Rust code that answers five questions: `discover`, `tasks`, `inputs`, `plan`, and `apply`.
+A local extension answers only from its file. A built-in extension is Rust code that answers five questions: `discover`, `tasks`, `inputs`, `plan`, and `apply`. [Extension file](../reference/config.md#extension-file) gives the keys of the file.

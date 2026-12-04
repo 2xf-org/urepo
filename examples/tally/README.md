@@ -1,8 +1,8 @@
 # tally
 
-A workspace of three projects whose tasks need only `sh`: `lib` sorts a word list, `app` counts the sorted words, and `docs` joins the list to a page. The root is also a project, with one task checking the scripts under `scripts/`.
+A workspace of three projects whose tasks need only `sh`. `lib` sorts a list of words, `app` counts the sorted words, and `docs` adds the list to a page. The workspace root is also a project, with one task that checks the scripts in `scripts/`.
 
-[The tutorial](../../docs/tutorial.md) builds this workspace step by step, and `crates/cli/tests/suite/examples.rs` runs it with `urepo`.
+[The tutorial](../../docs/tutorial.md) makes this workspace step by step. `crates/cli/tests/suite/examples.rs` runs it with `urepo`.
 
 ```bash
 urepo run build
@@ -10,11 +10,11 @@ urepo run lint
 urepo task list
 ```
 
-| Task | Demonstrates |
+| Task | Shows |
 | --- | --- |
 | `lib:build` | `inputs` and `outputs` |
-| `lib:test` | Same-project `after` |
-| `app:build` | `after = ["^build"]` and reading another project's output |
+| `lib:test` | `after` in the same project |
+| `app:build` | `after = ["^build"]`, and a task that reads the output of a different project |
 | `app:show` | `cache = false` |
-| `docs:build` | Cross-project `after = ["lib:build"]` |
-| `tally:lint` | Root project task |
+| `docs:build` | `after = ["lib:build"]`, which names a task of a different project |
+| `tally:lint` | A task of the root project |

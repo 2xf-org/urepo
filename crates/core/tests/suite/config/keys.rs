@@ -101,8 +101,8 @@ const KEYS: &[Key] = &[
     free(File::Project, "tools", "python"),
     free(File::Project, "env", "HUB_ENVIRONMENT"),
     key(File::Root, "store", "remote", Type::String),
-    key(File::Root, "store", "images", Type::String),
     key(File::Root, "store", "keep", Type::String),
+    key(File::Root, "runner.gpu", "platform", Type::String),
     key(File::Root, "environment.dev", "source", Type::String),
     key(File::Root, "environment.prod", "after", Type::String),
     key(File::Root, "environment.dev", "auto", Type::Boolean),
@@ -117,16 +117,13 @@ const KEYS: &[Key] = &[
     key(File::Project, "task.test", "pass", Type::List),
     key(File::Project, "task.test", "secrets", Type::List),
     key(File::Project, "task.test", "ambient", Type::List),
-    key(File::Project, "task.test", "images", Type::List),
     key(File::Project, "task.test", "cache", Type::Boolean),
     key(File::Project, "task.test", "local", Type::Boolean),
     key(File::Project, "task.test", "confirm", Type::String),
     key(File::Project, "task.test", "platform", Type::String),
     key(File::Project, "task.test", "runner", Type::String),
+    key(File::Project, "task.test", "job", Type::String),
     key(File::Project, "task.test", "cpus", Type::Integer),
-    key(File::Project, "image.api", "dockerfile", Type::String),
-    key(File::Project, "image.api", "target", Type::String),
-    key(File::Project, "image.api", "context", Type::List),
     key(File::Project, "stack", "compose", Type::StringOrList),
     key(File::Project, "stack", "build", Type::Boolean),
     key(File::Project, "stack", "profiles", Type::List),
@@ -182,6 +179,9 @@ REGION = "eu"
 
 [store]
 
+[runner.gpu]
+platform = "linux-x86_64"
+
 [environment.dev]
 source = "main"
 
@@ -196,8 +196,6 @@ const PROJECT_TABLES_BASE: &str = r#"
 
 [task.test]
 run = "make test"
-
-[image.api]
 
 [stack]
 

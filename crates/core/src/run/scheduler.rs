@@ -186,6 +186,8 @@ impl<'call> Scheduler<'call> {
     ) -> Result<Vec<TaskReport>, Error> {
         let plan = self.graph.task_order(tasks);
         let partial = partial_tasks(tasks, options);
+        // A dry run changes nothing, the kept file hashes included.
+        let cache = Mutex::new(InputCache::load(sys, &self.graph.workspace().folder));
         let surveyed = survey::survey(
             sys,
             self.keying(),
@@ -193,6 +195,7 @@ impl<'call> Scheduler<'call> {
             &plan,
             options.store,
             &partial,
+            &cache,
         )
         .await?;
         Ok(plan
@@ -227,16 +230,19 @@ impl<'call> Scheduler<'call> {
         let platform = sys.platform();
         let walk = Walk {
             scheduler: *self,
-            keying: self.keying(),
             sys,
             options,
             observer,
             plan: self.graph.task_order(tasks),
             partial: partial_tasks(tasks, options),
             runner: format!("{platform}-{}cpu", sys.processors()),
-            cache: Mutex::new(InputCache::default()),
+            cache: Mutex::new(InputCache::load(sys, &self.graph.workspace().folder)),
         };
         let slots = walk.run().await?;
+        walk.cache
+            .lock()
+            .expect("input cache lock is only held for non-panicking map operations")
+            .save(sys, &self.graph.workspace().folder);
         Ok(walk.plan.into_iter().zip(slots).collect())
     }
 }

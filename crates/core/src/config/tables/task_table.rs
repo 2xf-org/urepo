@@ -4,10 +4,8 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::config::reader::{Reader, Section};
-use crate::model::relative_path;
-use crate::model::{
-    ImageName, Pattern, PlatformScope, Supplier, Task, TaskName, TaskReference, VariableName,
-};
+use crate::model::{Pattern, PlatformScope, Supplier, Task, TaskName, TaskReference, VariableName};
+use crate::model::{relative_path, runner_label};
 
 /// The keys `[task.N]` knows.
 pub(crate) const TASK_KEYS: [&str; 15] = [
@@ -19,12 +17,12 @@ pub(crate) const TASK_KEYS: [&str; 15] = [
     "pass",
     "secrets",
     "ambient",
-    "images",
     "cache",
     "local",
     "confirm",
     "platform",
     "runner",
+    "job",
     "cpus",
 ];
 
@@ -62,9 +60,6 @@ pub struct TaskTable {
     /// Variables copied from the caller and kept out of the key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ambient: Option<Vec<VariableName>>,
-    /// Images whose keys join the task's key.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub images: Option<Vec<ImageName>>,
     /// When false, always run and never record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache: Option<bool>,
@@ -80,6 +75,9 @@ pub struct TaskTable {
     /// The runner label for continuous integration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner: Option<String>,
+    /// The name of a CI job of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
     /// Processors the task uses, at least 1.
     #[serde(
         default,
@@ -104,12 +102,12 @@ impl TaskTable {
             pass: self.pass.clone().unwrap_or_default(),
             secrets: self.secrets.clone().unwrap_or_default(),
             ambient: self.ambient.clone().unwrap_or_default(),
-            images: self.images.clone().unwrap_or_default(),
             cache: self.cache.unwrap_or(true),
             local: self.local.unwrap_or(false),
             confirm: self.confirm.clone(),
             platform: self.platform.unwrap_or_default(),
             runner: self.runner.clone(),
+            job: self.job.clone(),
             cpus: self.cpus.unwrap_or(1),
             supplier,
         }
@@ -135,7 +133,6 @@ impl TaskTable {
             pass: self.pass.clone().unwrap_or(task.pass),
             secrets: self.secrets.clone().unwrap_or(task.secrets),
             ambient: self.ambient.clone().unwrap_or(task.ambient),
-            images: self.images.clone().unwrap_or(task.images),
             cache: self.cache.unwrap_or(
                 self.outputs
                     .as_ref()
@@ -146,6 +143,7 @@ impl TaskTable {
             confirm: self.confirm.clone().or(task.confirm),
             platform: self.platform.unwrap_or(task.platform),
             runner: self.runner.clone().or(task.runner),
+            job: self.job.clone().or(task.job),
             cpus: self.cpus.unwrap_or(task.cpus),
             ..task
         }
@@ -163,6 +161,16 @@ impl TaskTable {
         } else {
             run
         };
+        let job = reader.string(section, "job");
+        if let Some(job) = &job
+            && !runner_label::is_plain(job)
+        {
+            reader.invalid(
+                section,
+                "job",
+                "a job name holds only letters, digits, `-`, `_` and `.`",
+            );
+        }
         let outputs = reader.strings(section, "outputs");
         if let Some(outputs) = &outputs {
             for output in outputs {
@@ -184,12 +192,12 @@ impl TaskTable {
             pass: reader.parsed_list(section, "pass"),
             secrets: reader.parsed_list(section, "secrets"),
             ambient: reader.parsed_list(section, "ambient"),
-            images: reader.parsed_list(section, "images"),
             cache: reader.boolean(section, "cache"),
             local: reader.boolean(section, "local"),
             confirm: reader.string(section, "confirm"),
             platform: reader.parsed(section, "platform"),
             runner: reader.string(section, "runner"),
+            job,
             cpus: reader.integer(section, "cpus", 1),
         }
     }

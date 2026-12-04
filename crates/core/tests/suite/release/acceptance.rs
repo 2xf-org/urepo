@@ -5,7 +5,7 @@ use urepo_core::model::ReleaseAddress;
 use urepo_core::release::ReleaseOutcome;
 use urepo_sys::sim::World;
 
-use crate::support::release::{Lab, RunState};
+use crate::support::release::Lab;
 
 fn addresses(texts: &[&str]) -> Vec<ReleaseAddress> {
     texts
@@ -50,7 +50,6 @@ fn a_project_reaches_prod_while_its_sibling_stays_where_it_was() {
         views[0].as_ref().unwrap().release.outcome,
         ReleaseOutcome::Applied
     );
-    lab.ledger().end_runs(RunState::Succeeded);
 
     let ledger = lab.ledger();
     assert!(ledger.violations.is_empty(), "{:?}", ledger.violations);

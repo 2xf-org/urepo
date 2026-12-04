@@ -4,10 +4,9 @@
 use serde::Serialize;
 
 use crate::check::check::Check;
+use crate::check::configuration::graph_check;
 use crate::check::configuration::graph_check::Resolved;
 use crate::check::configuration::lock_check::LockCheck;
-use crate::check::configuration::project_checks::ProjectChecks;
-use crate::check::configuration::{graph_check, image_check};
 use crate::config::{Configuration, FileCheck};
 use crate::error::Error;
 use crate::error::{ExitStatus, Exits};
@@ -15,7 +14,7 @@ use crate::model::Project;
 use crate::session::Session;
 
 /// Every file checked, each with its problems, and the checks beyond parsing:
-/// the graph, tools, lock, and images.
+/// the graph, tools, and lock.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ConfigCheckView {
     /// The version of the view.
@@ -41,27 +40,17 @@ impl Exits for ConfigCheckView {
     }
 }
 
-/// What one run of `urepo config check` needs beyond the session.
-#[derive(Clone, Copy)]
-pub struct ConfigCheckRequest<'call> {
-    /// The extension that checks images, which the core cannot name.
-    pub images: &'call dyn ProjectChecks,
-}
-
-/// Runs every check of `urepo config check`: files, graph, tools and lock,
-/// and images. It reads only the workspace. A problem makes the view's
+/// Runs every check of `urepo config check`: files, graph, tools, and lock.
+/// It reads only the workspace. A problem makes the view's
 /// `problems` greater than zero, which exits with status 2.
 ///
 /// # Errors
 ///
 /// When there is no workspace or a file cannot be read.
-pub async fn workspace(
-    session: &Session<'_>,
-    request: &ConfigCheckRequest<'_>,
-) -> Result<ConfigCheckView, Error> {
+pub async fn workspace(session: &Session<'_>) -> Result<ConfigCheckView, Error> {
     let (mut files, configuration) = session.checked_configuration()?;
     let checks = match configuration {
-        Some(configuration) => checks(session, request, configuration, &mut files).await,
+        Some(configuration) => checks(session, configuration, &mut files).await,
         None => Vec::new(),
     };
     let problems = files.iter().map(|file| file.problems.len()).sum::<usize>()
@@ -81,7 +70,6 @@ pub async fn workspace(
 /// The project files the graph found problems in are added to `files`.
 async fn checks(
     session: &Session<'_>,
-    request: &ConfigCheckRequest<'_>,
     configuration: &Configuration,
     files: &mut Vec<FileCheck>,
 ) -> Vec<Check> {
@@ -101,7 +89,5 @@ async fn checks(
         platform: sys.platform(),
     }
     .run();
-    let mut checks = vec![graph_check, tools, lock];
-    checks.extend(image_check::run(sys, request.images, &projects));
-    checks
+    vec![graph_check, tools, lock]
 }

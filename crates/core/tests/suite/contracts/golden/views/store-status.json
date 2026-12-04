@@ -2,10 +2,10 @@
   "v": 1,
   "local": {
     "folder": "/home/user/.urepo/store",
-    "bytes": "4830B",
-    "records": 12,
+    "bytes": "4068B",
+    "records": 10,
     "failures": 0,
-    "blobs": 15,
+    "blobs": 13,
     "keep": "20GB"
   },
   "remote": null

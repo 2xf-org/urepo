@@ -40,4 +40,4 @@ pub use graph::Graph;
 
 // Exported for the suite, which tests these below the commands.
 pub use discovery::walk::folders;
-pub use graph_error::GraphError;
+pub use graph_error::{GraphError, RootTask};

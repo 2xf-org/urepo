@@ -21,7 +21,7 @@ pub(crate) struct Arguments {
 /// The commands of the `release` group.
 #[derive(Debug, Subcommand)]
 enum Action {
-    /// Print per project and environment the live commit, the desired commit and the gate that holds it.
+    /// Print per project and environment the live commit, the desired commit and the gate or the failed attempt that holds it.
     Status {
         /// A project such as `hub/api`, or `hub` for it and everything below; the project of the current folder by default.
         project: Option<String>,

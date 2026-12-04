@@ -5,7 +5,8 @@
 //! has the environment's name. Every command runs in the project's folder of
 //! the request's checkout, without prompts, with the caller's environment,
 //! which names the backend (`PULUMI_BACKEND_URL`) and holds the secrets
-//! passphrase or key. The core puts the project's tools first on its `PATH`.
+//! passphrase or key. The core puts the project's tools first on its `PATH`
+//! and leaves out `GITHUB_TOKEN` and `GH_TOKEN`.
 //!
 //! - `plan`: `pulumi preview --refresh`, one step per resource it would
 //!   change, so a change made outside Pulumi shows as a step too.

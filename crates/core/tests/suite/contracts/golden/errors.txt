@@ -14,10 +14,10 @@ no response from https://s3.test/bucket: timed out
 no home folder
 
 ## Ci::NoPlatform exit 2
-hub:test runs on `linux-8cpu`, which names no platform urepo knows: set `platform` beside `runner` to the runner's platform, such as "linux-aarch64"
+no platform is known for the runner of hub:test (`linux-8cpu`) and web:e2e (`gpu`): declare it once in the root file, such as `[runner.linux-8cpu]` with `platform = "linux-x86_64"`, or set `platform` beside the task's `runner`
 
-## Ci::UnknownRunner exit 2
-no task of this workspace runs on `macos-latest`
+## Ci::UnknownJob exit 2
+no task of the group `hub` runs on `macos-latest`
 
 ## Ci::WrongPlatform exit 2
 hub:test is keyed for macos-aarch64, and this runner is linux-x86_64: set `platform` beside its `runner` to linux-x86_64
@@ -67,16 +67,7 @@ tasks wait for each other in a cycle: a:build -> a:test -> a:build
 `hub:test` names `core:bild` in `after`, but there is no such task
 
 ## Graph::SameTask exit 2
-`cargo` and `js` both infer the task `build` of `web`; define [task.build] in its project file, or name one of them in `[workspace] skip`
-
-## Graph::DuplicateImage exit 2
-`hub` and `portal` both declare the image `api`; image names are unique
-
-## Graph::UnknownImage exit 2
-`hub:test` names `api` in `images`, but no project declares [image.api]
-
-## Graph::NoImageTask exit 2
-a task names the image `api` in `images`, but there is no task `hub:image-api` to build it; enable the docker extension
+`cargo` and `js` both infer the task `build` of `web`; define [task.build] or set `build = false` under [task] in its project file, or name one of them in `[workspace] skip`
 
 ## Graph::Target exit 2
 the target is not valid: `Bad Name` is not a valid project name: it has capital letters and a space
@@ -85,7 +76,7 @@ the target is not valid: `Bad Name` is not a valid project name: it has capital 
 no project is named `apps/nothing` or lies below it
 
 ## Graph::NoTask exit 2
-no project in `hub` has a task named `deploy`
+no project in `contracts` has a task named `test`; its `cargo` workspace root has `cloud:test`
 
 ## Graph::UnknownAddress exit 2
 there is no task `hub:nope`

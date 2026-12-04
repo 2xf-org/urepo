@@ -8,8 +8,8 @@ use thiserror::Error;
 use crate::error::{ExitStatus, Fault};
 use crate::ignore::IgnoreFileError;
 use crate::model::{
-    ExtensionName, ImageName, NameError, ProjectName, ReleaseAddress, TaskAddress, TaskName,
-    TaskReference,
+    ExtensionName, NameError, ProjectName, ReleaseAddress, TaskAddress, TaskName, TaskReference,
+    words,
 };
 
 /// Why the graph cannot be resolved, or why a target selects nothing.
@@ -110,7 +110,7 @@ pub enum GraphError {
     /// Two extensions infer one task name for a project, and its file does
     /// not define the task.
     #[error(
-        "`{first}` and `{second}` both infer the task `{task}` of `{project}`; define [task.{task}] in its project file, or name one of them in `[workspace] skip`"
+        "`{first}` and `{second}` both infer the task `{task}` of `{project}`; define [task.{task}] or set `{task} = false` under [task] in its project file, or name one of them in `[workspace] skip`"
     )]
     SameTask {
         /// The project.
@@ -121,34 +121,6 @@ pub enum GraphError {
         first: ExtensionName,
         /// The other.
         second: ExtensionName,
-    },
-    /// Two projects declare one image name.
-    #[error("`{first}` and `{second}` both declare the image `{image}`; image names are unique")]
-    DuplicateImage {
-        /// The image's name.
-        image: ImageName,
-        /// One project that declares it.
-        first: ProjectName,
-        /// The other.
-        second: ProjectName,
-    },
-    /// A task names an image in `images` that no project declares.
-    #[error("`{task}` names `{image}` in `images`, but no project declares [image.{image}]")]
-    UnknownImage {
-        /// The task.
-        task: TaskAddress,
-        /// The image as named.
-        image: ImageName,
-    },
-    /// A task names a declared image, and no task builds it.
-    #[error(
-        "a task names the image `{image}` in `images`, but there is no task `{builder}` to build it; enable the docker extension"
-    )]
-    NoImageTask {
-        /// The image.
-        image: ImageName,
-        /// The task that would build it.
-        builder: TaskAddress,
     },
     /// A target is neither a project name nor a task address.
     #[error("the target is not valid: {source}")]
@@ -163,12 +135,19 @@ pub enum GraphError {
         target: String,
     },
     /// No selected project has the task.
-    #[error("no project in `{target}` has a task named `{task}`")]
+    #[error(
+        "no project in `{target}` has a task named `{task}`{}",
+        in_roots(roots)
+    )]
     NoTask {
         /// The task's name.
         task: TaskName,
         /// The project the selection started from, or `.` for the root.
         target: String,
+        /// The task of that name at the root of each workspace of an
+        /// extension that holds a selected project, such as a Cargo
+        /// workspace's root over its member.
+        roots: Vec<RootTask>,
     },
     /// A task address names a task that does not exist.
     #[error("there is no task `{address}`")]
@@ -214,9 +193,6 @@ impl Fault for GraphError {
             | Self::TaskCycle { .. }
             | Self::UnknownTask { .. }
             | Self::SameTask { .. }
-            | Self::DuplicateImage { .. }
-            | Self::UnknownImage { .. }
-            | Self::NoImageTask { .. }
             | Self::Target { .. }
             | Self::NoProject { .. }
             | Self::NoTask { .. }
@@ -226,6 +202,30 @@ impl Fault for GraphError {
             | Self::NoRelease { .. } => ExitStatus::Invalid,
         }
     }
+}
+
+/// A task of a workspace root, which an extension supplies for its members.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RootTask {
+    /// The extension that detects the root and its member.
+    pub extension: ExtensionName,
+    /// The root's task.
+    pub task: TaskAddress,
+}
+
+/// The end of the message for `roots`, such as ``; its `cargo` workspace root
+/// has `cloud:test` ``.
+fn in_roots(roots: &[RootTask]) -> String {
+    if roots.is_empty() {
+        return String::new();
+    }
+    let each = roots.iter().map(|root| {
+        format!(
+            "its `{}` workspace root has `{}`",
+            root.extension, root.task
+        )
+    });
+    format!("; {}", words::names(each))
 }
 
 impl From<IgnoreFileError> for GraphError {

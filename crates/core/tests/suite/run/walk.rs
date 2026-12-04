@@ -148,8 +148,8 @@ fn a_target_selects_its_project_and_what_it_waits_for() {
     );
 }
 
-/// The machine state under `.urepo/local`, such as an image's digest, is
-/// never an input, at the root or in a project.
+/// The machine state under `.urepo/local` is never an input, at the root or
+/// in a project.
 #[test]
 fn machine_state_is_never_an_input() {
     let mut world = cloud::cloud(9);
@@ -157,7 +157,7 @@ fn machine_state_is_never_an_input() {
     world::write(
         &mut world,
         &[
-            ("apps/hub/.urepo/local/image-hub.digest", "sha256:1\n"),
+            ("apps/hub/.urepo/local/keys", "state\n"),
             (".urepo/local/other", "state\n"),
         ],
     );
@@ -209,4 +209,60 @@ after = ["quick"]
     let view = cloud::run(&mut world, "slow", &TaskRunRequest::default());
     assert_eq!(cloud::report(&view, "app:quick").state, TaskState::Current);
     assert_eq!(cloud::report(&view, "app:slow").state, TaskState::Ran);
+}
+
+/// The hashes a run keeps never hide an edit: one made in the same instant
+/// as the run that kept the file's hash, with the same size and so the same
+/// metadata, is read again, since the file had not settled when it was kept.
+#[test]
+fn an_edit_in_the_instant_after_a_run_is_never_missed() {
+    urepo_sys::sim::check(|seed_world| {
+        let mut world = cloud::cloud(seed_world.seed());
+        cloud::run(&mut world, "test", &TaskRunRequest::default());
+        world::write(&mut world, &[("apps/hub/main.txt", "fn hu8\n")]);
+        let view = cloud::run(&mut world, "test", &TaskRunRequest::default());
+        assert_eq!(
+            cloud::in_state(&view, TaskState::Ran),
+            ["hub:build", "hub:test"]
+        );
+    });
+}
+
+/// Once a file has settled, a later run reuses its kept hash and does not
+/// read it again, and an edit after that still changes its metadata and so
+/// runs the tasks that read it.
+#[test]
+fn a_settled_file_is_not_read_again_until_it_changes() {
+    let mut world = cloud::cloud(5);
+    let main = format!("{ROOT}/apps/hub/main.txt");
+    let reads = |world: &urepo_sys::sim::World, run: u32| {
+        world
+            .trace()
+            .steps()
+            .iter()
+            .filter(|step| {
+                step.run == run
+                    && step
+                        .text
+                        .replace('\\', "/")
+                        .starts_with(&format!("read {main} "))
+            })
+            .count()
+    };
+    cloud::run(&mut world, "test", &TaskRunRequest::default());
+    world.advance(Duration::from_secs(5));
+    cloud::run(&mut world, "test", &TaskRunRequest::default());
+    assert!(
+        reads(&world, 2) > 0,
+        "the hash kept in the first run had not settled"
+    );
+    let view = cloud::run(&mut world, "test", &TaskRunRequest::default());
+    assert_eq!(reads(&world, 3), 0, "{view:#?}");
+    world.advance(Duration::from_secs(5));
+    world::write(&mut world, &[("apps/hub/main.txt", "fn hu8\n")]);
+    let view = cloud::run(&mut world, "test", &TaskRunRequest::default());
+    assert_eq!(
+        cloud::in_state(&view, TaskState::Ran),
+        ["hub:build", "hub:test"]
+    );
 }

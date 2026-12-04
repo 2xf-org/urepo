@@ -20,7 +20,7 @@ use crate::run::commands::task_state::{Reason, TaskState};
 use crate::run::execution::execution::{self, Commands, Ending, Execution};
 use crate::run::execution::mask::Mask;
 use crate::run::execution::task_variables::{self, Defined};
-use crate::run::keys::keying::{Earlier, Keying, TaskDocument};
+use crate::run::keys::keying::{Earlier, Keyable, Predecessor, TaskDocument};
 use crate::run::keys::last_key::LastKey;
 use crate::run::run_error::RunError;
 use crate::run::run_observer::RunObserver;
@@ -29,7 +29,6 @@ use crate::run::survey::{self, Freshness};
 use crate::run::task_run_request::{FailurePolicy, TaskRunRequest};
 use crate::stack;
 use crate::store::{Archive, Finished, Record, Sharing, StoreError};
-use crate::tool::Catalog;
 
 /// How many lines of a failed task's output its report keeps.
 const TAIL_LINES: usize = 20;
@@ -87,7 +86,6 @@ enum Evaluation {
 /// One walk over a plan.
 pub(crate) struct Walk<'call> {
     pub(crate) scheduler: Scheduler<'call>,
-    pub(crate) keying: Keying<'call>,
     pub(crate) sys: &'call dyn Sys,
     pub(crate) options: &'call TaskRunRequest,
     pub(crate) observer: &'call dyn RunObserver,
@@ -115,7 +113,6 @@ impl Walk<'_> {
     /// which stops their processes.
     pub(crate) async fn run(&self) -> Result<Vec<Settled>, Error> {
         let processors = self.sys.processors().max(1);
-        let catalog = self.keying.toolbox.catalog();
         let positions: BTreeMap<&TaskAddress, usize> = self
             .plan
             .iter()
@@ -130,7 +127,7 @@ impl Walk<'_> {
         let mut stopped: Option<TaskAddress> = None;
         let mut signal = self.sys.signal();
         loop {
-            self.evaluate_waiting(catalog, &positions, &mut slots, &mut pending, running == 0);
+            self.evaluate_waiting(&positions, &mut slots, &mut pending, running == 0);
             // A task refused before starting settles here, and what waits for
             // it is blocked on the next pass.
             let mut refused = false;
@@ -138,7 +135,7 @@ impl Walk<'_> {
                 if !matches!(slots[index], Slot::Ready(_)) {
                     continue;
                 }
-                let (_, task) = self.keying.task(address);
+                let (_, task) = self.scheduler.keying().task(address);
                 let cpus = usize::try_from(task.cpus)
                     .unwrap_or(usize::MAX)
                     .clamp(1, processors);
@@ -164,7 +161,7 @@ impl Walk<'_> {
                     continue;
                 }
                 if ports.is_none() {
-                    ports = Some(stack::port_variables(self.keying.graph)?);
+                    ports = Some(stack::port_variables(self.scheduler.graph)?);
                 }
                 let defined = Defined {
                     cpus,
@@ -217,10 +214,10 @@ impl Walk<'_> {
                     Ok(Evaluation::Hit { document, record }) => {
                         LastKey::of(&document).write(
                             self.sys,
-                            &self.keying.graph.workspace().folder,
+                            &self.scheduler.graph.workspace().folder,
                             &self.plan[index],
                         );
-                        let (_, task) = self.keying.task(&self.plan[index]);
+                        let (_, task) = self.scheduler.keying().task(&self.plan[index]);
                         let settled = Settled {
                             key: Some(document.key()),
                             outputs: Some(record.outputs),
@@ -235,7 +232,7 @@ impl Walk<'_> {
                     }
                     Ok(Evaluation::Miss(ready)) => slots[index] = Slot::Ready(ready),
                     Ok(Evaluation::Refused { document, reason }) => {
-                        let (_, task) = self.keying.task(&self.plan[index]);
+                        let (_, task) = self.scheduler.keying().task(&self.plan[index]);
                         if self.settle_refused(
                             index,
                             document.key(),
@@ -270,7 +267,7 @@ impl Walk<'_> {
                     };
                     LastKey::of(&document).write(
                         self.sys,
-                        &self.keying.graph.workspace().folder,
+                        &self.scheduler.graph.workspace().folder,
                         &self.plan[index],
                     );
                     let failed = settled.state == TaskState::Failed;
@@ -344,7 +341,7 @@ impl Walk<'_> {
         if error.exit_status() != ExitStatus::Failed {
             return Err(error);
         }
-        let (_, task) = self.keying.task(&self.plan[index]);
+        let (_, task) = self.scheduler.keying().task(&self.plan[index]);
         let settled = Settled {
             key,
             local: scheduler::stays_local(task),
@@ -370,12 +367,12 @@ impl Walk<'_> {
     /// key cannot be computed.
     fn evaluate_waiting<'walk>(
         &'walk self,
-        catalog: &Catalog,
         positions: &BTreeMap<&TaskAddress, usize>,
         slots: &mut [Slot],
         pending: &mut FuturesUnordered<BoxFuture<'walk, Event>>,
         quiescent: bool,
     ) {
+        let keying = self.scheduler.keying();
         let mut changed = true;
         while changed {
             changed = false;
@@ -384,7 +381,7 @@ impl Walk<'_> {
                     continue;
                 }
                 let predecessors = self
-                    .keying
+                    .scheduler
                     .graph
                     .predecessors(address)
                     .expect("a planned task is in the graph");
@@ -410,41 +407,39 @@ impl Walk<'_> {
                         _ => None,
                     }
                 });
-                let inherited = earlier
-                    .iter()
-                    .find(|(_, settled)| settled.state == TaskState::NotApplicable)
-                    .map(|(first, _)| (*first).clone());
                 let settled = if let Some(by) = blocked {
-                    Some(Settled::new(TaskState::Blocked, Reason::Blocked { by }))
-                } else if let Some(from) = inherited {
-                    Some(Settled::new(
-                        TaskState::NotApplicable,
-                        Reason::Inherited { from },
-                    ))
-                } else if let Some(unsupported) = self.keying.unsupported(catalog, address) {
-                    Some(Settled::new(
-                        TaskState::NotApplicable,
-                        Reason::Unsupported(unsupported),
-                    ))
+                    Settled::new(TaskState::Blocked, Reason::Blocked { by })
                 } else {
-                    self.keying
-                        .unlocked(address)
-                        .map(|reason| Settled::new(TaskState::Failed, reason))
+                    let keyable = keying.keyable(address, |first| {
+                        let Slot::Settled(settled) = &slots[positions[first]] else {
+                            unreachable!("a task is keyed once its predecessors settled");
+                        };
+                        Predecessor {
+                            not_applicable: settled.state == TaskState::NotApplicable,
+                            key: settled.key,
+                            outputs: settled.outputs,
+                        }
+                    });
+                    match keyable {
+                        Keyable::Ready(earlier) => {
+                            pending.push(Box::pin(self.evaluate(index, earlier, quiescent)));
+                            slots[index] = Slot::Evaluating;
+                            continue;
+                        }
+                        Keyable::Waiting { .. } => {
+                            unreachable!(
+                                "a settled task that is not blocked has its key and outputs"
+                            )
+                        }
+                        Keyable::NotApplicable { reason } => {
+                            Settled::new(TaskState::NotApplicable, reason)
+                        }
+                        Keyable::KeyUnknown { reason } => Settled::new(TaskState::Failed, reason),
+                    }
                 };
-                if let Some(settled) = settled {
-                    self.observer
-                        .settled(&scheduler::report(address.clone(), settled.clone()));
-                    slots[index] = Slot::Settled(Box::new(settled));
-                    continue;
-                }
-                let (earlier, _) = self.keying.earlier(address, |first| {
-                    let Slot::Settled(settled) = &slots[positions[first]] else {
-                        unreachable!("a task is evaluated once its predecessors settled");
-                    };
-                    (settled.key, settled.outputs)
-                });
-                pending.push(Box::pin(self.evaluate(index, earlier, quiescent)));
-                slots[index] = Slot::Evaluating;
+                self.observer
+                    .settled(&scheduler::report(address.clone(), settled.clone()));
+                slots[index] = Slot::Settled(Box::new(settled));
             }
         }
     }
@@ -462,18 +457,17 @@ impl Walk<'_> {
         quiescent: bool,
     ) -> Result<Evaluation, Error> {
         let address = &self.plan[index];
-        let (project, task) = self.keying.task(address);
-        let cache = quiescent.then_some(&self.cache);
-        let document = self
-            .keying
-            .document_shared(self.sys, address, earlier, cache)
-            .await?;
+        let keying = self.scheduler.keying();
+        let (project, task) = keying.task(address);
+        let fresh = Mutex::default();
+        let cache = if quiescent { &self.cache } else { &fresh };
+        let document = keying.document(self.sys, address, earlier, cache).await?;
         let key = document.key();
         let store = self.scheduler.store;
         let partial = self.partial.contains(address);
         let use_store = self.options.store;
         let sharing = Sharing::of(task);
-        let missing = document.missing_on_disk(self.sys, &self.keying.graph.workspace().folder);
+        let missing = document.missing_on_disk(self.sys, &self.scheduler.graph.workspace().folder);
         let reason = match survey::freshness(
             task,
             partial,
@@ -499,7 +493,7 @@ impl Walk<'_> {
             }
             Freshness::Stale(reason) => reason,
         };
-        if let Err(error) = self.keying.toolbox.install(self.sys, project).await {
+        if let Err(error) = self.scheduler.tools.install(self.sys, project).await {
             return Ok(Evaluation::Refused {
                 document: Box::new(document),
                 reason: Reason::ToolNotInstalled {
@@ -513,7 +507,7 @@ impl Walk<'_> {
     /// Asks for the confirmation of the task at `index`, when it has one.
     fn confirmed(&self, index: usize) -> Result<(), Reason> {
         let address = &self.plan[index];
-        let (_, task) = self.keying.task(address);
+        let (_, task) = self.scheduler.keying().task(address);
         let Some(text) = &task.confirm else {
             return Ok(());
         };
@@ -530,11 +524,11 @@ impl Walk<'_> {
         defined: &Defined<'_>,
     ) -> Result<impl Future<Output = Event> + Send + '_, Error> {
         let address = &self.plan[index];
-        let (project, task) = self.keying.task(address);
-        let workspace = self.keying.graph.workspace();
+        let (project, task) = self.scheduler.keying().task(address);
+        let workspace = self.scheduler.graph.workspace();
         let variables = task_variables::variables(
             self.sys,
-            self.keying.toolbox,
+            self.scheduler.tools,
             workspace,
             project,
             task,
@@ -570,7 +564,7 @@ impl Walk<'_> {
         mask: &Mask,
     ) -> Result<Settled, Error> {
         let address = &self.plan[index];
-        let (project, task) = self.keying.task(address);
+        let (project, task) = self.scheduler.keying().task(address);
         let folder = self.folder(&project.folder);
         let partial = self.partial.contains(address);
         let mut commands = task.run.clone();
@@ -645,7 +639,7 @@ impl Walk<'_> {
 
     /// The absolute folder of a project.
     fn folder(&self, project: &Path) -> PathBuf {
-        self.keying.graph.workspace().folder.join(project)
+        self.scheduler.graph.workspace().folder.join(project)
     }
 }
 

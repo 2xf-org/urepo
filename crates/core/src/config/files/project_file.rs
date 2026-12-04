@@ -12,20 +12,19 @@ use crate::config::tables::after_key::{self, After};
 use crate::config::tables::shared_tables;
 use crate::config::tables::task_table::TaskTable;
 use crate::model::{
-    Environment, EnvironmentName, ExtensionName, Image, ImageName, Pattern, PortName, ProjectName,
-    ReleaseTable, Stack, TaskName, TaskReference, ToolName, VariableName, Version, runner_label,
+    Environment, EnvironmentName, ExtensionName, PortName, ProjectName, ReleaseTable, Stack,
+    TaskName, TaskReference, ToolName, VariableName, Version, runner_label,
 };
 
 /// The tables of a project file, and `ambient`, which it refuses with its own
 /// message.
-const TOP_KEYS: [&str; 8] = [
-    "ambient", "project", "tools", "env", "task", "image", "stack", "release",
+const TOP_KEYS: [&str; 7] = [
+    "ambient", "project", "tools", "env", "task", "stack", "release",
 ];
 /// The tables of a project file that only a project holds; `[tools]` and
 /// `[env]` are the other two, which a root file holds as the workspace's.
-pub(crate) const PROJECT_TABLES: [&str; 5] = ["project", "task", "image", "stack", "release"];
+pub(crate) const PROJECT_TABLES: [&str; 4] = ["project", "task", "stack", "release"];
 const PROJECT_KEYS: [&str; 3] = ["name", "depends", "requires"];
-const IMAGE_KEYS: [&str; 3] = ["dockerfile", "target", "context"];
 const STACK_KEYS: [&str; 4] = ["compose", "profiles", "ports", "build"];
 const RELEASE_KEYS: [&str; 6] = ["use", "apply", "plan", "prepare", "runner", "after"];
 
@@ -43,8 +42,6 @@ pub struct ProjectFile {
     pub variables: BTreeMap<VariableName, String>,
     /// Each `[task.N]`, or `task.N = false`.
     pub tasks: BTreeMap<TaskName, TaskEntry>,
-    /// Each `[image.N]`.
-    pub images: BTreeMap<ImageName, ImageTable>,
     /// `[stack]`.
     pub stack: Option<StackTable>,
     /// Each `[release.N]`, in the order of the file.
@@ -74,30 +71,6 @@ pub enum TaskEntry {
     Extended(Box<TaskTable>),
     /// `task.N = false`: removes the inferred task of that name.
     Removed,
-}
-
-/// `[image.N]`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-pub struct ImageTable {
-    /// `dockerfile`, relative to the project folder.
-    pub dockerfile: Option<String>,
-    /// `target`: the build stage.
-    pub target: Option<String>,
-    /// `context`: the files that enter the image.
-    pub context: Option<Vec<Pattern>>,
-}
-
-impl ImageTable {
-    /// The image named `name`, with default dockerfile and context applied.
-    #[must_use]
-    pub fn to_image(&self, name: ImageName) -> Image {
-        Image {
-            name,
-            dockerfile: PathBuf::from(self.dockerfile.as_deref().unwrap_or("Dockerfile")),
-            target: self.target.clone(),
-            context: self.context.clone().unwrap_or_else(Pattern::defaults),
-        }
-    }
 }
 
 /// `[stack]`.
@@ -211,7 +184,6 @@ impl ProjectFile {
             .section(top, "project")
             .map(|section| read_project(reader, &section));
         let tasks = read_tasks(reader, top);
-        let images = read_images(reader, top);
         let stack = reader
             .section(top, "stack")
             .map(|section| read_stack(reader, &section));
@@ -221,7 +193,6 @@ impl ProjectFile {
             tools: BTreeMap::new(),
             variables: BTreeMap::new(),
             tasks,
-            images,
             stack,
             releases,
         }
@@ -270,28 +241,6 @@ fn read_tasks(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<TaskName, 
         }
     }
     tasks
-}
-
-/// Reads each `[image.N]`.
-fn read_images(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<ImageName, ImageTable> {
-    let mut images = BTreeMap::new();
-    for (key, section) in reader.sections(top, "image") {
-        reader.known_keys(&section, &IMAGE_KEYS);
-        let name: Option<ImageName> = reader.parse_text(&section, key, key);
-        let dockerfile = reader.string(&section, "dockerfile");
-        if let Some(path) = &dockerfile {
-            reader.check_path(&section, "dockerfile", path, "the project folder");
-        }
-        let image = ImageTable {
-            dockerfile,
-            target: reader.string(&section, "target"),
-            context: reader.parsed_list(&section, "context"),
-        };
-        if let Some(name) = name {
-            images.insert(name, image);
-        }
-    }
-    images
 }
 
 /// Reads `[stack]`.

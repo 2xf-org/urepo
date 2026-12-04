@@ -2,14 +2,14 @@
 //! given, `None` to the rest, and a count of the questions it was asked.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use std::path::Path;
 use urepo_core::config::TaskTable;
 use urepo_core::extension::{
-    DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension, InputsAnswer, InputsRequest,
-    Reply, TasksAnswer, TasksRequest,
+    ApplyAnswer, ApplyRequest, DiscoverAnswer, DiscoverRequest, DiscoveredProject, Extension,
+    InputsAnswer, InputsRequest, Reply, TasksAnswer, TasksRequest,
 };
 use urepo_core::model::{ExtensionName, TaskName};
 
@@ -35,7 +35,17 @@ pub(crate) struct FakeExtension {
     detects: Option<String>,
     tasks: Option<BTreeMap<TaskName, TaskTable>>,
     inputs: Option<Inputs>,
+    /// When it answers `apply`: the value of the variable it notes.
+    deploys: Option<Deployer>,
     asked: Arc<AtomicUsize>,
+}
+
+/// What an extension that answers `apply` notes: the value of `variable` in
+/// each release it applies.
+#[derive(Clone)]
+struct Deployer {
+    variable: String,
+    seen: Arc<Mutex<Vec<Option<String>>>>,
 }
 
 impl FakeExtension {
@@ -48,6 +58,7 @@ impl FakeExtension {
             detects: None,
             tasks: None,
             inputs: None,
+            deploys: None,
             asked: Arc::default(),
         }
     }
@@ -109,6 +120,20 @@ impl FakeExtension {
                 .iter()
                 .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
                 .collect(),
+        });
+        self
+    }
+
+    /// Answers `apply` with success, noting in `seen` the value of
+    /// `variable` that each request sees.
+    pub(crate) fn deploys(
+        mut self,
+        variable: &str,
+        seen: &Arc<Mutex<Vec<Option<String>>>>,
+    ) -> Self {
+        self.deploys = Some(Deployer {
+            variable: variable.to_owned(),
+            seen: Arc::clone(seen),
         });
         self
     }
@@ -197,6 +222,23 @@ impl Extension for FakeExtension {
                 values: inputs.values,
                 present: Vec::new(),
             }
+        });
+        Box::pin(async move { Ok(answer) })
+    }
+
+    fn apply<'call>(
+        &'call self,
+        sys: &'call dyn Sys,
+        _: &'call ApplyRequest,
+    ) -> Reply<'call, ApplyAnswer> {
+        self.ask();
+        let answer = self.deploys.as_ref().map(|deployer| {
+            deployer
+                .seen
+                .lock()
+                .expect("no test panicked holding it")
+                .push(sys.variable(&deployer.variable));
+            ApplyAnswer { ok: true }
         });
         Box::pin(async move { Ok(answer) })
     }

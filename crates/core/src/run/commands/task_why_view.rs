@@ -1,6 +1,7 @@
 //! The view of `urepo task why <project:task>`: why a task is stale or current.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::{Serialize, Serializer};
@@ -8,6 +9,7 @@ use serde_json::{Map, Value};
 use urepo_sys::{Sys, Timestamp};
 
 use crate::error::{Error, Exits};
+use crate::key::InputCache;
 use crate::key::{InputFile, Key};
 use crate::model::Hash;
 use crate::model::{TaskAddress, Version};
@@ -25,8 +27,8 @@ use crate::store::{Failure, Record};
 /// what changed since the key document this machine last saw for the task,
 /// when it last ran or was current here: the fields of the key, and the
 /// input files added, removed or changed. A waiting one lists the same for
-/// every field but `after` and `images`, which the outputs of the tasks it
-/// waits for decide.
+/// every field but `after`, which the outputs of the tasks it waits for
+/// decide.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TaskWhyView {
     /// The version of the view.
@@ -176,10 +178,10 @@ pub enum InputChangeKind {
 }
 
 /// The fields whose values are tables, which are compared entry by entry.
-const TABLES: [&str; 5] = ["env", "pass", "tools", "after", "images"];
+const TABLES: [&str; 4] = ["env", "pass", "tools", "after"];
 
-/// The fields the outputs of the tasks a task waits for decide.
-const DECIDED_LATER: [&str; 2] = ["after", "images"];
+/// The field the outputs of the tasks a task waits for decide.
+const DECIDED_LATER: &str = "after";
 
 impl Scheduler<'_> {
     /// `urepo task why <project:task>`: the task's state, the record that
@@ -199,6 +201,7 @@ impl Scheduler<'_> {
         let address = self.graph.task_address(address)?;
         let plan = self.graph.task_order([&address]);
         let keying = self.keying();
+        let cache = Mutex::new(InputCache::load(sys, &self.graph.workspace().folder));
         let surveyed = survey::survey(
             sys,
             keying,
@@ -206,8 +209,13 @@ impl Scheduler<'_> {
             &plan,
             StoreUse::Use,
             &BTreeSet::new(),
+            &cache,
         )
         .await?;
+        cache
+            .lock()
+            .expect("input cache lock is only held for non-panicking map operations")
+            .save(sys, &self.graph.workspace().folder);
         let target = surveyed
             .into_iter()
             .zip(&plan)
@@ -246,7 +254,10 @@ impl Scheduler<'_> {
             Surveyed::Waiting { on } => {
                 view.reason = Reason::Waiting { on };
                 if last.is_some() && keying.unlocked(&view.task).is_none() {
-                    let known = keying.document(sys, &view.task, Earlier::default()).await?;
+                    let fresh = Mutex::default();
+                    let known = keying
+                        .document(sys, &view.task, Earlier::default(), &fresh)
+                        .await?;
                     Some(Box::new(known))
                 } else {
                     None
@@ -268,7 +279,7 @@ impl Scheduler<'_> {
             if view.state == TaskState::Waiting {
                 view.changes.retain(|change| {
                     let field = change.field.split('.').next().unwrap_or_default();
-                    !DECIDED_LATER.contains(&field)
+                    field != DECIDED_LATER
                 });
             }
             view.files = file_changes(&last.files, &document);

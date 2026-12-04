@@ -1,13 +1,13 @@
 //! Enforces the manifest and lint-attribute rules of `AGENTS.md`:
-//! - `urepo-core`, `urepo-ext` and `urepo-import` never depend on a crate that reaches the world
+//! - `urepo-core` and `urepo-ext` never depend on a crate that reaches the world
 //!   on its own, and `urepo-cli` never depends on the runtime, HTTP, randomness or process crates.
-//! - Only the command (`urepo-cli`) depends on `anyhow`; libraries, `urepo-import` among them,
+//! - Only the command (`urepo-cli`) depends on `anyhow`; libraries
 //!   return `thiserror` errors.
 //! - The `sim` feature of `urepo-sys` is turned on only in dev-dependencies.
 //! - `urepo-core` and `urepo-ext` carry no `#[allow]` or `#[expect]` for Clippy's
 //!   `disallowed_*` seam lints or blanket suppressions, including inside `cfg_attr`.
-//! - `urepo-cli` and `urepo-import` restrict `#[expect(clippy::disallowed_methods)]` to their
-//!   stdio modules and carry no `allow`, `disallowed_types`, `disallowed_macros` or
+//! - `urepo-cli` restricts `#[expect(clippy::disallowed_methods)]` to its
+//!   stdio modules and carries no `allow`, `disallowed_types`, `disallowed_macros` or
 //!   blanket suppressions.
 
 use std::path::PathBuf;
@@ -18,27 +18,26 @@ use syn::{Attribute, File, Meta, Path, Token};
 use urepo_policies::{Dependency, Metadata, Package, Tree};
 
 /// The crates that hold rules and reach the world only through `urepo-sys`.
-const PURE: [&str; 3] = ["urepo-core", "urepo-ext", "urepo-import"];
+const PURE: [&str; 2] = ["urepo-core", "urepo-ext"];
 
 /// Crates that run a runtime, open connections, draw random numbers or end process groups.
 const RUNTIME: [&str; 4] = ["tokio", "reqwest", "getrandom", "rustix"];
 
 /// Libraries that must return `thiserror` errors rather than `anyhow`.
-const LIBRARIES: [&str; 4] = ["urepo-sys", "urepo-core", "urepo-ext", "urepo-import"];
+const LIBRARIES: [&str; 3] = ["urepo-sys", "urepo-core", "urepo-ext"];
 
 /// Source folders that may never exempt themselves from Clippy's seam lints.
 const UNEXEMPT_SOURCES: [&str; 2] = ["crates/core/src", "crates/ext/src"];
 
 /// The source folders of the commands, whose exemptions are limited to [`STDIO_FILES`].
-const COMMAND_SOURCES: [&str; 2] = ["crates/cli/src", "crates/import/src"];
+const COMMAND_SOURCES: [&str; 1] = ["crates/cli/src"];
 
 /// The only command files that may write standard streams via
 /// `#[expect(clippy::disallowed_methods)]`.
-const STDIO_FILES: [&str; 4] = [
+const STDIO_FILES: [&str; 3] = [
     "crates/cli/src/lib.rs",
     "crates/cli/src/progress.rs",
     "crates/cli/src/stack.rs",
-    "crates/import/src/command.rs",
 ];
 
 /// One seam-lint or blanket-lint exemption found on an attribute.

@@ -1,5 +1,4 @@
-//! The store's trusted records for the tree of a commit: the gate *checks*
-//! and `{image:NAME}`.
+//! The store's trusted records for the tree of a commit: the gate *checks*.
 //!
 //! Every answer computes keys in the commit's own tree, with its own root
 //! file, lock and extensions, and looks them up under `trusted` only: never
@@ -15,7 +14,6 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::slice;
 use std::sync::Mutex;
 
 use urepo_sys::Sys;
@@ -24,11 +22,11 @@ use crate::error::Error;
 use crate::extension::ExtensionCatalog;
 use crate::git::CommitTree;
 use crate::graph::Graph;
-use crate::model::{Commit, ImageName, ProjectName, TaskAddress};
+use crate::model::{Commit, ProjectName, TaskAddress};
 use crate::release::{Answer, ReleaseError, Trusted};
-use crate::run::{self, TaskKey};
+use crate::run::{self, Surveyed};
 use crate::session::{Outside, Session};
-use crate::store::{Archive, Records, Remote, Sharing};
+use crate::store::{Records, Remote, Sharing};
 use crate::tool::Toolbox;
 
 /// [`Trusted`] over the remote store, for a reconciler running in the
@@ -190,60 +188,13 @@ impl<'call> TrustedRecords<'call> {
                     .filter(|task| {
                         !matches!(
                             keys.get(task),
-                            Some(TaskKey::Recorded { .. } | TaskKey::NotApplicable { .. })
+                            Some(Surveyed::Current { .. } | Surveyed::NotApplicable { .. })
                         )
                     })
                     .collect();
                 (name, missing)
             })
             .collect())
-    }
-
-    /// The digest the image task's trusted record holds: the first line of
-    /// the one file of its outputs, which the extension that builds images
-    /// names as it likes. An archive of more or fewer files is an error.
-    async fn compute_digest(
-        &self,
-        sys: &dyn Sys,
-        tree: &CommitTree,
-        image: &ImageName,
-        commit: &Commit,
-    ) -> Result<Option<String>, ReleaseError> {
-        let loaded = self.load(sys, tree, commit).await?;
-        let Some(builder) = loaded.graph.image_task(image) else {
-            return Ok(None);
-        };
-        let keys = loaded.keys(sys, commit, slice::from_ref(&builder)).await?;
-        let Some(TaskKey::Recorded { record, .. }) = keys.get(&builder) else {
-            return Ok(None);
-        };
-        let objects = loaded.remote.objects();
-        let records = Records::new(&objects);
-        let unreadable = |error: String| ReleaseError::Trusted {
-            reason: format!("the outputs of {builder} at commit {commit}: {error}"),
-        };
-        let Some(bytes) = records
-            .blob(&record.outputs)
-            .await
-            .map_err(|error| unreadable(error.to_string()))?
-        else {
-            return Ok(None);
-        };
-        let files = Archive::unpack_verified(&bytes, record.outputs)
-            .map_err(|error| unreadable(error.to_string()))?;
-        let [file] = files.as_slice() else {
-            return Err(unreadable(format!(
-                "an image task declares one output, the file of the image's digest, and its \
-                 archive holds {} files",
-                files.len()
-            )));
-        };
-        Ok(String::from_utf8_lossy(&file.bytes)
-            .lines()
-            .next()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .map(str::to_owned))
     }
 
     /// Loads the workspace of `commit` from its tree.
@@ -294,7 +245,7 @@ impl Loaded<'_> {
         sys: &dyn Sys,
         commit: &Commit,
         tasks: &[TaskAddress],
-    ) -> Result<BTreeMap<TaskAddress, TaskKey>, ReleaseError> {
+    ) -> Result<BTreeMap<TaskAddress, Surveyed>, ReleaseError> {
         let objects = self.remote.objects();
         let registry = self
             .session
@@ -325,20 +276,5 @@ impl Trusted for TrustedRecords<'_> {
         commit: &'call Commit,
     ) -> Answer<'call, bool> {
         Box::pin(async move { Ok(self.untested_in(sys, project, commit).await?.is_empty()) })
-    }
-
-    fn image_digest<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        _project: &'call ProjectName,
-        image: &'call ImageName,
-        commit: &'call Commit,
-    ) -> Answer<'call, Option<String>> {
-        Box::pin(async move {
-            self.with_tree(sys, commit, async |tree| {
-                self.compute_digest(sys, tree, image, commit).await
-            })
-            .await
-        })
     }
 }

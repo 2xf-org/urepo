@@ -79,7 +79,6 @@ pub(crate) fn tasks_after(
 ) -> Result<Option<TasksAnswer>, ExtensionError> {
     let request = TasksRequest {
         project: project.to_owned(),
-        images: Vec::new(),
     };
     world
         .run(async |sys| {

@@ -16,17 +16,19 @@ use urepo_core::config::Configuration;
 use urepo_core::extension::Registry;
 use urepo_core::graph::Graph;
 use urepo_core::model::{
-    Commit, DryRun, EnvironmentName, Gate, ImageName, ProjectName, ReleaseAddress, TaskAddress,
+    Commit, DryRun, EnvironmentName, Gate, ProjectName, ReleaseAddress, TaskAddress,
 };
 use urepo_core::release::{
     Answer, Capabilities, CiApplyListView, CiApplyView, GitHub, History, PastRelease, ReleaseError,
-    ReleaseInputs, ReleasePlanView, Request, TaskRunner, TasksOutcome, Trusted, Waiver,
+    ReleaseInputs, ReleasePlanView, ReleaseState, Request, TOKEN_VARIABLES, TaskRunner,
+    TasksOutcome, Trusted, Waiver,
 };
 use urepo_core::session::Session;
 use urepo_core::{Error, release};
 use urepo_sys::sim::{Behaviour, Outcome, World};
 use urepo_sys::{BoxFuture, Sys, Timestamp};
 
+use super::extension::FakeExtension;
 use super::session;
 use super::world::ROOT;
 
@@ -106,20 +108,14 @@ pub(crate) struct Deployment {
     pub(crate) environment: String,
     pub(crate) task: String,
     pub(crate) commit: Commit,
-    /// Whether its newest status is *success*.
-    pub(crate) success: bool,
+    /// The state of its newest status.
+    pub(crate) state: ReleaseState,
     pub(crate) created: Timestamp,
+    /// The run of the request its payload names.
+    pub(crate) request: Option<u64>,
 }
 
-/// How a run of the release workflow stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RunState {
-    Running,
-    Succeeded,
-    Failed,
-}
-
-/// A run of the release workflow.
+/// A run of the release workflow, whatever its conclusion.
 #[derive(Clone, Debug)]
 pub(crate) struct Run {
     pub(crate) id: u64,
@@ -127,7 +123,6 @@ pub(crate) struct Run {
     pub(crate) actor: String,
     pub(crate) branch: String,
     pub(crate) event: String,
-    pub(crate) state: RunState,
 }
 
 /// The state of the outside world, across runs.
@@ -139,7 +134,6 @@ pub(crate) struct Ledger {
     /// `(project, index of the commit that last changed it)` with trusted
     /// records.
     pub(crate) passed: BTreeSet<(String, usize)>,
-    pub(crate) images: BTreeMap<(String, String, Commit), String>,
     pub(crate) deployments: Vec<Deployment>,
     /// The runs of the release workflow, oldest first.
     pub(crate) runs: Vec<Run>,
@@ -160,7 +154,8 @@ pub(crate) struct Ledger {
     pub(crate) fail_applies: BTreeSet<String>,
     /// One apply in so many fails; zero never.
     pub(crate) failure_one_in: u64,
-    /// Whether apply commands check the release guarantees as they start.
+    /// Whether apply commands and `prepare` check the release guarantees as
+    /// they start.
     pub(crate) oracle: bool,
     /// Broken guarantees, in words; the simulation asserts it stays empty.
     pub(crate) violations: Vec<String>,
@@ -274,25 +269,43 @@ impl Ledger {
             .all(|project| self.tested_alone(project, commit))
     }
 
+    /// The deployments of `project` in `environment`, oldest first.
+    fn attempts<'ledger>(
+        &'ledger self,
+        project: &str,
+        environment: &'ledger str,
+    ) -> impl DoubleEndedIterator<Item = &'ledger Deployment> {
+        let task = format!("urepo:{project}");
+        self.deployments.iter().filter(move |deployment| {
+            deployment.environment == environment && deployment.task == task
+        })
+    }
+
     /// What the deployments say is live for `project` in `environment`: the
     /// newest deployment of that task whose newest status is a success.
     pub(crate) fn live(&self, project: &str, environment: &str) -> Option<Commit> {
-        let task = format!("urepo:{project}");
-        self.deployments
-            .iter()
+        self.attempts(project, environment)
             .rev()
-            .filter(|deployment| deployment.environment == environment && deployment.task == task)
-            .find(|deployment| deployment.success)
+            .find(|deployment| deployment.state == ReleaseState::Success)
             .map(|deployment| deployment.commit.clone())
     }
 
-    /// Writes a deployment, as anyone with the permission can.
+    /// Whether `commit` of `project` is or was live in `environment`.
+    pub(crate) fn ever_live(&self, project: &str, environment: &str, commit: &Commit) -> bool {
+        self.attempts(project, environment).any(|deployment| {
+            deployment.commit == *commit && deployment.state == ReleaseState::Success
+        })
+    }
+
+    /// Writes a deployment for the request of run `request`, as anyone with
+    /// the permission can.
     pub(crate) fn deploy(
         &mut self,
         project: &str,
         environment: &str,
         commit: &Commit,
-        success: bool,
+        state: ReleaseState,
+        request: Option<u64>,
     ) {
         let id = self.deployments.len() as u64 + 1;
         self.deployments.push(Deployment {
@@ -300,8 +313,9 @@ impl Ledger {
             environment: environment.to_owned(),
             task: format!("urepo:{project}"),
             commit: commit.clone(),
-            success,
+            state,
             created: self.wall,
+            request,
         });
     }
 
@@ -315,7 +329,6 @@ impl Ledger {
             actor: actor.to_owned(),
             branch: branch.to_owned(),
             event: "workflow_dispatch".to_owned(),
-            state: RunState::Running,
         });
         id
     }
@@ -335,18 +348,9 @@ impl Ledger {
         self.start_run(name, actor, "main")
     }
 
-    /// Ends every running run of the release workflow as `state`.
-    pub(crate) fn end_runs(&mut self, state: RunState) {
-        for run in &mut self.runs {
-            if run.state == RunState::Running {
-                run.state = state;
-            }
-        }
-    }
-
     /// The newest request for `project@environment`, by the rules of the
     /// release workflow written independently of the core: a run of it on
-    /// the main branch, dispatched, not failed, whose name asks for it.
+    /// the main branch, dispatched, whose name asks for it.
     pub(crate) fn newest_request(
         &self,
         project: &str,
@@ -354,10 +358,7 @@ impl Ledger {
     ) -> Option<(&Run, ReleaseInputs)> {
         let address: ReleaseAddress = format!("{project}@{environment}").parse().ok()?;
         self.runs.iter().rev().find_map(|run| {
-            if run.branch != "main"
-                || run.event != "workflow_dispatch"
-                || run.state == RunState::Failed
-            {
+            if run.branch != "main" || run.event != "workflow_dispatch" {
                 return None;
             }
             let inputs = ReleaseInputs::from_run_name(&run.name)?;
@@ -390,8 +391,9 @@ impl Ledger {
         None
     }
 
-    /// Checks the release guarantees as an apply command starts.
-    fn on_apply(&mut self, project: &str, environment: &str, target: &Commit) {
+    /// Checks the release guarantees as an apply command starts, `token`
+    /// saying whether it sees a GitHub token.
+    fn on_apply(&mut self, project: &str, environment: &str, target: &Commit, token: bool) {
         self.applies
             .push(format!("deploy {project} {environment} {target}"));
         if !self.oracle {
@@ -414,15 +416,35 @@ impl Ledger {
         if self.live(project, environment).as_ref() == Some(target) {
             broken.push(format!("no replay: {target} applied again to {name}"));
         }
+        let request = match environment {
+            "prod" => self.newest_request(project, environment),
+            _ => None,
+        };
+        let failed = self
+            .attempts(project, environment)
+            .rev()
+            .find(|deployment| deployment.commit == *target)
+            .is_some_and(|newest| {
+                newest.state == ReleaseState::Failure
+                    && newest.request == request.as_ref().map(|(run, _)| run.id)
+            });
+        if failed {
+            broken.push(format!(
+                "no retry: {target} applied to {name} again after its last attempt failed"
+            ));
+        }
         if environment == "prod" {
-            let waived = self
-                .newest_request(project, environment)
-                .is_some_and(|(_, inputs)| inputs.waiver.is_some());
-            if !waived && self.live(project, "staging").as_ref() != Some(target) {
+            let waived = request.is_some_and(|(_, inputs)| inputs.waiver.is_some());
+            if !waived && !self.ever_live(project, "staging", target) {
                 broken.push(format!(
-                    "after: {target} applied to {name} while not live in staging"
+                    "after: {target} applied to {name} while never live in staging"
                 ));
             }
+        }
+        if token {
+            broken.push(format!(
+                "no token: the apply command of {name} sees a GitHub token"
+            ));
         }
         self.violations.extend(broken);
     }
@@ -501,22 +523,21 @@ impl GitHub for FakeGitHub {
         sys: &'call dyn Sys,
         environment: &'call EnvironmentName,
         project: &'call ProjectName,
+        commit: Option<&'call Commit>,
     ) -> Answer<'call, Vec<PastRelease>> {
         Box::pin(async move {
             self.answer(sys).await;
             let ledger = lock(&self.shared);
-            let task = format!("urepo:{project}");
             Ok(ledger
-                .deployments
-                .iter()
+                .attempts(project.as_str(), environment.as_str())
                 .rev()
-                .filter(|deployment| {
-                    deployment.environment == environment.as_str() && deployment.task == task
-                })
+                .filter(|deployment| commit.is_none_or(|commit| deployment.commit == *commit))
                 .map(|deployment| PastRelease {
                     id: deployment.id,
                     commit: deployment.commit.clone(),
                     created: deployment.created,
+                    state: Some(deployment.state),
+                    request: deployment.request,
                 })
                 .collect())
         })
@@ -528,6 +549,8 @@ impl GitHub for FakeGitHub {
         environment: &'call EnvironmentName,
         project: &'call ProjectName,
         commit: &'call Commit,
+        request: Option<u64>,
+        state: ReleaseState,
     ) -> Answer<'call, ()> {
         Box::pin(async move {
             self.answer(sys).await;
@@ -538,7 +561,13 @@ impl GitHub for FakeGitHub {
                     .violations
                     .push(format!("independence: {address} recorded outside its job"));
             }
-            ledger.deploy(project.as_str(), environment.as_str(), commit, true);
+            ledger.deploy(
+                project.as_str(),
+                environment.as_str(),
+                commit,
+                state,
+                request,
+            );
             Ok(())
         })
     }
@@ -565,9 +594,7 @@ impl GitHub for FakeGitHub {
             self.answer(sys).await;
             let ledger = lock(&self.shared);
             Ok(ledger.runs.iter().rev().find_map(|run| {
-                let counts = run.branch == branch
-                    && run.event == "workflow_dispatch"
-                    && run.state != RunState::Failed;
+                let counts = run.branch == branch && run.event == "workflow_dispatch";
                 let inputs = ReleaseInputs::from_run_name(&run.name).filter(|_| counts)?;
                 (inputs.address == *address).then(|| Request {
                     inputs,
@@ -688,24 +715,11 @@ impl Trusted for FakeTrusted {
             Ok(lock(&self.shared).tested_alone(project.as_str(), commit))
         })
     }
-
-    fn image_digest<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        project: &'call ProjectName,
-        image: &'call ImageName,
-        commit: &'call Commit,
-    ) -> Answer<'call, Option<String>> {
-        Box::pin(async move {
-            pause(sys, &self.shared).await;
-            let key = (project.to_string(), image.to_string(), commit.clone());
-            Ok(lock(&self.shared).images.get(&key).cloned())
-        })
-    }
 }
 
 /// The scheduler, faked: it runs nothing, notes each `prepare` with its
-/// root, and fails it when the ledger says.
+/// root and whether it sees a GitHub token, and fails it when the ledger
+/// says.
 pub(crate) struct FakeTasks {
     shared: Shared,
 }
@@ -719,7 +733,15 @@ impl TaskRunner for FakeTasks {
     ) -> BoxFuture<'call, Result<TasksOutcome, Error>> {
         Box::pin(async move {
             pause(sys, &self.shared).await;
+            let token = TOKEN_VARIABLES
+                .iter()
+                .any(|name| sys.variable(name).is_some());
             let mut ledger = lock(&self.shared);
+            if token {
+                ledger
+                    .violations
+                    .push("no token: a task of `prepare` sees a GitHub token".to_owned());
+            }
             ledger.prepared.push((
                 root.to_path_buf(),
                 tasks.iter().map(ToString::to_string).collect(),
@@ -769,10 +791,11 @@ impl Drop for GroupGuard {
     }
 }
 
-/// A workspace, its graph, and its outside world.
+/// A workspace, its graph, its extensions, and its outside world.
 pub(crate) struct Lab {
     pub(crate) files: Vec<(String, String)>,
     pub(crate) graph: Graph,
+    pub(crate) extensions: Vec<FakeExtension>,
     pub(crate) shared: Shared,
 }
 
@@ -787,6 +810,7 @@ impl Lab {
         Self {
             files,
             graph,
+            extensions: Vec::new(),
             shared: Arc::new(Mutex::new(Ledger::new(projects, seed))),
         }
     }
@@ -839,8 +863,11 @@ impl Lab {
                 return None;
             };
             let target: Commit = target.parse().ok()?;
+            let token = TOKEN_VARIABLES
+                .iter()
+                .any(|name| invocation.variable(name).is_some());
             let mut ledger = lock(&shared);
-            ledger.on_apply(project, environment, &target);
+            ledger.on_apply(project, environment, &target, token);
             let name = format!("{environment}:{project}");
             let status = i32::from(ledger.fail_applies.contains(&name) || ledger.fails());
             Some(Behaviour::exit(status).lasting(Duration::from_millis(5)))
@@ -985,12 +1012,19 @@ impl Lab {
             .expect("a call without faults finishes")
     }
 
-    /// A session over the lab's graph on the simulated machine of `sys`.
+    /// A session over the lab's graph and extensions on the simulated
+    /// machine of `sys`.
     pub(crate) fn session<'call>(&self, sys: &'call dyn Sys) -> Session<'call> {
+        let extensions = self
+            .extensions
+            .iter()
+            .cloned()
+            .map(FakeExtension::boxed)
+            .collect();
         Session::resolved(
             sys,
             self.graph.clone(),
-            Registry::new(Vec::new()),
+            Registry::new(extensions),
             session::outside(),
         )
     }

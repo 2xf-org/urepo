@@ -17,7 +17,7 @@ pub struct ReleaseListView {
     pub project: ProjectName,
     /// The environment.
     pub environment: EnvironmentName,
-    /// Every deployment that recorded a release, newest first.
+    /// Every deployment that recorded an attempt to release, newest first.
     pub releases: Vec<PastRelease>,
 }
 
@@ -34,7 +34,7 @@ pub async fn list(
     let graph = session.graph().await?;
     Subject::new(graph, address)?;
     let releases = github
-        .releases(session.sys(), &address.environment, &address.project)
+        .releases(session.sys(), &address.environment, &address.project, None)
         .await?;
     Ok(ReleaseListView {
         v: 1,
