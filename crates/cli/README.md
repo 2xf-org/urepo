@@ -20,7 +20,7 @@ Groups: `task`, `stack`, `project`, `tool`, `release`, `store`, `config`, and `c
 | 3 | Held release (`Exit::from(ExitStatus::Held)`, from view `Exits`) |
 | 4 | Internal, subprocess, or network error (`Exit::FAILED`) |
 
-`cli::exit::Exit` wraps `urepo_core::ExitStatus` alongside `Exit::of_program(u8)` for `urepo tool run`, and `Exit::word()` formats status labels.
+`cli::exit::Exit` wraps `urepo_core::ExitStatus` alongside `Exit::of_program(u8)` for `urepo exec`, and `Exit::word()` formats status labels.
 
 ## Internal layout
 

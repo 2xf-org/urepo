@@ -256,7 +256,7 @@ node 24.18.0 is not in .urepo/urepo.lock for this platform; run `urepo tool lock
 the keys of web:bundle and web:test cannot be computed: .urepo/urepo.lock has no archive of node 24.18.0 for their platform; run `urepo tool lock` and commit .urepo/urepo.lock
 
 ## Tool::NotInstalled exit 2
-node 24.18.0 is not installed (/home/user/.urepo/tools/node-24.18.0-1111); run `urepo tool install`
+node 24.18.0 is not installed (/home/user/.urepo/tools/node-24.18.0-1111); run `urepo install`
 
 ## Tool::NoUrepoRelease exit 2
 urepo 0.9.0 has no release: https://github.com/2xf-org/urepo/releases/download/v0.9.0/ is not there; set `urepo` in .urepo/urepo.toml to a released version

@@ -4,7 +4,8 @@ use clap::{Args, Subcommand, ValueEnum};
 use urepo_core::model::Project;
 use urepo_core::tool;
 use urepo_core::tool::{
-    InstallOutcome, LockOutcome, Shell, ToolInstallView, ToolListView, ToolLockView, ToolShellView,
+    HookShell, InstallOutcome, LockOutcome, Shell, ToolActivateView, ToolInstallView, ToolListView,
+    ToolLockView, ToolShellView,
 };
 
 use crate::context::Context;
@@ -25,21 +26,10 @@ pub(crate) struct Arguments {
 enum Action {
     /// List the version of each tool that each project resolves.
     List,
-    /// Download, check and unpack the locked tools of every project.
-    Install {
-        #[command(flatten)]
-        dry_run: DryRunFlag,
-    },
     /// Lock the archive and checksum of every tool for every platform.
     Lock {
         #[command(flatten)]
         dry_run: DryRunFlag,
-    },
-    /// Run a program with the tools of the project of the current folder first on the path.
-    Run {
-        /// The program and its arguments, after `--`.
-        #[arg(last = true, required = true, value_name = "COMMAND")]
-        command: Vec<String>,
     },
     /// Print the lines that put the tools of the current project on the path of a shell.
     Shell {
@@ -47,6 +37,106 @@ enum Action {
         #[arg(long, value_enum)]
         shell: Option<ShellName>,
     },
+}
+
+/// The arguments of `urepo exec`.
+#[derive(Args, Debug)]
+pub(crate) struct ExecArguments {
+    /// The program and its arguments, as you would type them; put `--` first
+    /// when the program's own flags could be read as urepo's.
+    #[arg(
+        trailing_var_arg = true,
+        allow_hyphen_values = true,
+        required = true,
+        value_name = "COMMAND"
+    )]
+    command: Vec<String>,
+}
+
+/// The arguments of `urepo install`.
+#[derive(Args, Debug)]
+pub(crate) struct InstallArguments {
+    #[command(flatten)]
+    dry_run: DryRunFlag,
+}
+
+/// The arguments of `urepo activate`.
+#[derive(Args, Debug)]
+pub(crate) struct ActivateArguments {
+    /// The shell whose profile evaluates the hook.
+    #[arg(value_enum)]
+    shell: HookShellName,
+}
+
+/// The shells `urepo activate` writes a hook for.
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum HookShellName {
+    /// `zsh`: `eval "$(urepo activate zsh)"` in `~/.zshrc`.
+    Zsh,
+    /// `bash`: `eval "$(urepo activate bash)"` in `~/.bashrc`.
+    Bash,
+    /// `fish`: `urepo activate fish | source` in `~/.config/fish/config.fish`.
+    Fish,
+}
+
+impl From<HookShellName> for HookShell {
+    fn from(name: HookShellName) -> Self {
+        match name {
+            HookShellName::Zsh => Self::Zsh,
+            HookShellName::Bash => Self::Bash,
+            HookShellName::Fish => Self::Fish,
+        }
+    }
+}
+
+/// Runs the program of `arguments` in the current folder with the tools of
+/// its project first on the path, and exits as the program did.
+pub(crate) async fn exec(
+    arguments: ExecArguments,
+    context: &Context<'_>,
+) -> anyhow::Result<Report> {
+    let graph = context.graph().await?;
+    let sys = context.sys();
+    let project = graph.tools_owner(context.folder())?;
+    let toolbox = context.session().toolbox()?;
+    toolbox.install(sys, &project).await?;
+    let (program, rest) = arguments
+        .command
+        .split_first()
+        .expect("clap requires at least the program");
+    let ended = toolbox
+        .run(sys, &project, context.folder(), program, rest)
+        .await?;
+    Ok(Report {
+        body: String::new(),
+        exit: Exit::of_program(ended),
+        silent: true,
+    })
+}
+
+/// Installs every locked tool of every project.
+pub(crate) async fn install(
+    arguments: InstallArguments,
+    context: &Context<'_>,
+) -> anyhow::Result<Report> {
+    let graph = context.graph().await?;
+    let projects: Vec<&Project> = graph.projects().collect();
+    let view = tool::install(
+        context.sys(),
+        graph.workspace(),
+        &projects,
+        arguments.dry_run.get(),
+    )
+    .await?;
+    context.report(&view)
+}
+
+/// Prints the hook for the named shell; it needs no workspace.
+pub(crate) fn activate(
+    arguments: &ActivateArguments,
+    context: &Context<'_>,
+) -> anyhow::Result<Report> {
+    context.report(&tool::activate(arguments.shell.into()))
 }
 
 /// The shells `urepo tool shell` writes for.
@@ -82,33 +172,12 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let projects: Vec<&Project> = graph.projects().collect();
             context.report(&tool::list(graph.workspace(), &projects))
         }
-        Action::Install { dry_run } => {
-            let projects: Vec<&Project> = graph.projects().collect();
-            let view = tool::install(sys, graph.workspace(), &projects, dry_run.get()).await?;
-            context.report(&view)
-        }
         Action::Lock { dry_run } => {
             let projects: Vec<&Project> = graph.projects().collect();
             let catalog = context.session().tool_catalog()?;
             let view =
                 tool::lock(sys, graph.workspace(), &projects, catalog, dry_run.get()).await?;
             context.report(&view)
-        }
-        Action::Run { command } => {
-            let project = graph.tools_owner(context.folder())?;
-            let toolbox = context.session().toolbox()?;
-            toolbox.install(sys, &project).await?;
-            let (program, arguments) = command
-                .split_first()
-                .expect("clap requires at least the program");
-            let ended = toolbox
-                .run(sys, &project, context.folder(), program, arguments)
-                .await?;
-            Ok(Report {
-                body: String::new(),
-                exit: Exit::of_program(ended),
-                silent: true,
-            })
         }
         Action::Shell { shell } => {
             let project = graph.tools_owner(context.folder())?;
@@ -211,6 +280,13 @@ fn tools_table(view: &ToolInstallView) -> String {
         ]);
     }
     table.render()
+}
+
+/// The hook, as the shell's profile evaluates it.
+impl View for ToolActivateView {
+    fn text(&self) -> String {
+        self.script.clone()
+    }
 }
 
 /// The lines to evaluate, one on each line of text, so that

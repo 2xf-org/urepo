@@ -4,7 +4,7 @@ $ urepo --json config show
 {
   "v": 1,
   "name": "tally",
-  "urepo": "202612.4.0",
+  "urepo": "202612.4.1",
   "store": {
     "remote": null,
     "images": null,

@@ -157,7 +157,7 @@ pub(crate) fn analyse(name: &str, item: &Item, context: &Context<'_>) -> Result<
         };
         if command.split_whitespace().any(|word| word == "mise") {
             return Err(
-                "a command calls `mise`: call `urepo task run <address>` for a task or `urepo tool run` for a tool"
+                "a command calls `mise`: call `urepo task run <address>` for a task or `urepo exec` for a tool"
                     .to_owned(),
             );
         }

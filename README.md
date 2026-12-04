@@ -30,9 +30,12 @@ Using:
 
 ```bash
 urepo config init        # create .urepo/ and the workflows
-urepo project list       # inspect every discovered workspace and standalone project
+urepo install            # install every tool the workspace pins
+eval "$(urepo activate zsh)" # in ~/.zshrc: the current project's tools on PATH as you cd
+urepo project list       # list every project urepo found
 urepo run build          # run stale build tasks in parallel, restoring cached outputs
 urepo task why lib:build # see the exact file or variable that made a task stale
+urepo x cargo test -p lib # run any program with the project's tools
 urepo up api             # start a project's Compose stack on isolated worktree ports
 ```
 
@@ -72,7 +75,7 @@ acme/
 # .urepo/urepo.toml
 [workspace]
 name       = "acme"
-urepo      = "202612.4.0"
+urepo      = "202612.4.1"
 roots      = ["apps", "packages"]
 
 [tools]

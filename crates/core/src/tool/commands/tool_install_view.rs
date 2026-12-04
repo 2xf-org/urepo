@@ -1,4 +1,4 @@
-//! Installing the tools of a workspace: `urepo tool install`.
+//! Installing the tools of a workspace: `urepo install`.
 //!
 //! A tool is unpacked once per machine under `~/.urepo/tools`, in a folder
 //! named by tool, version and checksum, from the archive `.urepo/urepo.lock`
@@ -48,7 +48,7 @@ pub struct InstalledTool {
     pub folder: PathBuf,
 }
 
-/// The view of `urepo tool install`.
+/// The view of `urepo install`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ToolInstallView {
     /// The version of this view, 1.

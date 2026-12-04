@@ -1,4 +1,5 @@
-//! `urepo tool list`, `urepo tool install`, `urepo tool lock`, `urepo tool run` and `urepo tool shell`.
+//! `urepo install`, `urepo exec`, `urepo activate`, `urepo tool list`, `urepo tool lock` and
+//! `urepo tool shell`.
 
 use std::path::Path;
 
@@ -37,7 +38,7 @@ fn tool_list_json_has_the_root_and_each_project() {
 #[test]
 fn install_without_a_lock_says_to_lock_first() {
     let workspace = explicit_workspace();
-    let run = workspace.urepo(&["tool", "install"]);
+    let run = workspace.urepo(&["install"]);
     assert_eq!(run.status, 2, "{}", run.stdout);
     assert!(
         run.stderr.contains("run `urepo tool lock`"),
@@ -51,7 +52,7 @@ fn install_without_a_lock_says_to_lock_first() {
 fn a_dry_run_install_names_each_tool_and_downloads_nothing() {
     let workspace = explicit_workspace();
     workspace.pin(&[("node", "24.18.0"), ("node", "22.4.0")]);
-    let run = workspace.urepo(&["tool", "install", "--dry-run", "--json"]);
+    let run = workspace.urepo(&["install", "--dry-run", "--json"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
     let document: serde_json::Value = serde_json::from_str(&run.stdout).expect("one document");
     assert_eq!(document["dry_run"], true);
@@ -70,7 +71,7 @@ fn a_dry_run_install_names_each_tool_and_downloads_nothing() {
 fn a_dry_run_install_prints_what_it_would_do() {
     let workspace = explicit_workspace();
     workspace.pin(&[("node", "24.18.0"), ("node", "22.4.0")]);
-    let run = workspace.urepo(&["tool", "install", "--dry-run"]);
+    let run = workspace.urepo(&["install", "--dry-run"]);
     assert_eq!(run.status, 0, "{}", run.stderr);
     assert!(run.stdout.contains("would install"), "{}", run.stdout);
 }
@@ -107,7 +108,7 @@ hash = "b3:0000000000000000000000000000000000000000000000000000000000000000"
 fn lock_runs_over_a_lock_file_of_an_older_urepo_that_other_commands_refuse() {
     let workspace = explicit_workspace();
     workspace.write(".urepo/urepo.lock", OLD_LOCK);
-    let refused = workspace.urepo(&["tool", "install", "--dry-run"]);
+    let refused = workspace.urepo(&["install", "--dry-run"]);
     assert_eq!(refused.status, 2, "{}", refused.stderr);
     assert!(refused.stderr.contains("urepo.lock"), "{}", refused.stderr);
     let run = workspace.urepo(&["tool", "lock", "--dry-run", "--json"]);
@@ -121,37 +122,34 @@ fn lock_runs_over_a_lock_file_of_an_older_urepo_that_other_commands_refuse() {
 }
 
 #[test]
-fn tool_run_ends_with_the_status_of_the_program() {
+fn exec_ends_with_the_status_of_the_program() {
     let workspace = toolless_workspace();
-    let run = workspace.urepo_in(
-        Path::new("app"),
-        &["tool", "run", "--", "sh", "-c", "exit 7"],
-    );
+    let run = workspace.urepo_in(Path::new("app"), &["exec", "--", "sh", "-c", "exit 7"]);
     assert_eq!(run.status, 7, "{}", run.stderr);
 }
 
 #[test]
-fn tool_run_gives_the_program_the_output_of_urepo() {
+fn exec_gives_the_program_the_output_of_urepo() {
     let workspace = toolless_workspace();
-    let run = workspace.urepo_in(Path::new("app"), &["tool", "run", "--", "echo", "hello"]);
+    let run = workspace.urepo_in(Path::new("app"), &["exec", "--", "echo", "hello"]);
     assert_eq!((run.status, run.stdout.as_str()), (0, "hello\n"));
 }
 
 #[test]
-fn tool_run_starts_the_program_in_the_folder_dash_c_names() {
+fn exec_starts_the_program_in_the_folder_dash_c_names() {
     let workspace = toolless_workspace();
     let run = workspace.urepo_in(
         Path::new("."),
-        &["-C", "app", "tool", "run", "--", "sh", "-c", "pwd"],
+        &["-C", "app", "exec", "--", "sh", "-c", "pwd"],
     );
     assert_eq!(run.status, 0, "{}", run.stderr);
     assert!(run.stdout.trim_end().ends_with("/app"), "{}", run.stdout);
 }
 
 #[test]
-fn tool_run_without_a_program_exits_2() {
+fn exec_without_a_program_exits_2() {
     let workspace = toolless_workspace();
-    let run = workspace.urepo_in(Path::new("app"), &["tool", "run"]);
+    let run = workspace.urepo_in(Path::new("app"), &["exec"]);
     assert_eq!(run.status, 2);
 }
 
@@ -214,4 +212,25 @@ fn tool_shell_of_a_tool_that_is_not_installed_says_which() {
     let run = workspace.urepo_in(Path::new("apps/web"), &["tool", "shell"]);
     assert_ne!(run.status, 0);
     assert!(run.stderr.contains("node"), "{}", run.stderr);
+}
+
+/// `urepo x` is `urepo exec`, and takes the program's own flags without `--`.
+#[test]
+fn x_runs_a_program_with_its_flags_and_no_double_dash() {
+    let workspace = toolless_workspace();
+    let run = workspace.urepo_in(Path::new("app"), &["x", "sh", "-c", "echo hello"]);
+    assert_eq!((run.status, run.stdout.as_str()), (0, "hello\n"));
+}
+
+/// The hook needs no workspace, so a shell's profile can evaluate it anywhere.
+#[test]
+fn activate_prints_a_hook_outside_any_workspace() {
+    let workspace = Workspace::new();
+    let run = workspace.urepo(&["activate", "zsh"]);
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert!(
+        run.stdout.contains("add-zsh-hook precmd _urepo_hook"),
+        "{}",
+        run.stdout
+    );
 }

@@ -9,7 +9,7 @@ pub(crate) enum Exit {
     /// One of the five standard exit codes (0 through 4), or the status of
     /// the signal that stopped a run.
     Status(ExitStatus),
-    /// The status of a program that `urepo tool run` ran, which is its own.
+    /// The status of a program that `urepo exec` ran, which is its own.
     Program(u8),
 }
 

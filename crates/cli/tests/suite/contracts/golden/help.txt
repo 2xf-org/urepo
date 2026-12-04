@@ -6,16 +6,19 @@ Run the tasks of a repository, install its tools, start its stacks and release i
 Usage: urepo [OPTIONS] [COMMAND]
 
 Commands:
-  run      Run a task and what it waits for, each where it is stale: `urepo task run`
-  up       Start the stack of a project and the projects it requires, then follow their output: `urepo stack up`
-  config   Show and check the configuration
-  project  List and show the projects of the workspace
-  release  Print the status and the plan of releases, request one, and list past ones
-  stack    Start, stop and follow the stacks of the projects
-  store    Print and clean the store
-  task     Run tasks, say why one is stale, and list the tasks with what each waits for
-  tool     List, lock, install and run the tools of the workspace
-  help     Print this message or the help of the given subcommand(s)
+  run       Run a task and what it waits for, each where it is stale: `urepo task run`
+  up        Start the stack of a project and the projects it requires, then follow their output: `urepo stack up`
+  exec      Run any program with the current project's tools first on the path: `urepo x cargo test -p core` [alias: x]
+  install   Download, check and unpack every locked tool of the workspace
+  activate  Print a hook for a shell's profile that keeps the current project's tools on its path
+  config    Show and check the configuration
+  project   List and show the projects of the workspace
+  release   Print the status and the plan of releases, request one, and list past ones
+  stack     Start, stop and follow the stacks of the projects
+  store     Print and clean the store
+  task      Run tasks, say why one is stale, and list the tasks with what each waits for
+  tool      List and lock the tools of the workspace, and print a shell's path for them
+  help      Print this message or the help of the given subcommand(s)
 
 Options:
       --json     Print one JSON document on standard output and everything else on standard error

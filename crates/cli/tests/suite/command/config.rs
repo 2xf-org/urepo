@@ -128,7 +128,7 @@ fn config_init_writes_the_two_workflows() {
             "{file}"
         );
         assert!(!text.contains("./urepo"), "{file}");
-        assert!(!text.contains("tool install"), "{file}");
+        assert!(!text.contains("urepo install"), "{file}");
     }
     assert!(!workspace.path().join("urepo").exists());
 }

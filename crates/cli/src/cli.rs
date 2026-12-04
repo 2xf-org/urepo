@@ -25,13 +25,21 @@ pub(crate) struct Cli {
     pub(crate) command: Option<Command>,
 }
 
-/// What `urepo` is asked to do: a group, or one of the two shortcuts.
+/// What `urepo` is asked to do: a group, one of the two shortcuts, or one of
+/// the commands that work in a shell with the workspace's tools.
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
     /// Run a task and what it waits for, each where it is stale: `urepo task run`.
     Run(task::RunArguments),
     /// Start the stack of a project and the projects it requires, then follow their output: `urepo stack up`.
     Up(stack::UpArguments),
+    /// Run any program with the current project's tools first on the path: `urepo x cargo test -p core`.
+    #[command(visible_alias = "x")]
+    Exec(tool::ExecArguments),
+    /// Download, check and unpack every locked tool of the workspace.
+    Install(tool::InstallArguments),
+    /// Print a hook for a shell's profile that keeps the current project's tools on its path.
+    Activate(tool::ActivateArguments),
     #[command(flatten)]
     Group(Group),
 }
@@ -54,6 +62,6 @@ pub(crate) enum Group {
     Store(store::Arguments),
     /// Run tasks, say why one is stale, and list the tasks with what each waits for.
     Task(task::Arguments),
-    /// List, lock, install and run the tools of the workspace.
+    /// List and lock the tools of the workspace, and print a shell's path for them.
     Tool(tool::Arguments),
 }

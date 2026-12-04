@@ -112,7 +112,7 @@ pub enum ToolError {
         tasks: Vec<TaskAddress>,
     },
     /// The tool is locked but not unpacked on this machine.
-    #[error("{tool} {version} is not installed ({}); run `urepo tool install`", folder.display())]
+    #[error("{tool} {version} is not installed ({}); run `urepo install`", folder.display())]
     NotInstalled {
         /// The tool.
         tool: ToolName,
