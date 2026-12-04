@@ -100,7 +100,7 @@ A project can declare a Docker Compose stack. `urepo up api` starts the stack of
 
 ### Continuous integration
 
-`urepo config init` writes a GitHub Actions workflow that runs only the stale tasks. The workflow makes one job for each runner label. A push to `main` writes its results to the remote store, and pull requests read them. [Continuous integration](docs/guides/ci.md)
+`urepo config init` writes a GitHub Actions workflow that runs only the stale tasks. The workflow makes one job for each product of the workspace. A push to `main` writes its results to the remote store, and pull requests read them. [Continuous integration](docs/guides/ci.md)
 
 ### Releases
 
