@@ -114,4 +114,5 @@ jobs:
       - env:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE: ${{ matrix.release.project }}@${{ matrix.release.env }}
-        run: urepo ci apply "$RELEASE"
+          # urepo:release-env
+        run: exec urepo ci apply "$RELEASE"

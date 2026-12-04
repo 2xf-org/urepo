@@ -48,6 +48,11 @@ const STEPS_FILE: &str = ".urepo/github/steps.yml";
 /// mapping that becomes the `env` of each workflow.
 const ENV_FILE: &str = ".urepo/github/env.yml";
 
+/// The variables of each release job, relative to the workspace root: a YAML
+/// mapping that becomes the `env` of the step that applies a release, where
+/// the secrets of the release's GitHub environment resolve.
+const RELEASE_ENV_FILE: &str = ".urepo/github/release-env.yml";
+
 /// The GitHub environment the check jobs of a push to main run in, whose
 /// secrets or role trust give them the key that writes `trusted`.
 const MAIN_ENVIRONMENT: &str = "main";
@@ -96,6 +101,8 @@ struct Settings {
     steps: Option<String>,
     /// The text of [`ENV_FILE`].
     env: Option<String>,
+    /// The text of [`RELEASE_ENV_FILE`].
+    release_env: Option<String>,
 }
 
 /// The workflows of a new workspace, which has no environment yet: the check
@@ -133,6 +140,7 @@ pub(crate) fn of_workspace(
         projects,
         steps: read(sys, &workspace.folder, STEPS_FILE, Shape::Sequence)?,
         env: read(sys, &workspace.folder, ENV_FILE, Shape::Mapping)?,
+        release_env: read(sys, &workspace.folder, RELEASE_ENV_FILE, Shape::Mapping)?,
     };
     let files = files(&settings);
     for file in &files {
@@ -141,8 +149,8 @@ pub(crate) fn of_workspace(
             return Err(WorkflowError::Yaml {
                 path: file.path.clone(),
                 reason: format!(
-                    "is not YAML with `{STEPS_FILE}` and `{ENV_FILE}` in it: {error}; write both \
-                     in block style"
+                    "is not YAML with `{STEPS_FILE}`, `{ENV_FILE}` and `{RELEASE_ENV_FILE}` in it: \
+                     {error}; write them in block style"
                 ),
             });
         }
@@ -250,6 +258,10 @@ fn fill(template: &str, settings: &Settings) -> String {
         .env
         .as_deref()
         .map_or_else(String::new, |env| format!("env:\n{}\n", indented(env, 2)));
+    let release_env = settings
+        .release_env
+        .as_deref()
+        .map_or_else(String::new, |env| indented(env, 10));
     let check = settings
         .check
         .as_deref()
@@ -259,6 +271,7 @@ fn fill(template: &str, settings: &Settings) -> String {
         .replace("      # urepo:store-permissions\n", permission)
         .replace("      # urepo:steps\n", &steps)
         .replace("# urepo:env\n", &env)
+        .replace("          # urepo:release-env\n", &release_env)
         .replace("    # urepo:check-name\n", &check)
         .replace("      # urepo:inputs\n", &inputs(settings))
         .replace("urepo:run-name", RUN_NAME_EXPRESSION)
@@ -361,6 +374,7 @@ mod tests {
             projects: vec!["hub/api".to_owned(), "web".to_owned()],
             steps: None,
             env: None,
+            release_env: None,
         }
     }
 
@@ -443,7 +457,7 @@ mod tests {
             let jobs = jobs(&text);
             let running: Vec<&String> = jobs
                 .iter()
-                .filter(|job| job.contains("run: urepo "))
+                .filter(|job| job.contains("run: urepo ") || job.contains("run: exec urepo "))
                 .collect();
             assert_eq!(running.len(), 2, "{text}");
             for job in running {
@@ -563,8 +577,8 @@ mod tests {
             let position = |needle: &str| job.find(needle).expect(needle);
             assert!(position("} >> \"$GITHUB_ENV\"") < position("- name: Log in"));
             let urepo = job
-                .find("run: urepo ci run")
-                .or(job.find("run: urepo ci apply"));
+                .find("run: exec urepo ci run")
+                .or(job.find("run: exec urepo ci apply"));
             assert!(position("- name: Log in") < urepo.expect("the job runs urepo"));
         }
     }

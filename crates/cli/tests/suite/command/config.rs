@@ -184,6 +184,10 @@ fn config_workflows_writes_both_workflows_from_the_configuration() {
         "- name: Start the compile cache\n  run: |\n    sccache --start-server\n",
     );
     workspace.write(".urepo/github/env.yml", "CARGO_INCREMENTAL: \"0\"\n");
+    workspace.write(
+        ".urepo/github/release-env.yml",
+        "RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}\n",
+    );
     let dry = workspace.urepo(&["config", "workflows", "--dry-run"]);
     assert_eq!(dry.status, 0, "{}", dry.stderr);
     assert!(dry.stdout.contains("would create"), "{}", dry.stdout);
@@ -209,6 +213,16 @@ fn config_workflows_writes_both_workflows_from_the_configuration() {
         "{release}"
     );
     assert!(!release.contains("\"docs\""), "{release}");
+    assert!(
+        release.contains(
+            "          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}\n        run: exec urepo ci apply \"$RELEASE\"\n"
+        ),
+        "the release job's variables sit on the step that applies: {release}"
+    );
+    assert!(
+        check.contains("run: exec urepo ci run \"$RUNNER\" \"$GROUP\""),
+        "{check}"
+    );
     assert!(
         release.contains("fromJSON('{\"prod\":\"aws-prod\"}')[matrix.release.env]"),
         "{release}"

@@ -10,7 +10,7 @@ This page lists each configuration file of urepo, each key, and each environment
 | Extension file | `.urepo/extensions/<name>.toml` | You |
 | Tool file | `.urepo/tools/<tool>.toml` | You |
 
-The `github` extension also reads two optional YAML files, `.urepo/github/steps.yml` and `.urepo/github/env.yml`. See [GitHub files](#github-files).
+The `github` extension also reads three optional YAML files: `.urepo/github/steps.yml`, `.urepo/github/env.yml` and `.urepo/github/release-env.yml`. See [GitHub files](#github-files).
 
 These rules apply to all files:
 
@@ -96,6 +96,7 @@ The `github` extension copies two optional files into the workflows that it gene
 | --- | --- | --- |
 | `.urepo/github/steps.yml` | A YAML list of GitHub Actions steps | Each `run` job of `check.yml` and each `apply` job of `release.yml`, before the step that runs urepo |
 | `.urepo/github/env.yml` | A YAML mapping of variable names to values | The `env` block of each workflow |
+| `.urepo/github/release-env.yml` | A YAML mapping of variable names to values | The `env` of the step that applies each release, where the secrets of its GitHub environment are available |
 
 Run `urepo config workflows` after each change to these files. [Steps and variables of your repository](../guides/ci.md#steps-and-variables-of-your-repository) gives examples.
 

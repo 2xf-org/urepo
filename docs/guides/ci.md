@@ -89,7 +89,15 @@ CARGO_INCREMENTAL: "0"
 CARGO_TERM_COLOR: always
 ```
 
-urepo makes sure that each file is YAML of the correct kind. Write both files in block style. Run `urepo config workflows` after each change to these files.
+`.urepo/github/release-env.yml` is a YAML mapping too. It becomes the `env` of the step that applies each release. In that step, the secrets of the GitHub environment of the release are available. Put deployment credentials here:
+
+```yaml
+# .urepo/github/release-env.yml
+RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+```
+
+urepo makes sure that each file is YAML of the correct kind. Write the files in block style. Run `urepo config workflows` after each change to these files.
 
 ### The name of the required check
 
@@ -125,7 +133,7 @@ A workflow file changes when you change one of these items:
 
 - The projects that have a release table, or the environments.
 - The `[github]` table, the `github` key of an environment, or `[store] credentials`.
-- `.urepo/github/steps.yml` or `.urepo/github/env.yml`.
+- `.urepo/github/steps.yml`, `.urepo/github/env.yml` or `.urepo/github/release-env.yml`.
 - The pinned version of urepo, when the new version generates different workflows.
 
 ## The job's log

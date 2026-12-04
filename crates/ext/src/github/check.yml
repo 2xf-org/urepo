@@ -89,7 +89,9 @@ jobs:
       - env:
           RUNNER: ${{ matrix.runner }}
           GROUP: ${{ matrix.group }}
-        run: urepo ci run "$RUNNER" "$GROUP"
+        # exec makes urepo the step's process, so that when GitHub cancels the
+        # job, urepo gets the signal and prints what each running task wrote.
+        run: exec urepo ci run "$RUNNER" "$GROUP"
 
   result:
     # urepo:check-name
