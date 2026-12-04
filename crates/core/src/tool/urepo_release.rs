@@ -6,7 +6,8 @@
 //! name, and `SHA256SUMS`, which `sha256sum` writes over the archives. Windows
 //! on Arm runs the x64 build. The
 //! archive is downloaded once per machine into `~/.urepo/versions/<version>`
-//! and checked against `SHA256SUMS` before anything is written.
+//! and checked against `SHA256SUMS` before anything is written. A version
+//! folder without the command is replaced whole.
 
 use std::path::{Path, PathBuf};
 
@@ -51,7 +52,7 @@ pub async fn pinned_urepo(
     let versions = machine_state::versions(sys)?;
     let installed = versions.join(version.as_str());
     let program = installed.join(release.program());
-    if sys.metadata(&installed)?.is_some() {
+    if sys.metadata(&program)?.is_some() {
         return Ok(Some(program));
     }
     let base = format!("{RELEASES}/v{version}");
@@ -88,6 +89,9 @@ pub async fn pinned_urepo(
         .into());
     }
     urepo_sys::remove_stale_partials(sys, &versions);
+    if sys.metadata(&program)?.is_none() {
+        sys.remove(&installed)?;
+    }
     urepo_sys::place_folder(sys, &installed, |staging| {
         archive::unpack(sys, &bytes, release.format, staging).map_err(|error| match error {
             UnpackError::Archive(reason) => ToolError::UrepoDownload {

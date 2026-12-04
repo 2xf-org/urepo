@@ -75,7 +75,7 @@ Your shell and the programs that you start can use the pinned versions:
 2. It checks the archive against the `SHA256SUMS` of the release.
 3. It runs that version with the same arguments.
 
-The download occurs one time for each version on each machine. Thus each person and each CI runner runs the same urepo.
+The download occurs one time for each version on each machine. Thus each person and each CI runner runs the same urepo. If the version folder exists but does not hold the program, `urepo` replaces the folder with a new download.
 
 ## Stacks
 
