@@ -122,6 +122,64 @@ fn a_runner_table_names_one_platform() {
     assert!(mentions(&missing, "runner.gpu.platform"), "{missing:?}");
 }
 
+/// A key that urepo removed says so and what to do, not which known key is
+/// nearest in spelling.
+#[test]
+fn a_removed_key_says_it_was_removed() {
+    let root = root_problems(
+        "extensions = [\"cargo\"]\n\n[store]\nimages = \"ghcr.io/acme\"\n\n\
+         [environment.prod]\nsource = \"main\"\napprovals = 1\napprovers = [\"ann\"]\n",
+    );
+    for key in [
+        "workspace.extensions",
+        "store.images",
+        "environment.prod.approvals",
+        "environment.prod.approvers",
+    ] {
+        assert!(
+            mentions(&root, &format!("`{key}` was removed: ")),
+            "{key}: {root:?}"
+        );
+    }
+    assert!(!mentions(&root, "nearest"), "{root:?}");
+    let project = project_problems(
+        "[task.build]\nrun = \"make\"\nexclusive = true\nimages = [\"api\"]\n\n\
+         [image.api]\ndockerfile = \"Dockerfile\"\n",
+    );
+    assert!(
+        mentions(
+            &project,
+            "`task.build.exclusive` was removed: set `job` to give the task a CI job of its own"
+        ),
+        "{project:?}"
+    );
+    assert!(
+        mentions(&project, "`task.build.images` was removed: "),
+        "{project:?}"
+    );
+    assert!(mentions(&project, "`image` was removed: "), "{project:?}");
+    assert!(!mentions(&project, "nearest"), "{project:?}");
+}
+
+/// A lock file with BLAKE3 checksums is one problem, not one per archive.
+#[test]
+fn a_lock_file_of_an_older_urepo_is_one_problem() {
+    let hash = format!("b3:{}", "0".repeat(64));
+    let source = format!(
+        "v = 1\n\n[tools.node.\"22.4.0\".linux-x86_64]\nurl = \"https://a\"\nhash = \"{hash}\"\n\n\
+         [tools.node.\"22.4.0\".macos-aarch64]\nurl = \"https://b\"\nhash = \"{hash}\"\n"
+    );
+    let problems: Vec<String> = LockFile::parse(&source)
+        .expect_err("the checksums are BLAKE3")
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(
+        problems,
+        ["written by an older urepo; run `urepo tool lock`"]
+    );
+}
+
 #[test]
 fn an_environment_names_a_source_or_an_after_not_both() {
     let both = root_problems("[environment.a]\nsource = \"main\"\nafter = \"a\"\n");

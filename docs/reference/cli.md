@@ -199,7 +199,7 @@ Writes `.urepo/urepo.lock` for each tool that the root file or a project file pi
 - Each row is `locked`, `already locked`, `would lock`, `dropped`, or `would drop`.
 - When a download fails, the command still records the archives that it read, and exits with status 4.
 
-This is the only command that writes the lock. Other commands refuse a lock in an old format, such as a lock with the `b3:` checksums of an older urepo. This command reads such a lock as empty and replaces it.
+This is the only command that writes the lock. Other commands refuse a lock in an old format, such as a lock with the `b3:` checksums of an older urepo. They report such a lock in one line that tells you to run this command. This command reads such a lock as empty and replaces it.
 
 `--json`: `v`, `dry_run`, `tools` (each `tool`, `version`, `platform`, `outcome`, `url`, `hash`), `empty`.
 

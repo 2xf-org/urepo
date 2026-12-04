@@ -13,6 +13,7 @@ This page lists each configuration file of urepo, each key, and each environment
 These rules apply to all files:
 
 - An unknown key is an error. The message names the file, the line, and the nearest valid key.
+- A key that urepo removed is an error. The message tells what to do in its place.
 - urepo reports all problems of all files together.
 - A path is relative to the file that states it. In `.urepo/urepo.toml`, a path is relative to the workspace root.
 

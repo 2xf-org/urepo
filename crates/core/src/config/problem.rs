@@ -48,6 +48,15 @@ pub enum ProblemKind {
         /// The known key of that table nearest to it in spelling.
         nearest: Option<String>,
     },
+    /// A key that urepo removed.
+    Removed {
+        /// The key as written.
+        key: String,
+        /// What to do in its place.
+        instead: &'static str,
+    },
+    /// A lock file that an older urepo wrote, which this one cannot read.
+    OlderLock,
     /// A value of the wrong type.
     WrongType {
         /// The key.
@@ -79,8 +88,9 @@ impl ProblemKind {
     #[must_use]
     pub fn key(&self) -> Option<&str> {
         match self {
-            Self::Syntax { .. } | Self::Misplaced { .. } => None,
+            Self::Syntax { .. } | Self::Misplaced { .. } | Self::OlderLock => None,
             Self::UnknownKey { key, .. }
+            | Self::Removed { key, .. }
             | Self::WrongType { key, .. }
             | Self::Missing { key }
             | Self::Invalid { key, .. } => Some(key),
@@ -100,6 +110,10 @@ impl Display for ProblemKind {
                 "unknown key `{key}`; the nearest known key is `{nearest}`"
             ),
             Self::UnknownKey { key, nearest: None } => write!(formatter, "unknown key `{key}`"),
+            Self::Removed { key, instead } => write!(formatter, "`{key}` was removed: {instead}"),
+            Self::OlderLock => {
+                formatter.write_str("written by an older urepo; run `urepo tool lock`")
+            }
             Self::WrongType { key, wants } => write!(formatter, "`{key}` wants {wants}"),
             Self::Missing { key } => write!(formatter, "`{key}` is required"),
             Self::Misplaced { belongs } => write!(formatter, "only {belongs} belongs here"),

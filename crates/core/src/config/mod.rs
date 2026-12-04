@@ -11,6 +11,7 @@ mod cross_check;
 mod files;
 mod problem;
 mod reader;
+mod removed_key;
 mod tables;
 
 // Views.

@@ -10,6 +10,7 @@ use std::str::FromStr;
 use toml_edit::{Document, Item, TableLike, Value};
 
 use crate::config::problem::{Problem, ProblemKind};
+use crate::config::removed_key;
 use crate::model::NameError;
 
 /// What a key wants, as messages write it.
@@ -125,19 +126,25 @@ impl<'source> Reader<'source> {
         self.line(key_span.or_else(item_span)).or(section.line)
     }
 
-    /// Records every key of `section` that is not in `known`.
+    /// Records every key of `section` that is not in `known`: a key urepo
+    /// removed with what to do in its place, any other with the known key
+    /// nearest in spelling.
     pub(crate) fn known_keys(&mut self, section: &Section<'_>, known: &[&str]) {
         for (key, _) in section.table.iter() {
             if !known.contains(&key) {
                 let line = self.key_line(section, key);
-                let nearest = nearest(key, known).map(str::to_owned);
-                self.report(
-                    line,
-                    ProblemKind::UnknownKey {
-                        key: section.key(key),
-                        nearest,
+                let path = section.key(key);
+                let kind = match removed_key::find(&path) {
+                    Some(removed) => ProblemKind::Removed {
+                        key: path,
+                        instead: removed.instead,
                     },
-                );
+                    None => ProblemKind::UnknownKey {
+                        key: path,
+                        nearest: nearest(key, known).map(str::to_owned),
+                    },
+                };
+                self.report(line, kind);
             }
         }
     }
