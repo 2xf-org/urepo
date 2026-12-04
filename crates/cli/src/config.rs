@@ -10,7 +10,7 @@ use urepo_core::config::ConfigShowView;
 use urepo_core::init::{
     ConfigInitRequest, ConfigInitView, ConfigWorkflowsView, FileAction, WorkflowAction,
 };
-use urepo_core::model::{DryRun, StoreCredentials, Version, words};
+use urepo_core::model::{DryRun, StoreCredentials, Version, relative_path, words};
 use urepo_core::{check, init};
 use urepo_ext::Github;
 
@@ -154,7 +154,7 @@ impl View for ConfigInitView {
                 FileAction::Create => verb,
                 FileAction::LeaveAlone => left,
             };
-            entries.push([entry.path.display().to_string(), outcome.to_owned()]);
+            entries.push([relative_path::slashed(&entry.path), outcome.to_owned()]);
         }
         let mut text = format!(
             "workspace  {}\nfolder     {}\n\n{}",
@@ -183,7 +183,7 @@ impl View for ConfigWorkflowsView {
                 (WorkflowAction::Update, DryRun::Off) => "updated",
                 (WorkflowAction::Update, DryRun::On) => "would update",
             };
-            entries.push([entry.path.display().to_string(), outcome.to_owned()]);
+            entries.push([relative_path::slashed(&entry.path), outcome.to_owned()]);
         }
         entries.render()
     }

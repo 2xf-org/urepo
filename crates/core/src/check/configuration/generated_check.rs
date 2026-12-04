@@ -7,6 +7,7 @@ use urepo_sys::Sys;
 
 use crate::check::check::{Check, CheckName, Findings};
 use crate::init::FileToWrite;
+use crate::model::relative_path;
 
 /// The files an extension generates from the configuration.
 #[derive(Clone, Copy, Debug)]
@@ -33,7 +34,7 @@ pub(crate) fn run(
                 if sys.metadata(&full)?.is_some() && sys.read(&full)? != file.bytes {
                     findings.problem(format!(
                         "`{}` differs from what the configuration gives; run `{}`",
-                        file.path.display(),
+                        relative_path::slashed(&file.path),
                         generated.command
                     ));
                 }
