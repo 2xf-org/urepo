@@ -43,13 +43,13 @@ const RELEASE_WORKFLOW_PATH: &str = ".github/workflows/release.yml";
 
 /// The GitHub environment the check jobs of a push to main run in, whose
 /// secrets or role trust give them the key that writes `trusted`.
-pub(crate) const TRUSTED_ENVIRONMENT: &str = "urepo-trusted";
+pub(crate) const MAIN_ENVIRONMENT: &str = "main";
 
 /// What GitHub needs before `check_workflow` writes `trusted`: the
-/// environment `urepo-trusted`, limited to the main branch, which a check
+/// environment `main`, limited to the main branch, which a check
 /// workflow other than urepo's may not name.
 pub(crate) fn github_setup(check_workflow: &str) -> Vec<String> {
-    if !check_workflow.contains(TRUSTED_ENVIRONMENT) {
+    if !check_workflow.contains(MAIN_ENVIRONMENT) {
         return Vec::new();
     }
     let key = if check_workflow.contains("role-to-assume") {
@@ -58,7 +58,7 @@ pub(crate) fn github_setup(check_workflow: &str) -> Vec<String> {
         "give it the secrets UREPO_STORE_TRUSTED_ACCESS_KEY_ID and UREPO_STORE_TRUSTED_SECRET_ACCESS_KEY"
     };
     vec![format!(
-        "create the GitHub environment `{TRUSTED_ENVIRONMENT}`, limit its deployment branches to the main branch, and {key}"
+        "create the GitHub environment `{MAIN_ENVIRONMENT}`, limit its deployment branches to the main branch, and {key}"
     )]
 }
 
@@ -178,23 +178,23 @@ mod tests {
         }
     }
 
-    /// Only a push to main runs in `urepo-trusted`; a pull request runs in
+    /// Only a push to main runs in `main`; a pull request runs in
     /// no GitHub environment.
     #[test]
     fn only_a_push_to_main_runs_in_the_trusted_environment() {
         let [(_, check), (_, release)] = workflow_files(StoreCredentials::Keys);
         assert_eq!(
             check
-                .matches("name: ${{ github.event_name == 'push' && 'urepo-trusted' || '' }}")
+                .matches("name: ${{ github.event_name == 'push' && 'main' || '' }}")
                 .count(),
             2
         );
-        assert!(!release.contains("'urepo-trusted'"));
+        assert!(!release.contains("'main'"));
         for credentials in [StoreCredentials::Roles, StoreCredentials::Keys] {
             let [(_, check), _] = workflow_files(credentials);
             let setup = github_setup(&check);
             assert_eq!(setup.len(), 1);
-            assert!(setup[0].contains(TRUSTED_ENVIRONMENT));
+            assert!(setup[0].contains(MAIN_ENVIRONMENT));
         }
         assert!(github_setup("name: Check\n").is_empty());
     }

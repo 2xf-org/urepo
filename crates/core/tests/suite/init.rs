@@ -122,7 +122,7 @@ fn the_urepo_folder_has_a_gitignore_for_machine_state_and_no_subfolders() {
 }
 
 /// Both forms of the check workflow write `trusted` in the GitHub
-/// environment `urepo-trusted`, so init names it once.
+/// environment `main`, so init names it once.
 #[test]
 fn the_check_workflow_names_the_environment_to_create() {
     for credentials in [StoreCredentials::Keys, StoreCredentials::Roles] {
@@ -135,7 +135,7 @@ fn the_check_workflow_names_the_environment_to_create() {
         )
         .expect("init succeeds");
         assert_eq!(view.github_setup.len(), 1, "{credentials:?}");
-        assert!(view.github_setup[0].contains("`urepo-trusted`"));
+        assert!(view.github_setup[0].contains("`main`"));
     }
 }
 
