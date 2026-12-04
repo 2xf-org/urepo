@@ -37,6 +37,29 @@ enum Action {
         #[arg(long, value_enum)]
         shell: Option<ShellName>,
     },
+    /// Refused with the name of `urepo install`.
+    #[command(hide = true)]
+    Install {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
+        rest: Vec<String>,
+    },
+    /// Refused with the name of `urepo exec`.
+    #[command(hide = true)]
+    Run {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
+        rest: Vec<String>,
+    },
+}
+
+impl Arguments {
+    /// Where a command that left the group went, as the refusal says it.
+    pub(crate) fn moved(&self) -> Option<&'static str> {
+        match self.action {
+            Action::Install { .. } => Some("`urepo tool install` moved to `urepo install`"),
+            Action::Run { .. } => Some("`urepo tool run` moved to `urepo exec`"),
+            Action::List | Action::Lock { .. } | Action::Shell { .. } => None,
+        }
+    }
 }
 
 /// The arguments of `urepo exec`.
@@ -186,6 +209,9 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let shell = shell.map_or_else(|| Shell::default_for(sys.platform()), Shell::from);
             let view = tool::shell(sys, toolbox, &project, shell)?;
             context.report(&view)
+        }
+        Action::Install { .. } | Action::Run { .. } => {
+            unreachable!("`main` refuses a moved command before it runs")
         }
     }
 }

@@ -1,7 +1,8 @@
-      # On a push to main, the key that writes `trusted`, which only the
-      # GitHub environment `main` holds; otherwise the repository's
-      # key, which only reads the store. Skipped until UREPO_STORE_REGION is
-      # set; a pull request from a fork gets no secrets, so it reads nothing.
+      # The key that writes `trusted`, which only the GitHub environment
+      # `main` holds, when the event is a push to main; otherwise, as in every
+      # release job, the repository's key, which only reads the store. Skipped
+      # until UREPO_STORE_REGION is set; a pull request from a fork gets no
+      # secrets, so it reads nothing.
       - if: vars.UREPO_STORE_REGION != ''
         env:
           ID: ${{ github.event_name == 'push' && secrets.UREPO_STORE_TRUSTED_ACCESS_KEY_ID || secrets.UREPO_STORE_ACCESS_KEY_ID }}

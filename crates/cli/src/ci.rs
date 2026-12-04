@@ -26,9 +26,9 @@ pub(crate) struct Arguments {
     reason = "clap prints these comments as help text, which names variables as they are spelled"
 )]
 enum Action {
-    /// Print the runner labels that have stale work, as a matrix; with GITHUB_OUTPUT set, also write it there.
+    /// Print each runner label and group that has stale work, as a matrix; with GITHUB_OUTPUT set, also write it there.
     Jobs,
-    /// Run the stale tasks of one runner label; with GITHUB_STEP_SUMMARY set, also write their table there.
+    /// Run the stale tasks of one runner label and group; with GITHUB_STEP_SUMMARY set, also write their table there.
     Run {
         /// The runner label, as `urepo ci jobs` prints it.
         runner: String,

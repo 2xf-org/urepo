@@ -36,6 +36,25 @@ fn tool_list_json_has_the_root_and_each_project() {
 }
 
 #[test]
+fn the_moved_tool_commands_name_their_new_place() {
+    let workspace = explicit_workspace();
+    for (arguments, expected) in [
+        (
+            &["tool", "install"][..],
+            "`urepo tool install` moved to `urepo install`",
+        ),
+        (
+            &["tool", "run", "node", "-v"][..],
+            "`urepo tool run` moved to `urepo exec`",
+        ),
+    ] {
+        let run = workspace.urepo(arguments);
+        assert_eq!(run.status, 2, "{}", run.stderr);
+        assert!(run.stderr.contains(expected), "{}", run.stderr);
+    }
+}
+
+#[test]
 fn install_without_a_lock_says_to_lock_first() {
     let workspace = explicit_workspace();
     let run = workspace.urepo(&["install"]);

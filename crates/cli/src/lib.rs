@@ -14,6 +14,7 @@
 
 use std::io::{self, Write};
 
+use clap::error::ErrorKind;
 use clap::{CommandFactory as _, Parser};
 use urepo_core::model::Version;
 use urepo_sys::{Input, Output, Sys, Variables};
@@ -75,6 +76,11 @@ pub async fn main(sys: &dyn Sys) -> u8 {
         Ok(cli) => cli,
         Err(error) => return refuse(&error),
     };
+    if let Some(Command::Group(Group::Tool(tool))) = &cli.command
+        && let Some(moved) = tool.moved()
+    {
+        return refuse(&Cli::command().error(ErrorKind::InvalidSubcommand, moved));
+    }
     let json = cli.flags.json;
     let Some(command) = cli.command else {
         let _ = Cli::command().print_help();
