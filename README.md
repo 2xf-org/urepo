@@ -100,15 +100,15 @@ A project can declare a Docker Compose stack. `urepo up api` starts the stack of
 
 ### Continuous integration
 
-`urepo config init` writes a GitHub Actions workflow that runs only the stale tasks. The workflow makes one job for each product of the workspace. A push to `main` writes its results to the remote store, and pull requests read them. [Continuous integration](docs/guides/ci.md)
+urepo generates a GitHub Actions workflow that runs only the stale tasks. The workflow makes one job for each product of the workspace. A push to `main` writes its results to the remote store, and pull requests read them. `urepo config workflows` writes the workflows again after the configuration changes. [Continuous integration](docs/guides/ci.md)
 
 ### Releases
 
-Environments, such as `dev` and `prod`, form a chain. urepo releases a project to an environment when two gates pass: the checks of the commit, and the release in the preceding environment. GitHub holds all release state, so you do not operate a release server. [Releases](docs/concepts/releases.md)
+Environments, such as `dev`, `qa`, and `prod`, form a chain. urepo releases a project to an environment when two gates pass: the checks of the commit, and the release in the preceding environment. A request names one project, or `all` for each project that is behind. `urepo release status` shows the live commit of each project, and how many commits it is behind. The `github` extension holds all release state in GitHub, so you do not operate a release server. [Releases](docs/concepts/releases.md)
 
 ### Extensions
 
-Built-in extensions read Cargo, uv, and JavaScript projects, and release Pulumi projects. A local extension adds a different language with one file in `.urepo/extensions/`. [Extensions](docs/concepts/extensions.md)
+Built-in extensions read Cargo, uv, and JavaScript projects, and release Pulumi projects. The `github` extension holds the releases and generates the workflows, so a different forge needs only a different extension. A local extension adds a different language with one file in `.urepo/extensions/`. [Extensions](docs/concepts/extensions.md)
 
 Every command prints text, or one JSON document with `--json`. [Commands](docs/reference/cli.md)
 

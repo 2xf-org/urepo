@@ -40,7 +40,7 @@ The finished workspace, without the tool, is in [`examples/tally`](../examples/t
    urepo config init
    ```
 
-The command makes `.urepo/urepo.toml`, `.urepo/.gitignore`, and two workflows in `.github/workflows/`. The root file `.urepo/urepo.toml` gives the name of the workspace and pins the version of urepo.
+The command makes `.urepo/urepo.toml`, `.urepo/.gitignore`, and the check workflow in `.github/workflows/`. The root file `.urepo/urepo.toml` gives the name of the workspace and pins the version of urepo.
 
 ## Add a project
 
