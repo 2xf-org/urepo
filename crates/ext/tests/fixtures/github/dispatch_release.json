@@ -1,6 +1,6 @@
 {
   "provenance": "Hand-written from GitHub's REST documentation (API version 2022-11-28), with the shapes the documentation shows. Not yet recorded from the real system: the refresh job of Section 14 replaces this file with a recording.",
-  "operation": "Github::dispatch_release",
+  "operation": "Github::request",
   "exchanges": [
     {
       "request": {

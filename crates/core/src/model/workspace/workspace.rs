@@ -39,6 +39,8 @@ pub struct Workspace {
     pub variables: BTreeMap<VariableName, String>,
     /// Where results live.
     pub store: StoreSettings,
+    /// The `[github]` table, which the `github` extension reads.
+    pub github: GithubSettings,
     /// The environments in chain order, from the one with `source`.
     pub environments: Vec<Environment>,
 }
@@ -99,6 +101,8 @@ pub struct StoreSettings {
     pub remote: Option<String>,
     /// The size limit of the local store.
     pub keep: Size,
+    /// How the jobs of continuous integration reach the bucket.
+    pub credentials: StoreCredentials,
 }
 
 impl StoreSettings {
@@ -111,6 +115,40 @@ impl Default for StoreSettings {
         Self {
             remote: None,
             keep: Self::DEFAULT_KEEP,
+            credentials: StoreCredentials::default(),
         }
     }
+}
+
+/// How the jobs of continuous integration reach the store's bucket:
+/// `[store] credentials`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StoreCredentials {
+    /// Each job assumes a role through the identity token of its service.
+    #[default]
+    Roles,
+    /// Each job reads a static key from secrets, for a bucket that takes no
+    /// roles, such as Cloudflare R2.
+    Keys,
+}
+
+impl StoreCredentials {
+    /// The value as the root file writes it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Roles => "roles",
+            Self::Keys => "keys",
+        }
+    }
+}
+
+/// The `[github]` table: what the `github` extension reads beyond the
+/// tables every extension shares.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct GithubSettings {
+    /// `check`: the display name of the check workflow's `result` job, the
+    /// one check a branch ruleset requires.
+    pub check: Option<String>,
 }

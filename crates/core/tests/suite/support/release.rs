@@ -1,4 +1,4 @@
-//! The outside world of a release, faked: GitHub, the repository's history,
+//! The outside world of a release, faked: the forge, the repository's history,
 //! the trusted records, and the scheduler, all kept in one [`Ledger`] that
 //! outlives the runs of a simulated world.
 //!
@@ -19,9 +19,9 @@ use urepo_core::model::{
     Commit, DryRun, EnvironmentName, Gate, ProjectName, ReleaseAddress, TaskAddress,
 };
 use urepo_core::release::{
-    Answer, Capabilities, CiApplyListView, CiApplyView, GitHub, History, PastRelease, ReleaseError,
-    ReleaseInputs, ReleasePlanView, ReleaseState, Request, TOKEN_VARIABLES, TaskRunner,
-    TasksOutcome, Trusted, Waiver,
+    Answer, Ask, Capabilities, CiApplyListView, CiApplyView, Forge, History, PastRelease,
+    ReleaseError, ReleasePlanView, ReleaseState, Request, Scope, TaskRunner, TasksOutcome, Trusted,
+    Waiver,
 };
 use urepo_core::session::Session;
 use urepo_core::{Error, release};
@@ -115,7 +115,11 @@ pub(crate) struct Deployment {
     pub(crate) request: Option<u64>,
 }
 
-/// A run of the release workflow, whatever its conclusion.
+/// The variables that hold the credentials of the fake forge.
+pub(crate) const TOKEN_VARIABLES: [&str; 2] = ["GITHUB_TOKEN", "GH_TOKEN"];
+
+/// A run of the release workflow, whatever its conclusion. The fake forge
+/// keeps a request the way GitHub does, in the name of a run.
 #[derive(Clone, Debug)]
 pub(crate) struct Run {
     pub(crate) id: u64,
@@ -123,6 +127,55 @@ pub(crate) struct Run {
     pub(crate) actor: String,
     pub(crate) branch: String,
     pub(crate) event: String,
+    /// When it started.
+    pub(crate) created: Timestamp,
+    /// The head of the main branch when it started.
+    pub(crate) head: Commit,
+}
+
+/// The name of the run that asks for `ask`.
+pub(crate) fn run_name(ask: &Ask) -> String {
+    let mut name = format!("release {}", ask.scope);
+    if let Some(commit) = &ask.commit {
+        name.push_str(&format!(" {commit}"));
+    }
+    if let Some(waiver) = &ask.waiver {
+        name.push_str(&format!(
+            " override {} because {}",
+            waiver.gate, waiver.reason
+        ));
+    }
+    name
+}
+
+/// What the run named `name` asks for, or `None` when it is no request.
+pub(crate) fn from_run_name(name: &str) -> Option<Ask> {
+    let mut words = name.strip_prefix("release ")?.splitn(2, ' ');
+    let scope = Scope::parse(words.next()?)?;
+    let rest = words.next().unwrap_or_default();
+    let (commit, rest) = if rest.is_empty() || rest.starts_with("override ") {
+        (None, rest)
+    } else {
+        let (commit, rest) = rest.split_once(' ').unwrap_or((rest, ""));
+        (Some(commit.parse().ok()?), rest)
+    };
+    let waiver = if rest.is_empty() {
+        None
+    } else {
+        let (gate, reason) = rest.strip_prefix("override ")?.split_once(" because ")?;
+        let gate: Gate = gate.parse().ok()?;
+        (gate.waivable() && !reason.trim().is_empty())
+            .then(|| Waiver {
+                gate,
+                reason: reason.trim().to_owned(),
+            })?
+            .into()
+    };
+    Some(Ask {
+        scope,
+        commit,
+        waiver,
+    })
 }
 
 /// The state of the outside world, across runs.
@@ -139,8 +192,8 @@ pub(crate) struct Ledger {
     pub(crate) runs: Vec<Run>,
     /// Who dispatches the release workflow through the fake.
     pub(crate) dispatcher: String,
-    /// The branch and inputs of every dispatch the fake received.
-    pub(crate) dispatches: Vec<(String, ReleaseInputs)>,
+    /// The branch and what was asked of every request the fake received.
+    pub(crate) dispatches: Vec<(String, Ask)>,
     /// Every apply command, as `deploy <project> <environment> <commit>`, in
     /// the order they started.
     pub(crate) applies: Vec<String>,
@@ -162,7 +215,7 @@ pub(crate) struct Ledger {
     rng: u64,
     /// The latest wall clock a fake saw.
     pub(crate) wall: Timestamp,
-    /// How many calls the fake GitHub answered.
+    /// How many calls the fake forge answered.
     pub(crate) github_calls: usize,
 }
 
@@ -329,6 +382,8 @@ impl Ledger {
             actor: actor.to_owned(),
             branch: branch.to_owned(),
             event: "workflow_dispatch".to_owned(),
+            created: self.wall,
+            head: self.head(),
         });
         id
     }
@@ -344,37 +399,62 @@ impl Ledger {
         actor: &str,
         reason: Option<&str>,
     ) -> u64 {
-        let name = inputs(project, environment, target, reason).run_name();
+        let name = run_name(&inputs(project, environment, Some(target), reason));
         self.start_run(name, actor, "main")
+    }
+
+    /// Dispatches a request for `scope` that names no commit, by `actor`.
+    pub(crate) fn requested_default(&mut self, scope: &str, actor: &str) -> u64 {
+        let ask = Ask {
+            scope: Scope::parse(scope).expect("a scope"),
+            commit: None,
+            waiver: None,
+        };
+        self.start_run(run_name(&ask), actor, "main")
     }
 
     /// The newest request for `project@environment`, by the rules of the
     /// release workflow written independently of the core: a run of it on
-    /// the main branch, dispatched, whose name asks for it.
-    pub(crate) fn newest_request(
-        &self,
-        project: &str,
-        environment: &str,
-    ) -> Option<(&Run, ReleaseInputs)> {
-        let address: ReleaseAddress = format!("{project}@{environment}").parse().ok()?;
+    /// the main branch, dispatched, whose name asks for the project or for
+    /// every project of the environment.
+    pub(crate) fn newest_request(&self, project: &str, environment: &str) -> Option<(&Run, Ask)> {
         self.runs.iter().rev().find_map(|run| {
             if run.branch != "main" || run.event != "workflow_dispatch" {
                 return None;
             }
-            let inputs = ReleaseInputs::from_run_name(&run.name)?;
-            (inputs.address == address).then_some((run, inputs))
+            let ask = from_run_name(&run.name)?;
+            let named = ask.scope.environment.as_str() == environment
+                && ask
+                    .scope
+                    .project
+                    .as_ref()
+                    .is_none_or(|name| name.as_str() == project);
+            named.then_some((run, ask))
         })
+    }
+
+    /// What was live for `project` in `environment` at `time`.
+    fn live_at(&self, project: &str, environment: &str, time: Timestamp) -> Option<Commit> {
+        self.attempts(project, environment)
+            .rev()
+            .find(|deployment| {
+                deployment.state == ReleaseState::Success && deployment.created <= time
+            })
+            .map(|deployment| deployment.commit.clone())
     }
 
     /// The commit desired for `project` in `environment`, by the rules of
     /// the standard world, written independently of the core.
     pub(crate) fn desired(&self, project: &str, environment: &str) -> Option<Commit> {
         if environment == "prod" {
-            let (_, inputs) = self.newest_request(project, environment)?;
+            let (run, ask) = self.newest_request(project, environment)?;
+            let Some(named) = ask.commit else {
+                return self.live_at(project, "staging", run.created);
+            };
             return self
                 .main
                 .iter()
-                .find(|entry| entry.id.as_str().starts_with(inputs.commit.as_str()))
+                .find(|entry| entry.id.as_str().starts_with(named.as_str()))
                 .map(|entry| entry.id.clone());
         }
         let mut folders = vec![PathBuf::from(project)];
@@ -434,7 +514,7 @@ impl Ledger {
             ));
         }
         if environment == "prod" {
-            let waived = request.is_some_and(|(_, inputs)| inputs.waiver.is_some());
+            let waived = request.is_some_and(|(_, ask)| ask.waiver.is_some());
             if !waived && !self.ever_live(project, "staging", target) {
                 broken.push(format!(
                     "after: {target} applied to {name} while never live in staging"
@@ -450,19 +530,17 @@ impl Ledger {
     }
 }
 
-/// The inputs of a request for `project@environment` at `target`, waiving
+/// What a request for `project@environment` at `target` asks, waiving
 /// *after* for `reason` when one is given.
 pub(crate) fn inputs(
     project: &str,
     environment: &str,
-    target: &Commit,
+    target: Option<&Commit>,
     reason: Option<&str>,
-) -> ReleaseInputs {
-    ReleaseInputs {
-        address: format!("{project}@{environment}")
-            .parse()
-            .expect("a release address"),
-        commit: target.clone(),
+) -> Ask {
+    Ask {
+        scope: Scope::parse(&format!("{project}@{environment}")).expect("a scope"),
+        commit: target.cloned(),
         waiver: reason.map(|reason| Waiver {
             gate: Gate::After,
             reason: reason.to_owned(),
@@ -487,17 +565,17 @@ async fn pause(sys: &dyn Sys, shared: &Shared) {
     lock(shared).wall = wall;
 }
 
-/// GitHub, faked over the ledger, for one job or for no job. The core's
-/// tests cannot reach the real client, which lives in `urepo-ext`, so
-/// GitHub is faked here at the trait; `urepo_sys::sim::GitHub` models the
-/// same service over HTTP for the client's own tests.
-pub(crate) struct FakeGitHub {
+/// The forge, faked over the ledger, for one job or for no job. The core's
+/// tests cannot reach the real client, which lives in `urepo-ext`, so the
+/// forge is faked here at the trait; the suite of `urepo-ext` models GitHub
+/// over HTTP for the client's own tests.
+pub(crate) struct FakeForge {
     shared: Shared,
     /// The release of the job, the only one it may record.
     job: Option<ReleaseAddress>,
 }
 
-impl FakeGitHub {
+impl FakeForge {
     /// Waits as every fake call does, and counts the call.
     async fn answer(&self, sys: &dyn Sys) {
         pause(sys, &self.shared).await;
@@ -505,7 +583,11 @@ impl FakeGitHub {
     }
 }
 
-impl GitHub for FakeGitHub {
+impl Forge for FakeForge {
+    fn credentials(&self) -> &'static [&'static str] {
+        &TOKEN_VARIABLES
+    }
+
     fn live_commit<'call>(
         &'call self,
         sys: &'call dyn Sys,
@@ -595,29 +677,34 @@ impl GitHub for FakeGitHub {
             let ledger = lock(&self.shared);
             Ok(ledger.runs.iter().rev().find_map(|run| {
                 let counts = run.branch == branch && run.event == "workflow_dispatch";
-                let inputs = ReleaseInputs::from_run_name(&run.name).filter(|_| counts)?;
-                (inputs.address == *address).then(|| Request {
-                    inputs,
+                let ask = from_run_name(&run.name).filter(|_| counts)?;
+                ask.scope.covers(address).then(|| Request {
+                    ask,
                     actor: run.actor.clone(),
-                    run: run.id,
+                    id: run.id,
+                    created: run.created,
+                    head: run.head.clone(),
                 })
             }))
         })
     }
 
-    fn dispatch_release<'call>(
+    fn request<'call>(
         &'call self,
         sys: &'call dyn Sys,
         branch: &'call str,
-        inputs: &'call ReleaseInputs,
-    ) -> Answer<'call, ()> {
+        ask: &'call Ask,
+        dry_run: DryRun,
+    ) -> Answer<'call, String> {
         Box::pin(async move {
             self.answer(sys).await;
-            let mut ledger = lock(&self.shared);
-            ledger.dispatches.push((branch.to_owned(), inputs.clone()));
-            let actor = ledger.dispatcher.clone();
-            ledger.start_run(inputs.run_name(), &actor, branch);
-            Ok(())
+            if dry_run == DryRun::Off {
+                let mut ledger = lock(&self.shared);
+                ledger.dispatches.push((branch.to_owned(), ask.clone()));
+                let actor = ledger.dispatcher.clone();
+                ledger.start_run(run_name(ask), &actor, branch);
+            }
+            Ok(run_name(ask))
         })
     }
 }
@@ -759,7 +846,7 @@ impl TaskRunner for FakeTasks {
 
 /// The four fakes of one job.
 pub(crate) struct Fakes {
-    github: FakeGitHub,
+    forge: FakeForge,
     history: FakeHistory,
     trusted: FakeTrusted,
     tasks: FakeTasks,
@@ -769,7 +856,7 @@ impl Fakes {
     /// The capabilities the gates read.
     pub(crate) fn capabilities(&self) -> Capabilities<'_> {
         Capabilities {
-            github: &self.github,
+            forge: &self.forge,
             history: &self.history,
             trusted: &self.trusted,
         }
@@ -877,7 +964,7 @@ impl Lab {
     /// The fakes of the job of `job`, or of no job.
     pub(crate) fn fakes(&self, job: Option<&ReleaseAddress>) -> Fakes {
         Fakes {
-            github: FakeGitHub {
+            forge: FakeForge {
                 shared: Arc::clone(&self.shared),
                 job: job.cloned(),
             },
@@ -955,8 +1042,23 @@ impl Lab {
     /// Runs `urepo ci apply --list`.
     pub(crate) fn list(&self, world: &mut World) -> Outcome<Result<CiApplyListView, Error>> {
         let fakes = self.fakes(None);
-        world
-            .run(async |sys| release::ci_apply_list(&self.session(sys), fakes.capabilities()).await)
+        world.run(async |sys| {
+            release::ci_apply_list(&self.session(sys), fakes.capabilities(), None).await
+        })
+    }
+
+    /// Runs `urepo ci apply --list --request <scope>`, as the job that the
+    /// request for `scope` started.
+    pub(crate) fn list_for(
+        &self,
+        world: &mut World,
+        scope: &str,
+    ) -> Outcome<Result<CiApplyListView, Error>> {
+        let fakes = self.fakes(None);
+        let scope = Scope::parse(scope).expect("a scope");
+        world.run(async |sys| {
+            release::ci_apply_list(&self.session(sys), fakes.capabilities(), Some(&scope)).await
+        })
     }
 
     /// Runs `urepo release request` for `project@prod` at `target` as
@@ -970,7 +1072,7 @@ impl Lab {
         actor: &str,
     ) -> Outcome<Result<release::ReleaseRequestView, Error>> {
         self.ledger().dispatcher = actor.to_owned();
-        let address: ReleaseAddress = format!("{project}@prod").parse().expect("an address");
+        let scope = Scope::parse(&format!("{project}@prod")).expect("a scope");
         let waiver = reason.map(|reason| Waiver {
             gate: Gate::After,
             reason: reason.to_owned(),
@@ -980,7 +1082,7 @@ impl Lab {
             release::request(
                 &self.session(sys),
                 fakes.capabilities(),
-                &address,
+                &scope,
                 target,
                 waiver,
                 DryRun::Off,

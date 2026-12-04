@@ -4,7 +4,8 @@
   "urepo": "0.1.0",
   "store": {
     "remote": null,
-    "keep": "20GB"
+    "keep": "20GB",
+    "credentials": "roles"
   },
   "environments": []
 }

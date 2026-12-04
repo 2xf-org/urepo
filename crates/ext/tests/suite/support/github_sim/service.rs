@@ -502,6 +502,8 @@ impl GitHub {
                     "head_branch": run.branch,
                     "event": run.event,
                     "display_title": run.name,
+                    "created_at": "2026-11-30T12:00:00Z",
+                    "head_sha": self.branches.get(&run.branch).cloned().unwrap_or_default(),
                     "status": if run.conclusion.is_some() { "completed" } else { "in_progress" },
                     "conclusion": run.conclusion,
                     "actor": {"login": run.actor},

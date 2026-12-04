@@ -4,11 +4,15 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use clap::{Args, Subcommand};
+use urepo_core::check::Generated;
 use urepo_core::check::{CheckStatus, ConfigCheckView};
 use urepo_core::config::ConfigShowView;
-use urepo_core::init::{ConfigInitRequest, ConfigInitView, FileAction, StoreCredentials};
-use urepo_core::model::{DryRun, Version, words};
+use urepo_core::init::{
+    ConfigInitRequest, ConfigInitView, ConfigWorkflowsView, FileAction, WorkflowAction,
+};
+use urepo_core::model::{DryRun, StoreCredentials, Version, relative_path, words};
 use urepo_core::{check, init};
+use urepo_ext::Github;
 
 use crate::context::Context;
 use crate::exit::Exit;
@@ -40,7 +44,12 @@ enum Action {
         #[command(flatten)]
         dry_run: DryRunFlag,
     },
-    /// Validate every file, the graph, the tools, and the lock, offline.
+    /// Write the GitHub Actions workflows again from the configuration.
+    Workflows {
+        #[command(flatten)]
+        dry_run: DryRunFlag,
+    },
+    /// Validate every file, the graph, the tools, the lock, and the generated workflows, offline.
     Check,
 }
 
@@ -54,22 +63,43 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             dry_run,
         } => {
             let version = Version::urepo();
-            let files = init::default_files(if store_keys {
+            let credentials = if store_keys {
                 StoreCredentials::Keys
             } else {
                 StoreCredentials::Roles
-            });
+            };
+            let files = Github::first_workflows(credentials);
+            let setup = Github::setup(credentials);
             let request = ConfigInitRequest {
                 name: name.as_deref(),
                 version: &version,
+                credentials,
                 files: &files,
+                setup: &setup,
                 dry_run: dry_run.get(),
             };
             let view = init::workspace(context.session(), &request).await?;
             context.report(&view)
         }
+        Action::Workflows { dry_run } => {
+            let files = Github::workflows(context.sys(), context.graph().await?)?;
+            let view = init::workflows(context.session(), &files, dry_run.get())?;
+            context.report(&view)
+        }
         Action::Check => {
-            let view = check::workspace(context.session()).await?;
+            // A graph that does not resolve is the graph check's to report,
+            // and no workflow comes from it.
+            let workflows = match context.graph().await {
+                Ok(graph) => {
+                    Some(Github::workflows(context.sys(), graph).map_err(|error| error.to_string()))
+                }
+                Err(_) => None,
+            };
+            let generated = workflows.as_ref().map(|files| Generated {
+                command: Github::WORKFLOWS_COMMAND,
+                files: files.as_deref().map_err(String::as_str),
+            });
+            let view = check::workspace(context.session(), generated.as_ref()).await?;
             context.report(&view)
         }
     }
@@ -124,7 +154,7 @@ impl View for ConfigInitView {
                 FileAction::Create => verb,
                 FileAction::LeaveAlone => left,
             };
-            entries.push([entry.path.display().to_string(), outcome.to_owned()]);
+            entries.push([relative_path::slashed(&entry.path), outcome.to_owned()]);
         }
         let mut text = format!(
             "workspace  {}\nfolder     {}\n\n{}",
@@ -132,13 +162,30 @@ impl View for ConfigInitView {
             self.folder.display(),
             entries.render()
         );
-        if !self.github_setup.is_empty() {
+        if !self.setup.is_empty() {
             text.push_str("\n\nbefore the check workflow runs:");
-            for step in &self.github_setup {
+            for step in &self.setup {
                 text.push_str(&format!("\n- {step}"));
             }
         }
         text
+    }
+}
+
+impl View for ConfigWorkflowsView {
+    fn text(&self) -> String {
+        let mut entries = Table::new(["path", "outcome"]);
+        for entry in &self.entries {
+            let outcome = match (entry.action, self.dry_run) {
+                (WorkflowAction::Unchanged, _) => "unchanged",
+                (WorkflowAction::Create, DryRun::Off) => "created",
+                (WorkflowAction::Create, DryRun::On) => "would create",
+                (WorkflowAction::Update, DryRun::Off) => "updated",
+                (WorkflowAction::Update, DryRun::On) => "would update",
+            };
+            entries.push([relative_path::slashed(&entry.path), outcome.to_owned()]);
+        }
+        entries.render()
     }
 }
 

@@ -2,8 +2,8 @@
 //! request it sends must be the recorded one, to the letter, and what it
 //! returns is what the recorded response means.
 
-use urepo_core::model::{EnvironmentName, Gate, ProjectName, ReleaseAddress};
-use urepo_core::release::{GitHub, PastRelease, ReleaseInputs, ReleaseState, Request, Waiver};
+use urepo_core::model::{DryRun, EnvironmentName, Gate, ProjectName, ReleaseAddress};
+use urepo_core::release::{Ask, Forge, PastRelease, ReleaseState, Request, Scope, Waiver};
 use urepo_sys::Timestamp;
 
 use crate::support::github::{TOKEN, commit, github, sha};
@@ -146,26 +146,28 @@ fn the_newest_request_is_the_newest_run_on_main_that_asks_for_it_whatever_its_co
     assert_eq!(
         found,
         Some(Request {
-            inputs: ReleaseInputs {
-                address,
-                commit: commit(&sha('3')),
+            ask: Ask {
+                scope: Scope::of(&address),
+                commit: Some(commit(&sha('3'))),
                 waiver: Some(Waiver {
                     gate: Gate::After,
                     reason: "qa is down".to_owned(),
                 }),
             },
             actor: "mara".to_owned(),
-            run: 4182,
+            id: 4182,
+            created: "2026-11-30T12:00:00Z".parse().expect("a time"),
+            head: commit(&sha('9')),
         })
     );
     assert_eq!(none, None);
     assert_complete(&mut world);
 }
 
-fn inputs(commit_digit: char, waiving: bool) -> ReleaseInputs {
-    ReleaseInputs {
-        address: "hub@prod".parse().expect("an address"),
-        commit: commit(&sha(commit_digit)),
+fn inputs(commit_digit: char, waiving: bool) -> Ask {
+    Ask {
+        scope: Scope::parse("hub@prod").expect("a scope"),
+        commit: Some(commit(&sha(commit_digit))),
         waiver: waiving.then(|| Waiver {
             gate: Gate::After,
             reason: "incident 42".to_owned(),
@@ -174,14 +176,15 @@ fn inputs(commit_digit: char, waiving: bool) -> ReleaseInputs {
 }
 
 #[test]
-fn the_release_workflow_runs_on_the_main_branch_and_a_waiver_adds_two_inputs() {
+fn the_release_workflow_runs_on_the_main_branch_and_a_waiver_adds_its_reason() {
     let mut world = replaying(fixture!("dispatch_release"));
     let github = github();
     let (plain, waiving) = (inputs('3', false), inputs('2', true));
     world
         .run(async |sys| {
-            github.dispatch_release(sys, "main", &plain).await?;
-            github.dispatch_release(sys, "main", &waiving).await
+            github.request(sys, "main", &plain, DryRun::Off).await?;
+            github.request(sys, "main", &waiving, DryRun::On).await?;
+            github.request(sys, "main", &waiving, DryRun::Off).await
         })
         .finished()
         .expect("the run is not killed")

@@ -143,3 +143,32 @@ fn request_without_a_token_says_what_is_missing() {
         run.stderr
     );
 }
+
+#[test]
+fn request_for_all_of_an_environment_without_a_release_exits_2() {
+    let workspace = release_workspace();
+    let run = workspace.urepo(&["release", "request", "all@dev", "--dry-run"]);
+    assert_eq!(run.status, 2, "{}", run.stderr);
+    assert!(
+        run.stderr.contains("no project has a [release.dev] table"),
+        "{}",
+        run.stderr
+    );
+}
+
+/// A dry run for every project names no commit, so it reads nothing from
+/// GitHub and needs no token.
+#[test]
+fn a_dry_run_of_a_request_for_all_prints_the_request_without_a_token() {
+    let workspace = release_workspace();
+    let run = without_token(
+        &workspace,
+        &["release", "request", "all@prod", "--dry-run", "--json"],
+    );
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    let document = run.document();
+    assert_eq!(document["request"]["project"], serde_json::Value::Null);
+    assert_eq!(document["request"]["environment"], "prod");
+    assert_eq!(document["request"]["commit"], serde_json::Value::Null);
+    assert_eq!(document["name"], "release all@prod");
+}

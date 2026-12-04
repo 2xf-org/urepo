@@ -1,12 +1,12 @@
 # Extensions
 
-An extension tells urepo how to find projects, infer tasks, add task inputs, or release a project. You do not turn an extension on. Each extension acts when the files that it reads exist.
+An extension tells urepo how to find projects, infer tasks, add task inputs, or release a project. One extension also holds the releases and generates the workflows. You do not turn an extension on. Each extension acts when the files that it reads exist.
 
 ## When an extension acts
 
 - `cargo`, `uv`, and `js` look for their manifests in each folder of the workspace. To stop one, name it in `[workspace] skip`, such as `skip = ["uv"]`.
 - Docker Compose runs the stacks that a `[stack]` table declares.
-- GitHub serves releases when the root file has an `[environment.<name>]` table, or a project has a release table.
+- `github` holds the releases when the root file has an `[environment.<name>]` table, or a project has a release table.
 - `pulumi` releases a project whose release table has `use = "pulumi"`.
 - A local extension in `.urepo/extensions/<name>.toml` acts because its file exists.
 
@@ -18,7 +18,7 @@ Two extensions that infer the same task name for one project are an error. To co
 
 ## Built-in extensions
 
-urepo has four built-in extensions, and also uses Docker Compose and GitHub:
+urepo has four built-in extensions that read projects or release them. It also has the [`github`](#github) extension, and it uses Docker Compose:
 
 | Extension | Detects | Edges | Inferred tasks | Extra inputs |
 | --- | --- | --- | --- | --- |
@@ -89,6 +89,17 @@ Three script names are cached and run in CI:
 | every other script | no | no (local) | none |
 
 A project file changes this for one task. For example, `[task.build-storybook]` with `cache = true`, `outputs = ["storybook-static"]`, and `local = false` caches the Storybook build and runs it in CI.
+
+### github
+
+`github` is the extension that connects urepo to GitHub. The rules of urepo do not name GitHub: they name requests, deployments, environments, and releases. Each thing that only GitHub has is in this extension:
+
+- It keeps each request as a run of the release workflow, and each attempt as a GitHub deployment. See [Releases on GitHub](releases.md#releases-on-github).
+- It generates `.github/workflows/check.yml` and `.github/workflows/release.yml` from the configuration. See [Generated workflows](../guides/ci.md#generated-workflows).
+- It reads the steps and the variables of your repository from `.urepo/github/steps.yml` and `.urepo/github/env.yml`.
+- It reads the `[github]` table, and the `github` key of each `[environment.<name>]` table.
+
+A different forge, such as GitLab, needs a different extension. That extension keeps the requests and the deployments in its own service, and generates its own pipeline files. The gates, the environments, and the commands stay the same.
 
 ## Local extensions
 

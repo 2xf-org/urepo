@@ -14,18 +14,19 @@ pub enum ReleaseError {
     #[error("the root file names no environment, so nothing can be released")]
     NoEnvironment,
     /// The caller lacks what a release needs of its machine: a variable
-    /// such as `GITHUB_TOKEN`, or a program such as `git`.
+    /// such as the token of the forge, or a program such as `git`.
     #[error("{reason}")]
     Setup {
         /// What is missing and how to provide it.
         reason: String,
     },
-    /// GitHub did not answer, or refused.
-    #[error("github: {reason}")]
-    GitHub {
-        /// What GitHub reported, or why it could not be asked.
+    /// The forge did not answer, or refused.
+    #[error("{reason}")]
+    Forge {
+        /// What the forge reported, or why it could not be asked, after the
+        /// name of the extension, as in `github: ...`.
         reason: String,
-        /// The status GitHub answered with when it refused the request, such
+        /// The status the forge answered with when it refused the request, such
         /// as 403, or `None` when it did not answer or the answer was wrong.
         status: Option<u16>,
     },
@@ -170,7 +171,7 @@ impl Fault for ReleaseError {
             | Self::NotOnBranch { .. }
             | Self::NoTarget { .. } => ExitStatus::Invalid,
             Self::Tasks { source, .. } => source.exit_status(),
-            Self::GitHub { .. }
+            Self::Forge { .. }
             | Self::History { .. }
             | Self::Trusted { .. }
             | Self::Checkout { .. }

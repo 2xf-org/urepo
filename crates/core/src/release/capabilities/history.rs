@@ -6,7 +6,7 @@ use urepo_sys::Sys;
 
 use crate::git::Repository;
 use crate::model::Commit;
-use crate::release::capabilities::github::Answer;
+use crate::release::capabilities::forge::Answer;
 use crate::release::release_error::ReleaseError;
 
 /// The history of the repository, which [`Repository`] reads with git and

@@ -103,7 +103,7 @@ fn a_request_is_the_newest_dispatched_run_on_main_that_asks_for_it() {
     {
         let mut ledger = lab.ledger();
         ledger.requested("a", "prod", &older, "mara", None);
-        let name = release::inputs("a", "prod", &newer, None).run_name();
+        let name = release::run_name(&release::inputs("a", "prod", Some(&newer), None));
         ledger.start_run(name.clone(), "mallory", "feature");
         let run = ledger.start_run(name.clone(), "mallory", "main");
         ledger.runs[usize::try_from(run - 1).unwrap()].event = "push".to_owned();
@@ -582,8 +582,182 @@ fn the_list_names_the_releases_whose_gates_pass_and_holds_the_rest() {
     );
     let summary = world.files().read("/runner/summary").expect("the summary");
     let summary = String::from_utf8(summary.to_vec()).unwrap();
-    assert!(summary.contains("| `c@prod` |"), "{summary}");
+    assert!(
+        summary.contains("| project | environment | live | behind | desired | held by |"),
+        "{summary}"
+    );
+    assert_eq!(summary.matches("\n| `").count(), 6, "{summary}");
+    assert!(summary.contains("| `c` | `prod` |  |  |"), "{summary}");
     assert!(summary.contains("| after |"), "{summary}");
+    assert!(
+        summary.contains("- `c@prod` is held by after: "),
+        "{summary}"
+    );
+    assert!(listed.refused.is_empty());
+    assert_eq!(listed.exit_status(), ExitStatus::Success);
+}
+
+/// The job that a request started fails when a gate holds what the request
+/// asks for, and says what to do next. A job that a push started reports the
+/// same release as held and succeeds.
+#[test]
+fn the_job_of_a_request_fails_when_a_gate_holds_the_request() {
+    let (mut world, lab) = standard();
+    lab.ledger().pass_all();
+    let change = lab.ledger().push(&["c"]);
+    lab.ledger().pass_all();
+    lab.ledger().requested("c", "prod", &change, "felipe", None);
+
+    let listed = lab
+        .list_for(&mut world, "c@prod")
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(listed.exit_status(), ExitStatus::Held);
+    assert_eq!(
+        listed.refused,
+        [format!(
+            "c@prod: {change} was never live in staging: release c@staging first (urepo release \
+             request c@staging --commit {change})"
+        )]
+    );
+    let ids: Vec<&str> = listed
+        .releases
+        .iter()
+        .map(|release| release.id.as_str())
+        .collect();
+    assert_eq!(ids, ["a@staging", "b@staging", "c@staging"]);
+
+    let pushed = lab.list(&mut world).finished().unwrap().unwrap();
+    assert_eq!(pushed.exit_status(), ExitStatus::Success);
+    assert_eq!(pushed.held, listed.held);
+    let other = lab
+        .list_for(&mut world, "a@prod")
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(other.refused.len(), 1, "{:?}", other.refused);
+    assert!(other.refused[0].starts_with("a@prod: nothing to release: no request"));
+}
+
+/// A request that names no commit takes what was live in the preceding
+/// environment when it was made, and a later release there does not move it.
+#[test]
+fn a_request_without_a_commit_keeps_the_commit_live_upstream_when_it_was_made() {
+    let (mut world, lab) = standard();
+    let first = in_staging(&lab, &mut world, "a");
+    lab.ledger().requested_default("a@prod", "mara");
+    let second = in_staging(&lab, &mut world, "a");
+    assert_ne!(first, second);
+    let view = apply(&lab, &mut world, "a@prod");
+    assert_eq!(view.release.desired.as_ref(), Some(&first));
+    assert_eq!(view.release.requested_by.as_deref(), Some("mara"));
+    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
+    let again = apply(&lab, &mut world, "a@prod");
+    assert_eq!(again.release.outcome, ReleaseOutcome::Live);
+    assert_eq!(lab.ledger().live("a", "prod"), Some(first));
+}
+
+#[test]
+fn a_request_without_a_commit_desires_nothing_when_nothing_was_live_upstream() {
+    let (mut world, lab) = standard();
+    lab.ledger().requested_default("a@prod", "mara");
+    in_staging(&lab, &mut world, "a");
+    let view = apply(&lab, &mut world, "a@prod");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Nothing);
+    let reason = view.release.reason.expect("a reason");
+    assert!(reason.contains("nothing was live in staging"), "{reason}");
+}
+
+/// `all@prod` asks for every project of `prod`: each takes its own commit
+/// and its own gates, the held one fails the job of the request, and the
+/// others are listed all the same.
+#[test]
+fn a_request_for_all_releases_every_project_that_is_behind() {
+    let (mut world, lab) = standard();
+    let a = in_staging(&lab, &mut world, "a");
+    apply(&lab, &mut world, "b@staging");
+    let c = in_staging(&lab, &mut world, "c");
+    lab.ledger().requested("c", "prod", &c, "felipe", None);
+    apply(&lab, &mut world, "c@prod");
+    lab.ledger()
+        .deploy("b", "staging", &c, ReleaseState::Failure, None);
+    lab.ledger().requested_default("all@prod", "mara");
+
+    let listed = lab
+        .list_for(&mut world, "all@prod")
+        .finished()
+        .unwrap()
+        .unwrap();
+    let ids: Vec<&str> = listed
+        .releases
+        .iter()
+        .map(|release| release.id.as_str())
+        .collect();
+    assert_eq!(ids, ["a@prod", "b@prod"], "{listed:?}");
+    assert!(listed.refused.is_empty(), "{:?}", listed.refused);
+    let view = apply(&lab, &mut world, "a@prod");
+    assert_eq!(view.release.desired.as_ref(), Some(&a));
+    assert_eq!(view.release.requested_by.as_deref(), Some("mara"));
+    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
+
+    lab.ledger().fail_prepare = true;
+    let failed = apply(&lab, &mut world, "b@prod");
+    assert_eq!(failed.release.outcome, ReleaseOutcome::Failed);
+    let listed = lab
+        .list_for(&mut world, "all@prod")
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert!(listed.releases.is_empty(), "{listed:?}");
+    assert_eq!(listed.refused.len(), 1, "{:?}", listed.refused);
+    assert!(listed.refused[0].starts_with("b@prod: the last attempt"));
+    assert_eq!(listed.exit_status(), ExitStatus::Held);
+}
+
+/// The status counts the commits of main since the live commit that change
+/// the project or a project it depends on, and names that project.
+#[test]
+fn the_status_says_how_far_each_release_is_behind_and_through_which_dependency() {
+    let (mut world, lab) = standard();
+    lab.ledger().pass_all();
+    for project in ["a", "b", "c"] {
+        apply(&lab, &mut world, &format!("{project}@staging"));
+    }
+    lab.ledger().push(&["a"]);
+    lab.ledger().push(&["a"]);
+    lab.ledger().pass_all();
+    apply(&lab, &mut world, "a@staging");
+    lab.ledger().push(&["b"]);
+    let projects: Vec<_> = lab.graph.projects().collect();
+    let status = lab
+        .call(&mut world, async |session, capabilities| {
+            urepo_core::release::status(session, capabilities, &projects).await
+        })
+        .expect("the status reads");
+    let behind: Vec<(String, String)> = status
+        .rows
+        .iter()
+        .map(|row| {
+            (
+                format!("{}@{}", row.project, row.environment),
+                row.behind_text(),
+            )
+        })
+        .collect();
+    let expected = [
+        ("a@staging", "0"),
+        ("a@prod", ""),
+        ("b@staging", "3 (a)"),
+        ("b@prod", ""),
+        ("c@staging", "0"),
+        ("c@prod", ""),
+    ];
+    let expected: Vec<(String, String)> = expected
+        .iter()
+        .map(|(release, behind)| ((*release).to_owned(), (*behind).to_owned()))
+        .collect();
+    assert_eq!(behind, expected);
 }
 
 #[test]
@@ -687,8 +861,8 @@ fn a_request_dispatches_the_workflow_for_the_commit_live_upstream() {
         .finished()
         .unwrap()
         .expect("the request is dispatched");
-    assert_eq!(view.inputs.commit, change);
-    assert_eq!(view.run_name, format!("release a@prod {change}"));
+    assert_eq!(view.request.commit.as_ref(), Some(&change));
+    assert_eq!(view.name, format!("release a@prod {change}"));
     let ledger = lab.ledger();
     assert_eq!(ledger.dispatches.len(), 1);
     assert_eq!(ledger.dispatches[0].0, "main");
@@ -696,7 +870,7 @@ fn a_request_dispatches_the_workflow_for_the_commit_live_upstream() {
         .newest_request("a", "prod")
         .expect("the run is the request");
     assert_eq!(run.actor, "mara");
-    assert_eq!(inputs.commit, change);
+    assert_eq!(inputs.commit, Some(change));
 }
 
 #[test]
@@ -709,9 +883,9 @@ fn a_request_names_a_commit_of_main_in_full() {
         .finished()
         .unwrap()
         .expect("the request is dispatched");
-    assert_eq!(view.inputs.commit, change);
+    assert_eq!(view.request.commit.as_ref(), Some(&change));
     assert_eq!(
-        view.run_name,
+        view.name,
         format!("release a@prod {change} override after because hotfix")
     );
 }
@@ -796,7 +970,7 @@ fn list_shows_past_releases_newest_first() {
     let second = in_staging(&lab, &mut world, "a");
     let view = lab
         .call(&mut world, async |session, capabilities| {
-            urepo_core::release::list(session, capabilities.github, &address("a@staging")).await
+            urepo_core::release::list(session, capabilities.forge, &address("a@staging")).await
         })
         .expect("the list reads");
     let commits: Vec<&Commit> = view

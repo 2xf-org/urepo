@@ -137,8 +137,8 @@ impl ApiError {
 
 impl From<ApiError> for ReleaseError {
     fn from(error: ApiError) -> Self {
-        Self::GitHub {
-            reason: error.reason(),
+        Self::Forge {
+            reason: format!("github: {}", error.reason()),
             status: error.status(),
         }
     }

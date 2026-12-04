@@ -2,7 +2,7 @@
 //! that the token never shows.
 
 use urepo_core::model::{EnvironmentName, ProjectName};
-use urepo_core::release::{GitHub, ReleaseError, ReleaseState};
+use urepo_core::release::{Forge, ReleaseError, ReleaseState};
 use urepo_core::{ExitStatus, Fault};
 use urepo_sys::sim::{Behaviour, World};
 
@@ -11,7 +11,7 @@ use crate::support::replay::{assert_complete, fixture, misses, replaying};
 
 fn reason(error: ReleaseError) -> String {
     match error {
-        ReleaseError::GitHub { reason, .. } => reason,
+        ReleaseError::Forge { reason, .. } => reason,
         other => panic!("expected a github error, got {other}"),
     }
 }
@@ -134,7 +134,7 @@ fn a_missing_token_is_reported_before_any_request() {
 /// caller's, so it exits 4 where a missing token exits 2.
 #[test]
 fn a_refusal_of_github_exits_4() {
-    let error = ReleaseError::GitHub {
+    let error = ReleaseError::Forge {
         reason: "returned 500".to_owned(),
         status: None,
     };

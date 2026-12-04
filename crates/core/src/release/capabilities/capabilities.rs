@@ -6,7 +6,7 @@ use crate::error::Error;
 use crate::extension::Registry;
 use crate::graph::Graph;
 use crate::model::Project;
-use crate::release::capabilities::github::{GitHub, TOKEN_VARIABLES};
+use crate::release::capabilities::forge::Forge;
 use crate::release::capabilities::history::History;
 use crate::release::capabilities::trusted::Trusted;
 use crate::session::Session;
@@ -14,14 +14,14 @@ use crate::tool::Toolbox;
 
 /// What a release reads beyond the workspace's files, which the command
 /// builds and hands beside the session to every release function but
-/// [`list`](crate::release::list), which takes GitHub alone.
+/// [`list`](crate::release::list), which takes the forge alone.
 /// [`ci_apply`](crate::release::ci_apply) and [`plan`](crate::release::plan),
 /// which run tasks, take a [`TaskRunner`](crate::release::TaskRunner) beside
 /// these.
 #[derive(Clone, Copy)]
 pub struct Capabilities<'call> {
-    /// Deployments and the release workflow.
-    pub github: &'call dyn GitHub,
+    /// The deployments and the requests.
+    pub forge: &'call dyn Forge,
     /// The repository's history.
     pub history: &'call dyn History,
     /// The trusted records of the store.
@@ -32,8 +32,8 @@ pub struct Capabilities<'call> {
 /// the rules of this folder reach.
 #[derive(Clone, Copy)]
 pub(crate) struct Reach<'call> {
-    /// Deployments and the release workflow.
-    pub(crate) github: &'call dyn GitHub,
+    /// The deployments and the requests.
+    pub(crate) forge: &'call dyn Forge,
     /// The repository's history.
     pub(crate) history: &'call dyn History,
     /// The trusted records of the store.
@@ -52,7 +52,7 @@ impl<'call> Reach<'call> {
         toolbox: Option<&'call Toolbox>,
     ) -> Self {
         Self {
-            github: capabilities.github,
+            forge: capabilities.forge,
             history: capabilities.history,
             trusted: capabilities.trusted,
             registry,
@@ -83,8 +83,8 @@ impl<'call> Reach<'call> {
         Ok(Self::new(capabilities, session.registry()?, toolbox))
     }
 
-    /// `sys` with the tools of `project` first on the `PATH` and without a
-    /// GitHub token, for the commands and extensions of its release. A locked
+    /// `sys` with the tools of `project` first on the `PATH` and without the
+    /// credentials of the forge, for the commands and extensions of its release. A locked
     /// tool this machine lacks is installed first, as it is for a task.
     ///
     /// # Errors
@@ -103,14 +103,18 @@ impl<'call> Reach<'call> {
             }
             None => Overlay::new(sys),
         };
-        Ok(without_token(overlay))
+        Ok(without_credentials(self.forge, overlay))
     }
 }
 
-/// `overlay` without the variables of [`TOKEN_VARIABLES`], for the tasks and
-/// commands of a release.
-pub(crate) fn without_token(overlay: Overlay<'_>) -> Overlay<'_> {
-    TOKEN_VARIABLES
-        .into_iter()
-        .fold(overlay, |overlay, name| overlay.without_variable(name))
+/// `overlay` without the variables that hold the credentials of `forge`, for
+/// the tasks and commands of a release.
+pub(crate) fn without_credentials<'sys>(
+    forge: &dyn Forge,
+    overlay: Overlay<'sys>,
+) -> Overlay<'sys> {
+    forge
+        .credentials()
+        .iter()
+        .fold(overlay, |overlay, name| overlay.without_variable(*name))
 }

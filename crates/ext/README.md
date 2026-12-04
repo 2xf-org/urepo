@@ -4,11 +4,12 @@
 
 ## Public surface
 
-`urepo-ext` exports 9 names:
+`urepo-ext` exports 10 names:
 
 - `built_in_names()` and `available(&Configuration)` connect the built-in and local extensions to `Configuration::load` and `Registry::new`. To add a built-in extension, add one entry to `BUILT_IN` and one to `available`, in `src/catalog.rs`.
 - `Cargo`, `Uv`, `Js`, `Pulumi`, and `Local` each have `::new(...)` and implement `Extension`.
-- `Compose` and `Github` are not extensions. `Compose` implements `StackDriver`, and `Github` implements `GitHub`.
+- `Compose` and `Github` do not implement `Extension`. `Compose` implements `StackDriver`, and `Github` implements `Forge`.
+- `WorkflowError` tells why `Github` cannot generate the workflows.
 
 ## Built-in extensions
 
@@ -41,12 +42,22 @@ Notes about each extension:
 
 ## github
 
-`Github::new(root)` implements `urepo_core::release::GitHub` on the REST API of GitHub, through `Sys::http`. The git history is in `urepo_core::git::Repository`, not here. `Github` does these operations:
+`src/github/` holds each thing that only GitHub has. The core names requests, deployments, environments, and releases, and never the runs or the inputs of a workflow.
+
+`Github::new(root)` implements `urepo_core::release::Forge` on the REST API of GitHub, through `Sys::http`. The git history is in `urepo_core::git::Repository`, not here. `Github` does these operations:
 
 - It writes the deployments that record releases, with the task `urepo:<project>` and the status `success` with `auto_inactive: false`.
 - It reads the live commit, newest first.
 - It reads as requests the `workflow_dispatch` runs of the release workflow on the main branch, newest first.
 - It reads branch heads, and dispatches the workflow.
+- `runs.rs` writes a request into the inputs of a dispatch, and reads it back from the name of the run.
+
+`Github` also generates the workflows, in `workflows.rs`:
+
+- `Github::workflows(sys, graph)` returns `check.yml` and `release.yml` for a workspace. It fills the templates `check.yml` and `release.yml` of this folder from the configuration.
+- It copies `.urepo/github/steps.yml` and `.urepo/github/env.yml` into the workflows, after `saphyr` reads each file as YAML.
+- `Github::first_workflows(credentials)` returns `check.yml` for `urepo config init`.
+- `Github::WORKFLOWS_COMMAND` is the command that `urepo config check` names when a workflow differs.
 
 It reads these environment variables:
 

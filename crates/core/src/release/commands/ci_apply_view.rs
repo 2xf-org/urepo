@@ -94,7 +94,7 @@ impl Display for ReleaseOutcome {
 ///
 /// # Errors
 ///
-/// When the address names no release, or GitHub, the history, the store or a
+/// When the address names no release, or the forge, the history, the store or a
 /// command fails to answer. A held or failed release is a state of the view,
 /// not an error.
 pub async fn ci_apply(

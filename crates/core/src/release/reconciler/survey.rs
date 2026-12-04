@@ -1,4 +1,4 @@
-//! What GitHub and the main branch say of one release now, which every
+//! What the forge and the main branch say of one release now, which every
 //! release command starts from.
 
 use urepo_sys::Sys;
@@ -30,7 +30,7 @@ impl Survey {
         main: &Commit,
     ) -> Result<Self, ReleaseError> {
         let live = reach
-            .github
+            .forge
             .live_commit(sys, &subject.environment.name, &subject.project.name)
             .await?;
         let desired = Desired::read(sys, graph, reach, subject, main, live.as_ref()).await?;
@@ -52,7 +52,7 @@ pub(crate) async fn main_head(
     reach: Reach<'_>,
 ) -> Result<Commit, ReleaseError> {
     reach
-        .github
+        .forge
         .branch_head(sys, subject::main_branch(graph)?)
         .await
 }

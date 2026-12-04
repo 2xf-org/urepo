@@ -28,6 +28,12 @@ $ urepo --json config check
       "title": "the lock matches the tools",
       "status": "passed",
       "problems": []
+    },
+    {
+      "name": "generated",
+      "title": "each generated file matches the configuration",
+      "status": "passed",
+      "problems": []
     }
   ]
 }

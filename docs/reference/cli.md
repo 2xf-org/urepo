@@ -11,7 +11,7 @@ This page lists each command of urepo, with its flags, its exit statuses, and th
 | [`tool`](#tool) | `list`, `lock`, `shell` |
 | [`release`](#release) | `status`, `plan`, `request`, `list` |
 | [`store`](#store) | `status`, `clean` |
-| [`config`](#config) | `init`, `show`, `check` |
+| [`config`](#config) | `init`, `workflows`, `show`, `check` |
 | [`ci`](#ci) | `jobs`, `run`, `apply` |
 
 `urepo run` is the short form of `urepo task run`. `urepo up` is the short form of `urepo stack up`. `urepo x` is the short form of `urepo exec`. `urepo` without a command prints its help and exits with status 0.
@@ -31,7 +31,7 @@ Two more flags come after the commands that take them:
 
 | Flag | Effect | Commands |
 | --- | --- | --- |
-| `--dry-run` | Shows what the command would do, and changes no files, stores, or remote state | Each command that changes something: `task run`, `stack up`, `stack down`, `install`, `tool lock`, `store clean`, `config init`, `release request`, `ci apply` |
+| `--dry-run` | Shows what the command would do, and changes no files, stores, or remote state | Each command that changes something: `task run`, `stack up`, `stack down`, `install`, `tool lock`, `store clean`, `config init`, `config workflows`, `release request`, `ci apply` |
 | `--yes` | Answers each confirmation with `yes` | Each command that can ask: `task run`, `stack down`, `release plan`, `ci apply` |
 
 ### Output
@@ -211,13 +211,15 @@ Prints the shell commands that put the locked tools of the current project first
 
 ## release
 
-The release commands read GitHub and need `GITHUB_TOKEN` or `GH_TOKEN`. [Releases](../concepts/releases.md) tells how releases work.
+The release commands read the releases through the `github` extension, and need `GITHUB_TOKEN` or `GH_TOKEN`. [Releases](../concepts/releases.md) tells how releases work.
 
 ### `urepo release status [project]`
 
 Prints a row for each project and environment. The row shows the live commit, the desired commit, and the account that asked for it. It also shows the gate or the failed attempt that holds the release.
 
-`--json`: `v`, `rows`.
+The `behind` column counts the commits of the main branch after the live commit that change the project, or a project that it depends on. It names each such dependency in parentheses, as in `1 (packages/shared)`. urepo counts the commits in the git history of the clone. See [Which releases are behind](../concepts/releases.md#which-releases-are-behind).
+
+`--json`: `v`, `rows`. Each row has `project`, `environment`, `live`, `behind`, `changed`, `desired`, `requested_by`, `held_by`, and `reason`.
 
 ### `urepo release plan <project@environment> [--commit <commit>]`
 
@@ -227,17 +229,17 @@ Runs `prepare` in a checkout of the target commit, then the `plan` command. It p
 
 ### `urepo release request <project@environment> [--commit <commit>] [--override after --reason <text>]`
 
-Dispatches the release workflow on the main branch with the inputs `project`, `environment`, and `commit`. That run is the request.
+Requests one release on the main branch. With `all@<environment>` as the target, it requests each release of that environment. The `github` extension dispatches the release workflow, and that run is the request.
 
 - `--commit` must be a commit of the main branch. The default is the commit that is live in the preceding environment.
 - `--override after` waives the gate `after`, and needs `--reason`.
-- `--dry-run` prints the inputs and the name of the run, and dispatches nothing.
+- `--dry-run` prints the request and its name, and requests nothing.
 
-`--json`: `v`, `dry_run`, `inputs`, `run_name`.
+`--json`: `v`, `dry_run`, `request` (with `project`, `environment`, `commit`, and `override`), `name`.
 
 ### `urepo release list <project@environment>`
 
-Lists the GitHub deployments that recorded the attempts to release the project in the environment, newest first: `id`, `commit`, `created`, `state`, and `request`. The state is `success`, `failure`, or empty for a status that urepo does not write.
+Lists the deployments that recorded the attempts to release the project in the environment, newest first: `id`, `commit`, `created`, `state`, and `request`. The state is `success`, `failure`, or empty for a status that urepo does not write.
 
 `--json`: `v`, `project`, `environment`, `releases`.
 
@@ -259,13 +261,22 @@ Deletes the least recently used local entries, down to `[store] keep`. `--all` d
 
 ### `urepo config init [--name <name>] [--store-keys]`
 
-Makes `.urepo/urepo.toml`, `.urepo/.gitignore`, and `.github/workflows/{check,release}.yml`. It does not overwrite a file that exists.
+Makes `.urepo/urepo.toml`, `.urepo/.gitignore`, and `.github/workflows/check.yml`. It does not overwrite a file that exists, and it refuses a folder that is a workspace.
 
 - `--name` sets the name of the workspace. The default is the name of the folder.
-- The workflows get access to the bucket of the store with AWS IAM roles. With `--store-keys`, they read static keys from secrets. See [With static keys](../guides/ci.md#with-static-keys).
+- The workflow gets access to the bucket of the store with AWS IAM roles. With `--store-keys`, the command writes `[store] credentials = "keys"`, and the workflow reads static keys from secrets. See [With static keys](../guides/ci.md#with-static-keys).
 - The command tells you to create the GitHub environment `main` before the check workflow writes to the store.
 
-`--json`: `v`, `dry_run`, `folder`, `name`, `entries`, `github_setup`.
+`--json`: `v`, `dry_run`, `folder`, `name`, `entries`, `setup`.
+
+### `urepo config workflows [--dry-run]`
+
+Writes `.github/workflows/check.yml` and `.github/workflows/release.yml` from the configuration. It writes `release.yml` only when the root file has an environment. It replaces a file that differs, and prints `created`, `updated`, or `unchanged` for each file. See [Generated workflows](../guides/ci.md#generated-workflows).
+
+- `--dry-run` prints what the command would do, and writes nothing.
+- The command exits with status 2 when `.urepo/github/steps.yml` or `.urepo/github/env.yml` is not YAML of the correct kind.
+
+`--json`: `v`, `dry_run`, `entries` (each with `path` and `action`).
 
 ### `urepo config show`
 
@@ -275,7 +286,7 @@ Shows the header of the workspace: its name, the pinned `urepo`, the store, and 
 
 ### `urepo config check`
 
-Checks the configuration files, the graph, the tools, and the lock file. It reads only the workspace, and never the network. The graph check also finds each task that names a `runner` that continuous integration never uses (see [Continuous integration](../guides/ci.md#which-tasks-run-and-where)). `urepo store status` asks the remote store. Each check passes or fails. The command exits with status 2 when it finds a problem.
+Checks the configuration files, the graph, the tools, the lock file, and the generated workflows. It reads only the workspace, and never the network. The `generated` check fails when a workflow file differs from the file that `urepo config workflows` writes (see [The drift check](../guides/ci.md#the-drift-check)). The graph check also finds each task that names a `runner` that continuous integration never uses (see [Continuous integration](../guides/ci.md#which-tasks-run-and-where)). `urepo store status` asks the remote store. Each check passes or fails. The command exits with status 2 when it finds a problem.
 
 `--json`: `v`, `problems`, `files`, `checks`.
 
@@ -295,8 +306,14 @@ Checks again which tasks are stale. Then runs each stale task of the group on th
 
 `--json`: `v`, `runner`, `group`, `run`, `step_summary`.
 
-### `urepo ci apply [project@environment] [--list]`
+### `urepo ci apply [project@environment] [--list [--request <target>]]`
 
-Applies one release: reads its desired and live commits and its gates again, runs `prepare` and `apply` in a checkout of the desired commit, and writes a GitHub deployment with the status `success` or `failure`. Exits 0 when the release is applied, live, held by a gate or a failed attempt, or has nothing desired, and 1 when `prepare` or `apply` fails. With `--list`, prints the releases whose desired commit is not live, whose gates pass, and that no failed attempt holds, and appends `releases=<json>` to `GITHUB_OUTPUT`; each entry holds `project`, `env`, `id`, `group` (`urepo-<env>-<project>`), and `runner`. With `GITHUB_STEP_SUMMARY` set, it appends a table of the held releases and what holds each one.
+Applies one release: reads its desired and live commits and its gates again, runs `prepare` and `apply` in a checkout of the desired commit, and writes a deployment with the status `success` or `failure`. Exits 0 when the release is applied, live, held by a gate or a failed attempt, or has nothing desired, and 1 when `prepare` or `apply` fails.
 
-`--json`: `v`, `dry_run`, `release` (or `v`, `releases`, `held`, `github_output`, `step_summary` with `--list`).
+With `--list`, the command prints the releases whose desired commit is not live, whose gates pass, and that no failed attempt holds.
+
+- It appends `releases=<json>` to `GITHUB_OUTPUT`. Each entry holds `project`, `env`, `id`, `group` (`urepo-<env>-<project>`), and `runner`.
+- With `GITHUB_STEP_SUMMARY` set, it appends the table of `urepo release status`, and the reason for each held release.
+- `--request <target>` names the request that started the job, as `project@environment` or `all@environment`. The command then exits with status 3 when a gate or a failed attempt holds a release of that request. It also exits with status 3 when a request for one project desires nothing. It prints the reason and the next step, and it lists the other releases.
+
+`--json`: `v`, `dry_run`, `release` (or `v`, `releases`, `held`, `status`, `refused`, `github_output`, `step_summary` with `--list`).

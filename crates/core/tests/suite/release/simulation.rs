@@ -4,12 +4,15 @@
 //! The world has three projects, `b` depending on `a`, in an automatic
 //! `staging` and a requested `prod`. People push, pass checks and request,
 //! sometimes an untested commit, sometimes waiving *after*, and sometimes the
-//! same commit again; someone dispatches runs the core must not count. The
+//! same commit again, sometimes without a commit, for one project or for all;
+//! someone dispatches runs the core must not count. The
 //! reconciler's jobs run together, each in its concurrency group, with the
 //! GitHub token set, and are killed at seed-chosen steps. The `deploy`
 //! command, `prepare` and the fake GitHub check *no overlap*, *only tested
 //! commits*, *only desired commits*, *no replay*, *no retry* of a failed
-//! attempt, *after*, *no token* and *independence* as they happen; at the
+//! attempt, *after*, *no token* and *independence* as they happen. The job of
+//! a request fails exactly when something holds a release the request names,
+//! and lists the same releases as any other job. At the
 //! end, with no more faults and every failed attempt asked for again, every
 //! release whose gates pass must be live.
 
@@ -17,8 +20,8 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use urepo_core::graph::Graph;
-use urepo_core::model::{Commit, DryRun, ReleaseAddress};
-use urepo_core::release::{Hold, ReleaseError};
+use urepo_core::model::{Commit, DryRun, EnvironmentName, ProjectName, ReleaseAddress};
+use urepo_core::release::{CiApplyListView, Hold, ReleaseError, Scope};
 use urepo_core::{Error, ExitStatus, Exits};
 use urepo_sys::sim::{self, Chance, Faults, Kill, Outcome, World};
 
@@ -38,10 +41,12 @@ fn lab(world: &World) -> Lab {
 
 const PROJECTS: [&str; 3] = ["a", "b", "c"];
 const PEOPLE: [&str; 3] = ["mara", "felipe", "agent"];
+/// What a request made on the Actions page can name in `prod`.
+const SCOPES: [&str; 4] = ["all@prod", "a@prod", "b@prod", "c@prod"];
 
 /// One thing a person or continuous integration does between runs.
 fn act(lab: &Lab, world: &mut World) {
-    let choice = lab.ledger().next() % 12;
+    let choice = lab.ledger().next() % 13;
     match choice {
         0 | 1 => {
             let mut ledger = lab.ledger();
@@ -69,6 +74,12 @@ fn act(lab: &Lab, world: &mut World) {
             request_again(&mut ledger, project);
         }
         8 => forge(lab),
+        12 => {
+            let mut ledger = lab.ledger();
+            let scope = SCOPES[(ledger.next() % 4) as usize];
+            let person = PEOPLE[(ledger.next() % 3) as usize];
+            ledger.requested_default(scope, person);
+        }
         9 => {
             let minutes = lab.ledger().next() % 360 + 10;
             world.advance(Duration::from_secs(minutes * 60));
@@ -83,7 +94,7 @@ fn request_again(ledger: &mut release::Ledger, project: &str) {
     let Some((run, inputs)) = ledger.newest_request(project, "prod") else {
         return;
     };
-    let (name, actor) = (inputs.run_name(), run.actor.clone());
+    let (name, actor) = (release::run_name(&inputs), run.actor.clone());
     ledger.start_run(name, &actor, "main");
 }
 
@@ -93,7 +104,7 @@ fn forge(lab: &Lab) {
     let mut ledger = lab.ledger();
     let project = PROJECTS[(ledger.next() % 3) as usize];
     let head = ledger.head();
-    let name = release::inputs(project, "prod", &head, None).run_name();
+    let name = release::run_name(&release::inputs(project, "prod", Some(&head), None));
     match ledger.next() % 3 {
         0 => {
             ledger.start_run(name, "agent", "feature");
@@ -140,6 +151,10 @@ fn schedule(lab: &Lab, world: &mut World) {
         Outcome::Finished(listed) => listed.expect("the list reads GitHub"),
         Outcome::Killed => return,
     };
+    let scope = SCOPES[(lab.ledger().next() % 4) as usize];
+    if let Outcome::Finished(requested) = lab.list_for(world, scope) {
+        assert_request_job(&requested.expect("the list reads GitHub"), &listed, scope);
+    }
     act(lab, world);
     let mut addresses: Vec<ReleaseAddress> = listed
         .releases
@@ -160,6 +175,48 @@ fn schedule(lab: &Lab, world: &mut World) {
                 "a held release is no failed job"
             );
         }
+    }
+}
+
+/// The job of the request for `scope` lists what any job lists, and fails
+/// exactly when something holds a release of the scope, or one project's
+/// request desires nothing.
+fn assert_request_job(requested: &CiApplyListView, listed: &CiApplyListView, scope: &str) {
+    let scope = Scope::parse(scope).expect("a scope");
+    assert_eq!(requested.releases, listed.releases);
+    assert_eq!(requested.held, listed.held);
+    let covered = |project: &ProjectName, environment: &EnvironmentName| {
+        scope.covers(&ReleaseAddress {
+            project: project.clone(),
+            environment: environment.clone(),
+        })
+    };
+    let held = requested
+        .held
+        .iter()
+        .filter(|held| covered(&held.project, &held.environment))
+        .count();
+    let nothing = requested
+        .status
+        .iter()
+        .filter(|row| {
+            scope.project.is_some()
+                && covered(&row.project, &row.environment)
+                && row.desired.is_none()
+        })
+        .count();
+    assert_eq!(requested.refused.len(), held + nothing, "{requested:?}");
+    let fails = requested.exit_status() == ExitStatus::Held;
+    assert_eq!(fails, held + nothing > 0);
+    for release in &requested.releases {
+        assert!(
+            !requested
+                .refused
+                .iter()
+                .any(|refusal| refusal.starts_with(&format!("{}: ", release.id))),
+            "{} is listed and refused",
+            release.id
+        );
     }
 }
 

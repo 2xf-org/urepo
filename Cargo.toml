@@ -11,7 +11,7 @@ members = [
 ]
 
 [workspace.package]
-version = "202612.4.2"
+version = "202612.4.3"
 edition = "2024"
 rust-version = "1.94"
 license = "BUSL-1.1"
@@ -22,9 +22,9 @@ categories = ["command-line-utilities", "development-tools", "development-tools:
 [workspace.dependencies]
 # The crates release together, so each names the others at exactly the
 # workspace's version.
-urepo-core = { path = "crates/core", version = "=202612.4.2" }
-urepo-ext = { path = "crates/ext", version = "=202612.4.2" }
-urepo-sys = { path = "crates/sys", version = "=202612.4.2" }
+urepo-core = { path = "crates/core", version = "=202612.4.3" }
+urepo-ext = { path = "crates/ext", version = "=202612.4.3" }
+urepo-sys = { path = "crates/sys", version = "=202612.4.3" }
 
 anyhow = "1.0"
 # BLAKE3, the hash of keys, records and the graph's cached answers.
@@ -44,6 +44,9 @@ globset = { version = "0.4", default-features = false }
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 # Ends a process group on Unix without `unsafe`.
 rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
+# Checks that the steps and variables a repository adds to its generated
+# workflows are YAML.
+saphyr = { version = "0.4", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 # Hashes the archives of tools; the lock file records SHA-256 because publishers do.

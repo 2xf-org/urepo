@@ -1,7 +1,7 @@
 //! Lists that GitHub pages, and a `Link` that must not be followed.
 
 use urepo_core::model::{EnvironmentName, ProjectName};
-use urepo_core::release::{GitHub, ReleaseState};
+use urepo_core::release::{Forge, ReleaseState};
 use urepo_sys::{Request, Response, Timestamp};
 
 use crate::support::github::{API, PREFIX, TOKEN, commit, github, sha, world};

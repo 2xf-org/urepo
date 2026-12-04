@@ -167,7 +167,7 @@ A remote store is an S3-compatible bucket that the root file names:
 # .urepo/urepo.toml
 [workspace]
 name  = "cloud"
-urepo = "202612.4.2"
+urepo = "202612.4.3"
 
 [store]
 remote = "s3://acme-urepo"

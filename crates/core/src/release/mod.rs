@@ -1,26 +1,28 @@
 //! Releases: environments, requests, the gates, the reconciler, and the
 //! commands that plan, request and apply them.
 //!
-//! The core reaches GitHub, the repository's history, the store's trusted
+//! The core reaches the forge, the repository's history, the store's trusted
 //! records and the scheduler through the traits of `capabilities/`. Each
 //! public function takes only those it uses: the first three travel together
 //! as [`Capabilities`], and only `ci_apply` and `plan` take a [`TaskRunner`].
+//! An extension implements [`Forge`]: it holds the deployments and the
+//! requests, in whatever form its service gives them.
 //!
 //! Release reconciliation rules:
 //!
 //! - The main branch is the `source` of the first environment.
-//! - A request is a dispatch of the release workflow. The run's name, which
-//!   the workflow's `run-name` writes from its inputs, says what it asks for,
-//!   and its actor is who asked. A non-automatic environment takes the newest
-//!   request for the release on the main branch, whatever its run's
-//!   conclusion.
+//! - A request names one release or every release of an environment, and
+//!   optionally a commit. A non-automatic environment takes the newest
+//!   request for the release on the main branch, whatever became of it. A
+//!   request without a commit takes the commit that was live in the
+//!   preceding environment when the request was made.
 //! - An automatic environment takes the newest commit of the main branch
 //!   that changes the project or a project it depends on and passes its
 //!   checks, looking no further back than the live commit.
-//! - The live commit is the commit of the newest GitHub deployment of the
-//!   environment whose task is `urepo:<project>` and whose newest status is
-//!   *success*. urepo writes one after each successful apply, and one with
-//!   the status *failure* after each failed `prepare` or `apply`.
+//! - The live commit is the commit of the newest deployment of the project
+//!   in the environment whose newest status is *success*. urepo writes one
+//!   after each successful apply, and one with the status *failure* after
+//!   each failed `prepare` or `apply`.
 //! - A failed attempt holds the release of its commit until a newer request
 //!   asks for that commit again, or another commit is desired.
 //! - *Checks* passes when every cached task of the project and the projects
@@ -59,9 +61,7 @@ pub use commands::release_status_view::ReleaseStatusView;
 
 // The types the views and the requests carry.
 pub use capabilities::capabilities::Capabilities;
-pub use capabilities::github::{
-    Answer, PastRelease, ReleaseState, TOKEN_VARIABLES, deployment_task,
-};
+pub use capabilities::forge::{Answer, PastRelease, ReleaseState};
 pub use capabilities::release_tasks::ReleaseTasks;
 pub use capabilities::task_runner::TasksOutcome;
 pub use commands::ci_apply_list_view::{HeldRelease, PendingRelease};
@@ -71,10 +71,10 @@ pub use reconciler::gates::{GateReport, GateState};
 pub use reconciler::hold::Hold;
 pub use reconciler::table_commands::PlanOutput;
 pub use release_error::ReleaseError;
-pub use request::{ReleaseInputs, Request, Waiver};
+pub use request::{Ask, Request, Scope, Waiver};
 
 // Capability traits.
-pub use capabilities::github::GitHub;
+pub use capabilities::forge::Forge;
 pub use capabilities::history::History;
 pub use capabilities::task_runner::TaskRunner;
 pub use capabilities::trusted::Trusted;

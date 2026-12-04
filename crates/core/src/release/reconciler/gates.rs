@@ -11,7 +11,7 @@ use urepo_sys::Sys;
 use crate::graph::Graph;
 use crate::model::{Commit, Gate, ProjectName};
 use crate::release::capabilities::capabilities::Reach;
-use crate::release::capabilities::github::ReleaseState;
+use crate::release::capabilities::forge::ReleaseState;
 use crate::release::reconciler::desired::Desired;
 use crate::release::release_error::ReleaseError;
 use crate::release::subject::Subject;
@@ -104,7 +104,11 @@ pub(crate) async fn evaluate(
         GateReport::new(
             Gate::Checks,
             GateState::Held,
-            format!("no trusted records for {target} of {}", names.join(", ")),
+            format!(
+                "no trusted records for {target} of {}: its tasks must pass on the main branch \
+                 first",
+                names.join(", ")
+            ),
         )
     };
     let after = after(sys, graph, reach, subject, desired, target).await?;
@@ -173,7 +177,7 @@ async fn after(
     };
     let preceding = &before.environment.name;
     let released = reach
-        .github
+        .forge
         .releases(sys, preceding, &before.project.name, Some(target))
         .await?;
     let was_live = released
@@ -189,7 +193,11 @@ async fn after(
         GateReport::new(
             Gate::After,
             GateState::Held,
-            format!("{target} was never live in {preceding}"),
+            format!(
+                "{target} was never live in {preceding}: release {project}@{preceding} first \
+                 (urepo release request {project}@{preceding} --commit {target})",
+                project = before.project.name
+            ),
         )
     })
 }

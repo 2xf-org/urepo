@@ -13,20 +13,21 @@ use crate::config::reader::{Reader, Section};
 use crate::config::tables::after_key::{self, After};
 use crate::config::tables::shared_tables;
 use crate::model::{
-    Environment, EnvironmentName, ExtensionName, Size, ToolName, VariableName, Version,
-    WorkspaceName,
+    Environment, EnvironmentName, ExtensionName, GithubSettings, Size, StoreCredentials, ToolName,
+    VariableName, Version, WorkspaceName,
 };
 use crate::model::{relative_path, runner_label};
 
 /// Top-level tables accepted in the root file: workspace-only tables plus
 /// [`project_file::PROJECT_TABLES`].
-const TOP_KEYS: [&str; 11] = [
+const TOP_KEYS: [&str; 12] = [
     "ambient",
     "workspace",
     "runner",
     "tools",
     "env",
     "store",
+    "github",
     "environment",
     "project",
     "task",
@@ -34,8 +35,9 @@ const TOP_KEYS: [&str; 11] = [
     "release",
 ];
 const WORKSPACE_KEYS: [&str; 5] = ["name", "urepo", "skip", "roots", "runner"];
-const STORE_KEYS: [&str; 2] = ["remote", "keep"];
-const ENVIRONMENT_KEYS: [&str; 3] = ["source", "auto", "after"];
+const STORE_KEYS: [&str; 3] = ["remote", "keep", "credentials"];
+const GITHUB_KEYS: [&str; 1] = ["check"];
+const ENVIRONMENT_KEYS: [&str; 4] = ["source", "auto", "after", "github"];
 const RUNNER_KEYS: [&str; 1] = ["platform"];
 
 /// The root file of a workspace: `.urepo/urepo.toml` at the workspace
@@ -53,6 +55,8 @@ pub struct RootFile {
     pub ambient: Vec<VariableName>,
     /// `[store]`.
     pub store: StoreTable,
+    /// `[github]`.
+    pub github: GithubSettings,
     /// Each `[runner.<label>]`: the platform of a runner label GitHub does
     /// not host, by label.
     pub runners: BTreeMap<String, Platform>,
@@ -90,6 +94,9 @@ pub struct StoreTable {
     pub remote: Option<String>,
     /// `keep`: the size limit of the local store.
     pub keep: Option<Size>,
+    /// `credentials`: how the jobs of continuous integration reach the
+    /// bucket.
+    pub credentials: Option<StoreCredentials>,
 }
 
 /// `[environment.N]`.
@@ -103,6 +110,8 @@ pub struct EnvironmentTable {
     pub auto: Option<bool>,
     /// `after`: the environment before it.
     pub after: Option<EnvironmentName>,
+    /// `github`: its name in GitHub, when that is not its own.
+    pub github: Option<String>,
     /// The line of the table.
     #[serde(skip)]
     pub line: Option<usize>,
@@ -117,6 +126,7 @@ impl EnvironmentTable {
             source: self.source.clone(),
             auto: self.auto.unwrap_or(false),
             after: self.after.clone(),
+            github: self.github.clone(),
         }
     }
 }
@@ -144,6 +154,7 @@ impl RootFile {
         let variables = shared_tables::read_variables(&mut reader, &top);
         let ambient = reader.parsed_list(&top, "ambient").unwrap_or_default();
         let store = read_store(&mut reader, &top);
+        let github = read_github(&mut reader, &top);
         let runners = read_runners(&mut reader, &top);
         let environments = read_environments(&mut reader, &top);
         check_chain(&mut reader, &environments);
@@ -157,6 +168,7 @@ impl RootFile {
             variables,
             ambient,
             store,
+            github,
             runners,
             environments,
             project,
@@ -232,10 +244,47 @@ fn read_store(reader: &mut Reader<'_>, top: &Section<'_>) -> StoreTable {
         return StoreTable::default();
     };
     reader.known_keys(&section, &STORE_KEYS);
+    let credentials = match reader.string(&section, "credentials").as_deref() {
+        None => None,
+        Some("roles") => Some(StoreCredentials::Roles),
+        Some("keys") => Some(StoreCredentials::Keys),
+        Some(_) => {
+            reader.invalid(&section, "credentials", "it is `\"roles\"` or `\"keys\"`");
+            None
+        }
+    };
     StoreTable {
         remote: reader.string(&section, "remote"),
         keep: reader.parsed(&section, "keep"),
+        credentials,
     }
+}
+
+/// Reads `[github]`.
+fn read_github(reader: &mut Reader<'_>, top: &Section<'_>) -> GithubSettings {
+    let Some(section) = reader.section(top, "github") else {
+        return GithubSettings::default();
+    };
+    reader.known_keys(&section, &GITHUB_KEYS);
+    let check = reader.string(&section, "check");
+    if check.as_deref().is_some_and(|name| !is_display_name(name)) {
+        reader.invalid(
+            &section,
+            "check",
+            "a job name is one line of printable characters, without `\"`, `\\` or `$`",
+        );
+    }
+    GithubSettings { check }
+}
+
+/// Whether `name` can be written into a workflow as it is: one line that is
+/// not blank, without a character that a YAML string or a workflow
+/// expression reads as syntax.
+fn is_display_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && name
+            .chars()
+            .all(|character| !character.is_control() && !matches!(character, '"' | '\\' | '$'))
 }
 
 /// Reads each `[runner.<label>]`.
@@ -284,12 +333,24 @@ fn read_environments(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<Environm
             }
             None => None,
         };
+        let github = reader.string(&section, "github");
+        if github
+            .as_deref()
+            .is_some_and(|name| !runner_label::is_plain(name))
+        {
+            reader.invalid(
+                &section,
+                "github",
+                "a GitHub environment name holds only letters, digits, `-`, `_` and `.`",
+            );
+        }
         if let Some(name) = name {
             environments.push(EnvironmentTable {
                 name,
                 source,
                 auto,
                 after,
+                github,
                 line: section.line,
             });
         }

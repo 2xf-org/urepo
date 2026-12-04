@@ -1,17 +1,106 @@
-//! A request: one dispatch of the release workflow, whose inputs the run's
-//! name writes.
+//! A request: what a person asks a release to make live, and the record of
+//! it that the extension holding the releases keeps.
+
+use std::fmt::{self, Display};
 
 use serde::Serialize;
+use urepo_sys::Timestamp;
 
-use crate::model::{Commit, Gate, ReleaseAddress};
+use crate::error::Error;
+use crate::graph::{Graph, GraphError};
+use crate::model::{Commit, EnvironmentName, Gate, ProjectName, ReleaseAddress};
 
-/// What one dispatch of the release workflow asks for: its inputs.
+/// The releases a request names: one project in an environment, or every
+/// project of the environment.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct ReleaseInputs {
-    /// The release.
-    pub address: ReleaseAddress,
-    /// The commit to release.
-    pub commit: Commit,
+pub struct Scope {
+    /// The project, or `None` for every project of the environment.
+    pub project: Option<ProjectName>,
+    /// The environment.
+    pub environment: EnvironmentName,
+}
+
+impl Scope {
+    /// The word that stands for every project, in `all@<environment>`. No
+    /// project with a release table has this name.
+    pub const ALL: &'static str = "all";
+
+    /// The scope of one release.
+    #[must_use]
+    pub fn of(address: &ReleaseAddress) -> Self {
+        Self {
+            project: Some(address.project.clone()),
+            environment: address.environment.clone(),
+        }
+    }
+
+    /// Reads `<project>@<environment>` or `all@<environment>`, without
+    /// looking at a workspace.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let (project, environment) = text.split_once('@')?;
+        Some(Self {
+            project: match project {
+                Self::ALL => None,
+                name => Some(name.parse().ok()?),
+            },
+            environment: environment.parse().ok()?,
+        })
+    }
+
+    /// The scope that `text` names in the workspace of `graph`.
+    ///
+    /// # Errors
+    ///
+    /// When `text` names no release of the workspace, or `all@` names an
+    /// environment that no project releases to.
+    pub fn resolve(graph: &Graph, text: &str) -> Result<Self, Error> {
+        let Some(scope) = Self::parse(text).filter(|scope| scope.project.is_none()) else {
+            return Ok(Self::of(&graph.release_address(text)?));
+        };
+        let released = graph
+            .projects()
+            .any(|project| project.releases.contains_key(&scope.environment));
+        if released {
+            Ok(scope)
+        } else {
+            Err(GraphError::NoReleases {
+                environment: scope.environment,
+            }
+            .into())
+        }
+    }
+
+    /// Whether the scope names the release `address`.
+    #[must_use]
+    pub fn covers(&self, address: &ReleaseAddress) -> bool {
+        self.environment == address.environment
+            && self
+                .project
+                .as_ref()
+                .is_none_or(|project| *project == address.project)
+    }
+}
+
+/// `<project>@<environment>`, or `all@<environment>`.
+impl Display for Scope {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.project {
+            Some(project) => write!(formatter, "{project}@{}", self.environment),
+            None => write!(formatter, "{}@{}", Self::ALL, self.environment),
+        }
+    }
+}
+
+/// What a request asks for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Ask {
+    /// The releases.
+    #[serde(flatten)]
+    pub scope: Scope,
+    /// The commit to release, or `None` for the commit that was live in the
+    /// preceding environment when the request was made.
+    pub commit: Option<Commit>,
     /// The gate the request waives, and why.
     #[serde(rename = "override")]
     pub waiver: Option<Waiver>,
@@ -26,140 +115,44 @@ pub struct Waiver {
     pub reason: String,
 }
 
-/// A request as a run of the release workflow holds it.
+/// A request as the extension that holds the releases recorded it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Request {
     /// What it asks for.
-    pub inputs: ReleaseInputs,
-    /// The account that dispatched the run.
+    pub ask: Ask,
+    /// The account that made it.
     pub actor: String,
-    /// The run's identifier.
-    pub run: u64,
-}
-
-impl ReleaseInputs {
-    /// The run's name, as the release workflow's `run-name` writes it from
-    /// the same inputs: `release <project>@<environment> <commit>`, then
-    /// ` override <gate> because <reason>` when the request waives a gate.
-    #[must_use]
-    pub fn run_name(&self) -> String {
-        let mut name = format!("release {} {}", self.address, self.commit);
-        if let Some(waiver) = &self.waiver {
-            name.push_str(&format!(
-                " override {} because {}",
-                waiver.gate, waiver.reason
-            ));
-        }
-        name
-    }
-
-    /// Reads a run's name back into what it asks, or `None` for any name
-    /// [`run_name`](Self::run_name) does not write, such as the name of a run
-    /// another event started, or of one that waives a gate that cannot be
-    /// waived or gives no reason.
-    #[must_use]
-    pub fn from_run_name(name: &str) -> Option<Self> {
-        let rest = name.strip_prefix("release ")?;
-        let (address, rest) = rest.split_once(' ').unwrap_or((rest, ""));
-        let (commit, rest) = rest.split_once(' ').unwrap_or((rest, ""));
-        let waiver = if rest.is_empty() {
-            None
-        } else {
-            let rest = rest.strip_prefix("override ")?;
-            let (gate, reason) = rest.split_once(" because ")?;
-            let gate: Gate = gate.parse().ok()?;
-            let reason = reason.trim();
-            if !gate.waivable() || reason.is_empty() {
-                return None;
-            }
-            Some(Waiver {
-                gate,
-                reason: reason.to_owned(),
-            })
-        };
-        Some(Self {
-            address: address.parse().ok()?,
-            commit: commit.parse().ok()?,
-            waiver,
-        })
-    }
-
-    /// The inputs as a dispatch of the release workflow sends them: every
-    /// value a string, and `override` and `reason` only when the request
-    /// waives a gate.
-    #[must_use]
-    pub fn to_dispatch(&self) -> serde_json::Value {
-        let mut inputs = serde_json::json!({
-            "project": self.address.project.as_str(),
-            "environment": self.address.environment.as_str(),
-            "commit": self.commit.as_str(),
-        });
-        if let Some(waiver) = &self.waiver {
-            inputs["override"] = waiver.gate.as_str().into();
-            inputs["reason"] = waiver.reason.clone().into();
-        }
-        inputs
-    }
+    /// Its identifier. Later requests have greater ones.
+    pub id: u64,
+    /// When it was made.
+    pub created: Timestamp,
+    /// The head of the main branch when it was made.
+    pub head: Commit,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn inputs(waiver: Option<Waiver>) -> ReleaseInputs {
-        ReleaseInputs {
-            address: "hub/api@prod".parse().unwrap(),
-            commit: "7c1e0d4a9b1f".parse().unwrap(),
-            waiver,
+    #[test]
+    fn a_scope_reads_back_what_it_writes() {
+        for text in ["hub/api@prod", "all@qa"] {
+            let scope = Scope::parse(text).expect("a scope");
+            assert_eq!(scope.to_string(), text);
+        }
+        assert_eq!(Scope::parse("all@qa").expect("a scope").project, None);
+        for text in ["hub", "@prod", "hub@", "hub@pr od"] {
+            assert_eq!(Scope::parse(text), None, "{text}");
         }
     }
 
     #[test]
-    fn a_run_name_reads_back_what_it_writes() {
-        let plain = inputs(None);
-        assert_eq!(plain.run_name(), "release hub/api@prod 7c1e0d4a9b1f");
-        assert_eq!(ReleaseInputs::from_run_name(&plain.run_name()), Some(plain));
-        let waived = inputs(Some(Waiver {
-            gate: Gate::After,
-            reason: "qa is down, hotfix".to_owned(),
-        }));
-        assert_eq!(
-            waived.run_name(),
-            "release hub/api@prod 7c1e0d4a9b1f override after because qa is down, hotfix"
-        );
-        assert_eq!(
-            ReleaseInputs::from_run_name(&waived.run_name()),
-            Some(waived)
-        );
-    }
-
-    #[test]
-    fn a_name_that_asks_for_no_valid_request_reads_as_none() {
-        for name in [
-            "release",
-            "Release on push",
-            "release hub@prod",
-            "release hub prod 7c1e0d4a",
-            "release hub@prod 7c1e0d4a extra",
-            "release hub@prod 7c1e0d4a override after because ",
-            "release hub@prod 7c1e0d4a override checks because it is late",
-            "release hub@prod 7c1e0d4a override after",
-        ] {
-            assert_eq!(ReleaseInputs::from_run_name(name), None, "{name}");
-        }
-    }
-
-    #[test]
-    fn a_dispatch_sends_a_waiver_only_when_there_is_one() {
-        assert_eq!(
-            inputs(None).to_dispatch(),
-            serde_json::json!({"project": "hub/api", "environment": "prod", "commit": "7c1e0d4a9b1f"})
-        );
-        let waived = inputs(Some(Waiver {
-            gate: Gate::After,
-            reason: "hotfix".to_owned(),
-        }));
-        assert_eq!(waived.to_dispatch()["override"], "after");
-        assert_eq!(waived.to_dispatch()["reason"], "hotfix");
+    fn all_covers_every_project_of_its_environment_alone() {
+        let all = Scope::parse("all@qa").expect("a scope");
+        let one = Scope::parse("hub@qa").expect("a scope");
+        let address = |text: &str| text.parse::<ReleaseAddress>().expect("an address");
+        assert!(all.covers(&address("hub@qa")) && all.covers(&address("web@qa")));
+        assert!(!all.covers(&address("hub@prod")));
+        assert!(one.covers(&address("hub@qa")) && !one.covers(&address("web@qa")));
     }
 }

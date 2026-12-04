@@ -1,18 +1,30 @@
 # Continuous integration
 
-urepo gives GitHub Actions one check workflow that runs only the stale tasks. Each product of the workspace runs in a job of its own. The workflow needs no path filters and no cache steps. This guide tells how to configure the workflows, the remote store, and a compile cache for Rust.
+urepo generates one check workflow for GitHub Actions that runs only the stale tasks. Each product of the workspace runs in a job of its own. The workflow needs no path filters and no cache steps. This guide tells how to configure the workflows, the remote store, and a compile cache for Rust.
 
 ## Generated workflows
 
-`urepo config init` writes two workflows under `.github/workflows/`. Both pass on a new repository with no store, no variables and no secrets: the steps that need them skip, and urepo uses the local store of each machine.
+The `github` extension generates two workflows under `.github/workflows/` from the configuration. Do not edit these files. Change the configuration, and then write the files again:
+
+```bash
+urepo config workflows            # write check.yml and release.yml
+urepo config workflows --dry-run  # show which files would change
+```
+
+- `urepo config init` writes `check.yml` for a new workspace.
+- urepo writes `release.yml` only when the root file has an environment.
+- Each file starts with a comment that names `urepo config workflows`.
+- `urepo config check` fails when a workflow file differs from the configuration. See [The drift check](#the-drift-check).
+
+Both workflows pass on a new repository with no store, no variables and no secrets: the steps that need them skip, and urepo uses the local store of each machine.
 
 `check.yml` runs on pull requests and on pushes to `main`. It has three jobs:
 
 1. `plan` runs `urepo ci jobs`. This command lists the jobs that have stale tasks.
 2. `run` is a matrix over those jobs. Each job runs `urepo ci run <runner> <group>` on its runner. This command runs each stale task of the group on that runner, and the tasks that they wait for. It writes a table of its tasks to the summary page of the job.
-3. `result` always runs and fails unless `plan` succeeded and `run` succeeded or was skipped. Make it the one required check of your branch ruleset.
+3. `result` always runs and fails unless `plan` succeeded and `run` succeeded or was skipped. Make it the one required check of your branch ruleset. See [The name of the required check](#the-name-of-the-required-check).
 
-`release.yml` runs after each check of a push to `main`, whatever its conclusion, and on each dispatch. Its `pending` job runs `urepo ci apply --list`, and its `apply` jobs run `urepo ci apply <project>@<environment>`, each in the GitHub environment of its urepo environment. See [Releases](../concepts/releases.md).
+`release.yml` runs after each check of a push to `main`, whatever its conclusion, and on each dispatch. Its `pending` job runs `urepo ci apply --list`, and its `apply` jobs run `urepo ci apply <project>@<environment>`, each in the GitHub environment of its urepo environment. See [Releases on GitHub](../concepts/releases.md#releases-on-github).
 
 Every job reads the version that `[workspace] urepo` pins, and installs that release with its own installer. A new release of urepo does not change a job until you change the pin.
 
@@ -49,7 +61,80 @@ job = "e2e"
 
 Each task of the product that sets the same `job` runs in that group. A task that waits for the heavy task runs it again in its own job, unless the store has its result.
 
-Each `run` job can take up to 60 minutes. Change `timeout-minutes` in `check.yml` if one product needs more time.
+Each `run` job can take up to 60 minutes.
+
+### Steps and variables of your repository
+
+Put the setup that only your repository needs in two optional files. urepo copies them into the workflows, and does not examine their contents.
+
+`.urepo/github/steps.yml` is a YAML list of GitHub Actions steps:
+
+```yaml
+# .urepo/github/steps.yml
+- name: Install the Rust toolchain
+  run: rustup toolchain install stable --profile minimal
+- name: Log in to the container registry
+  run: aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+```
+
+- The steps go into each `run` job of `check.yml` and each `apply` job of `release.yml`.
+- They run after the step that installs urepo and the step that sets the store credentials.
+- They run before `urepo ci run` and `urepo ci apply`.
+
+`.urepo/github/env.yml` is a YAML mapping. It becomes the `env` block of each workflow, so each job gets its variables:
+
+```yaml
+# .urepo/github/env.yml
+CARGO_INCREMENTAL: "0"
+CARGO_TERM_COLOR: always
+```
+
+`.urepo/github/release-env.yml` is a YAML mapping too. It becomes the `env` of the step that applies each release. In that step, the secrets of the GitHub environment of the release are available. Put deployment credentials here:
+
+```yaml
+# .urepo/github/release-env.yml
+RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+```
+
+urepo makes sure that each file is YAML of the correct kind. Write the files in block style. Run `urepo config workflows` after each change to these files.
+
+### The name of the required check
+
+The `result` job has the name `result`. To give it the name that your branch ruleset requires, set `check` in the `[github]` table of the root file:
+
+```toml
+[github]
+check = "CI Ready"
+```
+
+The identifier of the job stays `result`.
+
+### GitHub environments
+
+Each `apply` job of `release.yml` runs in the GitHub environment that has the name of its urepo environment. When the GitHub environment has a different name, set `github` in the environment table of the root file:
+
+```toml
+[environment.prod]
+after  = "qa"
+github = "aws-prod"
+```
+
+A release to `prod` then reads the secrets of the GitHub environment `aws-prod`.
+
+### The drift check
+
+`urepo config check` compares each workflow file with the file that `urepo config workflows` writes.
+
+- A file that differs is a problem. The message names the file and the command `urepo config workflows`.
+- A file that does not exist is not a problem.
+
+A workflow file changes when you change one of these items:
+
+- The projects that have a release table, or the environments.
+- The `[github]` table, the `github` key of an environment, or `[store] credentials`.
+- `.urepo/github/steps.yml`, `.urepo/github/env.yml` or `.urepo/github/release-env.yml`.
+- The pinned version of urepo, when the new version generates different workflows.
 
 ## The job's log
 
@@ -122,7 +207,7 @@ Without credentials, the step that sets them does not run, and urepo uses only t
 
 ### With roles
 
-The workflows that `urepo config init` writes get an AWS IAM role through the identity token of GitHub. Define three repository variables:
+The generated workflows get an AWS IAM role through the identity token of GitHub. This is the default, `[store] credentials = "roles"`. Define three repository variables:
 
 | Variable | Value |
 | --- | --- |
@@ -134,7 +219,15 @@ The store step does not run until you set `UREPO_STORE_REGION`. It also does not
 
 ### With static keys
 
-Use static keys for a bucket that takes no IAM role, such as Cloudflare R2. `urepo config init --store-keys` writes workflows whose store step reads keys from secrets. The step sets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, and `AWS_ENDPOINT_URL` for the steps after it. Define these values:
+Use static keys for a bucket that takes no IAM role, such as Cloudflare R2. Set `credentials` in the `[store]` table of the root file, and run `urepo config workflows`:
+
+```toml
+[store]
+remote      = "s3://acme-urepo"
+credentials = "keys"
+```
+
+`urepo config init --store-keys` writes this key for a new workspace. The store step of each workflow then reads keys from secrets. The step sets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, and `AWS_ENDPOINT_URL` for the steps after it. Define these values:
 
 | Where | Name | Value |
 | --- | --- | --- |
@@ -182,9 +275,10 @@ For Cloudflare R2, add the same rule in the settings of the bucket, under object
 
 urepo keeps the result of a task, but not the work of the compiler in it. Thus a Rust task that runs again on a new runner compiles each dependency again. sccache keeps each compiled crate in a bucket, and the bucket of the store can hold it under its own prefix.
 
-Start the sccache server in the `run` job after the store step, so that it has the store key. It then writes on a push to `main`, and only reads on a pull request:
+Start the sccache server in a step of `.urepo/github/steps.yml`. The step runs after the store step, so it has the store key. It then writes on a push to `main`, and only reads on a pull request:
 
 ```yaml
+# .urepo/github/steps.yml
 - if: runner.os == 'Linux' && vars.UREPO_STORE_REGION != ''
   env:
     VERSION: "0.20.1"
@@ -204,4 +298,4 @@ Start the sccache server in the `run` job after the store step, so that it has t
     echo "RUSTC_WRAPPER=$RUNNER_TEMP/$archive/sccache" >> "$GITHUB_ENV"
 ```
 
-The `cargo` tasks give `RUSTC_WRAPPER` to Cargo, so they compile through the server. sccache does not cache what Cargo builds incrementally. Thus also set `CARGO_INCREMENTAL: "0"` in the `env` of the workflow. The tasks give this variable to Cargo too. The sccache objects expire under the same lifecycle rule as the store objects.
+The `cargo` tasks give `RUSTC_WRAPPER` to Cargo, so they compile through the server. sccache does not cache what Cargo builds incrementally. Thus also set `CARGO_INCREMENTAL: "0"` in `.urepo/github/env.yml`. The tasks give this variable to Cargo too. The sccache objects expire under the same lifecycle rule as the store objects.

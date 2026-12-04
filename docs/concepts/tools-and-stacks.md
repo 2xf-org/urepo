@@ -12,7 +12,7 @@ Declare exact tool versions in the root file. A project file can set a different
 # .urepo/urepo.toml
 [workspace]
 name  = "cloud"
-urepo = "202612.4.2"
+urepo = "202612.4.3"
 
 [tools]
 node   = "24.18.0"

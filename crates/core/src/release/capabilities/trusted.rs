@@ -3,7 +3,7 @@
 use urepo_sys::Sys;
 
 use crate::model::{Commit, ProjectName};
-use crate::release::capabilities::github::Answer;
+use crate::release::capabilities::forge::Answer;
 
 /// The records under `trusted` for the tree of a commit. The scheduler and
 /// the store implement it by computing the keys of the commit's tree and

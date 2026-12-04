@@ -43,6 +43,7 @@ impl View for ReleaseStatusView {
             "project",
             "environment",
             "live",
+            "behind",
             "desired",
             "requested by",
             "held by",
@@ -52,6 +53,7 @@ impl View for ReleaseStatusView {
                 row.project.to_string(),
                 row.environment.to_string(),
                 commit(row.live.as_ref()),
+                row.behind_text(),
                 commit(row.desired.as_ref()),
                 row.requested_by.clone().unwrap_or_default(),
                 row.held_by
@@ -106,22 +108,25 @@ impl View for ReleasePlanView {
 impl View for ReleaseRequestView {
     fn text(&self) -> String {
         let verb = if self.dry_run == DryRun::On {
-            "would dispatch"
+            "would request"
         } else {
-            "dispatched"
+            "requested"
         };
-        let mut text = format!(
-            "{verb} the release workflow to release {} at {}",
-            self.inputs.address, self.inputs.commit
-        );
-        if let Some(waiver) = &self.inputs.waiver {
+        let mut text = format!("{verb} {}", self.request.scope);
+        match &self.request.commit {
+            Some(commit) => {
+                let _ = write!(text, " at {commit}");
+            }
+            None => text.push_str(" at the commit live in the preceding environment"),
+        }
+        if let Some(waiver) = &self.request.waiver {
             let _ = write!(
                 text,
                 "\nwaiving  {}\nreason   {}",
                 waiver.gate, waiver.reason
             );
         }
-        let _ = write!(text, "\nrun      {}", self.run_name);
+        let _ = write!(text, "\nname     {}", self.name);
         text
     }
 }
@@ -154,7 +159,10 @@ impl View for CiApplyListView {
             sections.push(format!("wrote the matrix to {}", path.display()));
         }
         if let Some(path) = &self.step_summary {
-            sections.push(format!("wrote the held releases to {}", path.display()));
+            sections.push(format!("wrote the releases to {}", path.display()));
+        }
+        for refusal in &self.refused {
+            sections.push(format!("error: {refusal}"));
         }
         sections.join("\n\n")
     }
@@ -277,6 +285,9 @@ mod tests {
                 project: "portal".parse().expect("a project"),
                 environment: "prod".parse().expect("an environment"),
                 live: Some("7c1e0d4a".parse().expect("a commit")),
+                behind: Some(2),
+                changed: vec!["shared".parse().expect("a project")],
+                reason: None,
                 desired: Some("9f2b7c10".parse().expect("a commit")),
                 requested_by: Some("mara".to_owned()),
                 held_by: Some(Hold::Gate(GateReport {
@@ -288,6 +299,46 @@ mod tests {
         };
         let text = view.text();
         assert!(text.contains("mara") && text.contains("after"), "{text}");
+        assert!(text.contains("2 (shared)"), "{text}");
+    }
+
+    /// A shared package released with `hub` and not with `web` leaves `web`
+    /// behind, and the row names the package.
+    #[test]
+    fn the_status_table_shows_how_far_each_release_is_behind() {
+        let row = |project: &str, environment: &str, live: &str, behind: usize| ReleaseStatusRow {
+            project: project.parse().expect("a project"),
+            environment: environment.parse().expect("an environment"),
+            live: Some(live.parse().expect("a commit")),
+            behind: Some(behind),
+            changed: Vec::new(),
+            desired: Some(live.parse().expect("a commit")),
+            requested_by: None,
+            held_by: None,
+            reason: None,
+        };
+        let mut web = row("web", "qa", "7c1e0d4a9b1f", 1);
+        web.changed = vec!["packages/shared".parse().expect("a project")];
+        web.requested_by = Some("mara".to_owned());
+        let mut hub = row("hub", "qa", "9f2b7c10d3e4", 0);
+        hub.requested_by = Some("mara".to_owned());
+        let view = ReleaseStatusView {
+            v: 1,
+            rows: vec![
+                row("hub", "dev", "9f2b7c10d3e4", 0),
+                hub,
+                row("web", "dev", "9f2b7c10d3e4", 0),
+                web,
+            ],
+        };
+        assert_eq!(
+            view.text(),
+            "project  environment  live          behind               desired       requested by\n\
+             hub      dev          9f2b7c10d3e4  0                    9f2b7c10d3e4\n\
+             hub      qa           9f2b7c10d3e4  0                    9f2b7c10d3e4  mara\n\
+             web      dev          9f2b7c10d3e4  0                    9f2b7c10d3e4\n\
+             web      qa           7c1e0d4a9b1f  1 (packages/shared)  7c1e0d4a9b1f  mara"
+        );
     }
 
     #[test]
@@ -305,6 +356,9 @@ mod tests {
                 project: "portal".parse().expect("a project"),
                 environment: "prod".parse().expect("an environment"),
                 live: None,
+                behind: None,
+                changed: Vec::new(),
+                reason: None,
                 desired: Some(attempt.commit.clone()),
                 requested_by: Some("mara".to_owned()),
                 held_by: Some(Hold::FailedAttempt(attempt.clone())),

@@ -12,7 +12,8 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use urepo_core::config::{LockFile, ToolFile};
 use urepo_core::model::{
-    Checksum, DryRun, Origin, PlatformScope, Project, StoreSettings, ToolName, Workspace,
+    Checksum, DryRun, GithubSettings, Origin, PlatformScope, Project, StoreSettings, ToolName,
+    Workspace,
 };
 use urepo_core::tool;
 use urepo_core::tool::{
@@ -54,6 +55,7 @@ fn workspace(tools: &[(&str, &str)]) -> Workspace {
         tools: pairs(tools),
         variables: BTreeMap::new(),
         store: StoreSettings::default(),
+        github: GithubSettings::default(),
         environments: Vec::new(),
     }
 }

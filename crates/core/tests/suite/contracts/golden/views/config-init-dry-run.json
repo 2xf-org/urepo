@@ -17,5 +17,7 @@
       "action": "create"
     }
   ],
-  "github_setup": []
+  "setup": [
+    "create the GitHub environment `main`"
+  ]
 }

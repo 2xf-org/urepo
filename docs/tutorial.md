@@ -40,7 +40,7 @@ The finished workspace, without the tool, is in [`examples/tally`](../examples/t
    urepo config init
    ```
 
-The command makes `.urepo/urepo.toml`, `.urepo/.gitignore`, and two workflows in `.github/workflows/`. The root file `.urepo/urepo.toml` gives the name of the workspace and pins the version of urepo.
+The command makes `.urepo/urepo.toml`, `.urepo/.gitignore`, and the check workflow in `.github/workflows/`. The root file `.urepo/urepo.toml` gives the name of the workspace and pins the version of urepo.
 
 ## Add a project
 
@@ -283,7 +283,7 @@ The last run shows `lib:build` as `current`. urepo does not run the task. It res
    # .urepo/urepo.toml
    [workspace]
    name  = "tally"
-   urepo = "202612.4.2"
+   urepo = "202612.4.3"
    roots = []
 
    [task.lint]

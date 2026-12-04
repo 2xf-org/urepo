@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::error::{Error, Exits};
 use crate::model::{EnvironmentName, ProjectName, ReleaseAddress};
-use crate::release::capabilities::github::{GitHub, PastRelease};
+use crate::release::capabilities::forge::{Forge, PastRelease};
 use crate::release::subject::Subject;
 use crate::session::Session;
 
@@ -21,19 +21,19 @@ pub struct ReleaseListView {
     pub releases: Vec<PastRelease>,
 }
 
-/// The past releases of `address`, read from GitHub's deployments.
+/// The past releases of `address`, read from the deployments.
 ///
 /// # Errors
 ///
-/// When the address names no release, or GitHub fails to answer.
+/// When the address names no release, or the forge fails to answer.
 pub async fn list(
     session: &Session<'_>,
-    github: &dyn GitHub,
+    forge: &dyn Forge,
     address: &ReleaseAddress,
 ) -> Result<ReleaseListView, Error> {
     let graph = session.graph().await?;
     Subject::new(graph, address)?;
-    let releases = github
+    let releases = forge
         .releases(session.sys(), &address.environment, &address.project, None)
         .await?;
     Ok(ReleaseListView {

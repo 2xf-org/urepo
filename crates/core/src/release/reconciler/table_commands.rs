@@ -16,7 +16,7 @@
 //! Nothing a release command prints is stored under a key, and it runs in the
 //! release job, the only place deployment credentials exist, so whatever
 //! credentials the repository's deploy tooling reads must reach it. The
-//! GitHub token is the exception: `GITHUB_TOKEN` and `GH_TOKEN` are unset, as
+//! credentials of the forge are the exception: their variables are unset, as
 //! the release job's token can write the deployments that say what is live.
 
 use std::path::{Path, PathBuf};
@@ -265,7 +265,7 @@ struct Ran {
 
 /// Runs `script` with `sh -c` in the workspace root `root`, with the
 /// whole environment of `sys`, and waits for it. The caller hands a `sys`
-/// without the GitHub token.
+/// without the credentials of the forge.
 async fn run(sys: &dyn Sys, root: &Path, script: &str) -> urepo_sys::Result<Ran> {
     let command = Command {
         variables: Variables::all(sys).into(),
@@ -333,6 +333,7 @@ mod tests {
             source: None,
             auto: false,
             after: None,
+            github: None,
         };
         let table = ReleaseTable {
             environment: environment.name.clone(),

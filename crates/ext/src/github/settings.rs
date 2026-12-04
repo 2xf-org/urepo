@@ -4,8 +4,11 @@ use std::fmt::{self, Debug};
 use std::sync::OnceLock;
 
 use urepo_core::git::Repository;
-use urepo_core::release::{ReleaseError, TOKEN_VARIABLES};
+use urepo_core::release::ReleaseError;
 use urepo_sys::Sys;
+
+/// The variables that hold a GitHub token.
+pub(crate) const TOKEN_VARIABLES: [&str; 2] = ["GITHUB_TOKEN", "GH_TOKEN"];
 
 /// The address of GitHub's API when `GITHUB_API_URL` is not set.
 const PUBLIC_API: &str = "https://api.github.com";

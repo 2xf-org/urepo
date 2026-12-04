@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use crate::check::check::Check;
+use crate::check::configuration::generated_check::{self, Generated};
 use crate::check::configuration::graph_check;
 use crate::check::configuration::graph_check::Resolved;
 use crate::check::configuration::lock_check::LockCheck;
@@ -40,19 +41,30 @@ impl Exits for ConfigCheckView {
     }
 }
 
-/// Runs every check of `urepo config check`: files, graph, tools, and lock.
-/// It reads only the workspace. A problem makes the view's
-/// `problems` greater than zero, which exits with status 2.
+/// Runs every check of `urepo config check`: files, graph, tools, lock, and
+/// the files of `generated`, when an extension generated any. It reads only
+/// the workspace. A problem makes the view's `problems` greater than zero,
+/// which exits with status 2.
 ///
 /// # Errors
 ///
 /// When there is no workspace or a file cannot be read.
-pub async fn workspace(session: &Session<'_>) -> Result<ConfigCheckView, Error> {
+pub async fn workspace(
+    session: &Session<'_>,
+    generated: Option<&Generated<'_>>,
+) -> Result<ConfigCheckView, Error> {
     let (mut files, configuration) = session.checked_configuration()?;
-    let checks = match configuration {
+    let mut checks = match configuration {
         Some(configuration) => checks(session, configuration, &mut files).await,
         None => Vec::new(),
     };
+    if let (Some(configuration), Some(generated)) = (configuration, generated) {
+        checks.push(generated_check::run(
+            session.sys(),
+            &configuration.folder,
+            generated,
+        )?);
+    }
     let problems = files.iter().map(|file| file.problems.len()).sum::<usize>()
         + checks
             .iter()

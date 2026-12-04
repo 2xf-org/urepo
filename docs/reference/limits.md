@@ -35,7 +35,7 @@ This page lists what urepo needs, the platforms that it runs on, its known limit
 | Stack ports | 199 blocks of 64 host ports (`20000` to `32735`). A hash of the worktree folder selects the block, so two worktrees can get the same block. `urepo up` then names the port that is in use |
 | Remote store HTTP | A maximum of 3 attempts, and a timeout of 10 minutes for each request |
 | GitHub API HTTP | A timeout of 60 seconds for each request, and a maximum of 100 pages, with detection of page cycles |
-| Forges and rollbacks | Releases use only GitHub. urepo does not undo database migrations |
+| Forges and rollbacks | Only the `github` extension holds releases. A different forge needs a different extension. urepo does not undo database migrations |
 | Inferred tasks | `js` changes `:` to `-` in script names. A `build` whose `package.json` declares no output folder has no outputs, until a project file gives it `outputs` |
 
 ## What has no test against live services

@@ -6,10 +6,8 @@ use std::path::{Path, PathBuf};
 use crate::support::session;
 use urepo_core::config::Configuration;
 use urepo_core::extension::{Extension, ExtensionCatalog};
-use urepo_core::init::{
-    ConfigInitRequest, ConfigInitView, FileAction, FileToWrite, InitError, StoreCredentials,
-};
-use urepo_core::model::{DryRun, Version};
+use urepo_core::init::{ConfigInitRequest, ConfigInitView, FileAction, FileToWrite, InitError};
+use urepo_core::model::{DryRun, StoreCredentials, Version};
 use urepo_core::session::Session;
 use urepo_core::{Error, init};
 use urepo_sys::sim::World;
@@ -35,10 +33,13 @@ fn init_named(
     dry_run: DryRun,
 ) -> Result<ConfigInitView, Error> {
     let version = version();
+    let setup = ["create the environment".to_owned()];
     let request = ConfigInitRequest {
         name: workspace_name,
         version: &version,
+        credentials: StoreCredentials::Roles,
         files,
+        setup: &setup,
         dry_run,
     };
     let available = |_: &Configuration| Vec::<Box<dyn Extension>>::new();
@@ -121,22 +122,24 @@ fn the_urepo_folder_has_a_gitignore_for_machine_state_and_no_subfolders() {
     );
 }
 
-/// Both forms of the check workflow write `trusted` in the GitHub
-/// environment `main`, so init names it once.
+/// Init repeats what to set up only when it writes the first generated
+/// file, the one the setup is for.
 #[test]
-fn the_check_workflow_names_the_environment_to_create() {
-    for credentials in [StoreCredentials::Keys, StoreCredentials::Roles] {
-        let mut world = World::new(1);
-        let view = init(
-            &mut world,
-            "/work/cloud",
-            &init::default_files(credentials),
-            DryRun::Off,
-        )
-        .expect("init succeeds");
-        assert_eq!(view.github_setup.len(), 1, "{credentials:?}");
-        assert!(view.github_setup[0].contains("`main`"));
-    }
+fn init_repeats_the_setup_only_when_it_writes_the_first_generated_file() {
+    let files = [FileToWrite {
+        path: ".github/workflows/check.yml".into(),
+        bytes: b"name: Check\n".to_vec(),
+    }];
+    let mut world = World::new(1);
+    let view = init(&mut world, "/work/cloud", &files, DryRun::Off).expect("init succeeds");
+    assert_eq!(view.setup, ["create the environment"]);
+
+    let mut world = World::new(1);
+    world
+        .files_mut()
+        .write("/work/cloud/.github/workflows/check.yml", b"name: Mine\n");
+    let view = init(&mut world, "/work/cloud", &files, DryRun::Off).expect("init succeeds");
+    assert!(view.setup.is_empty());
 }
 
 #[test]

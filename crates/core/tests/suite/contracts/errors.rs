@@ -370,9 +370,9 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Release::GitHub",
-            ReleaseError::GitHub {
-                reason: "no token: set GITHUB_TOKEN or GH_TOKEN".to_owned(),
+            "Release::Forge",
+            ReleaseError::Forge {
+                reason: "github: no token: set GITHUB_TOKEN or GH_TOKEN".to_owned(),
                 status: None,
             }
             .into(),

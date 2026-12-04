@@ -4,8 +4,9 @@ $ urepo config check
 file               status
 .urepo/urepo.toml  ok
 
-check  status
-graph  ok
-tools  ok
-lock   ok
+check      status
+graph      ok
+tools      ok
+lock       ok
+generated  ok
 --- stderr
