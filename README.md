@@ -72,7 +72,7 @@ acme/
 # .urepo/urepo.toml
 [workspace]
 name       = "acme"
-urepo      = "202612.3.12"
+urepo      = "202612.3.13"
 roots      = ["apps", "packages"]
 
 [tools]
