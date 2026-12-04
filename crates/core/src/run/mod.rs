@@ -69,7 +69,7 @@ pub use run_observer::RunObserver;
 
 // Exported for the suite, which tests these below the commands.
 pub use commands::task_why_view::InputChange;
-pub use keys::ci_keys::TaskKey;
 pub use run_observer::Unobserved;
 
 pub(crate) use keys::ci_keys::ci_task_keys;
+pub(crate) use survey::Surveyed;

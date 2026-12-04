@@ -24,7 +24,7 @@ use crate::git::CommitTree;
 use crate::graph::Graph;
 use crate::model::{Commit, ProjectName, TaskAddress};
 use crate::release::{Answer, ReleaseError, Trusted};
-use crate::run::{self, TaskKey};
+use crate::run::{self, Surveyed};
 use crate::session::{Outside, Session};
 use crate::store::{Records, Remote, Sharing};
 use crate::tool::Toolbox;
@@ -188,7 +188,7 @@ impl<'call> TrustedRecords<'call> {
                     .filter(|task| {
                         !matches!(
                             keys.get(task),
-                            Some(TaskKey::Recorded { .. } | TaskKey::NotApplicable { .. })
+                            Some(Surveyed::Current { .. } | Surveyed::NotApplicable { .. })
                         )
                     })
                     .collect();
@@ -245,7 +245,7 @@ impl Loaded<'_> {
         sys: &dyn Sys,
         commit: &Commit,
         tasks: &[TaskAddress],
-    ) -> Result<BTreeMap<TaskAddress, TaskKey>, ReleaseError> {
+    ) -> Result<BTreeMap<TaskAddress, Surveyed>, ReleaseError> {
         let objects = self.remote.objects();
         let registry = self
             .session

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::Mutex;
 
 use serde::Serialize;
 use urepo_sys::Sys;
@@ -64,7 +65,7 @@ impl Scheduler<'_> {
         let list = self.graph.tasks_in(target, folder)?;
         let listed: Vec<_> = list.iter().map(|entry| entry.task.clone()).collect();
         let plan = self.graph.task_order(&listed);
-        let mut cache = InputCache::load(sys, &self.graph.workspace().folder);
+        let cache = Mutex::new(InputCache::load(sys, &self.graph.workspace().folder));
         let surveyed = survey::survey(
             sys,
             self.keying(),
@@ -72,10 +73,13 @@ impl Scheduler<'_> {
             &plan,
             StoreUse::Use,
             &BTreeSet::new(),
-            &mut cache,
+            &cache,
         )
         .await?;
-        cache.save(sys, &self.graph.workspace().folder);
+        cache
+            .lock()
+            .expect("input cache lock is only held for non-panicking map operations")
+            .save(sys, &self.graph.workspace().folder);
         let mut by_task: BTreeMap<TaskAddress, Surveyed> = plan.into_iter().zip(surveyed).collect();
         let mut tasks = Vec::with_capacity(list.len());
         for entry in list {

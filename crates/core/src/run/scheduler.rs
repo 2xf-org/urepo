@@ -187,7 +187,7 @@ impl<'call> Scheduler<'call> {
         let plan = self.graph.task_order(tasks);
         let partial = partial_tasks(tasks, options);
         // A dry run changes nothing, the kept file hashes included.
-        let mut cache = InputCache::load(sys, &self.graph.workspace().folder);
+        let cache = Mutex::new(InputCache::load(sys, &self.graph.workspace().folder));
         let surveyed = survey::survey(
             sys,
             self.keying(),
@@ -195,7 +195,7 @@ impl<'call> Scheduler<'call> {
             &plan,
             options.store,
             &partial,
-            &mut cache,
+            &cache,
         )
         .await?;
         Ok(plan
@@ -230,7 +230,6 @@ impl<'call> Scheduler<'call> {
         let platform = sys.platform();
         let walk = Walk {
             scheduler: *self,
-            keying: self.keying(),
             sys,
             options,
             observer,

@@ -8,7 +8,7 @@ use urepo_sys::Sys;
 use crate::error::Error;
 use crate::graph::Graph;
 use crate::model::{Task, TaskAddress, runner_label};
-use crate::run::{self, Scheduler, TaskKey};
+use crate::run::{self, Scheduler, Surveyed};
 use crate::store::Records;
 
 /// The runner label of `task`.
@@ -44,7 +44,7 @@ pub(crate) async fn resolve(
     sys: &dyn Sys,
     scheduler: Scheduler<'_>,
     tasks: &[TaskAddress],
-) -> Result<BTreeMap<TaskAddress, TaskKey>, Error> {
+) -> Result<BTreeMap<TaskAddress, Surveyed>, Error> {
     let layers = scheduler.store.read_layers();
     run::ci_task_keys(
         sys,
@@ -58,6 +58,6 @@ pub(crate) async fn resolve(
 }
 
 /// Whether a task of this resolution would run.
-pub(crate) const fn is_stale(key: &TaskKey) -> bool {
-    matches!(key, TaskKey::Unrecorded { .. } | TaskKey::Waiting { .. })
+pub(crate) const fn is_stale(key: &Surveyed) -> bool {
+    matches!(key, Surveyed::Stale { .. } | Surveyed::Waiting { .. })
 }

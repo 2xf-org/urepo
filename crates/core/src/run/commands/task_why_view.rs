@@ -1,6 +1,7 @@
 //! The view of `urepo task why <project:task>`: why a task is stale or current.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::{Serialize, Serializer};
@@ -200,7 +201,7 @@ impl Scheduler<'_> {
         let address = self.graph.task_address(address)?;
         let plan = self.graph.task_order([&address]);
         let keying = self.keying();
-        let mut cache = InputCache::load(sys, &self.graph.workspace().folder);
+        let cache = Mutex::new(InputCache::load(sys, &self.graph.workspace().folder));
         let surveyed = survey::survey(
             sys,
             keying,
@@ -208,10 +209,13 @@ impl Scheduler<'_> {
             &plan,
             StoreUse::Use,
             &BTreeSet::new(),
-            &mut cache,
+            &cache,
         )
         .await?;
-        cache.save(sys, &self.graph.workspace().folder);
+        cache
+            .lock()
+            .expect("input cache lock is only held for non-panicking map operations")
+            .save(sys, &self.graph.workspace().folder);
         let target = surveyed
             .into_iter()
             .zip(&plan)
@@ -250,7 +254,10 @@ impl Scheduler<'_> {
             Surveyed::Waiting { on } => {
                 view.reason = Reason::Waiting { on };
                 if last.is_some() && keying.unlocked(&view.task).is_none() {
-                    let known = keying.document(sys, &view.task, Earlier::default()).await?;
+                    let fresh = Mutex::default();
+                    let known = keying
+                        .document(sys, &view.task, Earlier::default(), &fresh)
+                        .await?;
                     Some(Box::new(known))
                 } else {
                     None

@@ -3,15 +3,17 @@
 //! release check verification all inspect the store this way.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::sync::Mutex;
 
 use urepo_sys::Sys;
 
 use crate::error::Error;
 use crate::key::InputCache;
 use crate::key::Key;
-use crate::model::{Hash, Task, TaskAddress};
+use crate::model::{Task, TaskAddress};
 use crate::run::commands::task_state::{Reason, TaskState};
-use crate::run::keys::keying::{Keying, TaskDocument};
+use crate::run::keys::keying::{Keyable, Keying, Predecessor, TaskDocument};
 use crate::run::task_run_request::StoreUse;
 use crate::store::{Record, Records, StoreError};
 
@@ -44,6 +46,19 @@ pub(crate) enum Freshness {
     Current(Record),
     /// It would run.
     Stale(Reason),
+}
+
+/// Where and how a survey looks a task's key up.
+#[derive(Clone, Copy)]
+pub(crate) struct Lookup<'call> {
+    /// The records searched.
+    pub(crate) records: Records<'call>,
+    pub(crate) store: StoreUse,
+    /// Whether arguments after `--` make the task partial.
+    pub(crate) partial: bool,
+    /// The folder under which the paths an extension requires must exist,
+    /// or `None` when the task is keyed for another machine.
+    pub(crate) workspace: Option<&'call Path>,
 }
 
 /// Decides whether `task`, whose key is known, is current. A task with
@@ -92,14 +107,18 @@ impl Surveyed {
         }
     }
 
-    /// The hash of the outputs, when a record holds it.
-    fn outputs(&self) -> Option<Hash> {
-        match self {
-            Self::Current { record, .. } => Some(record.outputs),
-            Self::Stale { .. }
-            | Self::Waiting { .. }
-            | Self::NotApplicable { .. }
-            | Self::KeyUnknown { .. } => None,
+    /// What keying a task that waits for this one reads of it.
+    pub(crate) fn predecessor(&self) -> Predecessor {
+        Predecessor {
+            not_applicable: matches!(self, Self::NotApplicable { .. }),
+            key: self.key(),
+            outputs: match self {
+                Self::Current { record, .. } => Some(record.outputs),
+                Self::Stale { .. }
+                | Self::Waiting { .. }
+                | Self::NotApplicable { .. }
+                | Self::KeyUnknown { .. } => None,
+            },
         }
     }
 
@@ -130,10 +149,8 @@ pub(crate) async fn survey(
     plan: &[TaskAddress],
     store: StoreUse,
     partial: &BTreeSet<TaskAddress>,
-    cache: &mut InputCache,
+    cache: &Mutex<InputCache>,
 ) -> Result<Vec<Surveyed>, Error> {
-    let catalog = keying.toolbox.catalog();
-    let workspace_root = &keying.graph.workspace().folder;
     let positions: BTreeMap<&TaskAddress, usize> = plan
         .iter()
         .enumerate()
@@ -141,49 +158,50 @@ pub(crate) async fn survey(
         .collect();
     let mut surveyed: Vec<Surveyed> = Vec::with_capacity(plan.len());
     for address in plan {
-        let found = |earlier: &TaskAddress| -> &Surveyed { &surveyed[positions[earlier]] };
-        let predecessors = keying
-            .graph
-            .predecessors(address)
-            .expect("a planned task is in the graph");
-        if let Some(from) = predecessors
-            .iter()
-            .find(|earlier| matches!(found(earlier), Surveyed::NotApplicable { .. }))
-        {
-            surveyed.push(Surveyed::NotApplicable {
-                reason: Reason::Inherited { from: from.clone() },
-            });
-            continue;
-        }
-        if let Some(unsupported) = keying.unsupported(catalog, address) {
-            surveyed.push(Surveyed::NotApplicable {
-                reason: Reason::Unsupported(unsupported),
-            });
-            continue;
-        }
-        let (earlier, on) = keying.earlier(address, |first| {
-            let state = found(first);
-            (state.key(), state.outputs())
-        });
-        if !on.is_empty() {
-            surveyed.push(Surveyed::Waiting { on });
-            continue;
-        }
-        if let Some(reason) = keying.unlocked(address) {
-            surveyed.push(Surveyed::KeyUnknown { reason });
-            continue;
-        }
-        let document = Box::new(keying.document_cached(sys, address, earlier, cache).await?);
-        let (_, task) = keying.task(address);
-        let key = document.key();
-        let missing = document.missing_on_disk(sys, workspace_root);
-        let lookup = records.lookup(&key);
-        surveyed.push(
-            match freshness(task, partial.contains(address), store, missing, lookup).await? {
-                Freshness::Current(record) => Surveyed::Current { document, record },
-                Freshness::Stale(reason) => Surveyed::Stale { document, reason },
-            },
-        );
+        let lookup = Lookup {
+            records,
+            store,
+            partial: partial.contains(address),
+            workspace: Some(&keying.graph.workspace().folder),
+        };
+        let found = |first: &TaskAddress| surveyed[positions[first]].predecessor();
+        let task = task(sys, keying, address, found, lookup, cache).await?;
+        surveyed.push(task);
     }
     Ok(surveyed)
+}
+
+/// What is known of `address` without running it, given what `predecessor`
+/// knows of each task it waits for.
+///
+/// # Errors
+///
+/// When a key cannot be computed or the store cannot be read.
+pub(crate) async fn task(
+    sys: &dyn Sys,
+    keying: Keying<'_>,
+    address: &TaskAddress,
+    predecessor: impl Fn(&TaskAddress) -> Predecessor,
+    lookup: Lookup<'_>,
+    cache: &Mutex<InputCache>,
+) -> Result<Surveyed, Error> {
+    let earlier = match keying.keyable(address, predecessor) {
+        Keyable::Ready(earlier) => earlier,
+        Keyable::Waiting { on } => return Ok(Surveyed::Waiting { on }),
+        Keyable::NotApplicable { reason } => return Ok(Surveyed::NotApplicable { reason }),
+        Keyable::KeyUnknown { reason } => return Ok(Surveyed::KeyUnknown { reason }),
+    };
+    let document = Box::new(keying.document(sys, address, earlier, cache).await?);
+    let (_, task) = keying.task(address);
+    let key = document.key();
+    let missing = lookup
+        .workspace
+        .and_then(|root| document.missing_on_disk(sys, root));
+    let records = lookup.records.lookup(&key);
+    Ok(
+        match freshness(task, lookup.partial, lookup.store, missing, records).await? {
+            Freshness::Current(record) => Surveyed::Current { document, record },
+            Freshness::Stale(reason) => Surveyed::Stale { document, reason },
+        },
+    )
 }
