@@ -172,6 +172,31 @@ fn a_project_file_keeps_its_tables() {
     assert!(!seed.cache);
 }
 
+/// `[workspace] runner` becomes the runner of every task that names none,
+/// inferred or explicit; a task's own `runner` stays.
+#[test]
+fn the_workspace_runner_is_the_default_of_every_task() {
+    let mut world = World::new(1);
+    discovery::cloud(&mut world);
+    let root = discovery::root_file().replace(
+        "[workspace]\n",
+        "[workspace]\nrunner     = \"ubuntu-8-core\"\n",
+    );
+    world::write(&mut world, &[(".urepo/urepo.toml", root.as_str())]);
+    let graph = discovery::graph(&mut world, &Fakes::new());
+    let api = graph.project(&name("hub/api")).unwrap();
+    let runner = |task: &str| api.tasks[&task.parse().unwrap()].runner.clone();
+    assert_eq!(runner("test").as_deref(), Some("linux-8cpu"));
+    assert_eq!(runner("seed").as_deref(), Some("ubuntu-8-core"));
+    assert!(
+        graph
+            .projects()
+            .flat_map(|project| project.tasks.values())
+            .all(|task| task.runner.is_some()),
+        "every task has a runner"
+    );
+}
+
 #[test]
 fn the_first_run_spawns_the_package_manager() {
     let (world, _, _) = cloud();

@@ -26,6 +26,9 @@ pub struct Workspace {
     pub skip: Vec<ExtensionName>,
     /// The path prefixes removed from project names, without a trailing `/`.
     pub roots: Vec<String>,
+    /// The CI runner label of every task that names none, when the root file
+    /// sets one; otherwise such a task runs on `ubuntu-latest`.
+    pub runner: Option<String>,
     /// The tool versions every project uses unless its file replaces one.
     pub tools: BTreeMap<ToolName, Version>,
     /// The variables of the root `[env]` table, given to every task.

@@ -32,7 +32,7 @@ const TOP_KEYS: [&str; 11] = [
     "stack",
     "release",
 ];
-const WORKSPACE_KEYS: [&str; 4] = ["name", "urepo", "skip", "roots"];
+const WORKSPACE_KEYS: [&str; 5] = ["name", "urepo", "skip", "roots", "runner"];
 const STORE_KEYS: [&str; 3] = ["remote", "images", "keep"];
 const ENVIRONMENT_KEYS: [&str; 3] = ["source", "auto", "after"];
 
@@ -72,6 +72,8 @@ pub struct WorkspaceTable {
     pub skip: Option<Vec<ExtensionName>>,
     /// `roots`: path prefixes removed from project names.
     pub roots: Option<Vec<String>>,
+    /// `runner`: the CI runner label of every task that names none.
+    pub runner: Option<String>,
     /// The line of the table, for problems found against other files.
     #[serde(skip)]
     pub line: Option<usize>,
@@ -209,11 +211,13 @@ fn read_workspace(reader: &mut Reader<'_>, section: &Section<'_>) -> Option<Work
             );
         }
     }
+    let runner = reader.string(section, "runner");
     Some(WorkspaceTable {
         name: name?,
         urepo: urepo?,
         skip,
         roots,
+        runner,
         line: section.line,
     })
 }

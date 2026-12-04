@@ -347,6 +347,11 @@ fn resolve_project(
             }
         }
     }
+    if let Some(runner) = &workspace.runner {
+        for task in tasks.values_mut().filter(|task| task.runner.is_none()) {
+            task.runner = Some(runner.clone());
+        }
+    }
 
     let releases = file
         .releases
