@@ -1,17 +1,15 @@
 $ urepo tool --help
 # exit 0
 --- stdout
-List, lock, install and run the tools of the workspace
+List and lock the tools of the workspace, and print a shell's path for them
 
 Usage: urepo tool [OPTIONS] <COMMAND>
 
 Commands:
-  list     List the version of each tool that each project resolves
-  install  Download, check and unpack the locked tools of every project
-  lock     Lock the archive and checksum of every tool for every platform
-  run      Run a program with the tools of the project of the current folder first on the path
-  shell    Print the lines that put the tools of the current project on the path of a shell
-  help     Print this message or the help of the given subcommand(s)
+  list   List the version of each tool that each project resolves
+  lock   Lock the archive and checksum of every tool for every platform
+  shell  Print the lines that put the tools of the current project on the path of a shell
+  help   Print this message or the help of the given subcommand(s)
 
 Options:
       --json   Print one JSON document on standard output and everything else on standard error

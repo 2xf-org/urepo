@@ -153,7 +153,7 @@ mod tests {
                 }
             }
             assert!(!text.contains("./urepo"), "{text}");
-            assert!(!text.contains("tool install"), "{text}");
+            assert!(!text.contains("urepo install"), "{text}");
         }
     }
 

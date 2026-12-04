@@ -26,7 +26,7 @@ Two more flags go after the command that takes them:
 
 | Flag | Effect | Commands |
 | --- | --- | --- |
-| `--dry-run` | Previews actions without changing files, stores, or remote state | Every command that changes something: `task run`, `stack up`, `stack down`, `tool install`, `tool lock`, `store clean`, `config init`, `release request`, `ci apply` |
+| `--dry-run` | Previews actions without changing files, stores, or remote state | Every command that changes something: `task run`, `stack up`, `stack down`, `install`, `tool lock`, `store clean`, `config init`, `release request`, `ci apply` |
 | `--yes` | Answers every confirmation prompt with `yes` | Every command that may ask: `task run`, `stack down`, `release plan`, `ci apply` |
 
 `urepo` with no command prints its help and exits 0.
@@ -45,7 +45,33 @@ When `urepo` receives `SIGINT` or `SIGTERM` (Ctrl-C or Ctrl-Break on Windows) wh
 | 130 | `SIGINT` (Ctrl-C) stopped the command |
 | 143 | `SIGTERM` (Ctrl-Break on Windows) stopped the command |
 
-`urepo tool run` exits with the invoked program's own exit status.
+`urepo exec` exits with the invoked program's own exit status.
+
+## Working in the workspace
+
+These commands make urepo the way into a repository: one command installs its tools, and your shell and any program you start then use the versions it pins. Below a task, the language's own tool does the fine work, such as `cargo test -p core`; urepo runs it with the right tools.
+
+### `urepo install [--dry-run]`
+
+Downloads, checks against `.urepo/urepo.lock`, and unpacks every tool for the host platform. It never writes the lock: a tool the lock lacks is an error that says to run `urepo tool lock`. Each row is `installed`, `already installed`, or `would install`. `urepo task run`, `urepo exec`, and `urepo tool shell` install a locked tool they need the same way, so a fresh clone needs this only to have everything at once.
+
+`--json`: `v`, `platform`, `dry_run`, `tools` (each `tool`, `version`, `outcome`, `url`, `hash`, `folder`), `empty`.
+
+### `urepo exec <command>...` (`urepo x`)
+
+Runs `<command>` in the current folder with the current project's locked tools first on `PATH` and the caller's environment, and exits with the program's status: `urepo x pnpm add zod`, `urepo x cargo test -p core`. Put `--` before the program when its flags could be read as urepo's. In a folder no project owns, such as a workspace root that is not a project, the root file's `[tools]` apply.
+
+### `urepo activate <zsh|bash|fish>`
+
+Prints a hook for the shell's profile that keeps the tools of the current folder's project first on `PATH`, as `mise activate` does: when the folder changes, it removes the folders of urepo's tools from `PATH` and adds those of the new folder's project with `urepo tool shell`. Outside a workspace it adds none. It needs no workspace itself.
+
+```bash
+eval "$(urepo activate zsh)"     # ~/.zshrc
+eval "$(urepo activate bash)"    # ~/.bashrc
+urepo activate fish | source     # ~/.config/fish/config.fish
+```
+
+`--json`: `v`, `shell`, `script`.
 
 ## task
 
@@ -119,21 +145,11 @@ Displays workspace tool pins and each project's resolved versions, marking proje
 
 `--json`: `v`, `root`, `projects`, `empty`.
 
-### `urepo tool install`
-
-Downloads, checks against `.urepo/urepo.lock`, and unpacks every tool for the host platform. It never writes the lock: a tool the lock lacks is an error that says to run `urepo tool lock`. Each row is `installed`, `already installed`, or `would install`. `urepo task run`, `urepo tool run`, and `urepo tool shell` install a locked tool they need the same way, so you rarely run this yourself.
-
-`--json`: `v`, `platform`, `dry_run`, `tools` (each `tool`, `version`, `outcome`, `url`, `hash`, `folder`), `empty`.
-
 ### `urepo tool lock`
 
 Records the archive of every pinned tool (the root's and each project's `[tools]`) for every platform its catalog entry or tool file defines in `.urepo/urepo.lock`, with its URL and SHA-256 checksum. The checksum comes from the vendor's published checksum file; a tool without one is downloaded and hashed. For Python, it first finds the newest python-build-standalone release that holds the version and records its tag. Nothing is unpacked. An entry already locked at the same URL is kept without a download, and an entry no pin resolves is dropped. Each row is `locked`, `already locked`, `would lock`, `dropped`, or `would drop`. When a download fails, the archives already read are still recorded and the command exits 4. This is the only command that writes the lock, so it runs over a lock file that every other command refuses, such as one with the `b3:` checksums of an older urepo: it reads such a file as empty and replaces it whole.
 
 `--json`: `v`, `dry_run`, `tools` (each `tool`, `version`, `platform`, `outcome`, `url`, `hash`), `empty`.
-
-### `urepo tool run -- <command>`
-
-Runs `<command>` in the current folder with the current project's locked tools first on `PATH` and the caller's environment. In a folder no project owns, such as a workspace root that is not a project, the root file's `[tools]` apply.
 
 ### `urepo tool shell [--shell posix|fish|powershell]`
 

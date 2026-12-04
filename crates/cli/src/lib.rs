@@ -175,6 +175,9 @@ async fn run(sys: &dyn Sys, flags: Flags, command: Command) -> anyhow::Result<Re
     match command {
         Command::Run(arguments) => task::run_task(arguments, &context).await,
         Command::Up(arguments) => stack::up(arguments, &context).await,
+        Command::Exec(arguments) => tool::exec(arguments, &context).await,
+        Command::Install(arguments) => tool::install(arguments, &context).await,
+        Command::Activate(arguments) => tool::activate(&arguments, &context),
         Command::Group(Group::Ci(arguments)) => ci::run(arguments, &context).await,
         Command::Group(Group::Config(arguments)) => config::run(arguments, &context).await,
         Command::Group(Group::Project(arguments)) => project::run(arguments, &context).await,

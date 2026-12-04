@@ -1,4 +1,4 @@
-//! Running a program with the tools of a project: `urepo tool run`.
+//! Running a program with the tools of a project: `urepo exec`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,7 +10,7 @@ use crate::model::Project;
 use crate::tool::toolbox::Toolbox;
 
 impl Toolbox {
-    /// The process `urepo tool run -- <program> <arguments>` starts: in
+    /// The process `urepo exec <program> <arguments>` starts: in
     /// `folder`, with the caller's whole environment, the tools of `project`
     /// first on the `PATH` and the caller's `PATH` after them, and with the
     /// input and output of `urepo`. Unlike a task, the program is the
@@ -81,7 +81,7 @@ impl Toolbox {
     }
 
     /// Runs [`Toolbox::command`] and waits for it. The exit status of
-    /// `urepo tool run` is the program's.
+    /// `urepo exec` is the program's.
     ///
     /// # Errors
     ///

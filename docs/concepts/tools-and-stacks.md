@@ -10,7 +10,7 @@ Declare exact tool versions at the workspace root and override them in any proje
 # .urepo/urepo.toml
 [workspace]
 name  = "cloud"
-urepo = "202612.4.0"
+urepo = "202612.4.1"
 
 [tools]
 node   = "24.18.0"
@@ -33,14 +33,14 @@ A tool the catalog lacks gets a tool file, `.urepo/tools/<tool>.toml`, holding i
 
 Run `urepo tool lock` after you change a pin, and commit `.urepo/urepo.lock`. It records the archive of every platform the tool's catalog entry or tool file defines, with the SHA-256 checksum the vendor publishes beside it (Node's `SHASUMS256.txt`, python-build-standalone's `SHA256SUMS`, uv's `.sha256` files, Bun's `SHASUMS256.txt`, Pulumi's `checksums.txt`). A tool whose vendor publishes no checksums, such as pnpm or the Railway CLI, is downloaded and hashed instead. For Python, `urepo tool lock` finds the newest python-build-standalone release that holds the version and records its tag. It keeps the entries it already holds without reading them again and drops the entries no pin resolves. It is the only command that writes the lock, so a lock file the other commands refuse, such as one with the `b3:` checksums of an older urepo, does not stop it: it reads the file as empty and replaces it whole.
 
-Every machine and CI runner then checks its download against the same checksum and gets identical binaries and task keys. A task that needs a locked tool this machine lacks installs it under `~/.urepo/tools/` before it runs, and so do `urepo tool run` and `urepo tool shell`. `urepo tool install` installs every locked tool at once.
+Every machine and CI runner then checks its download against the same checksum and gets identical binaries and task keys. A task that needs a locked tool this machine lacks installs it under `~/.urepo/tools/` before it runs, and so do `urepo exec` and `urepo tool shell`. `urepo install` installs every locked tool at once.
 
-Useful tool commands:
+Your shell and any program you start use the same versions:
 
-- `urepo tool list` shows root pins and per-project overrides.
-- `urepo tool lock` records every platform's archive in `.urepo/urepo.lock`.
-- `urepo tool run -- <command>` runs an interactive program with the current project's tools first on `PATH`.
-- `urepo tool shell` prints `export PATH=...` (or fish / PowerShell syntax) for shell integration.
+- `eval "$(urepo activate zsh)"` in your shell's profile (or `bash`, or `urepo activate fish | source`) keeps the current project's tools first on `PATH` as you change folders, so `node`, `python` or `pnpm` typed by hand are the pinned ones.
+- `urepo x <command>` (`urepo exec`) runs one program with them, such as `urepo x pnpm add zod` or `urepo x cargo test -p core`.
+- `urepo tool shell` prints the `export PATH=...` line (or fish / PowerShell syntax) that the hook evaluates, for an editor or a shell without a hook.
+- `urepo tool list` shows root pins and per-project overrides, and `urepo tool lock` records every platform's archive in `.urepo/urepo.lock`.
 
 ### The pinned `urepo`
 

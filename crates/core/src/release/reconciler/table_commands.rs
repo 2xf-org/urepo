@@ -10,7 +10,7 @@
 //! same root and the project's folder in its request.
 //!
 //! It sees the caller's whole environment with the tools the lock pins for
-//! the project first on `PATH`, as `urepo tool run` gives them, unlike a
+//! the project first on `PATH`, as `urepo exec` gives them, unlike a
 //! cached task which starts from an empty environment so its key captures
 //! every variable it reads. An extension's processes see the same.
 //! Nothing a release command prints is stored under a key, and it runs in the
