@@ -42,6 +42,8 @@ No language extension needs a manifest at the root of the repository. `cargo`, `
 
 Each task runs one time for the whole Cargo workspace, in the folder of the Cargo workspace. Thus the crates share one build of their dependencies, and Cargo spreads the work over the processors. `--locked` makes sure that a task never changes `Cargo.lock`.
 
+When the root `Cargo.toml` declares `[workspace] default-members`, `build`, `test`, and `lint` run without `--workspace`. Cargo then uses only the default members. `format` always checks all crates.
+
 - The tasks belong to the project at the folder of the Cargo workspace. This project depends on each member, so a change to any member makes the tasks stale.
 - A member has no inferred task.
 - `[dev-dependencies]` do not make edges. Thus a cycle between crates that only the tests cause is not an error.

@@ -180,6 +180,34 @@ fn a_workspace_root_has_build_test_lint_and_format_tasks_over_every_crate() {
     assert_eq!(names(&test.pass), ["RUSTDOCFLAGS", "RUSTFLAGS"]);
 }
 
+/// With `default-members`, Cargo builds, tests and lints only those members
+/// when no `--workspace` is given.
+#[test]
+fn a_workspace_with_default_members_runs_cargo_over_them() {
+    let mut world = world();
+    world.files_mut().write(
+        "/work/Cargo.toml",
+        "[workspace]\nmembers = [\"apps/cli\", \"packages/ir\"]\n\
+         default-members = [\"apps/cli\"]\n",
+    );
+    let answer = tasks(&mut world, &cargo(), ".").unwrap().unwrap();
+    assert_eq!(
+        commands(&answer),
+        [
+            ("build".to_owned(), vec!["cargo build --locked".to_owned()]),
+            (
+                "format".to_owned(),
+                vec!["cargo fmt --all --check".to_owned()]
+            ),
+            (
+                "lint".to_owned(),
+                vec!["cargo clippy --all-targets --locked -- -D warnings".to_owned()]
+            ),
+            ("test".to_owned(), vec!["cargo test --locked".to_owned()]),
+        ]
+    );
+}
+
 /// A member's tasks are its workspace's: it has none of its own.
 #[test]
 fn a_member_of_a_workspace_has_no_tasks() {
