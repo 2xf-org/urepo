@@ -240,13 +240,3 @@ Checks staleness again and runs every stale task on the runner label, with the t
 Applies one release: reads its desired and live commits and its gates again, runs `prepare` and `apply` in a checkout of the desired commit, and writes a GitHub deployment when `apply` succeeds. Exits 0 when the release is applied, live, held by a gate, or has nothing desired, and 1 when `prepare` or `apply` fails. With `--list`, prints the releases whose desired commit is not live and whose gates pass, and appends `releases=<json>` to `GITHUB_OUTPUT`; each entry holds `project`, `env`, `id`, `group` (`urepo-<env>-<project>`), and `runner`. With `GITHUB_STEP_SUMMARY` set, it appends a table of the held releases and their gates.
 
 `--json`: `v`, `dry_run`, `release` (or `v`, `releases`, `held`, `github_output`, `step_summary` with `--list`).
-
-## `urepo-import`
-
-`urepo-import` is a command of its own, installed with `cargo install --locked urepo-import` and not part of the `urepo` binary or its release archives. It takes `--json`, `--dry-run`, and `-C <folder>`, and ends with the same exit statuses as `urepo`.
-
-### `urepo-import mise`
-
-Translates the `mise.toml` of the workspace and of each project folder that holds one into `.urepo/urepo.toml` and project files in place, without editing any `mise.toml`. See [Moving from mise](../guides/mise.md).
-
-`--json`: `v`, `dry_run`, `tools`, `variables`, `tasks`, `files`, `ignored`, `renames`, `summary`.

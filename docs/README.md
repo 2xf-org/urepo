@@ -17,7 +17,6 @@ Start with the tutorial to see tasks, keys, and the store in action, then read t
 ## Guides
 
 - [Continuous integration](guides/ci.md): `check.yml`, one job per runner label, keys per runner platform, store roles and keys, and the bucket's lifecycle rule.
-- [Moving from mise](guides/mise.md): one-way migration with `urepo-import mise`.
 
 ## Reference
 

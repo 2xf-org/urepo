@@ -2,14 +2,14 @@
 
 urepo is one Rust binary that runs cached tasks across a repository, locks its tools, starts per-worktree Docker Compose stacks, and reconciles gated GitHub releases. [The documentation](docs/README.md) describes every concept, command, and configuration key.
 
-`crates/` holds six crates: `sys` (the seam to the world), `core` (every domain rule), and `ext` (built-in and local extensions) are libraries; `cli` is the `urepo` command; `import` is the `urepo-import` command, which translates another runner's configuration once; and `policies` enforces repository rules as tests. urepo replaces external task runners and tool managers, so this repository has no `mise.toml` and no other runner.
+`crates/` holds five crates: `sys` (the seam to the world), `core` (every domain rule), and `ext` (built-in and local extensions) are libraries; `cli` is the `urepo` command; and `policies` enforces repository rules as tests. urepo replaces external task runners and tool managers, so this repository has no `mise.toml` and no other runner.
 
 ## Rules
 
 - Rust follows [`google-rust-style`](.claude/skills/google-rust-style/SKILL.md), including its recorded decisions. Code comments follow [`antislop-code`](.claude/skills/antislop-code/SKILL.md), and docs follow [`antislop-copywriting`](.claude/skills/antislop-copywriting/SKILL.md).
 - urepo uses nine words: workspace, project, task, store, tool, stack, environment, release, and extension. Every command, configuration key, message, type, and doc uses these words and no synonym.
 - Only `urepo-sys` reads a clock, opens a file, starts a process, opens a network connection, or draws a random number. Every other crate takes `&dyn Sys` and never uses `std::fs`, `std::process`, `std::net`, `std::time::SystemTime`, `std::time::Instant`, `std::env`, Tokio, or a random source. Clippy's `disallowed_*` lists in `clippy.toml`, `crates/policies/tests/calls.rs`, and `crates/policies/tests/implementations.rs` enforce this seam.
-- Dependencies follow [`crates/policies/layers.toml`](crates/policies/layers.toml): `core` uses `sys`, `ext` uses `sys` and `core`, and `cli` and `import` use all three. Rules live in `core`; `cli` parses arguments, calls `core`, and renders what it returns.
+- Dependencies follow [`crates/policies/layers.toml`](crates/policies/layers.toml): `core` uses `sys`, `ext` uses `sys` and `core`, and `cli` uses all three. Rules live in `core`; `cli` parses arguments, calls `core`, and renders what it returns.
 - Every command returns one view, a `Serialize` struct with `pub v: u32` first and an `Exits` impl. Text and `--json` render that same value.
 - Concurrent work in `core` is futures polled together, never spawned tasks, so the simulator controls execution order. Behaviour of the store, scheduler, keys, or releases ships with a simulation test checking its invariant over many seeds.
 - `unsafe` is forbidden. Libraries return `thiserror` errors; only `urepo-cli` uses `anyhow`.
