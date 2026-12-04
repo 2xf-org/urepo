@@ -32,7 +32,7 @@ enum Action {
     Run {
         /// The runner label, as `urepo ci jobs` prints it.
         runner: String,
-        /// The group, as `urepo ci jobs` prints it: the first segment of the project names.
+        /// The group, as `urepo ci jobs` prints it: the first segment of the project names, and `/<job>` for a task that sets `job`.
         group: String,
     },
     /// Apply one release, or with --list print the releases to apply and summarize the held ones.

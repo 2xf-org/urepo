@@ -122,6 +122,7 @@ const KEYS: &[Key] = &[
     key(File::Project, "task.test", "confirm", Type::String),
     key(File::Project, "task.test", "platform", Type::String),
     key(File::Project, "task.test", "runner", Type::String),
+    key(File::Project, "task.test", "job", Type::String),
     key(File::Project, "task.test", "cpus", Type::Integer),
     key(File::Project, "stack", "compose", Type::StringOrList),
     key(File::Project, "stack", "build", Type::Boolean),

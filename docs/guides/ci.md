@@ -39,6 +39,16 @@ A group is the first segment of the name of a project, such as `hub` for `hub/ap
 - The first check of a workspace spreads its work over many jobs, so each job stays short.
 - A job also runs the tasks that its tasks wait for, in other groups too. Two jobs can run the same task. The task has the same key in each job, so the result is the same.
 
+A heavy task can have a job of its own. Set `job` on the task. The group of the task is then `<group>/<job>`, such as `hub/e2e` for `job = "e2e"` on `hub/api:e2e`:
+
+```toml
+[task.e2e]
+run = "pnpm e2e"
+job = "e2e"
+```
+
+Each task of the product that sets the same `job` runs in that group. A task that waits for the heavy task runs it again in its own job, unless the store has its result.
+
 Each `run` job can take up to 60 minutes. Change `timeout-minutes` in `check.yml` if one product needs more time.
 
 ## The job's log

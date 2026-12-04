@@ -133,6 +133,7 @@ prepare = []
 | | `confirm` | string | none | A question that urepo asks before the task runs |
 | | `platform` | string | `"host"` | `"host"`, `"any"`, or the platform of a `runner` that GitHub does not host, such as `"linux-aarch64"`. It replaces the platform of a `[runner.N]` table. See [Which tasks run, and where](../guides/ci.md#which-tasks-run-and-where) |
 | | `runner` | string | none | The CI runner label |
+| | `job` | string | none | A CI job of its own. The task runs in the group `<group>/<job>`. See [One job for each product](../guides/ci.md#one-job-for-each-product) |
 | | `cpus` | int | `1` | The number of processors that the task gets |
 | `[stack]` | `compose` | string or list | `"compose.yaml"` | Compose files. urepo gives them to Compose in order, with the files of the other stacks that a command covers |
 | | `profiles`, `ports` | list | `[]` | Compose profiles, and the names of the published ports |

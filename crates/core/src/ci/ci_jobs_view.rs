@@ -44,7 +44,8 @@ pub struct Job {
 /// anything, and returns one job for each runner label and group that has a
 /// task whose key has no record, that waits for such a task, or that sets
 /// `cache = false`. A group is the first segment of a project's name, so
-/// each product of the workspace runs in a job of its own. Records are read from the local store, then `trusted`,
+/// each product of the workspace runs in a job of its own, and a task that
+/// names a `job` runs in a group of its own. Records are read from the local store, then `trusted`,
 /// each task keyed for the platform of its runner. A task that cannot run
 /// on its platform is left out.
 ///
@@ -66,10 +67,10 @@ pub async fn jobs(session: &Session<'_>) -> Result<CiJobsView, Error> {
     let addresses: Vec<TaskAddress> = tasks.keys().cloned().collect();
     let keys = ci_tasks::resolve(sys, scheduler, &addresses).await?;
     let mut grouped: BTreeMap<(&str, &str), Vec<TaskAddress>> = BTreeMap::new();
-    for (task, runner) in &tasks {
+    for (task, placement) in &tasks {
         if keys.get(task).is_some_and(ci_tasks::is_stale) {
             grouped
-                .entry((runner, ci_tasks::group_of(task)))
+                .entry((placement.runner, &placement.group))
                 .or_default()
                 .push(task.clone());
         }

@@ -48,6 +48,9 @@ pub struct Task {
     pub platform: PlatformScope,
     /// The runner label for continuous integration.
     pub runner: Option<String>,
+    /// The name of a CI job of its own, which puts the task in the group
+    /// `<project group>/<job>`.
+    pub job: Option<String>,
     /// How many processors the task uses.
     pub cpus: u32,
     /// Who supplied the task, which the key records.

@@ -77,6 +77,50 @@ fn the_matrix_is_one_entry_per_runner_label_and_group() {
     );
 }
 
+/// A task with `job` runs in a group of its own, `<project group>/<job>`,
+/// which `urepo ci run` takes like any other group.
+#[test]
+fn a_task_with_a_job_runs_in_a_group_of_its_own() {
+    let mut world = workflow::machine(6, Job::PullRequest);
+    world::write(
+        &mut world,
+        &[(
+            "apps/portal/urepo.toml",
+            "[project]\nname    = \"portal\"\ndepends = [\"core\"]\n\n\
+             [task.build]\nrun     = \"fake portal-build in=page.txt in=../../packages/core/out/core.txt out=out/portal.txt\"\n\
+             after   = [\"^build\"]\ninputs  = [\".\"]\noutputs = [\"out/portal.txt\"]\n\n\
+             [task.test]\nrun    = \"fake portal-test in=out/portal.txt\"\nafter  = [\"build\"]\n\
+             inputs = [\".\"]\njob    = \"e2e\"\n",
+        )],
+    );
+    let view = world::finished(world.run(async |sys| workflow::jobs(sys).await));
+    let jobs: Vec<(&str, &str)> = view
+        .jobs
+        .iter()
+        .map(|job| (job.runner.as_str(), job.group.as_str()))
+        .collect();
+    assert_eq!(
+        jobs,
+        [
+            ("linux-8cpu", "hub"),
+            ("ubuntu-latest", "core"),
+            ("ubuntu-latest", "hub"),
+            ("ubuntu-latest", "portal"),
+            ("ubuntu-latest", "portal/e2e"),
+        ]
+    );
+    let run = world::finished(
+        world.run(async |sys| workflow::run(sys, "ubuntu-latest", "portal/e2e").await),
+    );
+    let ran: Vec<String> = run
+        .run
+        .tasks
+        .iter()
+        .map(|report| report.task.to_string())
+        .collect();
+    assert_eq!(ran, ["core:build", "portal:build", "portal:test"]);
+}
+
 /// A job resolves again: what the main branch recorded is current, so a
 /// pull request's job with nothing changed runs nothing and says so.
 #[test]

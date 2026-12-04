@@ -36,6 +36,7 @@
         "confirm": null,
         "platform": "host",
         "runner": null,
+        "job": null,
         "cpus": 1,
         "supplier": {
           "id": "explicit",
@@ -61,6 +62,7 @@
         "confirm": null,
         "platform": "any",
         "runner": null,
+        "job": null,
         "cpus": 1,
         "supplier": {
           "id": "explicit",
@@ -94,6 +96,7 @@
         "confirm": null,
         "platform": "host",
         "runner": null,
+        "job": null,
         "cpus": 1,
         "supplier": {
           "id": "explicit",

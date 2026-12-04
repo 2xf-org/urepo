@@ -56,7 +56,7 @@ pub async fn run(
     let scheduler = session.scheduler().await?;
     let owned: Vec<TaskAddress> = ci_tasks::ci_tasks(scheduler.graph)
         .into_iter()
-        .filter(|(task, label)| *label == runner && ci_tasks::group_of(task) == group)
+        .filter(|(_, placement)| placement.runner == runner && placement.group == group)
         .map(|(task, _)| task)
         .collect();
     if owned.is_empty() {

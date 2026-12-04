@@ -1,5 +1,6 @@
 # The check workflow of urepo. `plan` lists the jobs with stale work, one
-# for each runner label and group (the first segment of a project's name),
+# for each runner label and group (the first segment of a project's name,
+# and `/<job>` for a task that sets `job`),
 # `run` runs each job, and `result` is the one check a ruleset requires.
 #
 # Pull requests read the store and write nothing to it. Pushes to main write

@@ -386,6 +386,7 @@ fn task(local: bool, secrets: &[&str]) -> Task {
         confirm: None,
         platform: PlatformScope::Host,
         runner: None,
+        job: None,
         cpus: 1,
         supplier: Supplier::Explicit,
     }
