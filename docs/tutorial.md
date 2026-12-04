@@ -283,7 +283,7 @@ The last run shows `lib:build` as `current`. urepo does not run the task. It res
    # .urepo/urepo.toml
    [workspace]
    name  = "tally"
-   urepo = "202612.4.2"
+   urepo = "202612.4.3"
    roots = []
 
    [task.lint]

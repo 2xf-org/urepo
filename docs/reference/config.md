@@ -35,7 +35,7 @@ These rules apply to all files:
 # .urepo/urepo.toml
 [workspace]
 name       = "cloud"
-urepo      = "202612.4.2"
+urepo      = "202612.4.3"
 roots      = ["apps/service", "apps/misc", "packages"]
 
 [tools]

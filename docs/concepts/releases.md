@@ -12,7 +12,7 @@ The environments in `.urepo/urepo.toml` form one chain. One environment names it
 # .urepo/urepo.toml
 [workspace]
 name  = "harbor"
-urepo = "202612.4.2"
+urepo = "202612.4.3"
 
 [environment.dev]
 source = "main"
