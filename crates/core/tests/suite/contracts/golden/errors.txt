@@ -76,7 +76,7 @@ the target is not valid: `Bad Name` is not a valid project name: it has capital 
 no project is named `apps/nothing` or lies below it
 
 ## Graph::NoTask exit 2
-no project in `hub` has a task named `deploy`
+no project in `contracts` has a task named `test`; its `cargo` workspace root has `cloud:test`
 
 ## Graph::UnknownAddress exit 2
 there is no task `hub:nope`

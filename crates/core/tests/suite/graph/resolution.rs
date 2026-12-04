@@ -918,6 +918,32 @@ fn two_extensions_that_infer_one_task_are_an_error_unless_the_project_file_defin
     );
 }
 
+/// A member of a workspace that an extension detects has no task of the
+/// workspace's: the refusal names the root project's task that runs it.
+#[test]
+fn a_member_without_the_task_names_the_task_of_its_workspace_root() {
+    let mut world = World::new(1);
+    world::write(
+        &mut world,
+        &[
+            (".urepo/urepo.toml", &discovery::root_file()),
+            ("Cargo.toml", ".: packages/core\npackages/core:\n"),
+            ("packages/core/urepo.toml", "[task]\ntest = false\n"),
+        ],
+    );
+    let mut fakes = Fakes::new();
+    fakes.enabled = vec!["cargo"];
+    let graph = discovery::graph(&mut world, &fakes);
+    let missing = graph
+        .select_tasks("test", Some("core"), Path::new("/work"))
+        .unwrap_err();
+    assert_eq!(
+        missing.to_string(),
+        "no project in `core` has a task named `test`; its `cargo` workspace root has \
+         `cloud:test`"
+    );
+}
+
 #[test]
 fn removing_a_task_two_extensions_infer_settles_the_conflict() {
     let mut world = World::new(1);

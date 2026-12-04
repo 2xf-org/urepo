@@ -45,7 +45,7 @@ Each task runs one time for the whole Cargo workspace, in the folder of the Carg
 When the root `Cargo.toml` declares `[workspace] default-members`, `build`, `test`, and `lint` run without `--workspace`. Cargo then uses only the default members. `format` always checks all crates.
 
 - The tasks belong to the project at the folder of the Cargo workspace. This project depends on each member, so a change to any member makes the tasks stale.
-- A member has no inferred task.
+- A member has no inferred task. A command that asks a member for `test` fails, and the error names the task of the root, such as `cloud:test`. To test one crate, run `urepo x cargo test -p <crate>`.
 - `[dev-dependencies]` do not make edges. Thus a cycle between crates that only the tests cause is not an error.
 
 The `cargo` tasks get the Cargo variables of the caller:

@@ -6,12 +6,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::error::Error;
-use crate::graph::graph_error::GraphError;
+use crate::graph::graph_error::{GraphError, RootTask};
 use crate::graph::order;
 use crate::model::relative_path;
 use crate::model::{
-    ExtensionName, Origin, Project, ProjectName, ReleaseAddress, Task, TaskAddress, TaskName,
-    TaskReference, Workspace,
+    ExtensionName, Origin, Project, ProjectName, ReleaseAddress, Supplier, Task, TaskAddress,
+    TaskName, TaskReference, Workspace,
 };
 
 /// The workspace with every project resolved, the edges between projects,
@@ -394,6 +394,7 @@ impl Graph {
                 return Err(GraphError::NoTask {
                     task: address.task,
                     target: target.to_owned(),
+                    roots: Vec::new(),
                 }
                 .into());
             }
@@ -402,20 +403,57 @@ impl Graph {
         let name: TaskName = task
             .parse()
             .map_err(|source| GraphError::Target { source })?;
-        let selected: Vec<TaskAddress> = self
-            .select_projects(target, current)?
-            .into_iter()
+        let projects = self.select_projects(target, current)?;
+        let selected: Vec<TaskAddress> = projects
+            .iter()
             .filter(|project| project.tasks.contains_key(&name))
             .map(|project| address(&project.name, &name))
             .collect();
         if selected.is_empty() {
+            let roots = self.root_tasks(&projects, &name);
             let target = match target {
                 Some(target) => target.to_owned(),
                 None => relative_path::shown(&self.scope(current)?).to_owned(),
             };
-            return Err(GraphError::NoTask { task: name, target }.into());
+            return Err(GraphError::NoTask {
+                task: name,
+                target,
+                roots,
+            }
+            .into());
         }
         Ok(selected)
+    }
+
+    /// The task `name` of each project that depends on one of `projects`
+    /// and gets the task from an extension that also detects that project:
+    /// the root of a workspace, such as a Cargo workspace, over its member.
+    fn root_tasks(&self, projects: &[&Project], name: &TaskName) -> Vec<RootTask> {
+        let mut roots: Vec<RootTask> = Vec::new();
+        for member in projects {
+            let detected = self.extensions_of(&member.name);
+            for root in self.dependents.get(&member.name).into_iter().flatten() {
+                let supplier = self
+                    .projects
+                    .get(root)
+                    .and_then(|root| root.tasks.get(name))
+                    .map(|task| &task.supplier);
+                if let Some(Supplier::Extension {
+                    name: extension, ..
+                }) = supplier
+                    && detected.contains(extension)
+                {
+                    let found = RootTask {
+                        extension: extension.clone(),
+                        task: address(root, name),
+                    };
+                    if !roots.contains(&found) {
+                        roots.push(found);
+                    }
+                }
+            }
+        }
+        roots
     }
 
     /// The task that `text`, such as `hub/api:test`, names.

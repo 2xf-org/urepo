@@ -9,6 +9,7 @@ use crate::error::{ExitStatus, Fault};
 use crate::ignore::IgnoreFileError;
 use crate::model::{
     ExtensionName, NameError, ProjectName, ReleaseAddress, TaskAddress, TaskName, TaskReference,
+    words,
 };
 
 /// Why the graph cannot be resolved, or why a target selects nothing.
@@ -134,12 +135,19 @@ pub enum GraphError {
         target: String,
     },
     /// No selected project has the task.
-    #[error("no project in `{target}` has a task named `{task}`")]
+    #[error(
+        "no project in `{target}` has a task named `{task}`{}",
+        in_roots(roots)
+    )]
     NoTask {
         /// The task's name.
         task: TaskName,
         /// The project the selection started from, or `.` for the root.
         target: String,
+        /// The task of that name at the root of each workspace of an
+        /// extension that holds a selected project, such as a Cargo
+        /// workspace's root over its member.
+        roots: Vec<RootTask>,
     },
     /// A task address names a task that does not exist.
     #[error("there is no task `{address}`")]
@@ -194,6 +202,30 @@ impl Fault for GraphError {
             | Self::NoRelease { .. } => ExitStatus::Invalid,
         }
     }
+}
+
+/// A task of a workspace root, which an extension supplies for its members.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RootTask {
+    /// The extension that detects the root and its member.
+    pub extension: ExtensionName,
+    /// The root's task.
+    pub task: TaskAddress,
+}
+
+/// The end of the message for `roots`, such as ``; its `cargo` workspace root
+/// has `cloud:test` ``.
+fn in_roots(roots: &[RootTask]) -> String {
+    if roots.is_empty() {
+        return String::new();
+    }
+    let each = roots.iter().map(|root| {
+        format!(
+            "its `{}` workspace root has `{}`",
+            root.extension, root.task
+        )
+    });
+    format!("; {}", words::names(each))
 }
 
 impl From<IgnoreFileError> for GraphError {

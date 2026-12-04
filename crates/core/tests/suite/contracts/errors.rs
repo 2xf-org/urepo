@@ -12,7 +12,7 @@ use std::str::FromStr;
 use urepo_core::ci::CiError;
 use urepo_core::config::{ConfigError, FileProblems, Problem, ProblemKind};
 use urepo_core::extension::{ExtensionError, Question};
-use urepo_core::graph::GraphError;
+use urepo_core::graph::{GraphError, RootTask};
 use urepo_core::init::InitError;
 use urepo_core::key::KeyError;
 use urepo_core::model::NameError;
@@ -275,8 +275,12 @@ fn every_error() -> Vec<(&'static str, Error)> {
         (
             "Graph::NoTask",
             GraphError::NoTask {
-                task: parse("deploy"),
-                target: "hub".to_owned(),
+                task: parse("test"),
+                target: "contracts".to_owned(),
+                roots: vec![RootTask {
+                    extension: parse("cargo"),
+                    task: parse("cloud:test"),
+                }],
             }
             .into(),
         ),
