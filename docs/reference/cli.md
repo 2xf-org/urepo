@@ -275,7 +275,7 @@ Shows the header of the workspace: its name, the pinned `urepo`, the store, and 
 
 ### `urepo config check`
 
-Checks the configuration files, the graph, the tools, and the lock file. It reads only the workspace, and never the network. `urepo store status` asks the remote store. Each check passes or fails. The command exits with status 2 when it finds a problem.
+Checks the configuration files, the graph, the tools, and the lock file. It reads only the workspace, and never the network. The graph check also finds each task that names a `runner` that continuous integration never uses (see [Continuous integration](../guides/ci.md#which-tasks-run-and-where)). `urepo store status` asks the remote store. Each check passes or fails. The command exits with status 2 when it finds a problem.
 
 `--json`: `v`, `problems`, `files`, `checks`.
 

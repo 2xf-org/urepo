@@ -53,3 +53,30 @@ fn a_root_file_that_does_not_read_runs_no_other_check() {
     assert!(view.checks.is_empty());
     assert!(view.problems >= 1);
 }
+
+#[test]
+fn every_task_that_names_a_runner_but_never_runs_in_ci_is_a_problem() {
+    let mut world = world();
+    world::write(
+        &mut world,
+        &[(
+            "hub/urepo.toml",
+            "[project]\nname = \"hub\"\n\n\
+             [task.e2e]\nrun = \"e\"\nlocal = true\ncache = false\nrunner = \"gpu\"\n\n\
+             [task.storybook]\nrun = \"s\"\nlocal = true\ncache = false\nrunner = \"gpu\"\n\n\
+             [task.dev]\nrun = \"d\"\nlocal = true\ncache = false\n\n\
+             [task.deploy]\nrun = \"p\"\nconfirm = \"Deploy?\"\nrunner = \"gpu\"\n",
+        )],
+    );
+    let view = check(&mut world);
+    let graph = find(&view, CheckName::Graph);
+    assert_eq!(
+        graph.problems,
+        [
+            "continuous integration never runs `hub:e2e` and `hub:storybook`: each names a \
+             runner, but is local and has no outputs; set `local = false` on each, and \
+             `cache = true` with `outputs` where its outputs are known"
+        ],
+        "{graph:?}"
+    );
+}
