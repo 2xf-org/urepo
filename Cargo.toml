@@ -12,7 +12,7 @@ members = [
 ]
 
 [workspace.package]
-version = "202612.3.11"
+version = "202612.3.12"
 edition = "2024"
 rust-version = "1.94"
 license = "BUSL-1.1"
@@ -23,9 +23,9 @@ categories = ["command-line-utilities", "development-tools", "development-tools:
 [workspace.dependencies]
 # The crates release together, so each names the others at exactly the
 # workspace's version.
-urepo-core = { path = "crates/core", version = "=202612.3.11" }
-urepo-ext = { path = "crates/ext", version = "=202612.3.11" }
-urepo-sys = { path = "crates/sys", version = "=202612.3.11" }
+urepo-core = { path = "crates/core", version = "=202612.3.12" }
+urepo-ext = { path = "crates/ext", version = "=202612.3.12" }
+urepo-sys = { path = "crates/sys", version = "=202612.3.12" }
 
 anyhow = "1.0"
 # BLAKE3, the hash of keys, records and the graph's cached answers.
