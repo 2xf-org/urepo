@@ -183,19 +183,29 @@ fn a_main_job_writes_under_trusted() {
     store::assert_readable(bucket);
 }
 
+/// A refused write never fails the run: the result stays local, the
+/// refusal waits in the store's problems, and the process stops writing.
 #[test]
 fn a_key_that_may_only_read_cannot_write_under_trusted() {
     let mut job = machine(1, PULL_REQUEST, Some(Job::Main));
-    let error = job
-        .run(async |sys| succeed(&open(sys), 1, "sneaky", Sharing::Shared).await)
+    let (first, second, problems) = job
+        .run(async |sys| {
+            let store = open(sys);
+            let first = succeed(&store, 1, "sneaky", Sharing::Shared).await;
+            let second = succeed(&store, 2, "again", Sharing::Shared).await;
+            (first, second, store.remote_problems())
+        })
         .finished()
-        .expect("the run is not killed")
-        .expect_err("the bucket refuses the write");
+        .expect("the run is not killed");
+    first.expect("the local record is written");
+    second.expect("the local record is written");
+    assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(
-        matches!(error, StoreError::RemoteRefused { .. }),
-        "the error is a refusal, not {error}"
+        matches!(problems[0], StoreError::RemoteRefused { .. }),
+        "the problem is a refusal, not {}",
+        problems[0]
     );
-    let message = error.to_string();
+    let message = problems[0].to_string();
     assert!(
         message.contains("`trusted`") && message.contains("may not write there"),
         "{message}"
@@ -210,27 +220,52 @@ fn a_key_that_may_only_read_cannot_write_under_trusted() {
     assert!(local.is_some(), "the task's result is not lost");
 }
 
+/// Without credentials, the first write is refused and named, and no later
+/// result tries the bucket again.
 #[test]
-fn a_write_without_credentials_is_refused_not_skipped() {
-    let mut job = machine(1, MAIN, Some(Job::Main));
-    for name in [
-        "AWS_ACCESS_KEY_ID",
-        "AWS_SECRET_ACCESS_KEY",
-        "AWS_SESSION_TOKEN",
-    ] {
-        job.set_variable(name, "");
-    }
-    let error = job
-        .run(async |sys| succeed(&open(sys), 1, "anonymous", Sharing::Shared).await)
-        .finished()
-        .expect("the run is not killed")
-        .expect_err("an unsigned write is refused");
-    assert!(matches!(error, StoreError::NoCredentials { .. }), "{error}");
-    assert!(
-        error.to_string().contains("AWS_ACCESS_KEY_ID"),
-        "the message names the variables: {error}"
+fn a_write_without_credentials_is_refused_once_and_the_run_goes_on() {
+    let anonymous = |writes: u64| {
+        let mut job = machine(1, MAIN, Some(Job::Main));
+        for name in [
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+            "AWS_SESSION_TOKEN",
+        ] {
+            job.set_variable(name, "");
+        }
+        let problems = job
+            .run(async |sys| {
+                let store = open(sys);
+                for task in 1..=writes {
+                    succeed(&store, task, "anonymous", Sharing::Shared)
+                        .await
+                        .expect("the local record is written");
+                }
+                store.remote_problems()
+            })
+            .finished()
+            .expect("the run is not killed");
+        (problems, requests(&job, 1, "PUT"))
+    };
+    let (problems, one_write) = anonymous(1);
+    let (again, three_writes) = anonymous(3);
+    assert_eq!(
+        three_writes, one_write,
+        "later results don't try the bucket"
     );
-    assert_eq!(error.exit_status(), ExitStatus::Invalid);
+    assert_eq!(again.len(), 1, "{again:?}");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        matches!(problems[0], StoreError::NoCredentials { .. }),
+        "{}",
+        problems[0]
+    );
+    assert!(
+        problems[0].to_string().contains("AWS_ACCESS_KEY_ID"),
+        "the message names the variables: {}",
+        problems[0]
+    );
+    assert_eq!(problems[0].exit_status(), ExitStatus::Invalid);
 }
 
 #[test]

@@ -66,7 +66,7 @@ A task with `platform = "any"` has one key for every platform, so its label need
 
 ## The store
 
-Set `[store] remote = "s3://bucket"` in `.urepo/urepo.toml`. Every job reads the store. Only a push to `main` writes it, under `trusted/`. A pull request reads `trusted/` and writes nothing there, so its jobs share nothing with each other through the bucket. A laptop also only reads.
+Set `[store] remote = "s3://bucket"` in `.urepo/urepo.toml`. Every job reads the store. Only a push to `main` writes it, under `trusted/`. A pull request reads `trusted/` and writes nothing there, so its jobs share nothing with each other through the bucket. A laptop also only reads. The store never fails a run: a bucket that can't be read is a miss, and a write it refuses or fails keeps the result in the local store, stops that run writing to the bucket, and prints a warning naming the problem.
 
 urepo reads whether to write from the GitHub Actions event: it writes when `GITHUB_EVENT_NAME` is `push` and `GITHUB_REF` is the main branch. The bucket decides what each key may do, so give pull requests a key that can only read.
 

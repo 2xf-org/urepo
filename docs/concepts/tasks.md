@@ -83,7 +83,7 @@ remote = "s3://acme-urepo"
 keep   = "40GB"
 ```
 
-The remote bucket holds records under `trusted/`, which only a GitHub Actions job for a push to `main` writes (see [The store](../guides/ci.md#the-store)). Pull requests and laptops only read it. Lookups check the local store, then `trusted/`, copying remote hits locally and restoring outputs atomically without touching git-tracked files.
+The remote bucket holds records under `trusted/`, which only a GitHub Actions job for a push to `main` writes (see [The store](../guides/ci.md#the-store)). Pull requests and laptops only read it. Lookups check the local store, then `trusted/`, copying remote hits locally and restoring outputs atomically without touching git-tracked files. A bucket that can't be read or written never fails a run; urepo warns and carries on with the local store.
 
 `UREPO_STORE_REMOTE=off` turns the remote store off for one process: urepo neither reads nor writes the bucket, as if `[store]` named no `remote`, and uses the local store alone. Use it for runs that have no credentials for the bucket, such as pull requests from forks. Any value other than `off` or empty is an error.
 

@@ -2,6 +2,7 @@
 //! when `[store] remote` names one.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use urepo_sys::{Created, Sys};
 
@@ -57,11 +58,12 @@ enum RemoteUse<'sys> {
 ///
 /// "Trust is a property of credentials, not of configuration": the event
 /// says whether to write, and the bucket decides whether the credentials may.
-/// A refused write is an error.
 ///
-/// The remote store is an optimization of lookups, so a remote that cannot be
-/// read is a miss, and the error waits in [`remote_problems`](Self::remote_problems)
-/// for the caller to print.
+/// The remote store never fails a run. A remote that cannot be read is a
+/// miss, and a write it refuses or fails leaves the result in the local
+/// store only and stops this process writing to the remote store. Either
+/// error waits in [`remote_problems`](Self::remote_problems) for the caller
+/// to print.
 ///
 /// With `UREPO_STORE_REMOTE=off` the process neither reads nor writes the
 /// remote store, as if `[store]` named none.
@@ -70,6 +72,8 @@ pub struct WorkspaceStore<'sys> {
     remote: RemoteUse<'sys>,
     /// Whether this machine writes `trusted`, or would with the remote store on.
     writes: bool,
+    /// Set once a write to the remote store failed, so later results skip it.
+    write_failed: AtomicBool,
     problems: Mutex<Vec<StoreError>>,
 }
 
@@ -120,6 +124,7 @@ impl<'sys> WorkspaceStore<'sys> {
             local,
             remote,
             writes: actions::writes_trusted(sys, main_branch),
+            write_failed: AtomicBool::new(false),
             problems: Mutex::new(Vec::new()),
         })
     }
@@ -193,10 +198,14 @@ impl<'sys> WorkspaceStore<'sys> {
     /// says so and this machine writes `trusted`. It returns the record the
     /// local store holds.
     ///
+    /// A remote write that fails or is refused is kept for
+    /// [`remote_problems`](Self::remote_problems), and this process stops
+    /// writing to the remote store; the local record stands, and a later run
+    /// shares it.
+    ///
     /// # Errors
     ///
-    /// When a local write fails, or the remote write fails or is refused. The
-    /// local record is then already written, and a later run shares it.
+    /// When a local write fails.
     pub async fn record_success(
         &self,
         finished: &Finished<'_>,
@@ -206,9 +215,12 @@ impl<'sys> WorkspaceStore<'sys> {
         let record = self.local.record_success(finished, outputs).await?;
         if sharing == Sharing::Shared
             && self.writes
+            && !self.write_failed.load(Ordering::Relaxed)
             && let Some(remote) = self.shared()
+            && let Err(error) = self.upload(&remote.trusted(), &record).await
+            && !self.write_failed.swap(true, Ordering::Relaxed)
         {
-            self.upload(&remote.trusted(), &record).await?;
+            self.problems().push(error);
         }
         Ok(record)
     }
