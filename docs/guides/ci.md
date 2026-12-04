@@ -1,6 +1,6 @@
 # Continuous integration
 
-urepo replaces path filters and cache steps in GitHub Actions with one check workflow. The workflow runs only the tasks that are stale. Each product of the workspace runs in a job of its own.
+urepo gives GitHub Actions one check workflow that runs only the stale tasks. Each product of the workspace runs in a job of its own. The workflow needs no path filters and no cache steps. This guide tells how to configure the workflows, the remote store, and a compile cache for Rust.
 
 ## Generated workflows
 
@@ -43,9 +43,13 @@ Each `run` job can take up to 60 minutes. Change `timeout-minutes` in `check.yml
 
 ## The job's log
 
-In a job, `urepo ci run` writes a line as each task starts and as it ends, with its state and time, so the log always shows what is running. Each task's output follows its end line, folded in a group named after that line. The table at the end repeats every task, with the last lines of each failed one.
+The log of a job always shows which tasks run. `urepo ci run` writes a line when each task starts, and a line with its state and time when it ends. The output of each task comes after its end line, folded in a group with the name of that line. The table at the end shows each task again, with the last lines of each failed task.
 
-When GitHub cancels a job or it reaches its timeout, the runner sends `SIGINT` or `SIGTERM`. urepo then stops the processes of the running tasks, writes the output they had written so far, names them in its last line, and exits 130 or 143:
+When GitHub cancels a job, or the job reaches its timeout, the runner sends `SIGINT` or `SIGTERM`. urepo then does these steps:
+
+1. It stops the processes of the running tasks.
+2. It writes the output that these tasks wrote before they stopped.
+3. It names these tasks in its last line, and exits with status 130 or 143.
 
 ```text
 lib:test  did not finish
@@ -77,73 +81,96 @@ A task with `platform = "any"` has one key for every platform, so its label need
 
 ## The store
 
-Set `[store] remote = "s3://bucket"` in `.urepo/urepo.toml`. Every job reads the store. Only a push to `main` writes it, under `trusted/`. A pull request reads `trusted/` and writes nothing there, so its jobs share nothing with each other through the bucket. A laptop also only reads. The store never fails a run: a bucket that can't be read is a miss, and a write it refuses or fails keeps the result in the local store, stops that run writing to the bucket, and prints a warning naming the problem.
+Set `[store] remote = "s3://bucket"` in `.urepo/urepo.toml`. Each job then reads the store, and only a push to `main` writes to it.
 
-urepo reads whether to write from the GitHub Actions event: it writes when `GITHUB_EVENT_NAME` is `push` and `GITHUB_REF` is the main branch. The bucket decides what each key may do, so give pull requests a key that can only read.
+- A push to `main` writes its records under `trusted/`.
+- A pull request reads `trusted/` and writes nothing there. Thus the jobs of a pull request share nothing through the bucket.
+- A laptop only reads.
 
-On `main`, the `plan` and `run` jobs run in the GitHub environment `main`, named for the branch. Create it before the first push, limit its deployment branches to `main`, and put nothing else in it. GitHub matches that limit against the run's ref, and a pull request's ref is `refs/pull/<number>/merge`, so a pull request that edits the workflow to name `main` gets neither its secrets nor its role. `urepo config init` names this step.
+The store never makes a run fail:
 
-Pull request jobs run in no GitHub environment: the environment name is `${{ github.event_name == 'push' && 'main' || '' }}`, which is empty on a pull request.
+- When urepo cannot read the bucket, it continues as if the bucket had no record.
+- When the bucket refuses a write, or the write fails, urepo keeps the result in the local store. It stops writes to the bucket for the rest of the run, and prints a warning that names the problem.
 
-Without credentials, a step that sets them skips, and urepo uses only the local store of each machine. Set `UREPO_STORE_REMOTE=off` to make urepo ignore `[store] remote` for one process.
+urepo writes to the bucket only when `GITHUB_EVENT_NAME` is `push` and `GITHUB_REF` is the main branch. The bucket decides what each key can do. Thus give pull requests a key that can only read.
+
+### The GitHub environment main
+
+On `main`, the `plan` and `run` jobs run in the GitHub environment `main`, which has the name of the branch. Do these steps before the first push:
+
+1. Create the GitHub environment `main`.
+2. Limit its deployment branches to `main`.
+3. Put only the trusted store credentials in it.
+
+GitHub compares that limit with the ref of the run. The ref of a pull request is `refs/pull/<number>/merge`. Thus a pull request that changes the workflow to name `main` gets neither the secrets nor the role of `main`. `urepo config init` tells you to do this step.
+
+Pull request jobs run in no GitHub environment. The environment name is `${{ github.event_name == 'push' && 'main' || '' }}`, which is empty on a pull request.
+
+Without credentials, the step that sets them does not run, and urepo uses only the local store of each machine. `UREPO_STORE_REMOTE=off` makes urepo ignore `[store] remote` for one process.
 
 ### With roles
 
-`urepo config init` writes workflows that assume an AWS IAM role through GitHub's identity token. Define three repository variables:
+The workflows that `urepo config init` writes get an AWS IAM role through the identity token of GitHub. Define three repository variables:
 
 | Variable | Value |
 | --- | --- |
-| `UREPO_STORE_REGION` | The bucket's region |
+| `UREPO_STORE_REGION` | The region of the bucket |
 | `UREPO_STORE_ROLE` | A role that reads the bucket. Trust `repo:<owner>/<repository>:*` |
 | `UREPO_STORE_TRUSTED_ROLE` | A role that reads the bucket and writes under `trusted/`. Trust only `repo:<owner>/<repository>:environment:main` |
 
-The store step skips until `UREPO_STORE_REGION` is set, and on pull requests from forks and Dependabot, which get no identity token.
+The store step does not run until you set `UREPO_STORE_REGION`. It also does not run on pull requests from forks and from Dependabot, which get no identity token.
 
 ### With static keys
 
-A bucket that takes no IAM role, such as Cloudflare R2, is reached with static keys. `urepo config init --store-keys` writes workflows whose store step reads keys from secrets and sets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` and `AWS_ENDPOINT_URL` for the steps after it. Define:
+Use static keys for a bucket that takes no IAM role, such as Cloudflare R2. `urepo config init --store-keys` writes workflows whose store step reads keys from secrets. The step sets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, and `AWS_ENDPOINT_URL` for the steps after it. Define these values:
 
 | Where | Name | Value |
 | --- | --- | --- |
-| Repository variable | `UREPO_STORE_REGION` | The bucket's region, `auto` for R2 |
-| Repository variable | `UREPO_STORE_ENDPOINT` | The service's address, such as `https://<account>.r2.cloudflarestorage.com`; empty for Amazon S3 |
+| Repository variable | `UREPO_STORE_REGION` | The region of the bucket, `auto` for R2 |
+| Repository variable | `UREPO_STORE_ENDPOINT` | The address of the service, such as `https://<account>.r2.cloudflarestorage.com`. Leave it empty for Amazon S3 |
 | Repository secrets | `UREPO_STORE_ACCESS_KEY_ID`, `UREPO_STORE_SECRET_ACCESS_KEY` | A key that only reads the bucket |
 | Secrets of the GitHub environment `main` | `UREPO_STORE_TRUSTED_ACCESS_KEY_ID`, `UREPO_STORE_TRUSTED_SECRET_ACCESS_KEY` | A key that reads the bucket and writes under `trusted/` |
 
-The store step skips until `UREPO_STORE_REGION` is set. A pull request from a fork gets no secrets, so it reads the bucket without a key, which a private bucket refuses; its tasks then run as if nothing were recorded.
+The store step does not run until you set `UREPO_STORE_REGION`. A pull request from a fork gets no secrets, so it reads the bucket without a key. A private bucket refuses that read, and the tasks then run as if the store had no record.
 
-The release jobs use the read-only key or role: they read `trusted/` for the `checks` gate. A command a release runs sees the store's key in `AWS_ACCESS_KEY_ID`, so a deployment to AWS sets its own variables.
+### The release jobs
+
+The release jobs use the read-only key or role. They read `trusted/` for the `checks` gate. A release command sees the store key in `AWS_ACCESS_KEY_ID`. Thus a deployment to AWS must set its own variables.
 
 ### Expire old objects
 
-Records and blobs under `trusted/` are never deleted by urepo. Add one lifecycle rule to the bucket that expires objects 90 days after they are written. A record whose blob has expired counts as missing, and the next push to `main` that runs the task writes both again.
+urepo never deletes records and blobs under `trusted/`. Add one lifecycle rule to the bucket that deletes objects 90 days after they are written. A record whose blob is gone counts as missing. The next push to `main` that runs the task writes both again.
 
-With Amazon S3, save this as `lifecycle.json`:
+For Amazon S3, do these steps:
 
-```json
-{
-  "Rules": [
-    {
-      "ID": "urepo-expire",
-      "Status": "Enabled",
-      "Filter": { "Prefix": "" },
-      "Expiration": { "Days": 90 }
-    }
-  ]
-}
-```
+1. Save this rule as `lifecycle.json`:
 
-Then apply it:
+   ```json
+   {
+     "Rules": [
+       {
+         "ID": "urepo-expire",
+         "Status": "Enabled",
+         "Filter": { "Prefix": "" },
+         "Expiration": { "Days": 90 }
+       }
+     ]
+   }
+   ```
 
-```bash
-aws s3api put-bucket-lifecycle-configuration --bucket <bucket> --lifecycle-configuration file://lifecycle.json
-```
+2. Apply the rule:
 
-With Cloudflare R2, add the same rule in the bucket's settings under object lifecycle rules: delete objects 90 days after upload.
+   ```bash
+   aws s3api put-bucket-lifecycle-configuration --bucket <bucket> --lifecycle-configuration file://lifecycle.json
+   ```
+
+For Cloudflare R2, add the same rule in the settings of the bucket, under object lifecycle rules: delete objects 90 days after upload.
 
 ## A compile cache for Rust
 
-urepo keeps a task's result, not the compiler's work inside it, so a Rust task that reruns on a fresh runner compiles every dependency again. sccache keeps each compiled crate in a bucket instead, and the store's bucket can hold it under its own prefix. Start its server in the `run` job after the store step, so it holds the store's key: it writes on a push to `main` and only reads on a pull request.
+urepo keeps the result of a task, but not the work of the compiler in it. Thus a Rust task that runs again on a new runner compiles each dependency again. sccache keeps each compiled crate in a bucket, and the bucket of the store can hold it under its own prefix.
+
+Start the sccache server in the `run` job after the store step, so that it has the store key. It then writes on a push to `main`, and only reads on a pull request:
 
 ```yaml
 - if: runner.os == 'Linux' && vars.UREPO_STORE_REGION != ''
@@ -165,4 +192,4 @@ urepo keeps a task's result, not the compiler's work inside it, so a Rust task t
     echo "RUSTC_WRAPPER=$RUNNER_TEMP/$archive/sccache" >> "$GITHUB_ENV"
 ```
 
-The `cargo` tasks pass `RUSTC_WRAPPER` to Cargo, so they compile through the server. sccache caches nothing that Cargo builds incrementally, so set `CARGO_INCREMENTAL: "0"` in the workflow's `env` too; the tasks pass it as well. Its objects expire under the same lifecycle rule as the store's.
+The `cargo` tasks give `RUSTC_WRAPPER` to Cargo, so they compile through the server. sccache does not cache what Cargo builds incrementally. Thus also set `CARGO_INCREMENTAL: "0"` in the `env` of the workflow. The tasks give this variable to Cargo too. The sccache objects expire under the same lifecycle rule as the store objects.

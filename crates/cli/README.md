@@ -1,42 +1,48 @@
 # urepo
 
-`urepo-cli` implements the `urepo` command. It parses arguments, wires `urepo-ext` into `urepo-core`, calls one core entry function per action, and renders the returned view as text or `--json`. `urepo` with no command prints its help and exits 0. It holds no domain rules.
+`urepo-cli` is the `urepo` command. It parses the arguments, connects `urepo-ext` to `urepo-core`, and calls one entry function of the core for each action. Then it shows the returned view as text or as `--json`. It holds no domain rules. [Commands](../../docs/reference/cli.md) lists each command for users.
 
 The crate exports only `pub async fn main(sys: &dyn Sys) -> ExitCode`.
 
-## Command shape and global flags
+## Command form and global flags
 
 ```text
 urepo <group> <action> [target] [flags] [-- arguments]
 ```
 
-Groups: `task`, `stack`, `project`, `tool`, `release`, `store`, `config`, and `ci`, plus the two shortcuts `urepo run` (`urepo task run`) and `urepo up` (`urepo stack up`). Global flags (`--json`, `-C <folder>`) work before or after any action; `--dry-run` and `--yes` belong to the commands that change something or may ask.
+- The groups are `task`, `stack`, `project`, `tool`, `release`, `store`, `config`, and `ci`.
+- The top-level commands are `install`, `exec` (`x`), `activate`, and the two short forms `urepo run` (`urepo task run`) and `urepo up` (`urepo stack up`).
+- The global flags `--json` and `-C <folder>` work before or after any action.
+- `--dry-run` and `--yes` belong to the commands that change something or can ask.
+- `urepo` without a command prints its help and exits with status 0.
 
 | Exit status | Source |
 | --- | --- |
 | 0 | Success (`Exit::SUCCESS`) |
-| 1 | Failed or blocked task (`Exit::TASK_FAILED`, from view `Exits`) |
-| 2 | Invalid arguments or configuration (`Exit::INVALID`) |
-| 3 | Held release (`Exit::from(ExitStatus::Held)`, from view `Exits`) |
-| 4 | Internal, subprocess, or network error (`Exit::FAILED`) |
+| 1 | A failed or blocked task (`Exit::TASK_FAILED`, from the `Exits` of the view) |
+| 2 | Arguments or configuration that are not valid (`Exit::INVALID`) |
+| 3 | A held release (`Exit::from(ExitStatus::Held)`, from the `Exits` of the view) |
+| 4 | An internal, subprocess, or network error (`Exit::FAILED`) |
 
-`cli::exit::Exit` wraps `urepo_core::ExitStatus` alongside `Exit::of_program(u8)` for `urepo exec`, and `Exit::word()` formats status labels.
+`cli::exit::Exit` wraps `urepo_core::ExitStatus`. `Exit::of_program(u8)` gives the status for `urepo exec`, and `Exit::word()` formats the status labels.
 
 ## Internal layout
 
 | Layer | Modules | Role |
 | --- | --- | --- |
-| 0 | `exit`, `flags`, `names`, `table`, `capabilities` | Exit codes, global flags, inline name formatting, column alignment, and lazy `ReleaseCapabilities` (`Github`, `Repository`, `TrustedRecords`, optional `Scheduler`) |
-| 1 | `context`, `view` | `Context` wrapping flags + `Session` (`graph`, `scheduler`, `stacks`, `report`, `report_with_text`), and `View` / `Report` / `Refused` |
-| 2 | `progress`, `release_view` | `LineWriter<K>` (with `Destination::{Stdout, Stderr, Silent}`) used by `Progress`, plus shared release view rendering (`ReleaseStatusView`, `ReleasePlanView`) |
-| 3 | `ci`, `config`, `project`, `release`, `stack`, `store`, `task`, `tool` | One module per command group (no cross-group imports) |
-| 4 | `cli` | Clap argument tree and top-level dispatch |
+| 0 | `exit`, `flags`, `names`, `table`, `capabilities` | Exit codes, global flags, inline name formats, column alignment, and the lazy `ReleaseCapabilities` (`Github`, `Repository`, `TrustedRecords`, and an optional `Scheduler`) |
+| 1 | `context`, `view` | `Context`, which wraps the flags and a `Session` (`graph`, `scheduler`, `stacks`, `report`, `report_with_text`), and `View`, `Report`, and `Refused` |
+| 2 | `progress`, `release_view` | `LineWriter<K>` (with `Destination::{Stdout, Stderr, Silent}`), which `Progress` uses, and the shared views of releases (`ReleaseStatusView`, `ReleasePlanView`) |
+| 3 | `ci`, `config`, `project`, `release`, `stack`, `store`, `task`, `tool` | One module for each command group, with no imports between groups |
+| 4 | `cli` | The clap argument tree and the top-level dispatch |
 
-`crates/policies/tests/calls.rs` confines `#[expect(clippy::disallowed_methods)]` to the three stdio files (`lib.rs`, `progress.rs`, `stack.rs`).
+`crates/policies/tests/calls.rs` allows `#[expect(clippy::disallowed_methods)]` only in the three files that write standard streams: `lib.rs`, `progress.rs`, and `stack.rs`.
 
-## Adding a command group
+## Add a command group
 
-1. Create `src/<group>.rs` with `Arguments`, `Action`, `pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::Result<Report>`, and `impl View` for each view.
-2. Call one `urepo-core` entry function, pass the view to `context.report(&view)` (or `context.report_with_text`), and let `urepo_core::Error` propagate with `?` so its exit status stays intact. Use `Table` for columns, and take `DryRunFlag` or `YesFlag` (`src/flags.rs`) when the command changes something or may ask.
-3. Register the module in `src/cli.rs` and `src/lib.rs`.
-4. Add command integration tests under `tests/suite/command/<group>.rs` and document the new commands in `docs/reference/cli.md` (verified by `tests/suite/docs.rs`).
+1. Make `src/<group>.rs` with `Arguments`, `Action`, `pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::Result<Report>`, and an `impl View` for each view.
+2. Call one entry function of `urepo-core`, and give the view to `context.report(&view)` or `context.report_with_text`. Let `urepo_core::Error` go up with `?`, so that its exit status stays the same.
+3. Use `Table` for columns. Take `DryRunFlag` or `YesFlag` (`src/flags.rs`) when the command changes something or can ask.
+4. Register the module in `src/cli.rs` and `src/lib.rs`.
+5. Add integration tests in `tests/suite/command/<group>.rs`.
+6. Document the new commands in `docs/reference/cli.md`. `tests/suite/docs.rs` checks that each command is there.

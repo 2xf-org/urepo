@@ -1,204 +1,361 @@
 # Tutorial
 
-This tutorial builds `tally`, a three-project workspace that needs only `sh`: `lib` sorts a word list, `app` counts the sorted words, and `docs` appends the list to a page. The finished workspace lives in [`examples/tally`](../examples/tally) and is verified by [`crates/cli/tests/suite/examples.rs`](../crates/cli/tests/suite/examples.rs).
+This tutorial makes `tally`, a workspace of three projects that need only `sh`. `lib` sorts a list of words, `app` counts the words, and `docs` adds the list to a page. At the end, you pin a tool and run it.
 
-Install `urepo` once. On Linux and macOS:
+The finished workspace, without the tool, is in [`examples/tally`](../examples/tally). [`crates/cli/tests/suite/examples.rs`](../crates/cli/tests/suite/examples.rs) runs it with the real `urepo` binary.
 
-```bash
-curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
-```
+## Install urepo
 
-On Windows, in PowerShell:
+1. Run the installer. On Linux and macOS:
 
-```powershell
-irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex
-```
+   ```bash
+   curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
+   ```
 
-The installer puts `urepo` in `~/.urepo/bin` and adds that folder to your `PATH`. Open a new shell after it runs.
+   On Windows, in PowerShell:
 
-## Create the workspace
+   ```powershell
+   irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex
+   ```
 
-```bash
-mkdir tally && cd tally
-urepo config init
-```
+2. Open a new shell. The installer put `urepo` in `~/.urepo/bin` and added that folder to your `PATH`.
 
-`urepo config init` creates `.urepo/urepo.toml`, `.urepo/.gitignore`, and starter workflows under `.github/workflows/`.
+3. Make sure that `urepo` runs:
 
-## Add the first project
+   ```bash
+   urepo --version
+   ```
 
-Create `lib/words.txt` with one word per line (including duplicates):
+## Make the workspace
 
-```text
-tally
-count
-tally
-sum
-count
-```
+1. Make an empty folder and go into it:
 
-Create `lib/urepo.toml`:
+   ```bash
+   mkdir tally && cd tally
+   ```
 
-```toml
-# lib/urepo.toml
-[project]
-name = "lib"
+2. Make the workspace:
 
-[task.build]
-description = "Sort the words and drop the repeats"
-run         = ["mkdir -p dist", "sort -u words.txt > dist/vocabulary.txt"]
-inputs      = ["words.txt"]
-outputs     = ["dist/vocabulary.txt"]
-```
+   ```bash
+   urepo config init
+   ```
 
-List the workspace's tasks:
+The command makes `.urepo/urepo.toml`, `.urepo/.gitignore`, and two workflows in `.github/workflows/`. The root file `.urepo/urepo.toml` gives the name of the workspace and pins the version of urepo.
 
-```bash
-$ urepo task list
-task       state  ci      supplier  description
-lib:build  stale  cached  explicit  Sort the words and drop the repeats
-```
+## Add a project
 
-Run `build` twice:
+1. Make `lib/words.txt`, with one word on each line. Some words occur two times:
 
-```bash
-$ urepo run build
-task       state  time
-lib:build  ran    11ms
+   ```text
+   tally
+   count
+   tally
+   sum
+   count
+   ```
 
-$ urepo run build
-task       state
-lib:build  current
-```
+2. Make `lib/urepo.toml`:
 
-`urepo run` is a shortcut for `urepo task run`. Progress lines go to standard error, and the summary table goes to standard output. In a pipe or a log, the progress is a line as each task starts and ends, with the task's output after its end line. On the second run, `urepo` hashes the task's commands and `words.txt`, finds the record in `~/.urepo/store`, and skips execution.
+   ```toml
+   # lib/urepo.toml
+   [project]
+   name = "lib"
 
-## Inspect staleness and restore outputs
+   [task.build]
+   description = "Sort the words and drop the repeats"
+   run         = ["mkdir -p dist", "sort -u words.txt > dist/vocabulary.txt"]
+   inputs      = ["words.txt"]
+   outputs     = ["dist/vocabulary.txt"]
+   ```
 
-Edit `lib/words.txt` and ask why `lib:build` is stale:
+   The `[project]` table makes the folder `lib` a project. The `build` task reads `words.txt` and writes `dist/vocabulary.txt`.
 
-```bash
-$ echo mean >> lib/words.txt
-$ urepo task why lib:build
-task    lib:build
-state   stale
-reason  no record under its key
-key     ffa1b9c
+3. List the tasks of the workspace:
 
-changed  before   after
-inputs   9230ff9  2d28a84
+   ```bash
+   $ urepo task list
+   task       state  ci      supplier  description
+   lib:build  stale  cached  explicit  Sort the words and drop the repeats
+   ```
 
-input file     change
-lib/words.txt  modified
-```
+## Run a task
 
-Run `urepo run build` to record the new output, then delete `lib/dist` and run again:
+1. Run the `build` task:
 
-```bash
-urepo run build
-rm -r lib/dist
-urepo run build
-```
+   ```bash
+   $ urepo run build
+   task       state  time
+   lib:build  ran    11ms
+   ```
 
-`lib:build` reports `current` without running, and `lib/dist/vocabulary.txt` is restored from the store.
+2. Run it again:
 
-## Add dependent projects and see early cutoff
+   ```bash
+   $ urepo run build
+   task       state
+   lib:build  current
+   ```
 
-Create `app/src/report.sh`:
+On the second run, urepo calculates the same key from the commands and from `words.txt`. The store in `~/.urepo/store` has a record for that key, so urepo does not run the task.
 
-```sh
-#!/bin/sh
-set -eu
-words=$(wc -l < ../lib/dist/vocabulary.txt | tr -d ' ')
-echo "the vocabulary holds $words words"
-```
+`urepo run` is the short form of `urepo task run`. The table goes to standard output. The progress of each task goes to standard error.
 
-Create `app/urepo.toml`:
+## Find why a task is stale
 
-```toml
-# app/urepo.toml
-[project]
-name    = "app"
-depends = ["lib"]
+1. Add a word to the list:
 
-[task.build]
-description = "Count the words of the library"
-run         = ["mkdir -p dist", "sh src/report.sh > dist/report.txt"]
-after       = ["^build"]
-inputs      = ["src/**"]
-outputs     = ["dist/report.txt"]
+   ```bash
+   echo mean >> lib/words.txt
+   ```
 
-[task.show]
-description = "Print the report"
-run         = "cat dist/report.txt"
-after       = ["build"]
-inputs      = []
-cache       = false
-```
+2. Ask why `lib:build` is stale:
 
-`after = ["^build"]` waits for `build` in every project listed in `depends` and includes the hash of their `outputs` in `app:build`'s key. Add a third project in `docs/page.txt` (`Tally counts words.`) and `docs/urepo.toml` using an explicit cross-project task reference `after = ["lib:build"]`, and add a same-project `test` task to `lib/urepo.toml` with `after = ["build"]`.
+   ```bash
+   $ urepo task why lib:build
+   task    lib:build
+   state   stale
+   reason  no record under its key
+   key     ffa1b9c
 
-Now run `urepo run build`, then append a duplicate word to `lib/words.txt` and run again:
+   changed  before   after
+   inputs   9230ff9  2d28a84
 
-```bash
-$ urepo run build
-task        state  time
-lib:build   ran    12ms
-app:build   ran    40ms
-docs:build  ran    9ms
+   input file     change
+   lib/words.txt  modified
+   ```
 
-$ echo count >> lib/words.txt
-$ urepo run build
-task        state    time
-lib:build   ran      11ms
-app:build   current
-docs:build  current
-```
+3. Run the task to record the new output. Then delete the output and run the task again:
 
-`lib:build` ran because `words.txt` changed, produced the same `dist/vocabulary.txt`, and both `app:build` and `docs:build` stayed `current`.
+   ```bash
+   urepo run build
+   rm -r lib/dist
+   urepo run build
+   ```
 
-## Inspect the graph, uncached tasks, and root tasks
+The last run shows `lib:build` as `current`. urepo does not run the task. It restores `lib/dist/vocabulary.txt` from the store.
 
-List the tasks with what each waits for:
+## Add projects that use lib
 
-```bash
-$ urepo task list
-task        state    ci        supplier  after      description
-app:build   current  cached    explicit  lib:build  Count the words of the library
-app:show    stale    uncached  explicit  app:build  Print the report
-docs:build  current  cached    explicit  lib:build  Join the page and the vocabulary
-lib:build   current  cached    explicit             Sort the words and drop the repeats
-lib:test    stale    cached    explicit  lib:build  Check that the vocabulary is not empty
-tally:lint  stale    cached    explicit             Check that every script stops at its first error
-```
+1. Make `app/src/report.sh`:
 
-Run the uncached `show` task (`cache = false` always runs without recording, while its prerequisites stay `current`):
+   ```sh
+   #!/bin/sh
+   set -eu
+   words=$(wc -l < ../lib/dist/vocabulary.txt | tr -d ' ')
+   echo "the vocabulary holds $words words"
+   ```
 
-```bash
-urepo run show app
-```
+2. Make `app/urepo.toml`:
 
-Pass extra arguments after `--` to append them to the last command (this marks the run partial and records nothing):
+   ```toml
+   # app/urepo.toml
+   [project]
+   name    = "app"
+   depends = ["lib"]
 
-```bash
-urepo run show app -- ../lib/words.txt
-```
+   [task.build]
+   description = "Count the words of the library"
+   run         = ["mkdir -p dist", "sh src/report.sh > dist/report.txt"]
+   after       = ["^build"]
+   inputs      = ["src/**"]
+   outputs     = ["dist/report.txt"]
 
-You can also place `[task.<name>]` directly in `.urepo/urepo.toml`. That makes the workspace root a project owning every file outside nested projects and `.urepo/` (see `tally:lint` in [`examples/tally/.urepo/urepo.toml`](../examples/tally/.urepo/urepo.toml)).
+   [task.show]
+   description = "Print the report"
+   run         = "cat dist/report.txt"
+   after       = ["build"]
+   inputs      = []
+   cache       = false
+   ```
 
-## Preview changes and read JSON
+   `depends = ["lib"]` makes `app` depend on `lib`. `after = ["^build"]` makes `app:build` wait for the `build` task of each project in `depends`. The key of `app:build` holds the hash of the outputs of `lib:build`.
 
-Pass `--dry-run` to preview what would run without changing files or records, and `--json` to print the same command view as JSON on standard output:
+3. Make `docs/page.txt` with one line:
 
-```bash
-urepo run build --dry-run
-urepo run test lib --json
-```
+   ```text
+   Tally counts words.
+   ```
+
+4. Make `docs/urepo.toml`. This task names the task that it waits for with its full address, `lib:build`:
+
+   ```toml
+   # docs/urepo.toml
+   [project]
+   name = "docs"
+
+   [task.build]
+   description = "Join the page and the vocabulary"
+   run         = ["mkdir -p dist", "cat page.txt ../lib/dist/vocabulary.txt > dist/index.txt"]
+   after       = ["lib:build"]
+   inputs      = ["page.txt"]
+   outputs     = ["dist/index.txt"]
+   ```
+
+5. Add this `test` task at the end of `lib/urepo.toml`. `after = ["build"]` names the `build` task of the same project:
+
+   ```toml
+   [task.test]
+   description = "Check that the vocabulary is not empty"
+   run         = "test -s dist/vocabulary.txt"
+   after       = ["build"]
+   inputs      = []
+   ```
+
+6. Run the `build` tasks:
+
+   ```bash
+   $ urepo run build
+   task        state    time
+   lib:build   current
+   app:build   ran      40ms
+   docs:build  ran      9ms
+   ```
+
+## See early cutoff
+
+1. Add a word that is already in the list:
+
+   ```bash
+   echo count >> lib/words.txt
+   ```
+
+2. Run the `build` tasks again:
+
+   ```bash
+   $ urepo run build
+   task        state    time
+   lib:build   ran      11ms
+   app:build   current
+   docs:build  current
+   ```
+
+`lib:build` ran because `words.txt` changed. It wrote the same `dist/vocabulary.txt` as before. Thus the keys of `app:build` and `docs:build` did not change, and urepo did not run them. This is early cutoff.
+
+## Run a task that has no record
+
+1. List the tasks. The `after` column shows the tasks that each task waits for:
+
+   ```bash
+   $ urepo task list
+   task        state    ci        supplier  after      description
+   app:build   current  cached    explicit  lib:build  Count the words of the library
+   app:show    stale    uncached  explicit  app:build  Print the report
+   docs:build  current  cached    explicit  lib:build  Join the page and the vocabulary
+   lib:build   current  cached    explicit             Sort the words and drop the repeats
+   lib:test    stale    cached    explicit  lib:build  Check that the vocabulary is not empty
+   ```
+
+2. Run `show` in `app`:
+
+   ```bash
+   urepo run show app
+   ```
+
+   `cache = false` makes `show` run each time, and urepo records nothing for it. The tasks that `show` waits for stay `current`.
+
+3. Give arguments to the last command of the task after `--`:
+
+   ```bash
+   urepo run show app -- ../lib/words.txt
+   ```
+
+   urepo adds the arguments to the command `cat dist/report.txt`. A run with arguments is partial, and urepo records nothing for it.
+
+## Add a task to the workspace root
+
+1. Make `scripts/lint.sh`:
+
+   ```sh
+   #!/bin/sh
+   set -eu
+   for script in scripts/*.sh; do
+     if ! grep -q '^set -eu' "$script"; then
+       echo "$script does not start with set -eu" >&2
+       exit 1
+     fi
+   done
+   echo "every script stops at its first error"
+   ```
+
+2. Add a `[task.lint]` table to `.urepo/urepo.toml`:
+
+   ```toml
+   # .urepo/urepo.toml
+   [workspace]
+   name  = "tally"
+   urepo = "202612.4.1"
+   roots = []
+
+   [task.lint]
+   description = "Check that every script stops at its first error"
+   run         = "sh scripts/lint.sh"
+   inputs      = ["scripts/**"]
+   ```
+
+   A task table in the root file makes the workspace root a project. This project has the name of the workspace, `tally`. It owns each file that no other project owns, but not the files in `.urepo/`.
+
+3. Run the task:
+
+   ```bash
+   $ urepo run lint
+   task        state  time
+   tally:lint  ran    20ms
+   ```
+
+## Pin a tool
+
+This part downloads uv, so it needs a connection to the internet.
+
+1. Add this `[tools]` table to `.urepo/urepo.toml`, after the `[workspace]` table:
+
+   ```toml
+   [tools]
+   uv = "0.10.9"
+   ```
+
+2. Lock the tool:
+
+   ```bash
+   urepo tool lock
+   ```
+
+   The command writes `.urepo/urepo.lock`. The lock holds the address and the checksum of the uv archive for each platform. Commit this file with the root file.
+
+3. Install the tool on this machine:
+
+   ```bash
+   $ urepo install
+   tool  version  outcome    url
+   uv    0.10.9   installed  https://github.com/astral-sh/uv/releases/download/0.10.9/uv-aarch64-apple-darwin.tar.gz
+   ```
+
+4. Run the pinned uv:
+
+   ```bash
+   $ urepo x uv --version
+   uv 0.10.9 (f675560f3 2026-03-06)
+   ```
+
+Each task of the workspace now finds this uv first on its `PATH`. The pin is also in the key of each task, so each task is stale until it runs again. To get the pinned tools in your shell, add the `urepo activate` hook to your shell profile. [Tools](concepts/tools-and-stacks.md#use-the-tools-in-your-shell) tells how.
+
+## Preview a run and read JSON
+
+- Add `--dry-run` to see what a command would do. The command changes no files and no records:
+
+  ```bash
+  urepo run test lib --dry-run
+  ```
+
+- Add `--json` to get the result as one JSON document on standard output:
+
+  ```bash
+  urepo run test lib --json
+  ```
 
 ## Next steps
 
-- [Workspaces and projects](concepts/workspace.md) for project discovery and addresses.
-- [Tasks, keys, and the store](concepts/tasks.md) for variables, secrets, and shared S3 stores.
-- [Tools and stacks](concepts/tools-and-stacks.md) for locked toolchains and Compose stacks.
-- [Releases](concepts/releases.md) for gated GitHub releases.
-- [Commands](reference/cli.md) for every subcommand and flag.
+- [Workspaces and projects](concepts/workspace.md): addresses, and how urepo finds projects.
+- [Tasks, keys, and the store](concepts/tasks.md): variables, secrets, and a remote store in S3.
+- [Tools and stacks](concepts/tools-and-stacks.md): locked tools and Compose stacks.
+- [Releases](concepts/releases.md): releases through environments on GitHub.
+- [Commands](reference/cli.md): every command and flag.

@@ -1,10 +1,10 @@
 # Messages
 
-urepo reads and writes one JSON document that other tools may read: the store record.
+urepo reads and writes one JSON document that other programs can read: the store record.
 
 ## Store record
 
-Success records in the local and S3 store use this JSON shape. A record is readable only while both `outputs` and `log` blobs exist in the same store.
+The local store and the remote store keep one record for each task that succeeded. A record is valid only while its `outputs` blob and its `log` blob are in the same store.
 
 <!-- message: record -->
 ```json
@@ -18,3 +18,15 @@ Success records in the local and S3 store use this JSON shape. A record is reada
  "runner": "linux-x86_64-8cpu",
  "finished": "2026-12-01T14:02:11Z"}
 ```
+
+| Field | Value |
+| --- | --- |
+| `v` | The version of the record format, `1` |
+| `key` | The key of the task |
+| `task` | The address of the task |
+| `outputs` | The hash of the archive of the outputs. It names the blob, and goes into the keys of the tasks that wait for this task |
+| `log` | The hash of the output text of the task. It names the blob |
+| `seconds` | The duration of the run, to the millisecond |
+| `urepo` | The version of urepo that made the record |
+| `runner` | The class of the machine that ran the task |
+| `finished` | The time when the task finished, in RFC 3339 |
