@@ -153,8 +153,30 @@ struct CargoDependency {
 /// The `[package]` and `[workspace]` tables of a Cargo manifest.
 #[derive(Deserialize)]
 struct Manifest {
-    package: Option<IgnoredAny>,
+    package: Option<ManifestPackage>,
     workspace: Option<IgnoredAny>,
+}
+
+/// The `[package]` table, read only for `workspace`: a member outside its
+/// workspace's folder names the folder there.
+#[derive(Deserialize)]
+struct ManifestPackage {
+    workspace: Option<IgnoredAny>,
+}
+
+impl Manifest {
+    /// Whether the manifest's folder is a Cargo root: it holds a workspace,
+    /// or it is a crate that names no workspace and has none above it.
+    fn is_root(&self, asking: &Asking<'_>, project: &str) -> Result<bool, ExtensionError> {
+        if self.workspace.is_some() {
+            return Ok(true);
+        }
+        let Some(package) = &self.package else {
+            return Ok(false);
+        };
+        Ok(package.workspace.is_none()
+            && enclosing_cargo_root(asking, project)? == asking::normalize_folder(project))
+    }
 }
 
 impl Extension for Cargo {
@@ -188,10 +210,7 @@ impl Extension for Cargo {
             let Some(manifest) = asking.toml::<Manifest>(&manifest)? else {
                 return Ok(None);
             };
-            let root = manifest.workspace.is_some()
-                || (manifest.package.is_some()
-                    && enclosing_cargo_root(&asking, &request.project)?
-                        == asking::normalize_folder(&request.project));
+            let root = manifest.is_root(&asking, &request.project)?;
             Ok(root.then(|| TasksAnswer { tasks: tasks() }))
         })
     }
