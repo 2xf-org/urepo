@@ -192,6 +192,21 @@ fn a_member_of_a_workspace_has_no_tasks() {
     assert_eq!(tasks(&mut world, &cargo(), "packages/ir").unwrap(), None);
 }
 
+/// A member outside its workspace's folder names the workspace, and has no
+/// tasks of its own either.
+#[test]
+fn a_member_that_names_its_workspace_has_no_tasks() {
+    let mut world = world();
+    world.files_mut().write(
+        "/work/packages/cloud/bindings/Cargo.toml",
+        "[package]\nname = \"cloud-bindings\"\nworkspace = \"../../../apps/cloud\"\n",
+    );
+    assert_eq!(
+        tasks(&mut world, &cargo(), "packages/cloud/bindings").unwrap(),
+        None
+    );
+}
+
 /// A crate with no workspace above it is its own workspace.
 #[test]
 fn a_standalone_crate_has_its_own_tasks() {
