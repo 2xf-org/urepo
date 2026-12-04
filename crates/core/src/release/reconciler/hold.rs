@@ -8,7 +8,7 @@ use urepo_sys::Sys;
 
 use crate::model::Commit;
 use crate::release::capabilities::capabilities::Reach;
-use crate::release::capabilities::github::{PastRelease, ReleaseState};
+use crate::release::capabilities::forge::{PastRelease, ReleaseState};
 use crate::release::reconciler::desired::Desired;
 use crate::release::reconciler::gates::{GateReport, Gated};
 use crate::release::release_error::ReleaseError;
@@ -72,7 +72,7 @@ pub(crate) async fn held_by(
         return Ok(Some(Hold::Gate(gate.clone())));
     }
     let attempts = reach
-        .github
+        .forge
         .releases(
             sys,
             &subject.environment.name,
@@ -80,7 +80,7 @@ pub(crate) async fn held_by(
             Some(target),
         )
         .await?;
-    let request = desired.request().map(|request| request.run);
+    let request = desired.request().map(|request| request.id);
     Ok(attempts
         .into_iter()
         .next()

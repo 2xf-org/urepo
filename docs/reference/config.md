@@ -10,6 +10,8 @@ This page lists each configuration file of urepo, each key, and each environment
 | Extension file | `.urepo/extensions/<name>.toml` | You |
 | Tool file | `.urepo/tools/<tool>.toml` | You |
 
+The `github` extension also reads two optional YAML files, `.urepo/github/steps.yml` and `.urepo/github/env.yml`. See [GitHub files](#github-files).
+
 These rules apply to all files:
 
 - An unknown key is an error. The message names the file, the line, and the nearest valid key.
@@ -42,8 +44,12 @@ python = "3.11.14"
 uv     = "0.10.9"
 
 [store]
-remote = "s3://acme-urepo"
-keep   = "40GB"
+remote      = "s3://acme-urepo"
+keep        = "40GB"
+credentials = "roles"
+
+[github]
+check = "CI Ready"
 
 [runner.linux-8cpu]
 platform = "linux-x86_64"
@@ -56,7 +62,8 @@ auto   = true
 after = "dev"
 
 [environment.prod]
-after = "qa"
+after  = "qa"
+github = "aws-prod"
 ```
 
 | Table | Key | Type | Default | Meaning |
@@ -71,12 +78,26 @@ after = "qa"
 | `[env]` | variable name | string | none | A variable that each task gets. The key holds its value |
 | `[store]` | `remote` | string | none | `s3://bucket` or `s3://bucket/prefix` |
 | | `keep` | string | `"20GB"` | The maximum size of the local store |
+| | `credentials` | string | `"roles"` | How the generated workflows get access to the bucket: `"roles"` for AWS IAM roles, or `"keys"` for static keys from secrets. See [The store](../guides/ci.md#the-store) |
+| `[github]` | `check` | string | `"result"` | The display name of the `result` job of the check workflow, which a branch ruleset requires. The `github` extension reads this table |
 | `[runner.N]` | `platform` | string | required | The platform of the runner label `N`, such as `"linux-x86_64"`. Each task on the label gets this platform, unless the task sets its own `platform` |
 | `[environment.N]` | `source` | string | none | The source branch of the first environment. Exactly one environment sets it |
 | | `after` | string | none | The preceding environment in the chain. The gate `after` compares with its live commit |
 | | `auto` | bool | `false` | Release the commits that pass their checks without a request |
+| | `github` | string | the name of the environment | The name of the GitHub environment in which the release jobs of this environment run |
 
 The root file can also hold any table of a project file: `[project]`, `[task.N]`, `[stack]`, or `[release.N]`. Such a table makes the workspace root a project.
+
+### GitHub files
+
+The `github` extension copies two optional files into the workflows that it generates. urepo makes sure that each file is YAML of the correct kind, and does not examine its contents.
+
+| File | Contents | Where it goes |
+| --- | --- | --- |
+| `.urepo/github/steps.yml` | A YAML list of GitHub Actions steps | Each `run` job of `check.yml` and each `apply` job of `release.yml`, before the step that runs urepo |
+| `.urepo/github/env.yml` | A YAML mapping of variable names to values | The `env` block of each workflow |
+
+Run `urepo config workflows` after each change to these files. [Steps and variables of your repository](../guides/ci.md#steps-and-variables-of-your-repository) gives examples.
 
 ## Project file
 

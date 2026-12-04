@@ -6,14 +6,12 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use urepo_sys::Sys;
 
-use crate::actions;
 use crate::config::{ConfigError, Configuration};
 use crate::error::Error;
 use crate::error::Exits;
 use crate::init::config_init_request::ConfigInitRequest;
 use crate::init::init_error::InitError;
-use crate::model::{DryRun, relative_path};
-use crate::model::{Version, WorkspaceName};
+use crate::model::{DryRun, StoreCredentials, Version, WorkspaceName, relative_path};
 use crate::session::Session;
 
 /// The view of `urepo config init`.
@@ -29,8 +27,9 @@ pub struct ConfigInitView {
     pub name: String,
     /// Each file, written or left alone.
     pub entries: Vec<InitEntry>,
-    /// What to set up in GitHub before the check workflow it writes can run.
-    pub github_setup: Vec<String>,
+    /// What to do before the files an extension generated work, when the
+    /// command writes the first of them.
+    pub setup: Vec<String>,
 }
 
 /// A file of `urepo config init`.
@@ -68,8 +67,8 @@ struct PlannedFile<'a> {
 }
 
 /// Writes the root file, a `.urepo/.gitignore` that ignores `local/`, and the files of
-/// `request.files`. A file that exists is left alone. A check workflow it
-/// writes that needs GitHub environments names them in `github_setup`. With
+/// `request.files`. A file that exists is left alone. When it writes the
+/// first of `request.files`, the view repeats `request.setup`. With
 /// [`DryRun::On`] the view says the same and nothing is written.
 ///
 /// # Errors
@@ -88,7 +87,7 @@ pub async fn workspace(
     check_free(sys, folder)?;
     let name = workspace_name(folder, request.name)?;
 
-    let root = root_file(&name, request.version);
+    let root = root_file(&name, request.version, request.credentials);
     let mut files = vec![
         PlannedFile {
             path: Path::new(Configuration::ROOT_FILE),
@@ -104,13 +103,14 @@ pub async fn workspace(
         bytes: file.bytes.as_slice(),
     }));
 
-    let mut github_setup = Vec::new();
+    let first = request.files.first().map(|file| file.path.as_path());
+    let mut setup = Vec::new();
     let mut entries = Vec::new();
     for file in files {
         let full = folder.join(file.path);
         let absent = absent(sys, &full)?;
-        if absent && file.path == Path::new(actions::CHECK_WORKFLOW_PATH) {
-            github_setup = actions::github_setup(&String::from_utf8_lossy(file.bytes));
+        if absent && Some(file.path) == first {
+            setup = request.setup.to_vec();
         }
         if absent && request.dry_run == DryRun::Off {
             sys.write_new(&full, file.bytes)
@@ -127,7 +127,7 @@ pub async fn workspace(
         folder: folder.to_path_buf(),
         name: name.to_string(),
         entries,
-        github_setup,
+        setup,
     })
 }
 
@@ -175,16 +175,23 @@ fn workspace_name(folder: &Path, name: Option<&str>) -> Result<WorkspaceName, In
         })
 }
 
-/// Renders the initial `.urepo/urepo.toml` `[workspace]` table with a
-/// header comment.
-fn root_file(name: &WorkspaceName, version: &Version) -> String {
-    format!(
+/// Renders the initial `.urepo/urepo.toml`: a header comment, the
+/// `[workspace]` table, and `[store] credentials` when it is not the default.
+fn root_file(name: &WorkspaceName, version: &Version, credentials: StoreCredentials) -> String {
+    let mut text = format!(
         "# the root file; marks the workspace and pins the version of urepo it uses\n\
          [workspace]\n\
          name  = \"{name}\"\n\
          urepo = \"{version}\"\n\
          roots = []\n"
-    )
+    );
+    if credentials != StoreCredentials::default() {
+        text.push_str(&format!(
+            "\n[store]\ncredentials = \"{}\"\n",
+            credentials.as_str()
+        ));
+    }
+    text
 }
 
 /// Whether anything is at `path`.

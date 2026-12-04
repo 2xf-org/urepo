@@ -12,7 +12,8 @@ use std::time::Duration;
 use urepo_core::config::{LockFile, LockedArchive};
 use urepo_core::key::{InputFiles, Key, KeyDocument, KeyPlatform};
 use urepo_core::model::{
-    Checksum, Origin, Pattern, PlatformScope, Project, StoreSettings, Supplier, Workspace,
+    Checksum, GithubSettings, Origin, Pattern, PlatformScope, Project, StoreSettings, Supplier,
+    Workspace,
 };
 use urepo_core::tool::{Catalog, Toolbox};
 use urepo_sys::sim::{self, World};
@@ -138,6 +139,7 @@ fn workspace(tools: &BTreeMap<String, String>) -> (Workspace, Project) {
         tools,
         variables: BTreeMap::new(),
         store: StoreSettings::default(),
+        github: GithubSettings::default(),
         environments: Vec::new(),
     };
     let project = Project {

@@ -51,7 +51,7 @@ pub struct ReleasePlanView {
 ///
 /// # Errors
 ///
-/// When the address names no release, there is no target, or GitHub, the
+/// When the address names no release, there is no target, or the forge, the
 /// history, the store, a task of `prepare` or a command fails.
 pub async fn plan(
     session: &Session<'_>,
@@ -80,7 +80,7 @@ pub async fn plan(
             .await?;
         let checkout = Checkout::of(sys, graph, reach.history, &target).await?;
         let planned = async {
-            prepare(sys, graph, tasks, &subject, &checkout).await?;
+            prepare(sys, graph, reach, tasks, &subject, &checkout).await?;
             let tooled = reach.tooled(sys, subject.project).await?;
             table_commands::plan(
                 &tooled,
@@ -127,7 +127,7 @@ pub(super) async fn default_target(
     };
     match subject.preceding_release(graph) {
         Some(Ok(before)) => reach
-            .github
+            .forge
             .live_commit(sys, &before.environment.name, &before.project.name)
             .await?
             .ok_or_else(|| {
@@ -143,11 +143,12 @@ pub(super) async fn default_target(
     }
 }
 
-/// Runs the tasks of the table's `prepare` in `checkout`, without a GitHub
-/// token.
+/// Runs the tasks of the table's `prepare` in `checkout`, without the
+/// credentials of the forge.
 async fn prepare(
     sys: &dyn Sys,
     graph: &Graph,
+    reach: Reach<'_>,
     tasks: &dyn TaskRunner,
     subject: &Subject<'_>,
     checkout: &Checkout,
@@ -156,7 +157,7 @@ async fn prepare(
     if addresses.is_empty() {
         return Ok(());
     }
-    let tokenless = capabilities::without_token(Overlay::new(sys));
+    let tokenless = capabilities::without_credentials(reach.forge, Overlay::new(sys));
     let ran = tasks
         .run(&tokenless, &checkout.root, &addresses)
         .await

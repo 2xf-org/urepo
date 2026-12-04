@@ -1,12 +1,17 @@
+# urepo generates this file from the configuration. Do not edit it.
+# Run `urepo config workflows` to write it again.
+#
 # The release workflow of urepo. After each check of a push to main, and
 # on each dispatch, `pending` lists the releases whose desired commit is not
-# live and whose gates pass, and `apply` runs each one in the GitHub
-# environment of its urepo environment, which holds its deployment
-# credentials. `urepo release request` dispatches this workflow; the run
-# itself is the request. Every job reads the store and writes nothing to it.
+# live and whose gates pass, and writes the status of every release to its
+# summary. `apply` runs each listed release in the GitHub environment of its
+# urepo environment, which holds its deployment credentials. A dispatch is a
+# request: `urepo release request` sends one, and the Actions page sends one
+# from the lists below. `pending` fails when a gate holds what the dispatch
+# asks for. Every job reads the store and writes nothing to it.
 # See urepo's continuous integration guide.
 name: Release
-run-name: ${{ github.event_name == 'workflow_dispatch' && format('release {0}@{1} {2}{3}', inputs.project, inputs.environment, inputs.commit, inputs.override && format(' override {0} because {1}', inputs.override, inputs.reason) || '') || 'release' }}
+run-name: urepo:run-name
 
 on:
   workflow_run:
@@ -15,22 +20,9 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      project:
-        description: The project to release
-        required: true
-      environment:
-        description: The environment to release it to
-        required: true
-      commit:
-        description: The commit to release
-        required: true
-      override:
-        description: The gate to waive, `after`
-        required: false
-      reason:
-        description: Why the gate is waived
-        required: false
+      # urepo:inputs
 
+# urepo:env
 permissions:
   contents: read
   actions: read
@@ -60,14 +52,31 @@ jobs:
           version=$(sed -n 's/^urepo *= *"\([^"]*\)".*/\1/p' .urepo/urepo.toml | head -n 1)
           curl -fsSL "https://github.com/2xf-org/urepo/releases/download/v$version/install.sh" | UREPO_VERSION="$version" sh
       # urepo:store-credentials
+      - if: github.event_name == 'workflow_dispatch'
+        env:
+          COMMIT: ${{ inputs.commit }}
+          OVERRIDE: ${{ inputs.override }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          if ! printf '%s\n' "$COMMIT" | grep -Eq '^([0-9a-f]{4,64})?$'; then
+            echo "::error::The commit is 4 to 64 lowercase hexadecimal digits, or empty."
+            exit 1
+          fi
+          if [ "$OVERRIDE" = after ] && [ -z "${REASON// /}" ]; then
+            echo "::error::Give a reason to waive the gate after."
+            exit 1
+          fi
       - id: urepo
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: urepo ci apply --list
+          REQUEST: ${{ github.event_name == 'workflow_dispatch' && format('{0}@{1}', inputs.project, inputs.environment) || '' }}
+        run: urepo ci apply --list ${REQUEST:+--request "$REQUEST"}
 
   apply:
     needs: pending
-    if: needs.pending.outputs.releases != '[]'
+    # `pending` fails when a gate holds what a dispatch asks for, and the
+    # releases it listed before that still run.
+    if: ${{ !cancelled() && needs.pending.outputs.releases != '' && needs.pending.outputs.releases != '[]' }}
     strategy:
       fail-fast: false
       matrix:
@@ -76,10 +85,10 @@ jobs:
       group: urepo-${{ matrix.release.env }}-${{ matrix.release.project }}
       cancel-in-progress: false
     runs-on: ${{ matrix.release.runner }}
-    # The GitHub environment named after the urepo environment holds the
-    # deployment credentials; urepo writes the deployment itself.
+    # The GitHub environment of the urepo environment holds the deployment
+    # credentials; urepo writes the deployment itself.
     environment:
-      name: ${{ matrix.release.env }}
+      name: urepo:environment-name
       deployment: false
     permissions:
       contents: read
@@ -101,6 +110,7 @@ jobs:
           $env:UREPO_VERSION = (Select-String -Path .urepo/urepo.toml -Pattern '^urepo\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           irm "https://github.com/2xf-org/urepo/releases/download/v$env:UREPO_VERSION/install.ps1" | iex
       # urepo:store-credentials
+      # urepo:steps
       - env:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE: ${{ matrix.release.project }}@${{ matrix.release.env }}

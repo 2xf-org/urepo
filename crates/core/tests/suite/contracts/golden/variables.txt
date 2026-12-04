@@ -78,4 +78,5 @@ XDG_CONFIG_HOME
 # the release scenario: variables read
 (all variables)
 GITHUB_OUTPUT
+GITHUB_STEP_SUMMARY
 

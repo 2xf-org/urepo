@@ -16,7 +16,7 @@ pub(crate) struct ReleaseCapabilities<'session> {
 }
 
 impl<'session> ReleaseCapabilities<'session> {
-    /// Opens GitHub, git history, and trusted records for the workspace of
+    /// Opens the `github` extension, git history, and trusted records for the workspace of
     /// `session`.
     ///
     /// # Errors
@@ -35,7 +35,7 @@ impl<'session> ReleaseCapabilities<'session> {
     #[must_use]
     pub(crate) fn borrow(&self) -> Capabilities<'_> {
         Capabilities {
-            github: &self.github,
+            forge: &self.github,
             history: &self.history,
             trusted: &self.trusted,
         }

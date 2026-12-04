@@ -10,7 +10,7 @@ use crate::error::Error;
 use crate::graph::Graph;
 use crate::model::{DryRun, TaskAddress};
 use crate::release::capabilities::capabilities::{self, Reach};
-use crate::release::capabilities::github::ReleaseState;
+use crate::release::capabilities::forge::ReleaseState;
 use crate::release::capabilities::task_runner::{TaskRunner, TasksOutcome};
 use crate::release::commands::ci_apply_view::{ReleaseOutcome, ReleaseReport};
 use crate::release::reconciler::desired::Desired;
@@ -84,7 +84,7 @@ pub(crate) async fn reconcile(
     let checkout = Checkout::of(sys, graph, reach.history, &target).await?;
     let applied = async {
         if !prepare.is_empty() {
-            let tokenless = capabilities::without_token(Overlay::new(sys));
+            let tokenless = capabilities::without_credentials(reach.forge, Overlay::new(sys));
             let prepared = tasks
                 .run(&tokenless, &checkout.root, &prepare)
                 .await
@@ -127,13 +127,13 @@ pub(crate) async fn reconcile(
         }
     };
     reach
-        .github
+        .forge
         .record_release(
             sys,
             &subject.environment.name,
             &subject.project.name,
             &target,
-            survey.desired.request().map(|request| request.run),
+            survey.desired.request().map(|request| request.id),
             state,
         )
         .await?;

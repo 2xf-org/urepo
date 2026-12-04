@@ -4,15 +4,18 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use urepo_core::git::Repository;
-use urepo_core::model::{Commit, EnvironmentName, ProjectName, ReleaseAddress};
-use urepo_core::release::{
-    Answer, GitHub, PastRelease, ReleaseError, ReleaseInputs, ReleaseState, Request,
+use urepo_core::graph::Graph;
+use urepo_core::init::FileToWrite;
+use urepo_core::model::{
+    Commit, DryRun, EnvironmentName, ProjectName, ReleaseAddress, StoreCredentials,
 };
+use urepo_core::release::{Answer, Ask, Forge, PastRelease, ReleaseError, ReleaseState, Request};
 use urepo_sys::Sys;
 
 use crate::github::api::Api;
-use crate::github::settings::Settings;
-use crate::github::{branches, deployments, runs};
+use crate::github::settings::{Settings, TOKEN_VARIABLES};
+use crate::github::workflows::WorkflowError;
+use crate::github::{branches, deployments, runs, workflows};
 
 /// GitHub as releases and CI use it, over the REST API.
 ///
@@ -45,7 +48,45 @@ impl Github {
     }
 }
 
-impl GitHub for Github {
+/// The workflows, which need no token and no repository.
+impl Github {
+    /// The command that writes the workflows again.
+    pub const WORKFLOWS_COMMAND: &'static str = workflows::COMMAND;
+
+    /// The workflows of the workspace of `graph`, each with its path
+    /// relative to the workspace root: the check workflow, then the release
+    /// workflow when the root file has an environment. `.urepo/github/steps.yml`
+    /// and `.urepo/github/env.yml` give the steps and the variables of the
+    /// repository.
+    ///
+    /// # Errors
+    ///
+    /// When one of those two files cannot be read or is not the YAML its
+    /// place takes, or a project that releases is named `all`.
+    pub fn workflows(sys: &dyn Sys, graph: &Graph) -> Result<Vec<FileToWrite>, WorkflowError> {
+        workflows::of_workspace(sys, graph)
+    }
+
+    /// The workflows of a new workspace, whose jobs reach the store the way
+    /// `credentials` says.
+    #[must_use]
+    pub fn first_workflows(credentials: StoreCredentials) -> Vec<FileToWrite> {
+        workflows::of_new_workspace(credentials)
+    }
+
+    /// What to set up in GitHub before the check workflow writes to the
+    /// store, one sentence each.
+    #[must_use]
+    pub fn setup(credentials: StoreCredentials) -> Vec<String> {
+        workflows::setup(credentials)
+    }
+}
+
+impl Forge for Github {
+    fn credentials(&self) -> &'static [&'static str] {
+        &TOKEN_VARIABLES
+    }
+
     fn live_commit<'call>(
         &'call self,
         sys: &'call dyn Sys,
@@ -108,12 +149,18 @@ impl GitHub for Github {
         Box::pin(async move { runs::newest_request(&self.api(sys).await?, address, branch).await })
     }
 
-    fn dispatch_release<'call>(
+    fn request<'call>(
         &'call self,
         sys: &'call dyn Sys,
         branch: &'call str,
-        inputs: &'call ReleaseInputs,
-    ) -> Answer<'call, ()> {
-        Box::pin(async move { runs::dispatch(&self.api(sys).await?, branch, inputs).await })
+        ask: &'call Ask,
+        dry_run: DryRun,
+    ) -> Answer<'call, String> {
+        Box::pin(async move {
+            if dry_run == DryRun::Off {
+                runs::dispatch(&self.api(sys).await?, branch, ask).await?;
+            }
+            Ok(runs::run_name(ask))
+        })
     }
 }

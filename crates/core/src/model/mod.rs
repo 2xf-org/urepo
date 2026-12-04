@@ -32,7 +32,7 @@ pub use names::address::{ReleaseAddress, TaskReference};
 pub use names::name::{NameError, VariableName};
 pub use values::size::Size;
 pub use workspace::task::Task;
-pub use workspace::workspace::{StoreSettings, Workspace};
+pub use workspace::workspace::{GithubSettings, StoreCredentials, StoreSettings, Workspace};
 
 pub(crate) use names::name::{PortName, WorkspaceName};
 pub(crate) use workspace::environment::Environment;

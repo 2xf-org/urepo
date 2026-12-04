@@ -2,11 +2,17 @@
 
 use serde_json::{Value, json};
 use urepo_core::model::{Commit, EnvironmentName, ProjectName};
-use urepo_core::release::{PastRelease, ReleaseError, ReleaseState, deployment_task};
+use urepo_core::release::{PastRelease, ReleaseError, ReleaseState};
 use urepo_sys::Method;
 
 use crate::github::api::{Api, Call};
 use crate::github::wire::{self, Created, Deployment, Status};
+
+/// The task of the deployments that record the releases of `project`:
+/// `urepo:<project>`.
+fn deployment_task(project: &ProjectName) -> String {
+    format!("urepo:{project}")
+}
 
 /// The call that lists the deployments of `environment` that record the
 /// releases of `project`, of `commit` alone when it is given, newest first.

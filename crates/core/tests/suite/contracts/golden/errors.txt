@@ -117,7 +117,7 @@ the root file names no environment, so nothing can be released
 ## Release::Setup exit 2
 the release needs a token
 
-## Release::GitHub exit 4
+## Release::Forge exit 4
 github: no token: set GITHUB_TOKEN or GH_TOKEN
 
 ## Release::History exit 4

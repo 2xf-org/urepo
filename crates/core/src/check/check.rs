@@ -13,6 +13,8 @@ pub enum CheckName {
     Tools,
     /// The lock matches the tools and pins `urepo`.
     Lock,
+    /// Each file an extension generates is what the configuration gives.
+    Generated,
 }
 
 impl CheckName {
@@ -24,6 +26,7 @@ impl CheckName {
             Self::Graph => "graph",
             Self::Tools => "tools",
             Self::Lock => "lock",
+            Self::Generated => "generated",
         }
     }
 
@@ -34,6 +37,7 @@ impl CheckName {
             Self::Graph => "the configuration resolves into projects and tasks",
             Self::Tools => "every tool is in the catalog for this platform",
             Self::Lock => "the lock matches the tools",
+            Self::Generated => "each generated file matches the configuration",
         }
     }
 }

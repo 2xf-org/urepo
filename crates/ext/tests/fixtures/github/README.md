@@ -10,13 +10,13 @@ Requests match on method, path, exact query string, and parsed JSON body. `Autho
 
 | File | Operation |
 | --- | --- |
-| `branch_head.json` | `GitHub::branch_head` |
-| `dispatch_release.json` | `GitHub::dispatch_release`, with and without a waiver |
+| `branch_head.json` | `Forge::branch_head` |
+| `dispatch_release.json` | `Forge::request`, with and without a waiver |
 | `failures.json` | Status handling: 401 unauthorized, 404 not found, 403/429 rate limited, 500 server error |
-| `live_commit.json` | `GitHub::live_commit` across two pages, and with no deployment |
-| `newest_request.json` | `GitHub::newest_request` across two pages, and with no run |
-| `record_release.json` | `GitHub::record_release` |
-| `releases.json` | `GitHub::releases` across two pages |
+| `live_commit.json` | `Forge::live_commit` across two pages, and with no deployment |
+| `newest_request.json` | `Forge::newest_request` across two pages, and with no run |
+| `record_release.json` | `Forge::record_release` |
+| `releases.json` | `Forge::releases` across two pages |
 
 ## Refreshing from live GitHub
 

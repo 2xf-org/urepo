@@ -1,5 +1,4 @@
-//! `urepo release request`: dispatching the release workflow, which is the
-//! request.
+//! `urepo release request`: asking the forge to record a request.
 
 use serde::Serialize;
 
@@ -9,7 +8,7 @@ use crate::release::capabilities::capabilities::{Capabilities, Reach};
 use crate::release::commands::release_plan_view;
 use crate::release::reconciler::survey;
 use crate::release::release_error::ReleaseError;
-use crate::release::request::{ReleaseInputs, Waiver};
+use crate::release::request::{Ask, Scope, Waiver};
 use crate::release::subject::{self, Subject};
 use crate::session::Session;
 
@@ -18,27 +17,28 @@ use crate::session::Session;
 pub struct ReleaseRequestView {
     /// The version of the view.
     pub v: u32,
-    /// Whether the workflow was asked to run.
+    /// Whether the request was made.
     pub dry_run: DryRun,
-    /// What the release workflow was, or would be, asked to run with.
-    pub inputs: ReleaseInputs,
-    /// The name its run has.
-    pub run_name: String,
+    /// What was, or would be, asked for.
+    pub request: Ask,
+    /// The name the forge shows the request under.
+    pub name: String,
 }
 
-/// Dispatches the release workflow on the main branch to request `address`
-/// at `commit`, or by default at the commit live in the preceding
-/// environment, waiving `waiver`'s gate.
+/// Requests the releases of `scope` at `commit` on the main branch, waiving
+/// `waiver`'s gate. Without `commit`, one release takes the commit live in
+/// the preceding environment now, and `all@<environment>` leaves each
+/// project to the commit live for it there when the request is made.
 ///
 /// # Errors
 ///
-/// When the address names no release, the gate cannot be waived or no
+/// When the scope names no release, the gate cannot be waived or no
 /// reason is given, the commit is not on the main branch, there is no
-/// target, or GitHub fails to answer.
+/// target, or the forge fails to answer.
 pub async fn request(
     session: &Session<'_>,
     capabilities: Capabilities<'_>,
-    address: &ReleaseAddress,
+    scope: &Scope,
     commit: Option<&Commit>,
     waiver: Option<Waiver>,
     dry_run: DryRun,
@@ -46,7 +46,6 @@ pub async fn request(
     let sys = session.sys();
     let graph = session.graph().await?;
     let reach = Reach::of(capabilities, session, graph)?;
-    let subject = Subject::new(graph, address)?;
     if let Some(waiver) = &waiver {
         if !waiver.gate.waivable() {
             return Err(ReleaseError::Unwaivable { gate: waiver.gate }.into());
@@ -58,40 +57,57 @@ pub async fn request(
             .into());
         }
     }
-    let commit = match commit {
-        Some(commit) => commit.clone(),
-        None => {
+    let branch = subject::main_branch(graph)?;
+    let commit = match (commit, &scope.project) {
+        (Some(commit), _) => Some(commit.clone()),
+        (None, None) => None,
+        (None, Some(project)) => {
+            let address = ReleaseAddress {
+                project: project.clone(),
+                environment: scope.environment.clone(),
+            };
+            let subject = Subject::new(graph, &address)?;
             let main = survey::main_head(sys, graph, reach).await?;
             let live = reach
-                .github
+                .forge
                 .live_commit(sys, &subject.environment.name, &subject.project.name)
                 .await?;
-            release_plan_view::default_target(sys, graph, reach, &subject, &main, live.as_ref())
-                .await?
+            let target = release_plan_view::default_target(
+                sys,
+                graph,
+                reach,
+                &subject,
+                &main,
+                live.as_ref(),
+            )
+            .await?;
+            Some(target)
         }
     };
-    let branch = subject::main_branch(graph)?;
-    let commit = reach
-        .history
-        .on_branch(sys, &commit, branch)
-        .await?
-        .ok_or_else(|| ReleaseError::NotOnBranch {
-            commit,
-            branch: branch.to_owned(),
-        })?;
-    let inputs = ReleaseInputs {
-        address: address.clone(),
+    let commit = match commit {
+        Some(commit) => Some(
+            reach
+                .history
+                .on_branch(sys, &commit, branch)
+                .await?
+                .ok_or_else(|| ReleaseError::NotOnBranch {
+                    commit,
+                    branch: branch.to_owned(),
+                })?,
+        ),
+        None => None,
+    };
+    let ask = Ask {
+        scope: scope.clone(),
         commit,
         waiver,
     };
-    if dry_run == DryRun::Off {
-        reach.github.dispatch_release(sys, branch, &inputs).await?;
-    }
+    let name = reach.forge.request(sys, branch, &ask, dry_run).await?;
     Ok(ReleaseRequestView {
         v: 1,
         dry_run,
-        run_name: inputs.run_name(),
-        inputs,
+        request: ask,
+        name,
     })
 }
 

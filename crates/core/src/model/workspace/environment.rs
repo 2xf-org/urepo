@@ -17,4 +17,7 @@ pub struct Environment {
     /// The environment whose live commit the gate *after* compares with, or
     /// `None` for the first environment.
     pub after: Option<EnvironmentName>,
+    /// The name the `github` extension gives the environment in GitHub,
+    /// when it is not the environment's own name.
+    pub github: Option<String>,
 }

@@ -21,6 +21,8 @@ pub(crate) struct Deployment {
 pub(crate) struct Run {
     pub(crate) id: u64,
     pub(crate) display_title: String,
+    pub(crate) created_at: String,
+    pub(crate) head_sha: String,
     pub(crate) actor: Option<Account>,
     pub(crate) triggering_actor: Option<Account>,
 }
@@ -53,16 +55,16 @@ pub(crate) struct Object {
 
 /// A commit as GitHub spells it.
 pub(crate) fn commit_of(sha: &str) -> Result<Commit, ReleaseError> {
-    sha.parse().map_err(|_| ReleaseError::GitHub {
-        reason: format!("GitHub gave `{sha}` where a commit was expected"),
+    sha.parse().map_err(|_| ReleaseError::Forge {
+        reason: format!("github: GitHub gave `{sha}` where a commit was expected"),
         status: None,
     })
 }
 
 /// A time as GitHub spells it, RFC 3339.
 pub(crate) fn timestamp(text: &str) -> Result<Timestamp, ReleaseError> {
-    text.parse().map_err(|_| ReleaseError::GitHub {
-        reason: format!("GitHub gave `{text}` where a time was expected"),
+    text.parse().map_err(|_| ReleaseError::Forge {
+        reason: format!("github: GitHub gave `{text}` where a time was expected"),
         status: None,
     })
 }

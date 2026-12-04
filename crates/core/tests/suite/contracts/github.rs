@@ -83,7 +83,7 @@ pub(crate) fn release_scenario() -> (World, String) {
     assert_eq!(prod.release.desired.as_ref(), Some(&change));
 
     let list = lab.call(&mut world, async |session, capabilities| {
-        urepo_core::release::list(session, capabilities.github, &address("a@prod")).await
+        urepo_core::release::list(session, capabilities.forge, &address("a@prod")).await
     });
     views::golden(
         "release-list",
@@ -118,9 +118,10 @@ pub(crate) fn release_scenario() -> (World, String) {
         )
         .expect("a string");
     }
-    text.push_str("\n# workflow dispatches: branch inputs\n");
-    for (branch, inputs) in &ledger.dispatches {
-        writeln!(text, "{branch} {}", inputs.to_dispatch()).expect("a string");
+    text.push_str("\n# requests made: branch and what was asked\n");
+    for (branch, ask) in &ledger.dispatches {
+        let ask = serde_json::to_string(ask).expect("what was asked is JSON");
+        writeln!(text, "{branch} {ask}").expect("a string");
     }
     text.push_str("\n# runs of the release workflow: id branch event actor name\n");
     for run in &ledger.runs {

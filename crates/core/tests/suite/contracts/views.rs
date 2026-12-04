@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use urepo_core::init::{ConfigInitRequest, FileToWrite};
-use urepo_core::model::{DryRun, Project, Version};
+use urepo_core::model::{DryRun, Project, StoreCredentials, Version};
 use urepo_core::run::TaskRunRequest;
 use urepo_core::stack::{Stacks, Volumes};
 use urepo_core::store::{CleanScope, LocalStore};
@@ -245,7 +245,9 @@ fn the_views_of_init_and_import() {
             let request = ConfigInitRequest {
                 name: Some("fresh"),
                 version: &version,
+                credentials: StoreCredentials::Keys,
                 files: &files,
+                setup: &["create the GitHub environment `main`".to_owned()],
                 dry_run: DryRun::On,
             };
             init::workspace(&session::at(sys, Path::new("/new")), &request).await

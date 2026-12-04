@@ -4,8 +4,8 @@
 3 staging urepo:b 1000000100000000000000000000000000000000 success none 2026-01-01T00:00:00Z
 4 prod urepo:a 1000000100000000000000000000000000000000 success 1 2026-01-01T00:00:00Z
 
-# workflow dispatches: branch inputs
-main {"commit":"1000000100000000000000000000000000000000","environment":"prod","project":"a"}
+# requests made: branch and what was asked
+main {"project":"a","environment":"prod","commit":"1000000100000000000000000000000000000000","override":null}
 
 # runs of the release workflow: id branch event actor name
 1 main workflow_dispatch felipe release a@prod 1000000100000000000000000000000000000000

@@ -1,29 +1,15 @@
-//! Files `urepo config init` writes beside the root file.
+//! Files an extension generates from the configuration.
 
 use std::path::PathBuf;
 
-use crate::actions::{self, StoreCredentials};
-
-/// A file that `urepo config init` writes beside the root file, such as a
-/// workflow.
+/// A file that an extension generates from the configuration, such as a
+/// workflow. `urepo config init` writes it beside the root file, `urepo
+/// config workflows` writes it again, and `urepo config check` compares it
+/// with the file in the workspace.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileToWrite {
     /// The path relative to the workspace root.
     pub path: PathBuf,
     /// The contents.
     pub bytes: Vec<u8>,
-}
-
-/// The standard scaffold files written by `urepo config init`: the GitHub
-/// Actions workflow templates, which reach the store the way `credentials`
-/// says.
-#[must_use]
-pub fn default_files(credentials: StoreCredentials) -> Vec<FileToWrite> {
-    actions::workflow_files(credentials)
-        .into_iter()
-        .map(|(path, text)| FileToWrite {
-            path: path.into(),
-            bytes: text.as_bytes().to_vec(),
-        })
-        .collect()
 }

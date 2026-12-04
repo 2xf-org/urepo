@@ -4,6 +4,7 @@ use std::fmt::{self, Display, Formatter};
 
 use serde::Serialize;
 use urepo_core::{Error, Exits, Fault as _};
+use urepo_ext::WorkflowError;
 
 use crate::exit::Exit;
 
@@ -86,9 +87,14 @@ impl FailureView {
 }
 
 /// The exit status an error leads to: what the core says for its own errors,
-/// 2 for a confirmation that was refused, and 4 for anything else.
+/// 2 for a confirmation that was refused or a file of the repository that no
+/// workflow can hold, and 4 for anything else.
 pub(crate) fn exit_of(error: &anyhow::Error) -> Exit {
-    if error.is::<Refused>() {
+    let unreadable = matches!(
+        error.downcast_ref::<WorkflowError>(),
+        Some(WorkflowError::Read { .. })
+    );
+    if error.is::<Refused>() || (error.is::<WorkflowError>() && !unreadable) {
         return Exit::INVALID;
     }
     error

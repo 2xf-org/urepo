@@ -63,7 +63,7 @@ pub(crate) fn world() -> World {
 /// Runs `urepo config check` in `world`.
 pub(crate) fn check(world: &mut World) -> ConfigCheckView {
     world
-        .run(async |sys| check::workspace(&session::empty(sys)).await)
+        .run(async |sys| check::workspace(&session::empty(sys), None).await)
         .finished()
         .expect("the run is not killed")
         .expect("the workspace reads")

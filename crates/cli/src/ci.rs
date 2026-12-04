@@ -2,7 +2,7 @@
 
 use clap::{Args, Subcommand};
 use urepo_core::ci::{self, CiJobsView, CiRunView};
-use urepo_core::release::{self, ReleaseTasks};
+use urepo_core::release::{self, ReleaseTasks, Scope};
 
 use crate::capabilities::ReleaseCapabilities;
 use crate::context::Context;
@@ -43,6 +43,9 @@ enum Action {
         /// Print the releases whose gates pass as a matrix; with GITHUB_OUTPUT set, also write it there.
         #[arg(long, conflicts_with = "release")]
         list: bool,
+        /// With --list, the request that started the job, `project@environment` or `all@environment`; exit 3 when it releases nothing for a project.
+        #[arg(long, value_name = "REQUEST", requires = "list")]
+        request: Option<String>,
         #[command(flatten)]
         dry_run: DryRunFlag,
         #[command(flatten)]
@@ -69,12 +72,19 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
         Action::Apply {
             release,
             list,
+            request,
             dry_run,
             yes,
         } => match (release, list) {
             (_, true) => {
                 let capabilities = ReleaseCapabilities::open(session).await?;
-                let view = release::ci_apply_list(session, capabilities.borrow()).await?;
+                let requested = match request {
+                    Some(text) => Some(Scope::resolve(context.graph().await?, &text)?),
+                    None => None,
+                };
+                let view =
+                    release::ci_apply_list(session, capabilities.borrow(), requested.as_ref())
+                        .await?;
                 context.report(&view)
             }
             (Some(target), false) => {

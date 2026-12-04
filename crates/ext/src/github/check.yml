@@ -1,3 +1,6 @@
+# urepo generates this file from the configuration. Do not edit it.
+# Run `urepo config workflows` to write it again.
+#
 # The check workflow of urepo. `plan` lists the jobs with stale work, one
 # for each runner label and group (the first segment of a project's name,
 # and `/<job>` for a task that sets `job`),
@@ -21,6 +24,7 @@ concurrency:
   # so that every commit of main gets its trusted records.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# urepo:env
 permissions:
   contents: read
 
@@ -81,12 +85,14 @@ jobs:
           $env:UREPO_VERSION = (Select-String -Path .urepo/urepo.toml -Pattern '^urepo\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           irm "https://github.com/2xf-org/urepo/releases/download/v$env:UREPO_VERSION/install.ps1" | iex
       # urepo:store-credentials
+      # urepo:steps
       - env:
           RUNNER: ${{ matrix.runner }}
           GROUP: ${{ matrix.group }}
         run: urepo ci run "$RUNNER" "$GROUP"
 
   result:
+    # urepo:check-name
     needs: [plan, run]
     if: always()
     runs-on: ubuntu-latest

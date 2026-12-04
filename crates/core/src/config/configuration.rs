@@ -303,7 +303,9 @@ impl Configuration {
             store: StoreSettings {
                 remote: root.store.remote.clone(),
                 keep: root.store.keep.unwrap_or(StoreSettings::DEFAULT_KEEP),
+                credentials: root.store.credentials.unwrap_or_default(),
             },
+            github: root.github.clone(),
             environments: root
                 .chain()
                 .into_iter()

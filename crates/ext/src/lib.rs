@@ -19,7 +19,7 @@ mod uv;
 pub use cargo::Cargo;
 pub use catalog::{available, built_in_names};
 pub use compose::Compose;
-pub use github::Github;
+pub use github::{Github, WorkflowError};
 pub use js::Js;
 pub use local::Local;
 pub use pulumi::Pulumi;

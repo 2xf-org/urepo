@@ -8,8 +8,8 @@ use thiserror::Error;
 use crate::error::{ExitStatus, Fault};
 use crate::ignore::IgnoreFileError;
 use crate::model::{
-    ExtensionName, NameError, ProjectName, ReleaseAddress, TaskAddress, TaskName, TaskReference,
-    words,
+    EnvironmentName, ExtensionName, NameError, ProjectName, ReleaseAddress, TaskAddress, TaskName,
+    TaskReference, words,
 };
 
 /// Why the graph cannot be resolved, or why a target selects nothing.
@@ -177,6 +177,12 @@ pub enum GraphError {
         /// The address as given.
         address: ReleaseAddress,
     },
+    /// `all@<environment>` names an environment that no project releases to.
+    #[error("no project has a [release.{environment}] table")]
+    NoReleases {
+        /// The environment as given.
+        environment: EnvironmentName,
+    },
 }
 
 impl Fault for GraphError {
@@ -199,7 +205,8 @@ impl Fault for GraphError {
             | Self::UnknownAddress { .. }
             | Self::NoOwner { .. }
             | Self::OutsideWorkspace { .. }
-            | Self::NoRelease { .. } => ExitStatus::Invalid,
+            | Self::NoRelease { .. }
+            | Self::NoReleases { .. } => ExitStatus::Invalid,
         }
     }
 }

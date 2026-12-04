@@ -2,7 +2,7 @@
 
 use clap::{Args, Subcommand};
 use urepo_core::model::{Commit, Gate};
-use urepo_core::release::{self, ReleaseTasks, Waiver};
+use urepo_core::release::{self, ReleaseTasks, Scope, Waiver};
 use urepo_ext::Github;
 
 use crate::capabilities::ReleaseCapabilities;
@@ -21,7 +21,7 @@ pub(crate) struct Arguments {
 /// The commands of the `release` group.
 #[derive(Debug, Subcommand)]
 enum Action {
-    /// Print per project and environment the live commit, the desired commit and the gate or the failed attempt that holds it.
+    /// Print per project and environment the live commit, how many commits it is behind, the desired commit and what holds it.
     Status {
         /// A project such as `hub/api`, or `hub` for it and everything below; the project of the current folder by default.
         project: Option<String>,
@@ -36,9 +36,9 @@ enum Action {
         #[command(flatten)]
         yes: YesFlag,
     },
-    /// Request a release: dispatch the release workflow for it; `--override after` with `--reason` waives the gate after.
+    /// Request a release, or with `all@environment` every release of an environment; `--override after` with `--reason` waives the gate after.
     Request {
-        /// The release, `project@environment`, such as `hub/api@prod`.
+        /// The release, `project@environment`, such as `hub/api@prod`, or `all@environment`.
         target: String,
         /// The commit to release; by default the commit live in the preceding environment.
         #[arg(long)]
@@ -113,7 +113,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
         } => {
             let capabilities = ReleaseCapabilities::open(session).await?;
             let graph = context.graph().await?;
-            let address = graph.release_address(&target)?;
+            let scope = Scope::resolve(graph, &target)?;
             let waiver = waive.map(|gate| Waiver {
                 gate,
                 reason: reason.unwrap_or_default(),
@@ -121,7 +121,7 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             let view = release::request(
                 session,
                 capabilities.borrow(),
-                &address,
+                &scope,
                 commit.as_ref(),
                 waiver,
                 dry_run.get(),
