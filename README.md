@@ -1,6 +1,6 @@
 # urepo
 
-urepo is one command-line program that builds, tests, and releases the projects of a repository. It finds Rust, Python, and JavaScript projects from their manifests, and it runs a task again only when its inputs change. It also installs the tools that the repository pins and starts the local services of each git worktree.
+urepo is one command-line program that builds, tests, and releases the projects of a repository. It finds each project from the files that the project already has, and extensions teach it new kinds of projects. It runs a task again only when its inputs change. It also installs the tools that the repository pins and starts the local services of each git worktree.
 
 [Tutorial](docs/tutorial.md) · [Documentation](docs/README.md) · [Examples](#examples)
 
