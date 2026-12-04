@@ -70,9 +70,9 @@ Set `[store] remote = "s3://bucket"` in `.urepo/urepo.toml`. Every job reads the
 
 urepo reads whether to write from the GitHub Actions event: it writes when `GITHUB_EVENT_NAME` is `push` and `GITHUB_REF` is the main branch. The bucket decides what each key may do, so give pull requests a key that can only read.
 
-On `main`, the `plan` and `run` jobs run in the GitHub environment `urepo-trusted`. Create it before the first push, limit its deployment branches to `main`, and put nothing else in it. GitHub matches that limit against the run's ref, and a pull request's ref is `refs/pull/<number>/merge`, so a pull request that edits the workflow to name `urepo-trusted` gets neither its secrets nor its role. `urepo config init` names this step.
+On `main`, the `plan` and `run` jobs run in the GitHub environment `main`, named for the branch. Create it before the first push, limit its deployment branches to `main`, and put nothing else in it. GitHub matches that limit against the run's ref, and a pull request's ref is `refs/pull/<number>/merge`, so a pull request that edits the workflow to name `main` gets neither its secrets nor its role. `urepo config init` names this step.
 
-Pull request jobs run in no GitHub environment: the environment name is `${{ github.event_name == 'push' && 'urepo-trusted' || '' }}`, which is empty on a pull request.
+Pull request jobs run in no GitHub environment: the environment name is `${{ github.event_name == 'push' && 'main' || '' }}`, which is empty on a pull request.
 
 Without credentials, a step that sets them skips, and urepo uses only the local store of each machine. Set `UREPO_STORE_REMOTE=off` to make urepo ignore `[store] remote` for one process.
 
@@ -84,7 +84,7 @@ Without credentials, a step that sets them skips, and urepo uses only the local 
 | --- | --- |
 | `UREPO_STORE_REGION` | The bucket's region |
 | `UREPO_STORE_ROLE` | A role that reads the bucket. Trust `repo:<owner>/<repository>:*` |
-| `UREPO_STORE_TRUSTED_ROLE` | A role that reads the bucket and writes under `trusted/`. Trust only `repo:<owner>/<repository>:environment:urepo-trusted` |
+| `UREPO_STORE_TRUSTED_ROLE` | A role that reads the bucket and writes under `trusted/`. Trust only `repo:<owner>/<repository>:environment:main` |
 
 The store step skips until `UREPO_STORE_REGION` is set, and on pull requests from forks and Dependabot, which get no identity token.
 
@@ -97,7 +97,7 @@ A bucket that takes no IAM role, such as Cloudflare R2, is reached with static k
 | Repository variable | `UREPO_STORE_REGION` | The bucket's region, `auto` for R2 |
 | Repository variable | `UREPO_STORE_ENDPOINT` | The service's address, such as `https://<account>.r2.cloudflarestorage.com`; empty for Amazon S3 |
 | Repository secrets | `UREPO_STORE_ACCESS_KEY_ID`, `UREPO_STORE_SECRET_ACCESS_KEY` | A key that only reads the bucket |
-| Secrets of the GitHub environment `urepo-trusted` | `UREPO_STORE_TRUSTED_ACCESS_KEY_ID`, `UREPO_STORE_TRUSTED_SECRET_ACCESS_KEY` | A key that reads the bucket and writes under `trusted/` |
+| Secrets of the GitHub environment `main` | `UREPO_STORE_TRUSTED_ACCESS_KEY_ID`, `UREPO_STORE_TRUSTED_SECRET_ACCESS_KEY` | A key that reads the bucket and writes under `trusted/` |
 
 The store step skips until `UREPO_STORE_REGION` is set. A pull request from a fork gets no secrets, so it reads the bucket without a key, which a private bucket refuses; its tasks then run as if nothing were recorded.
 

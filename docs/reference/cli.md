@@ -187,7 +187,7 @@ Evicts least-recently-used local entries down to `[store] keep`, or removes all 
 
 ### `urepo config init [--name <name>] [--store-keys]`
 
-Creates `.urepo/urepo.toml`, `.urepo/.gitignore`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [With static keys](../guides/ci.md#with-static-keys)). The command names the GitHub environment `urepo-trusted` to create before the check workflow writes the store.
+Creates `.urepo/urepo.toml`, `.urepo/.gitignore`, and `.github/workflows/{check,release}.yml` without overwriting existing files. The workflows reach the store's bucket by assuming AWS IAM roles; with `--store-keys` they read static keys from secrets instead (see [With static keys](../guides/ci.md#with-static-keys)). The command names the GitHub environment `main` to create before the check workflow writes the store.
 
 `--json`: `v`, `dry_run`, `folder`, `name`, `entries`, `github_setup`.
 

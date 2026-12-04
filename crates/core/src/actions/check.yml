@@ -3,7 +3,7 @@
 # ruleset requires.
 #
 # Pull requests read the store and write nothing to it. Pushes to main write
-# `trusted`, with the key of the GitHub environment urepo-trusted, whose
+# `trusted`, with the key of the GitHub environment `main`, named for the branch, whose
 # deployment branches are main alone. Without a store, or without its
 # variables and secrets, urepo uses only the local store of each machine.
 # See urepo's continuous integration guide.
@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
-      name: ${{ github.event_name == 'push' && 'urepo-trusted' || '' }}
+      name: ${{ github.event_name == 'push' && 'main' || '' }}
       deployment: false
     permissions:
       contents: read
@@ -58,7 +58,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     environment:
-      name: ${{ github.event_name == 'push' && 'urepo-trusted' || '' }}
+      name: ${{ github.event_name == 'push' && 'main' || '' }}
       deployment: false
     permissions:
       contents: read

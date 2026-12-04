@@ -1,5 +1,5 @@
       # On a push to main, the key that writes `trusted`, which only the
-      # GitHub environment urepo-trusted holds; otherwise the repository's
+      # GitHub environment `main` holds; otherwise the repository's
       # key, which only reads the store. Skipped until UREPO_STORE_REGION is
       # set; a pull request from a fork gets no secrets, so it reads nothing.
       - if: vars.UREPO_STORE_REGION != ''
