@@ -240,7 +240,13 @@ fn a_settled_file_is_not_read_again_until_it_changes() {
             .trace()
             .steps()
             .iter()
-            .filter(|step| step.run == run && step.text.starts_with(&format!("read {main} ")))
+            .filter(|step| {
+                step.run == run
+                    && step
+                        .text
+                        .replace('\\', "/")
+                        .starts_with(&format!("read {main} "))
+            })
             .count()
     };
     cloud::run(&mut world, "test", &TaskRunRequest::default());
