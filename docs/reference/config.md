@@ -216,7 +216,7 @@ bin    = ["example-tool-v{version}-{target}"]
 These rules apply to tool files:
 
 - `url`, `checksums`, and each `bin` folder can use these placeholders: `{version}` (the version in `[tools]`), `{tag}` (its release tag), `{target}`, and `{format}`.
-- With `tags`, `urepo tool lock` searches the 100 newest tags of the repository, newest first. It records the first tag whose checksum file lists the archive of the version.
+- With `tags`, `urepo tool lock` searches the 100 newest tags of the repository, newest first. It records the first tag whose checksum file lists the archive of the version. It skips a tag that has no checksum file.
 - `N` is a platform in the form that the lock file uses, such as `linux-x86_64` or `macos-aarch64`. A tool runs only on the platforms that its file lists.
 - A tool file with the name of a built-in tool replaces that tool, for example to download it from a mirror.
 

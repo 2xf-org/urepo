@@ -43,12 +43,39 @@ impl From<zip::result::ZipError> for UnpackError {
 }
 
 /// Reads the whole archive at `url`.
+///
+/// # Errors
+///
+/// [`ToolError::Download`] when the server answers anything but 200 or the
+/// network fails.
 pub(crate) async fn download(
     sys: &dyn Sys,
     tool: &ToolName,
     version: &Version,
     url: &str,
 ) -> Result<Vec<u8>, ToolError> {
+    download_if_published(sys, tool, version, url)
+        .await?
+        .ok_or_else(|| ToolError::Download {
+            tool: tool.clone(),
+            version: version.clone(),
+            url: url.to_owned(),
+            reason: "the server answered 404".to_owned(),
+        })
+}
+
+/// Reads the whole file at `url`, or `None` when the server answers 404.
+///
+/// # Errors
+///
+/// [`ToolError::Download`] when the server answers anything but 200 or 404,
+/// or the network fails.
+pub(crate) async fn download_if_published(
+    sys: &dyn Sys,
+    tool: &ToolName,
+    version: &Version,
+    url: &str,
+) -> Result<Option<Vec<u8>>, ToolError> {
     let failed = |reason: String| ToolError::Download {
         tool: tool.clone(),
         version: version.clone(),
@@ -62,7 +89,8 @@ pub(crate) async fn download(
         body: Vec::new(),
     };
     match sys.http(request).await {
-        Ok(response) if response.status == 200 => Ok(response.body),
+        Ok(response) if response.status == 200 => Ok(Some(response.body)),
+        Ok(response) if response.status == 404 => Ok(None),
         Ok(response) => Err(failed(format!("the server answered {}", response.status))),
         Err(urepo_sys::Error::Network { reason, .. }) => Err(failed(reason)),
         Err(error) => Err(error.into()),

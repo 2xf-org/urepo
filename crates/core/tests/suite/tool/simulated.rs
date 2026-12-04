@@ -537,6 +537,33 @@ fn python_takes_the_newest_tag_that_holds_its_version_and_the_lock_keeps_it() {
 }
 
 #[test]
+fn a_tag_without_a_checksum_file_is_passed_over() {
+    let workspace = workspace(&[("python", "3.13.2")]);
+    let mut files = published(Catalog::bundled(), &[("python", "3.13.2")]);
+    for (url, body) in &mut files {
+        if url == TAGS {
+            *body = format!(r#"[{{"name":"{NEWER}"}},{{"name":"20260101"}},{{"name":"{TAG}"}}]"#)
+                .into_bytes();
+        }
+    }
+    let (mut world, requests) = world(31, files);
+    lock_tools(&mut world, &workspace, &[], Catalog::bundled(), DryRun::Off).expect("locks");
+    assert!(
+        requested(&requests).contains(
+            &"https://github.com/astral-sh/python-build-standalone/releases/download/20260101/SHA256SUMS"
+                .to_owned()
+        ),
+        "the tag without a checksum file is read"
+    );
+    assert!(
+        lock(&mut world)
+            .archives
+            .iter()
+            .all(|archive| archive.tag.as_deref() == Some(TAG))
+    );
+}
+
+#[test]
 fn a_python_version_no_tag_holds_is_refused() {
     let workspace = workspace(&[("python", "3.99.0")]);
     let (mut world, _) = published_world(6, &[("python", "3.13.2")]);
