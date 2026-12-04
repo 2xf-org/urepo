@@ -93,16 +93,29 @@ fn task_list_names_what_each_task_waits_for() {
     assert!(line.contains("core:build, docs:build"), "{line}");
 }
 
+/// The Cargo workspace's root project holds the tasks, which run Cargo once
+/// over every crate; its members have none.
 #[test]
-fn the_cargo_extension_supplies_the_tasks() {
+fn the_cargo_extension_supplies_the_tasks_of_the_cargo_workspace() {
     let Some(workspace) = cargo_workspace() else {
         return;
     };
     workspace.urepo(&["config", "init"]);
-    let run = workspace.urepo(&["task", "list", "crates/app"]);
-    assert_eq!(run.status, 0, "{}{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains("crates/app:build"), "{}", run.stdout);
-    assert!(run.stdout.contains("cargo"), "{}", run.stdout);
+    let list = workspace.urepo(&["task", "list", "--json"]);
+    assert_eq!(list.status, 0, "{}{}", list.stdout, list.stderr);
+    let document: serde_json::Value = serde_json::from_str(&list.stdout).expect("one document");
+    let cargo: Vec<&str> = document["tasks"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .filter(|task| task["supplier"]["id"] == "cargo")
+        .map(|task| task["task"].as_str().expect("an address"))
+        .collect();
+    assert_eq!(cargo.len(), 4, "{cargo:?}");
+    assert!(
+        cargo.iter().all(|task| !task.starts_with("crates/")),
+        "{cargo:?}"
+    );
 }
 
 /// The state each task of a `--json` run ended in, by address.

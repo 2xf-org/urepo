@@ -251,3 +251,31 @@ fn a_signal_at_any_time_stops_exactly_the_running_tasks() {
         assert_order(&world, 2);
     });
 }
+
+/// A write that fails once tasks have started, such as a record the local
+/// store cannot keep, fails only the task it belongs to: the run still
+/// finishes and reports every task, and the next run recovers.
+#[test]
+fn a_failed_write_fails_only_its_own_task() {
+    sim::check(|seed_world| {
+        let mut world = world(seed_world.seed());
+        world.set_faults(Faults {
+            write: sim::Chance::one_in(8),
+            ..Faults::NONE
+        });
+        let outcome = attempt(&mut world);
+        let spawned = world
+            .trace()
+            .steps()
+            .iter()
+            .any(|step| step.run == 1 && step.text.starts_with("spawn sh "));
+        if spawned {
+            match outcome {
+                Outcome::Finished(Ok(view)) => assert_eq!(view.tasks.len(), TASKS.len()),
+                Outcome::Finished(Err(error)) => panic!("the run ended with {error}"),
+                Outcome::Killed => panic!("nothing kills this world"),
+            }
+        }
+        assert_recovers(&mut world);
+    });
+}

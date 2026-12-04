@@ -46,7 +46,7 @@ fn world_with_metadata(status: i32, output: &str, error: &str) -> urepo_sys::sim
 }
 
 #[test]
-fn every_member_is_a_project_at_its_folder() {
+fn the_root_and_every_member_are_projects_at_their_folders() {
     let mut world = world_with_metadata(0, METADATA, "");
     world.files_mut().write("/work/Cargo.lock", "");
     let answer = discover(&mut world, &cargo()).unwrap().unwrap();
@@ -58,6 +58,7 @@ fn every_member_is_a_project_at_its_folder() {
     assert_eq!(
         paths,
         [
+            ".",
             "apps/cli",
             "packages/ir",
             "packages/macros",
@@ -67,7 +68,7 @@ fn every_member_is_a_project_at_its_folder() {
 }
 
 #[test]
-fn a_path_dependency_between_members_is_an_edge() {
+fn the_root_depends_on_every_member_and_a_path_dependency_between_members_is_an_edge() {
     let mut world = world_with_metadata(0, METADATA, "");
     let answer = discover(&mut world, &cargo()).unwrap().unwrap();
     let depends: Vec<(&str, Vec<&str>)> = answer
@@ -84,6 +85,15 @@ fn a_path_dependency_between_members_is_an_edge() {
     assert_eq!(
         depends,
         [
+            (
+                ".",
+                vec![
+                    "apps/cli",
+                    "packages/ir",
+                    "packages/macros",
+                    "packages/runtime"
+                ]
+            ),
             ("apps/cli", vec!["packages/ir"]),
             ("packages/ir", vec![]),
             ("packages/macros", vec!["packages/ir"]),
@@ -125,31 +135,31 @@ fn output_that_is_not_metadata_is_an_error_that_names_cargo_metadata() {
 }
 
 #[test]
-fn a_crate_has_build_test_lint_and_format_tasks_scoped_to_it() {
+fn a_workspace_root_has_build_test_lint_and_format_tasks_over_every_crate() {
     let mut world = world();
     world.files_mut().write(
-        "/work/packages/ir/Cargo.toml",
-        "[package]\nname = \"bimetal-ir\"\nversion = \"0.1.0\"\n",
+        "/work/Cargo.toml",
+        "[workspace]\nmembers = [\"packages/ir\"]\n",
     );
-    let answer = tasks(&mut world, &cargo(), "packages/ir").unwrap().unwrap();
+    let answer = tasks(&mut world, &cargo(), ".").unwrap().unwrap();
     assert_eq!(
         commands(&answer),
         [
             (
                 "build".to_owned(),
-                vec!["cargo build -p bimetal-ir --locked".to_owned()]
+                vec!["cargo build --workspace --locked".to_owned()]
             ),
             (
                 "format".to_owned(),
-                vec!["cargo fmt -p bimetal-ir --check".to_owned()]
+                vec!["cargo fmt --all --check".to_owned()]
             ),
             (
                 "lint".to_owned(),
-                vec!["cargo clippy -p bimetal-ir --all-targets --locked -- -D warnings".to_owned()]
+                vec!["cargo clippy --workspace --all-targets --locked -- -D warnings".to_owned()]
             ),
             (
                 "test".to_owned(),
-                vec!["cargo test -p bimetal-ir --locked".to_owned()]
+                vec!["cargo test --workspace --locked".to_owned()]
             ),
         ]
     );
@@ -160,6 +170,38 @@ fn a_crate_has_build_test_lint_and_format_tasks_scoped_to_it() {
         "target is not stored"
     );
     assert!(answer.tasks.values().all(|task| task.after.is_none()));
+    let names = |names: &Option<Vec<urepo_core::model::VariableName>>| -> Vec<String> {
+        names.iter().flatten().map(ToString::to_string).collect()
+    };
+    assert!(
+        names(&test.ambient).contains(&"RUSTC_WRAPPER".to_owned()),
+        "a compile cache reaches Cargo"
+    );
+    assert_eq!(names(&test.pass), ["RUSTDOCFLAGS", "RUSTFLAGS"]);
+}
+
+/// A member's tasks are its workspace's: it has none of its own.
+#[test]
+fn a_member_of_a_workspace_has_no_tasks() {
+    let mut world = world();
+    world.files_mut().write("/work/Cargo.toml", "[workspace]\n");
+    world.files_mut().write(
+        "/work/packages/ir/Cargo.toml",
+        "[package]\nname = \"bimetal-ir\"\nversion = \"0.1.0\"\n",
+    );
+    assert_eq!(tasks(&mut world, &cargo(), "packages/ir").unwrap(), None);
+}
+
+/// A crate with no workspace above it is its own workspace.
+#[test]
+fn a_standalone_crate_has_its_own_tasks() {
+    let mut world = world();
+    world.files_mut().write(
+        "/work/packages/ir/Cargo.toml",
+        "[package]\nname = \"bimetal-ir\"\nversion = \"0.1.0\"\n",
+    );
+    let answer = tasks(&mut world, &cargo(), "packages/ir").unwrap().unwrap();
+    assert_eq!(commands(&answer)[0].1, ["cargo build --workspace --locked"]);
 }
 
 #[test]
@@ -169,16 +211,7 @@ fn a_root_crate_is_found_at_the_workspace_root() {
         .files_mut()
         .write("/work/Cargo.toml", "[package]\nname = \"solo\"\n");
     let answer = tasks(&mut world, &cargo(), ".").unwrap().unwrap();
-    assert_eq!(commands(&answer)[0].1, ["cargo build -p solo --locked"]);
-}
-
-#[test]
-fn a_virtual_manifest_has_no_tasks() {
-    let mut world = world();
-    world
-        .files_mut()
-        .write("/work/Cargo.toml", "[workspace]\nmembers = []\n");
-    assert_eq!(tasks(&mut world, &cargo(), ".").unwrap(), None);
+    assert_eq!(commands(&answer)[0].1, ["cargo build --workspace --locked"]);
 }
 
 #[test]
@@ -245,52 +278,6 @@ fn write_bimetal_files(world: &mut urepo_sys::sim::World) {
     }
 }
 
-/// The recorded workspace with its crates' files: `bimetal-macros` tests
-/// against the runtime `bimetal`, a development dependency that the graph
-/// leaves out because the runtime depends on the macros.
-fn bimetal_files() -> urepo_sys::sim::World {
-    let mut world = world_with_metadata(0, METADATA, "");
-    write_bimetal_files(&mut world);
-    world
-}
-
-#[test]
-fn the_tests_of_a_crate_read_its_development_dependencies_and_what_they_depend_on() {
-    let mut world = bimetal_files();
-    let answer = inputs(&mut world, &cargo(), "packages/macros:test")
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        answer.files,
-        ["Cargo.toml", "packages/ir", "packages/runtime"],
-        "the runtime and the crate it depends on, without the crate itself"
-    );
-    let lint = inputs(&mut world, &cargo(), "packages/macros:lint")
-        .unwrap()
-        .unwrap();
-    assert_eq!(lint.files, answer.files);
-}
-
-#[test]
-fn build_and_format_do_not_read_development_dependencies() {
-    let mut world = bimetal_files();
-    for task in ["packages/macros:build", "packages/macros:format"] {
-        let answer = inputs(&mut world, &cargo(), task).unwrap().unwrap();
-        assert_eq!(answer.files, ["Cargo.toml"], "{task}");
-    }
-}
-
-/// A crate whose development dependencies all come from a registry needs
-/// no `cargo metadata`, and adds nothing.
-#[test]
-fn a_crate_without_member_development_dependencies_adds_nothing() {
-    let mut world = bimetal_files();
-    let answer = inputs(&mut world, &cargo(), "packages/runtime:test")
-        .unwrap()
-        .unwrap();
-    assert_eq!(answer.files, ["Cargo.toml"]);
-}
-
 #[test]
 fn the_extension_has_the_name_and_schema_of_table_7() {
     assert_eq!(cargo().name().as_str(), "cargo");
@@ -315,20 +302,14 @@ fn cargo_metadata_is_reused_until_a_manifest_changes() {
         })
     });
     let extension = cargo();
-    let first = inputs(&mut world, &extension, "packages/macros:test")
-        .unwrap()
-        .unwrap();
-    let second = inputs(&mut world, &extension, "packages/macros:lint")
-        .unwrap()
-        .unwrap();
-    assert_eq!(first.files, second.files);
+    let first = discover(&mut world, &extension).unwrap().unwrap();
+    let second = discover(&mut world, &extension).unwrap().unwrap();
+    assert_eq!(first.projects, second.projects);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
     // Another process reads the answer from .urepo/local/cargo-metadata.json.
     let fresh = cargo();
-    inputs(&mut world, &fresh, "packages/macros:test")
-        .unwrap()
-        .unwrap();
+    discover(&mut world, &fresh).unwrap().unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
     // A changed member manifest makes the next lookup ask again.
@@ -336,10 +317,8 @@ fn cargo_metadata_is_reused_until_a_manifest_changes() {
         "/work/packages/runtime/Cargo.toml",
         "[package]\nname = \"bimetal\"\nversion = \"0.2.0\"\n",
     );
-    let third = inputs(&mut world, &extension, "packages/macros:test")
-        .unwrap()
-        .unwrap();
-    assert_eq!(third.files, first.files);
+    let third = discover(&mut world, &extension).unwrap().unwrap();
+    assert_eq!(third.projects, first.projects);
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 

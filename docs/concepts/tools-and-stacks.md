@@ -10,7 +10,7 @@ Declare exact tool versions at the workspace root and override them in any proje
 # .urepo/urepo.toml
 [workspace]
 name  = "cloud"
-urepo = "202612.3.13"
+urepo = "202612.4.0"
 
 [tools]
 node   = "24.18.0"

@@ -129,3 +129,29 @@ aws s3api put-bucket-lifecycle-configuration --bucket <bucket> --lifecycle-confi
 ```
 
 With Cloudflare R2, add the same rule in the bucket's settings under object lifecycle rules: delete objects 90 days after upload.
+
+## A compile cache for Rust
+
+urepo keeps a task's result, not the compiler's work inside it, so a Rust task that reruns on a fresh runner compiles every dependency again. sccache keeps each compiled crate in a bucket instead, and the store's bucket can hold it under its own prefix. Start its server in the `run` job after the store step, so it holds the store's key: it writes on a push to `main` and only reads on a pull request.
+
+```yaml
+- if: runner.os == 'Linux' && vars.UREPO_STORE_REGION != ''
+  env:
+    VERSION: "0.20.1"
+    SHA256: c9f6c5a3ae84d9da0956b28c357a365827bda33f3383647fc0b67484c74a5ea9
+    SCCACHE_BUCKET: <bucket>
+    SCCACHE_S3_KEY_PREFIX: sccache/
+    SCCACHE_REGION: ${{ vars.UREPO_STORE_REGION }}
+    SCCACHE_ENDPOINT: ${{ vars.UREPO_STORE_ENDPOINT }}
+    SCCACHE_S3_RW_MODE: ${{ github.event_name == 'push' && 'READ_WRITE' || 'READ_ONLY' }}
+    SCCACHE_IDLE_TIMEOUT: "0"
+  run: |
+    archive="sccache-v$VERSION-x86_64-unknown-linux-musl"
+    curl -fsSL -o "$RUNNER_TEMP/$archive.tar.gz" "https://github.com/mozilla/sccache/releases/download/v$VERSION/$archive.tar.gz"
+    echo "$SHA256  $RUNNER_TEMP/$archive.tar.gz" | sha256sum --check --quiet
+    tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP"
+    "$RUNNER_TEMP/$archive/sccache" --start-server
+    echo "RUSTC_WRAPPER=$RUNNER_TEMP/$archive/sccache" >> "$GITHUB_ENV"
+```
+
+The `cargo` tasks pass `RUSTC_WRAPPER` to Cargo, so they compile through the server. sccache caches nothing that Cargo builds incrementally, so set `CARGO_INCREMENTAL: "0"` in the workflow's `env` too; the tasks pass it as well. Its objects expire under the same lifecycle rule as the store's.
