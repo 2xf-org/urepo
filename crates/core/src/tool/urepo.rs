@@ -7,7 +7,7 @@
 //! program in a folder of the same name, and `SHA256SUMS` over the archives.
 //! `urepo.lock` holds the checksum of each archive of the pinned version,
 //! from `SHA256SUMS` when the lock is written, and a download is checked
-//! against the lock, so a release that changes later does not run.
+//! against the lock, so a version whose files change later does not run.
 
 use std::path::{Path, PathBuf};
 
@@ -34,7 +34,7 @@ pub const STARTED_AS: &str = "UREPO_VERSION";
 /// this machine does not have it. `None` when `pin` is empty, is `running`,
 /// or is the version that the urepo that started this one pinned. `locked`
 /// is the archive of `pin` for this platform that `urepo.lock` holds; the
-/// download must match it, and else `SHA256SUMS` of the release.
+/// download must match it, and else `SHA256SUMS` of the version.
 ///
 /// # Errors
 ///
@@ -70,7 +70,7 @@ pub async fn pinned(
 }
 
 /// The archive of urepo `version` for each platform, with the checksum that
-/// `SHA256SUMS` of its release lists, for `urepo.lock`.
+/// `SHA256SUMS` of its version lists, for `urepo.lock`.
 ///
 /// # Errors
 ///
@@ -203,20 +203,20 @@ mod tests {
     }
 
     #[test]
-    fn the_pinned_urepo_must_match_the_lock_even_when_its_release_agrees_with_it() {
+    fn the_pinned_urepo_must_match_the_lock_even_when_its_published_sums_agree() {
         let mut world = World::new(3);
         let home = Path::new("/home/.urepo");
         let platform = Platform::ALL[0];
         world.set_platform(platform);
         let url = archive_url("2.0.0", platform);
-        let changed = b"a changed release".to_vec();
+        let changed = b"a changed archive".to_vec();
         let sums = format!(
             "{}  {}\n",
             archive::checksum(&changed),
             vendor::file_name(&url)
         );
-        let release = format!("{PUBLISHED}/v2.0.0/");
-        world.serve(release, move |request: &urepo_sys::Request, _| {
+        let published = format!("{PUBLISHED}/v2.0.0/");
+        world.serve(published, move |request: &urepo_sys::Request, _| {
             let body = if request.url.ends_with("SHA256SUMS") {
                 sums.clone().into_bytes()
             } else {
@@ -233,7 +233,7 @@ mod tests {
             version: "2.0.0".to_owned(),
             platform: platform.to_string(),
             url: url.clone(),
-            sha256: archive::checksum(b"the release when it was locked"),
+            sha256: archive::checksum(b"the archive when it was locked"),
             tag: None,
         };
         let refused = world
