@@ -14,7 +14,7 @@ use crate::project::error::ProjectError;
 ///
 /// The core adds no `after`: a task waits only for what its language or the
 /// file says. A task reads the tools that its language names, or every
-/// pinned tool when the file gives its command.
+/// tool that `[tools]` or its project pins when the file gives its command.
 pub(crate) fn tasks(
     config: &Config,
     name: &str,
@@ -167,10 +167,13 @@ fn overlapping(name: &str, tasks: &[Task]) -> Result<(), ProjectError> {
 }
 
 /// `task` of the project `name`, with each key that `written` sets. A task
-/// that the file changes comes from the file, and one whose command it gives
-/// reads every tool that `[tools]` and the project pin.
+/// that the file changes comes from the file, and runs its own command:
+/// only a task that is exactly what its language gave runs in one process
+/// with others. One whose command the file gives reads every tool that
+/// `[tools]` or its project pins.
 fn change(config: &Config, name: &str, mut task: Task, written: &TaskConfig) -> Task {
     task.from = FILE.to_owned();
+    task.together = None;
     if let Some(run) = &written.run {
         task.run.clone_from(run);
         let own = config
@@ -482,6 +485,45 @@ mod tests {
         config.projects.insert("a".to_owned(), project);
         let found = tasks(&config, "a", "python", Vec::new()).unwrap();
         assert_eq!(found[0].tools, ["uv", "node"]);
+    }
+
+    #[test]
+    fn a_task_that_the_file_changes_runs_alone() {
+        let mut config = config();
+        let mut project = ProjectConfig::default();
+        project.tasks.insert(
+            "test".to_owned(),
+            TaskConfig {
+                run: Some(vec!["echo custom".to_owned()]),
+                ..TaskConfig::default()
+            },
+        );
+        project.tasks.insert(
+            "lint".to_owned(),
+            TaskConfig {
+                retries: Some(1),
+                ..TaskConfig::default()
+            },
+        );
+        config.projects.insert("b".to_owned(), project);
+        let together = || {
+            Some(urepo_api::Together {
+                run: vec!["cargo test {each}".to_owned()],
+                each: "-p b".to_owned(),
+                failed: None,
+            })
+        };
+        let mut test = found("test", "cargo test -p b");
+        test.together = together();
+        let mut lint = found("lint", "cargo clippy -p b");
+        lint.together = together();
+        let mut build = found("build", "cargo build -p b");
+        build.together = together();
+        let tasks = tasks(&config, "b", "rust", vec![test, lint, build]).unwrap();
+        let by_name = |name: &str| tasks.iter().find(|task| task.name == name).unwrap();
+        assert_eq!(by_name("test").together, None);
+        assert_eq!(by_name("lint").together, None);
+        assert_eq!(by_name("build").together, together());
     }
 
     #[test]
