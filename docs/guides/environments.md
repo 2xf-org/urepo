@@ -217,7 +217,7 @@ b         8d2c7f0   8d2c7f0            8d2c7f0
 c         3e1f0c2   8d2c7f0   failed   8d2c7f0   1 behind
 ```
 
-Deploys of one project to one environment run one after the other. Deploys of different projects run at the same time. urepo never stops a deploy halfway, because a deploy can hold a database migration.
+Deploys to one environment take turns in one queue of the forge. urepo never stops a deploy halfway, because a deploy can hold a database migration. A deploy that hangs ends as `failed` at the time limit of its job, and it blocks no deploy after it.
 
 ## Only main deploys
 

@@ -89,6 +89,7 @@ A deploy extension in the file. A project uses it with `deploy = "<name>"`. See 
 | `keep` | list of strings | No files | The files that `build` makes and `run` needs |
 | `run` | string or list of strings | None | The commands that put the build in one environment |
 | `verify` | string or list of strings | No check | The commands that check the environment after each `run` |
+| `secrets` | list of strings | No secrets | Secrets of the forge that the deploy commands get. A deploy command never gets the token of the forge |
 
 ## `[project.<name>]`
 
@@ -112,6 +113,7 @@ What you decide for one project. `<name>` must be a project. See [Projects](../g
 | `keep` | list of strings | No files | The files that `build` makes and `run` needs |
 | `run` | string or list of strings | None | The commands that put the build in one environment |
 | `verify` | string or list of strings | No check | The commands that check the environment after each `run` |
+| `secrets` | list of strings | No secrets | Secrets of the forge that the deploy commands get. A deploy command never gets the token of the forge |
 | Other keys | string | None | Keys of the extension that `use` names, such as `service`, `image`, and `dockerfile` of [Railway](../guides/railway.md#keys) |
 
 In a command, urepo fills in `{project}`, `{commit}`, `{environment}`, `{from}`, and `{context}`. See [Builds](../guides/builds.md#build-with-your-own-commands).

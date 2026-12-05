@@ -37,6 +37,8 @@ Each language gives its projects their tasks:
 | Python | `test`, `lint` |
 | JavaScript | Each script of `package.json` |
 
+A script named `test:unit` is the task `test.unit`. A folder whose `package.json` has `workspaces`, or that has `pnpm-workspace.yaml`, is the root of a workspace and not a project.
+
 To change a task for every project of a language, write a `[lang.<name>.task]` table:
 
 ```toml
@@ -153,7 +155,7 @@ outputs = ["dist"]
 
 ## Inputs
 
-By default, a task reads the files of its project and of the projects that it needs. `inputs` adds files. A leading `!` leaves files out:
+By default, a task reads the files of its project and of the projects that it needs. `inputs` adds files. A leading `!` leaves files out. Each entry is a path from the folder of the project, and a folder means each file below it. A file that git ignores is an input only when `inputs` names it:
 
 ```toml
 [project.a.task.test]

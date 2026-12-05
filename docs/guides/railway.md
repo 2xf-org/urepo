@@ -17,7 +17,7 @@ urepo records the image by its content, so a tag that moves cannot change what a
 
 A Railway token belongs to one Railway environment. So the secrets of each GitHub environment say which Railway environment it is. In that environment, urepo uses the service with the name of the project.
 
-A private image needs credentials on Railway to pull it. Put them in the secrets of the environment on GitHub.
+Put `RAILWAY_TOKEN` in the secrets of each environment on GitHub. A private image needs credentials on Railway to pull it. Put its token in `RAILWAY_REGISTRY_TOKEN`.
 
 ## Keys
 

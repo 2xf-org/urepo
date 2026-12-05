@@ -52,6 +52,8 @@ $ urepo run test --json
 }
 ```
 
+With `--json`, a refusal or an error prints as JSON on standard output, as `{"error": "...", "fix": "..."}`, with `file` and `line` when it has them. The exit code is the same.
+
 ## urepo run
 
 ```text
@@ -74,7 +76,7 @@ Options:
   -h, --help   Show help
 ```
 
-Arguments after `--` go to the command of the task. With `--dry-run`, a task that would fail before it runs shows `would fail`, and urepo exits with 1. See [Tasks](../guides/tasks.md).
+Arguments after `--` go to the command of the task. With `--dry-run`, a task that would fail before it runs shows `would fail`, and urepo exits with 0. `--dry-run` installs no tool and writes no lock. See [Tasks](../guides/tasks.md).
 
 ## urepo list
 
