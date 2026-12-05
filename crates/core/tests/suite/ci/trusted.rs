@@ -66,8 +66,9 @@ fn untested(world: &mut World, project_name: &str, at: &str) -> Vec<String> {
     }
 }
 
-/// Whether `project` is tested at `at`, through the trait.
-async fn answer(sys: &dyn Sys, project_name: &str, at: &str) -> Result<bool, Error> {
+/// Whether `project` is tested at `at`, through the trait, or `None` when
+/// the commit has no such project.
+async fn answer(sys: &dyn Sys, project_name: &str, at: &str) -> Result<Option<bool>, Error> {
     let session = session::empty(sys);
     let records = TrustedRecords::new(&session)?;
     Ok(records
@@ -75,11 +76,12 @@ async fn answer(sys: &dyn Sys, project_name: &str, at: &str) -> Result<bool, Err
         .await?)
 }
 
-/// As [`answer`], for a run that is not killed.
+/// As [`answer`], for a run that is not killed and a project the commit has.
 async fn tested(sys: &dyn Sys, project_name: &str, at: &str) -> bool {
     answer(sys, project_name, at)
         .await
         .expect("the records can be read")
+        .expect("the commit has the project")
 }
 
 #[test]
@@ -92,6 +94,18 @@ fn a_commit_whose_tasks_all_have_trusted_records_is_tested() {
             "{name}"
         );
     }
+}
+
+/// A project that the commit does not have is no error: the answer says so.
+#[test]
+fn a_project_the_commit_lacks_is_neither_tested_nor_untested() {
+    let mut world = after_every_job(3, Job::Main);
+    let answered = world
+        .run(async |sys| answer(sys, "nothing", TESTED).await)
+        .finished()
+        .expect("not killed")
+        .expect("the records can be read");
+    assert_eq!(answered, None);
 }
 
 #[test]

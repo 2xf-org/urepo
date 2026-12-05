@@ -1,7 +1,7 @@
 # .urepo/urepo.toml
 [workspace]
 name       = "harbor"
-urepo      = "202612.4.5"
+urepo      = "202612.4.6"
 
 [environment.dev]
 source = "main"

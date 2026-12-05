@@ -403,14 +403,19 @@ impl Ledger {
         folders.extend(self.projects[project].iter().map(PathBuf::from));
         let live = self.live(project, environment);
         for entry in self.main.iter().rev() {
+            if live.as_ref() == Some(&entry.id) {
+                break;
+            }
             if !entry.changes.iter().any(|path| folders.contains(path)) {
                 continue;
             }
-            if live.as_ref() == Some(&entry.id) || self.tested(project, &entry.id) {
+            if self.tested(project, &entry.id) {
                 return Some(entry.id.clone());
             }
+            // With nothing live, only the newest such commit counts.
+            live.as_ref()?;
         }
-        None
+        live
     }
 
     /// Checks the release guarantees as an apply command starts, `token`
@@ -700,10 +705,15 @@ impl Trusted for FakeTrusted {
         sys: &'call dyn Sys,
         project: &'call ProjectName,
         commit: &'call Commit,
-    ) -> Answer<'call, bool> {
+    ) -> Answer<'call, Option<bool>> {
         Box::pin(async move {
             pause(sys, &self.shared).await;
-            Ok(lock(&self.shared).tested_alone(project.as_str(), commit))
+            let ledger = lock(&self.shared);
+            // A project the ledger does not know is one the commit lacks.
+            Ok(ledger
+                .projects
+                .contains_key(project.as_str())
+                .then(|| ledger.tested_alone(project.as_str(), commit)))
         })
     }
 }

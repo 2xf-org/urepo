@@ -110,11 +110,12 @@ fn a_task_recorded_on_macos_is_tested_for_a_reconciler_on_linux() {
         let head: Commit = HEAD.parse().expect("a commit");
         records.tested(sys, &project, &head).await
     });
-    assert!(
+    assert_eq!(
         tested
             .finished()
             .expect("not killed")
-            .expect("the records can be read")
+            .expect("the records can be read"),
+        Some(true)
     );
 }
 

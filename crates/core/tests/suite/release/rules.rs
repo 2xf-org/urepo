@@ -58,20 +58,29 @@ fn ready_for_prod(lab: &Lab, world: &mut World) -> Commit {
     change
 }
 
+/// An automatic environment takes the newest tested commit without a
+/// request. Once something is live, it takes an older tested commit when the
+/// newest is not tested yet; with nothing live, it waits for the newest.
 #[test]
 fn an_automatic_environment_takes_the_newest_tested_commit_without_a_request() {
     let (mut world, lab) = standard();
-    let first = lab.ledger().push(&["a"]);
+    lab.ledger().push(&["a"]);
     lab.ledger().pass_all();
     let second = lab.ledger().push(&["a"]);
     let view = apply(&lab, &mut world, "a@staging");
-    assert_eq!(view.release.desired.as_ref(), Some(&first), "{view:?}");
-    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
-    assert_eq!(view.release.requested_by, None);
+    assert_eq!(view.release.desired, None, "{view:?}");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Nothing);
     lab.ledger().pass_all();
     let view = apply(&lab, &mut world, "a@staging");
     assert_eq!(view.release.desired.as_ref(), Some(&second));
-    assert_eq!(lab.ledger().live("a", "staging"), Some(second));
+    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
+    assert_eq!(view.release.requested_by, None);
+    let third = lab.ledger().push(&["a"]);
+    lab.ledger().pass_all();
+    lab.ledger().push(&["a"]);
+    let view = apply(&lab, &mut world, "a@staging");
+    assert_eq!(view.release.desired.as_ref(), Some(&third), "{view:?}");
+    assert_eq!(lab.ledger().live("a", "staging"), Some(third));
 }
 
 #[test]
@@ -733,6 +742,37 @@ fn a_release_ships_the_projects_nested_in_its_folder() {
     assert_eq!(view.release.desired.as_ref(), Some(&genesis), "{view:?}");
     assert_eq!(view.release.outcome, ReleaseOutcome::Live);
     lab.ledger().pass("c/n", &change);
+    let view = apply(&lab, &mut world, "c@staging");
+    assert_eq!(view.release.desired.as_ref(), Some(&change), "{view:?}");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
+}
+
+/// A project that the release ships today but that a commit lacks, such as
+/// one added later, neither holds that commit nor fails the release.
+#[test]
+fn a_project_a_commit_lacks_does_not_hold_it() {
+    let nested =
+        "[project]\nname    = \"c/n\"\ndepends = [\"a\"]\n\n[task.build]\nrun = \"build n\"\n";
+    let files = vec![
+        (
+            format!("{ROOT}/.urepo/urepo.toml"),
+            release::ROOT_FILE.to_owned(),
+        ),
+        (
+            format!("{ROOT}/a/urepo.toml"),
+            release::project_file("a", &[]),
+        ),
+        (
+            format!("{ROOT}/c/urepo.toml"),
+            release::project_file("c", &[]),
+        ),
+        (format!("{ROOT}/c/n/urepo.toml"), nested.to_owned()),
+    ];
+    let mut world = World::new(3);
+    let lab = Lab::custom(files, &[("a", &[]), ("c", &["a"])]);
+    lab.install(&mut world);
+    let change = lab.ledger().push(&["c"]);
+    lab.ledger().pass_all();
     let view = apply(&lab, &mut world, "c@staging");
     assert_eq!(view.release.desired.as_ref(), Some(&change), "{view:?}");
     assert_eq!(view.release.outcome, ReleaseOutcome::Applied);

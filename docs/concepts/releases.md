@@ -82,7 +82,7 @@ urepo release request all@qa
 
 The desired commit of a release comes from one of two sources:
 
-- An environment with `auto = true` releases the newest commit of the main branch that passes its checks. That commit must change a project that the release [ships](#what-a-release-ships). urepo never looks at commits older than the live commit. Thus a failed commit never moves the project back.
+- An environment with `auto = true` releases the newest commit of the main branch that passes its checks. That commit must change a project that the release [ships](#what-a-release-ships). urepo never looks at commits older than the live commit. Thus a failed commit never moves the project back. When no commit is live, urepo looks only at the newest such commit, and waits until it passes.
 - Each other environment releases the commit of the newest request.
 
 ### Requests
