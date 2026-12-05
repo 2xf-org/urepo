@@ -1,90 +1,38 @@
 //! Runs tasks in order, and skips what is cached.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
-use std::time::Duration;
 
 use futures::StreamExt;
+use futures::future::{self, Either};
 use futures::stream::FuturesUnordered;
-use urepo_api::path::join;
 use urepo_api::{
-    Config, Key, Keys, Listing, Port, Ports, Project, Reason, Restore, Results, Task, TaskName,
-    TaskOutcome, TaskResult, Tasks, TasksError, Tools, Waits,
+    Config, ExtensionError, FoundLink, FoundProject, History, Key, Keys, Language, Listing, Port,
+    Ports, Project, Reason, Restore, Results, Shard, ShardAnswer, ShardQuestion, Task, TaskName,
+    TaskNow, TaskOutcome, TaskResult, Tasks, TasksError, Tools,
 };
-use urepo_sys::{BoxFuture, Command, Sys, Variables};
+use urepo_sys::{BoxFuture, Sys};
 
 use crate::files;
 use crate::hash;
 use crate::links::{self, ByName};
 use crate::output::{self, Against};
+use crate::task::command;
 use crate::task::run::error::TaskError;
+use crate::task::run::install::{Installs, Refused};
+use crate::task::run::lock::{Held, Locks};
 use crate::task::run::order::{self, Order};
-use crate::task::run::outcome::{Finished, Planned, State};
-
-/// The variables of the shell that every task gets.
-const BASE_VARIABLES: [&str; 8] = [
-    "PATH",
-    "HOME",
-    "USERPROFILE",
-    "TMPDIR",
-    "TEMP",
-    "TMP",
-    "LANG",
-    "TERM",
-];
-
-/// How many lines of the output of a failed task a run shows.
-const TAIL: usize = 10;
-
-/// How a command that ran ended.
-struct Ended {
-    passed: bool,
-    output: String,
-    time: Duration,
-}
-
-/// What ends in a run: a task, or the install of the dependencies of a
-/// workspace.
-enum Work {
-    Task(TaskName, Ended, Option<Listing>),
-    Install(String, Ended),
-}
-
-/// Work that runs, as a future that the runner polls with the others.
-type Running<'runner> = Pin<Box<dyn Future<Output = Work> + Send + 'runner>>;
-
-/// Where the install of the dependencies of a workspace is in a run.
-enum Install {
-    /// It runs, and these tasks wait for it.
-    Running(Vec<TaskName>),
-    /// The dependencies are there.
-    Done,
-    /// It failed with this output, after this time. The first task of the
-    /// workspace fails with it, and each later one is skipped for that task.
-    Failed {
-        output: String,
-        time: Duration,
-        first: Option<TaskName>,
-    },
-}
-
-/// The tasks of a run, in order, with the key of each.
-struct Prepared {
-    order: Order,
-    keys: BTreeMap<TaskName, Key>,
-    ports: Vec<Port>,
-}
+use crate::task::run::outcome::{Finished, Planned, Row, State};
+use crate::task::run::process::{self, Ended, Logs};
+use crate::task::run::units::{self, Unit};
+use crate::task::variables::{self, Asked, SHARD};
 
 /// What a person asks of a run, beside its tasks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Options {
     /// `--all`: run cached tasks too.
     pub all: bool,
-    /// `--watch`: run again when a file changes.
-    pub watch: bool,
-    /// The words after `--`, for the command of each task.
+    /// The words after `--`, for the command of each task that was named.
     pub passed: Vec<String>,
 }
 
@@ -99,6 +47,10 @@ pub struct Parts<'parts> {
     pub tools: &'parts dyn Tools,
     /// The ports of this worktree.
     pub ports: &'parts dyn Ports,
+    /// The files of the checkout at each moment.
+    pub history: &'parts dyn History,
+    /// The languages, which say how a task runs one shard.
+    pub languages: &'parts [Box<dyn Language>],
 }
 
 /// Runs the tasks of the projects of one repository.
@@ -113,15 +65,46 @@ pub struct Runner<'runner> {
     parts: Parts<'runner>,
     cached: BTreeSet<TaskName>,
     checks: BTreeSet<TaskName>,
+    locks: Locks<'runner>,
+    logs: Logs<'runner>,
+}
+
+/// What one run asks of each of its units.
+struct Asking<'asking, 'installs> {
+    options: &'asking Options,
+    selected: &'asking BTreeSet<TaskName>,
+    ports: &'asking [Port],
+    installs: &'asking Installs<'installs>,
+    /// The commands of each shard, as the language of its project gives
+    /// them.
+    shards: &'asking BTreeMap<Row, Vec<String>>,
+}
+
+/// A row that will run, with its key and why it runs.
+struct Due<'due> {
+    row: Row,
+    key: Key,
+    reason: Reason,
+    /// The files of its outputs before it runs, when it is cached.
+    before: Option<Listing>,
+    _held: Option<Held<'due>>,
+}
+
+/// How a row of a unit ended, with its key when it has one.
+struct Done {
+    finished: Finished,
+    key: Option<String>,
 }
 
 impl<'runner> Runner<'runner> {
     /// A runner for the repository at `root`, with the projects that it
     /// holds, the files that git tracks in it, and the parts that it asks.
+    /// It keeps its locks and the logs of its tasks below `home`.
     #[must_use]
     pub fn new(
         sys: &'runner dyn Sys,
         root: &Path,
+        home: &Path,
         config: &'runner Config,
         projects: &'runner [Project],
         tracked: &'runner [String],
@@ -163,247 +146,662 @@ impl<'runner> Runner<'runner> {
             parts,
             cached,
             checks,
+            locks: Locks::new(sys, home, root),
+            logs: Logs::new(sys, home, root),
         }
     }
 
     /// Whether urepo caches `task`: a check task, a task that a check task
     /// waits for, or a task with `outputs`.
-    #[must_use]
-    pub fn caches(&self, task: &TaskName) -> bool {
+    pub(crate) fn caches(&self, task: &TaskName) -> bool {
         self.cached.contains(task)
     }
 
-    /// What a run of `selected` would do: for each task, and each task that
-    /// it waits for, whether it is cached, or why it would run. The tasks
-    /// that would run come first, in the order of the run, then the cached
-    /// tasks by name.
+    /// What a person should know about the cache after a run, each as one
+    /// line.
+    #[must_use]
+    pub fn warnings(&self) -> Vec<String> {
+        self.parts.results.warnings()
+    }
+
+    /// The log of the last run of `row`, such as `a:test`.
+    #[must_use]
+    pub fn log(&self, row: &Row) -> PathBuf {
+        self.logs.path(&row.to_string())
+    }
+
+    /// What a run of `selected` would do: for each row, of each task and of
+    /// each task that it waits for, whether it is cached, or why it would
+    /// run. A task with `shards` has one row for each shard. The rows that
+    /// would run come first, in the order of the run, then the cached rows
+    /// by name.
     ///
     /// # Errors
     ///
-    /// When the tasks cannot be ordered, when one of them sets something
-    /// that this urepo does not run, or when a part of the core that the run
-    /// asks does not answer.
+    /// When the tasks cannot be ordered, or when a part of the core that the
+    /// run asks does not answer.
     pub async fn plan(&self, selected: &[TaskName]) -> Result<Vec<Planned>, TaskError> {
-        let prepared = self.prepare(selected).await?;
-        let mut planned = Vec::with_capacity(prepared.order.tasks.len());
-        for task in &prepared.order.tasks {
-            let reason = match self.restore(&prepared, task, /* write */ false).await? {
-                Restore::Done => None,
-                Restore::Blocked { path } => Some(Reason::Foreign(path)),
-                Restore::Missing => Some(self.why(&prepared, task).await),
-            };
-            let fails = self.output_problem(task)?;
-            planned.push(Planned {
-                task: task.clone(),
-                workspace: self.project_of(task)?.workspace.path.clone(),
-                shard: None,
-                reason: if fails.is_some() { None } else { reason },
-                fails,
-            });
+        let order = order::order(&self.projects, selected)?;
+        let files = self.parts.history.files().await?;
+        let mut keys: BTreeMap<Row, String> = BTreeMap::new();
+        let mut planned = Vec::new();
+        for task in &order.tasks {
+            for row in units::rows(&self.projects, task, None) {
+                let waits = waits_of(&self.projects, &order, &keys, &row.task);
+                let key = self
+                    .parts
+                    .keys
+                    .key(TaskNow {
+                        task: &row.task,
+                        shard: row.shard,
+                        passed: &[],
+                        waits: &waits,
+                        files: &files,
+                        planned: true,
+                    })
+                    .await?;
+                let reason = match self.restore(&row, &key, false).await? {
+                    Restore::Done => None,
+                    Restore::Blocked { path } => Some(Reason::Foreign(path)),
+                    Restore::Missing => Some(self.why(&row.task, &key).await),
+                };
+                keys.insert(row.clone(), key.key);
+                let fails = match self.shard(&row).await {
+                    Err(error @ TaskError::CannotSplit { .. }) => Some(error.to_string()),
+                    Err(error) => return Err(error),
+                    Ok(_) => None,
+                };
+                let fails = match fails {
+                    Some(fails) => Some(fails),
+                    None => self.output_problem(&row.task)?,
+                };
+                planned.push(Planned {
+                    workspace: self.project_of(&row.task)?.workspace.path.clone(),
+                    task: row.task,
+                    shard: row.shard,
+                    reason: if fails.is_some() { None } else { reason },
+                    fails,
+                });
+            }
         }
         let (mut shown, mut cached): (Vec<Planned>, Vec<Planned>) = planned
             .into_iter()
-            .partition(|planned| planned.reason.is_some());
-        cached.sort_by(|left, right| left.task.cmp(&right.task));
+            .partition(|planned| planned.reason.is_some() || planned.fails.is_some());
+        cached.sort_by(|left, right| (&left.task, left.shard).cmp(&(&right.task, right.shard)));
         shown.append(&mut cached);
         Ok(shown)
     }
 
-    /// Runs `selected` and each task that they wait for. A cached task is
-    /// not run, and its outputs are put back, unless they hold a file that
-    /// urepo did not put there: then the task runs. A task that waits for a
-    /// task that failed is skipped. Before a task runs, the dependencies of
-    /// the workspace of its project, and of each project that it needs, are
-    /// installed, when what they come from changed. A task fails before it
-    /// runs, and after it ran, when a symbolic link is on the way to an
-    /// output, or when an output holds a file that git tracks.
+    /// Runs `selected` and each task that they wait for.
     ///
-    /// The result lists the tasks that ran, failed, or were skipped, in the
-    /// order of the run, then the cached tasks by name.
+    /// A task is keyed when each task that it waits for has ended, from what
+    /// it reads at that moment. A cached task is not run, and its outputs
+    /// are put back, unless they hold a file that urepo did not put there:
+    /// then the task runs. A task that waits for a task that failed is
+    /// skipped. Before a task runs, the dependencies of the workspace of its
+    /// project, and of each project that it needs, are installed, when what
+    /// they come from changed. A task fails before it runs, and after it
+    /// ran, when a symbolic link is on the way to an output, or when an
+    /// output holds a file that git tracks. The result of a task that passed
+    /// is kept only when what it reads is the same at its end as at its
+    /// start.
+    ///
+    /// A task with `shards` runs each shard as its own row, with the shard
+    /// in `UREPO_SHARD`. When `UREPO_SHARD` of urepo itself names a shard,
+    /// such as in a CI job, only that shard runs. A run of a task waits
+    /// while another run of this checkout runs it. The first signal to stop
+    /// stops every task with its processes, keeps nothing of them, and ends
+    /// the run.
+    ///
+    /// The result lists the rows that ran, failed, or were skipped, in the
+    /// order of the run, then the cached rows by name.
     ///
     /// # Errors
     ///
-    /// When the tasks cannot be ordered, when one of them sets something
-    /// that this urepo does not run, or when a part of the core that the run
-    /// asks does not answer.
+    /// When the tasks cannot be ordered, when `UREPO_SHARD` is not a shard,
+    /// when a part of the core that the run asks does not answer, and when a
+    /// signal stopped the run.
     pub async fn run(
         &self,
         selected: &[TaskName],
         options: &Options,
     ) -> Result<Vec<Finished>, TaskError> {
-        for (set, option) in [
-            (options.watch, "--watch"),
-            (options.all, "--all"),
-            (!options.passed.is_empty(), "--"),
-        ] {
-            if set {
-                return Err(TaskError::Option {
-                    option: option.to_owned(),
-                });
-            }
-        }
-        let prepared = self.prepare(selected).await?;
-        let limit = self.sys.processors().max(1);
-        let mut finished: BTreeMap<TaskName, Finished> = BTreeMap::new();
-        let mut waiting: BTreeMap<TaskName, usize> = BTreeMap::new();
-        let mut dependents: BTreeMap<TaskName, Vec<TaskName>> = BTreeMap::new();
-        for (task, waits) in &prepared.order.waits {
-            waiting.insert(task.clone(), waits.len());
-            for wait in waits {
-                dependents
-                    .entry(wait.clone())
-                    .or_default()
-                    .push(task.clone());
-            }
-        }
-        let mut ready: VecDeque<TaskName> = prepared
-            .order
-            .tasks
-            .iter()
-            .filter(|task| waiting[*task] == 0)
-            .cloned()
-            .collect();
-        let mut installs: BTreeMap<String, Install> = BTreeMap::new();
-        let mut blocked: BTreeMap<TaskName, Reason> = BTreeMap::new();
-        let mut running: FuturesUnordered<Running<'_>> = FuturesUnordered::new();
-        let mut done = |finished: &mut BTreeMap<TaskName, Finished>,
-                        ready: &mut VecDeque<TaskName>,
-                        result: Finished| {
-            for dependent in dependents.remove(&result.task).unwrap_or_default() {
-                if let Some(count) = waiting.get_mut(&dependent) {
-                    *count -= 1;
-                    if *count == 0 {
-                        ready.push_back(dependent);
-                    }
-                }
-            }
-            finished.insert(result.task.clone(), result);
+        let only = match self.sys.variable(SHARD).filter(|shard| !shard.is_empty()) {
+            Some(shard) => Some(shard.parse::<Shard>()?),
+            None => None,
         };
+        let work = Box::pin(self.run_rows(selected, options, only));
+        let stop = Box::pin(async {
+            match future::select(Box::pin(self.sys.signal()), Box::pin(self.locks.beat())).await {
+                Either::Left((signal, _)) => signal,
+                Either::Right(((), signal)) => signal.await,
+            }
+        });
+        match future::select(work, stop).await {
+            Either::Left((finished, _)) => finished,
+            Either::Right((signal, _)) => Err(TaskError::Stopped(signal)),
+        }
+    }
+
+    async fn run_rows(
+        &self,
+        selected: &[TaskName],
+        options: &Options,
+        only: Option<Shard>,
+    ) -> Result<Vec<Finished>, TaskError> {
+        let order = order::order(&self.projects, selected)?;
+        let named: BTreeSet<TaskName> = if options.passed.is_empty() {
+            BTreeSet::new()
+        } else {
+            selected.iter().cloned().collect()
+        };
+        let units = units::units(&self.projects, &order, only, &named);
+        let mut shards = BTreeMap::new();
+        for row in units.iter().flat_map(|unit| &unit.rows) {
+            if let Some(lines) = self.shard(row).await? {
+                shards.insert(row.clone(), lines);
+            }
+        }
+        let ports = self.parts.ports.ports(self.all).await?;
+        let installs = Installs::new();
+        let asking = Asking {
+            options,
+            selected: &named,
+            ports: &ports,
+            installs: &installs,
+            shards: &shards,
+        };
+        let limit = self.sys.processors().max(1);
+        let mut waiting: Vec<usize> = units.iter().map(|unit| unit.waits.len()).collect();
+        let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); units.len()];
+        for (index, unit) in units.iter().enumerate() {
+            for wait in &unit.waits {
+                dependents[*wait].push(index);
+            }
+        }
+        let mut ready: VecDeque<usize> = (0..units.len())
+            .filter(|index| waiting[*index] == 0)
+            .collect();
+        let mut finished: BTreeMap<Row, Finished> = BTreeMap::new();
+        let mut keys: BTreeMap<Row, String> = BTreeMap::new();
+        let mut running: FuturesUnordered<BoxFuture<'_, (usize, Vec<Done>)>> =
+            FuturesUnordered::new();
         loop {
-            'ready: while let Some(task) = ready.pop_front() {
-                let waits = &prepared.order.waits[&task];
-                if let Some(failed) = waits.iter().find_map(|wait| failure(&finished[wait])) {
-                    done(
-                        &mut finished,
-                        &mut ready,
-                        quiet(task, State::Skipped { failed }),
-                    );
-                    continue;
-                }
-                if let Some(output) = self.output_problem(&task)? {
-                    // The failure says what holds the task, so the row has no reason.
-                    let result = Finished {
-                        reason: None,
-                        task,
-                        state: State::Failed { output },
-                        time: None,
-                    };
-                    done(&mut finished, &mut ready, result);
-                    continue;
-                }
-                match self.restore(&prepared, &task, /* write */ true).await? {
-                    Restore::Done => {
-                        done(&mut finished, &mut ready, quiet(task, State::Cached));
+            while let Some(index) = ready.pop_front() {
+                let unit = &units[index];
+                let (skipped, rows) = self.skipped(&order, unit, &finished);
+                if rows.is_empty() || running.len() < limit {
+                    for done in skipped {
+                        finished.insert(done.row(), done);
+                    }
+                    if rows.is_empty() {
+                        unblock(index, &dependents, &mut waiting, &mut ready);
                         continue;
                     }
-                    Restore::Blocked { path } => {
-                        blocked.insert(task.clone(), Reason::Foreign(path));
-                    }
-                    Restore::Missing => {}
-                }
-                let project = self.project_of(&task)?;
-                let mut read = vec![project];
-                read.extend(links::needed(&self.projects, project));
-                for project in read {
-                    let workspace = workspace_id(project);
-                    match installs.get_mut(&workspace) {
-                        Some(Install::Running(parked)) => {
-                            parked.push(task);
-                            continue 'ready;
-                        }
-                        Some(Install::Failed {
-                            output,
-                            time,
-                            first,
-                        }) => {
-                            let result = match first {
-                                Some(failed) => quiet(
-                                    task,
-                                    State::Skipped {
-                                        failed: failed.clone(),
-                                    },
-                                ),
-                                None => {
-                                    *first = Some(task.clone());
-                                    let output = output.clone();
-                                    let time = *time;
-                                    Finished {
-                                        reason: Some(self.why(&prepared, &task).await),
-                                        task,
-                                        state: State::Failed { output },
-                                        time: Some(time),
-                                    }
-                                }
-                            };
-                            done(&mut finished, &mut ready, result);
-                            continue 'ready;
-                        }
-                        Some(Install::Done) => {}
-                        None => {
-                            if let Some(install) = self.install(project).await? {
-                                installs.insert(workspace, Install::Running(vec![task]));
-                                running.push(Box::pin(install));
-                                continue 'ready;
-                            }
-                            installs.insert(workspace, Install::Done);
-                        }
-                    }
-                }
-                if running.len() >= limit {
-                    ready.push_front(task);
+                    let waits: BTreeMap<Row, BTreeMap<TaskName, String>> = rows
+                        .iter()
+                        .map(|row| {
+                            (
+                                row.clone(),
+                                waits_of(&self.projects, &order, &keys, &row.task),
+                            )
+                        })
+                        .collect();
+                    let asking = &asking;
+                    running.push(Box::pin(async move {
+                        (index, self.unit(rows, waits, asking).await)
+                    }));
+                } else {
+                    ready.push_front(index);
                     break;
                 }
-                running.push(Box::pin(self.start(&prepared, task)?));
             }
-            let Some(work) = running.next().await else {
+            let Some((index, done)) = running.next().await else {
                 break;
             };
-            match work {
-                Work::Install(workspace, ended) => {
-                    let parked = match installs.remove(&workspace) {
-                        Some(Install::Running(parked)) => parked,
-                        _ => Vec::new(),
-                    };
-                    let state = if ended.passed {
-                        Install::Done
-                    } else {
-                        Install::Failed {
-                            output: ended.output,
-                            time: ended.time,
-                            first: None,
-                        }
-                    };
-                    installs.insert(workspace, state);
-                    for task in parked.into_iter().rev() {
-                        ready.push_front(task);
-                    }
+            for done in done {
+                let row = done.finished.row();
+                if let Some(key) = done.key {
+                    keys.insert(row.clone(), key);
                 }
-                Work::Task(task, ended, before) => {
-                    let reason = blocked.remove(&task);
-                    let result = self.ended(&prepared, task, ended, before, reason).await;
-                    done(&mut finished, &mut ready, result);
+                finished.insert(row, done.finished);
+            }
+            unblock(index, &dependents, &mut waiting, &mut ready);
+        }
+        let rows: Vec<Row> = units
+            .iter()
+            .flat_map(|unit| unit.rows.iter().cloned())
+            .collect();
+        let (mut shown, mut cached): (Vec<Finished>, Vec<Finished>) = rows
+            .iter()
+            .filter_map(|row| finished.remove(row))
+            .partition(|finished| finished.state != State::Cached);
+        cached.sort_by_key(Finished::row);
+        shown.append(&mut cached);
+        Ok(shown)
+    }
+
+    /// The rows of `unit` that are skipped, because a task that they wait
+    /// for failed, and the rows that are not.
+    fn skipped(
+        &self,
+        order: &Order,
+        unit: &Unit,
+        finished: &BTreeMap<Row, Finished>,
+    ) -> (Vec<Finished>, Vec<Row>) {
+        let mut skipped = Vec::new();
+        let mut rows = Vec::new();
+        for row in &unit.rows {
+            let failed = order.waits[&row.task].iter().find_map(|wait| {
+                finished
+                    .values()
+                    .filter(|done| &done.task == wait)
+                    .find_map(|done| done.state.failure(&done.task))
+            });
+            match failed {
+                Some(failed) => {
+                    skipped.push(Finished::quiet(row.clone(), State::Skipped { failed }))
+                }
+                None => rows.push(row.clone()),
+            }
+        }
+        (skipped, rows)
+    }
+
+    /// Runs the rows of one unit: each is cached, fails before it runs, or
+    /// runs, with the others of the unit in one process.
+    async fn unit<'installs>(
+        &'installs self,
+        rows: Vec<Row>,
+        waits: BTreeMap<Row, BTreeMap<TaskName, String>>,
+        asking: &Asking<'_, 'installs>,
+    ) -> Vec<Done> {
+        let mut done = Vec::new();
+        let mut due = Vec::new();
+        for row in rows {
+            if let Some(output) = self
+                .output_problem(&row.task)
+                .unwrap_or_else(|error| Some(error.to_string()))
+            {
+                // The failure says what holds the task, so the row has no reason.
+                done.push(failed(row, output, None));
+                continue;
+            }
+            let held = if self.caches(&row.task) {
+                self.locks.take(&row.to_string()).await
+            } else {
+                None
+            };
+            match self.due(row.clone(), &waits[&row], asking, held).await {
+                Ok(Either::Left(cached)) => done.push(cached),
+                Ok(Either::Right(found)) => due.push(found),
+                Err(error) => done.push(failed(row, error.to_string(), None)),
+            }
+        }
+        let mut ready = Vec::new();
+        for found in due {
+            match self.install(&found, asking).await {
+                Ok(()) => ready.push(found),
+                Err(refused) => done.push(refused),
+            }
+        }
+        if ready.is_empty() {
+            return done;
+        }
+        for found in &mut ready {
+            if self.caches(&found.row.task)
+                && let Ok(result) = self.result(&found.row.task, &found.key.key)
+            {
+                found.before = self.parts.results.list(&result).await;
+            }
+        }
+        let services = self.services(&ready).await;
+        if let Some(error) = services.as_ref().err() {
+            for found in ready {
+                let reason = Some(found.reason.clone());
+                done.push(failed(found.row, error.clone(), reason));
+            }
+            return done;
+        }
+        let ended = self.start(&ready, asking).await;
+        if services.is_ok_and(|started| started)
+            && self.sys.variable("CI").is_some_and(|ci| !ci.is_empty())
+        {
+            // The services of a job end with it; a failure to stop them
+            // fails no task.
+            let _ = self.parts.ports.down().await;
+        }
+        for found in ready {
+            done.push(self.ended(found, &ended, &waits, asking).await);
+        }
+        done
+    }
+
+    /// Starts the services of the project of each of `due` whose task has
+    /// `services = true`, and waits until they are ready. It says whether
+    /// it started any, or why they did not start.
+    async fn services(&self, due: &[Due<'_>]) -> Result<bool, String> {
+        let mut started = false;
+        for found in due {
+            let Ok((project, task)) = self.task(&found.row.task) else {
+                continue;
+            };
+            if task.services {
+                self.parts
+                    .ports
+                    .up(&project.name)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                started = true;
+            }
+        }
+        Ok(started)
+    }
+
+    /// The key of `row` now, and whether it is cached: its outputs are put
+    /// back, unless `--all` asks to run it. When it is not cached, why it
+    /// runs.
+    async fn due<'held>(
+        &self,
+        row: Row,
+        waits: &BTreeMap<TaskName, String>,
+        asking: &Asking<'_, '_>,
+        held: Option<Held<'held>>,
+    ) -> Result<Either<Done, Due<'held>>, TaskError> {
+        let key = self.key(&row, waits, asking).await?;
+        let reason = if !self.caches(&row.task) {
+            Reason::Always
+        } else {
+            match self.restore(&row, &key, !asking.options.all).await? {
+                Restore::Done if asking.options.all => Reason::All,
+                Restore::Done => {
+                    self.parts.results.set_last(&row.task, &key.inputs).await;
+                    return Ok(Either::Left(Done {
+                        finished: Finished::quiet(row, State::Cached),
+                        key: Some(key.key),
+                    }));
+                }
+                Restore::Blocked { path } => Reason::Foreign(path),
+                Restore::Missing => self.why(&row.task, &key).await,
+            }
+        };
+        Ok(Either::Right(Due {
+            row,
+            key,
+            reason,
+            before: None,
+            _held: held,
+        }))
+    }
+
+    /// The key of `row` from what it reads now.
+    async fn key(
+        &self,
+        row: &Row,
+        waits: &BTreeMap<TaskName, String>,
+        asking: &Asking<'_, '_>,
+    ) -> Result<Key, TaskError> {
+        let files = self.parts.history.files().await?;
+        let passed: &[String] = if asking.selected.contains(&row.task) {
+            &asking.options.passed
+        } else {
+            &[]
+        };
+        Ok(self
+            .parts
+            .keys
+            .key(TaskNow {
+                task: &row.task,
+                shard: row.shard,
+                passed,
+                waits,
+                files: &files,
+                planned: false,
+            })
+            .await?)
+    }
+
+    /// Installs the dependencies of the workspaces that `due` reads, or how
+    /// its row ends when an install failed.
+    async fn install<'installs>(
+        &'installs self,
+        due: &Due<'_>,
+        asking: &Asking<'_, 'installs>,
+    ) -> Result<(), Done> {
+        let Ok(project) = self.project_of(&due.row.task) else {
+            return Ok(());
+        };
+        let mut read = vec![project];
+        read.extend(links::needed(&self.projects, project));
+        for project in read {
+            match asking.installs.ensure(self, project, &due.row.task).await {
+                Ok(()) => {}
+                Err(Refused::First(ended)) => {
+                    self.logs.keep(&due.row.to_string(), &ended.output);
+                    let mut done = failed(due.row.clone(), ended.output, Some(due.reason.clone()));
+                    done.finished.time = Some(ended.time);
+                    return Err(done);
+                }
+                Err(Refused::After(first)) => {
+                    return Err(Done {
+                        finished: Finished::quiet(
+                            due.row.clone(),
+                            State::Skipped { failed: first },
+                        ),
+                        key: None,
+                    });
                 }
             }
         }
-        let (mut shown, mut cached): (Vec<Finished>, Vec<Finished>) = prepared
-            .order
-            .tasks
+        Ok(())
+    }
+
+    /// Runs the commands of `due`: of one task, or of the tasks of one
+    /// workspace in one command, as `together` says.
+    async fn start(&self, due: &[Due<'_>], asking: &Asking<'_, '_>) -> Ended {
+        let Some(first) = due.first() else {
+            return Ended::not_started(String::new());
+        };
+        let Ok((project, task)) = self.task(&first.row.task) else {
+            return Ended::not_started(format!(
+                "{} is not a task\n  fix: urepo list",
+                first.row.task
+            ));
+        };
+        let programs = match self.parts.tools.programs(project, task).await {
+            Ok(programs) => programs,
+            Err(error) => return Ended::not_started(error.to_string()),
+        };
+        let given = variables::given(
+            self.sys,
+            self.config,
+            Asked {
+                task: Some(task),
+                shard: first.row.shard,
+                programs: &programs,
+                ports: asking.ports,
+            },
+        );
+        let (lines, folder) = match (&task.together, due.len()) {
+            (Some(together), 2..) => {
+                let each: Vec<&str> = due
+                    .iter()
+                    .filter_map(|found| self.task(&found.row.task).ok())
+                    .filter_map(|(_, task)| task.together.as_ref())
+                    .map(|together| together.each.as_str())
+                    .collect();
+                let each = each.join(" ");
+                let lines = together
+                    .run
+                    .iter()
+                    .map(|line| line.replace("{each}", &each))
+                    .collect();
+                (lines, self.root.join(&project.workspace.path))
+            }
+            _ => {
+                let passed: &[String] = if asking.selected.contains(&first.row.task) {
+                    &asking.options.passed
+                } else {
+                    &[]
+                };
+                let mut shown = task.clone();
+                if let Some(lines) = asking.shards.get(&first.row) {
+                    shown.run.clone_from(lines);
+                }
+                (
+                    command::lines(&shown, passed),
+                    self.root.join(&project.path),
+                )
+            }
+        };
+        process::run(self.sys, &lines, &folder, &given.values, task.retries).await
+    }
+
+    /// How `due` ended after its command `ended`. Its result is kept when it
+    /// passed, it is cached, and what it reads is the same as at its start.
+    async fn ended(
+        &self,
+        due: Due<'_>,
+        ended: &Ended,
+        waits: &BTreeMap<Row, BTreeMap<TaskName, String>>,
+        asking: &Asking<'_, '_>,
+    ) -> Done {
+        self.logs.keep(&due.row.to_string(), &ended.output);
+        let mut passed = ended.passed;
+        let mut output = ended.tail();
+        if passed {
+            let problem = match self.output_problem(&due.row.task) {
+                Ok(problem) => problem.or_else(|| self.leaving_output(&due.row.task)),
+                Err(error) => Some(error.to_string()),
+            };
+            if let Some(problem) = problem {
+                passed = false;
+                output = problem;
+            }
+        }
+        if let Some(before) = &due.before
+            && let Ok(result) = self.result(&due.row.task, &due.key.key)
+        {
+            let results = self.parts.results;
+            let same = passed
+                && self
+                    .key(&due.row, &waits[&due.row], asking)
+                    .await
+                    .is_ok_and(|after| after.key == due.key.key);
+            if same {
+                results.save(&result, before).await;
+                results.set_last(&due.row.task, &due.key.inputs).await;
+            } else {
+                results.claim(&result, before).await;
+            }
+        }
+        let state = if passed {
+            State::Ran
+        } else {
+            State::Failed { output }
+        };
+        Done {
+            finished: Finished {
+                task: due.row.task,
+                shard: due.row.shard,
+                state,
+                time: Some(ended.time),
+                reason: Some(due.reason),
+                retry: if passed { ended.retry } else { None },
+            },
+            key: Some(due.key.key),
+        }
+    }
+
+    /// The commands of the shard of `row`, as the language of its project
+    /// gives them, or `None` when `row` is a whole task, or when its
+    /// language does not split tasks: then the task gets its shard only in
+    /// `UREPO_SHARD`.
+    ///
+    /// # Errors
+    ///
+    /// [`TaskError::CannotSplit`] when the language says that the task
+    /// cannot split, with why and the fix.
+    async fn shard(&self, row: &Row) -> Result<Option<Vec<String>>, TaskError> {
+        let Some(shard) = row.shard else {
+            return Ok(None);
+        };
+        let (project, task) = self.task(&row.task)?;
+        let Some(language) = self
+            .parts
+            .languages
             .iter()
-            .filter_map(|task| finished.remove(task))
-            .partition(|finished| finished.state != State::Cached);
-        cached.sort_by(|left, right| left.task.cmp(&right.task));
-        shown.append(&mut cached);
-        Ok(shown)
+            .find(|language| language.name() == project.lang)
+        else {
+            return Ok(None);
+        };
+        let question = ShardQuestion {
+            root: self.root.clone(),
+            project: FoundProject {
+                path: project.path.clone(),
+                workspace: project.workspace.path.clone(),
+                needs: project
+                    .needs
+                    .iter()
+                    .filter_map(|link| {
+                        let needed = self.projects.get(link.project.as_str())?;
+                        Some(FoundLink {
+                            path: needed.path.clone(),
+                            from: link.from.clone(),
+                        })
+                    })
+                    .collect(),
+                locked: project.locked.clone(),
+            },
+            run: task.run.clone(),
+            shard: shard.index,
+            shards: shard.count,
+        };
+        match language.shard(self.sys, &question).await {
+            Ok(ShardAnswer::Run(lines)) => Ok(Some(lines)),
+            Ok(ShardAnswer::CannotSplit { reason, fix }) => Err(TaskError::CannotSplit {
+                task: row.task.to_string(),
+                shards: shard.count,
+                reason,
+                fix,
+                table: format!("project.{}.task.{}", project.name, task.name),
+            }),
+            Err(ExtensionError::NotBuilt { .. }) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// The result of `task` under `key`, in the folder of its project.
+    fn result<'a>(&'a self, task: &'a TaskName, key: &'a str) -> Result<TaskResult<'a>, TaskError> {
+        let (project, found) = self.task(task)?;
+        Ok(TaskResult {
+            task,
+            key,
+            machine: self.machine_only(task),
+            project: &project.path,
+            outputs: &found.outputs,
+        })
+    }
+
+    /// What a restore of the result of `row` with `key` did, or would do
+    /// when `write` is false. A task that urepo does not cache has no
+    /// result.
+    async fn restore(&self, row: &Row, key: &Key, write: bool) -> Result<Restore, TaskError> {
+        if !self.caches(&row.task) {
+            return Ok(Restore::Missing);
+        }
+        let result = self.result(&row.task, &key.key)?;
+        Ok(self.parts.results.restore(&result, write).await)
+    }
+
+    /// Why `task` with `key` runs: it is not cached, or what changed since
+    /// its last run that passed.
+    async fn why(&self, task: &TaskName, key: &Key) -> Reason {
+        if !self.caches(task) {
+            return Reason::Always;
+        }
+        let last = self.parts.results.last(task).await;
+        self.parts.keys.reason(task, key, last.as_ref())
     }
 
     /// Why `task` fails before it runs, or after it ran, or `None` when it
@@ -443,99 +841,6 @@ impl<'runner> Runner<'runner> {
         })
     }
 
-    /// What a restore of the result of `task` did, or would do when
-    /// `write` is false. A task that urepo does not cache has no result.
-    async fn restore(
-        &self,
-        prepared: &Prepared,
-        name: &TaskName,
-        write: bool,
-    ) -> Result<Restore, TaskError> {
-        if !self.cached.contains(name) {
-            return Ok(Restore::Missing);
-        }
-        let result = self.result(name, &prepared.keys[name].key)?;
-        Ok(self.parts.results.restore(&result, write).await)
-    }
-
-    /// The result of `name` under `key`, in the folder of its project.
-    fn result<'a>(&'a self, name: &'a TaskName, key: &'a str) -> Result<TaskResult<'a>, TaskError> {
-        let (project, task) = self.task(name)?;
-        Ok(TaskResult {
-            task: name,
-            key,
-            machine: self.machine_only(name),
-            project: &project.path,
-            outputs: &task.outputs,
-        })
-    }
-
-    /// Why `task` runs: it is not cached, or what changed since its last run
-    /// that passed.
-    async fn why(&self, prepared: &Prepared, task: &TaskName) -> Reason {
-        if !self.cached.contains(task) {
-            return Reason::Always;
-        }
-        let last = self.parts.results.last(task).await;
-        self.parts
-            .keys
-            .reason(task, &prepared.keys[task], last.as_ref())
-    }
-
-    /// The result of `task`, which ran and ended, kept when it passed and is
-    /// cached. It ran for `reason`, or for what changed since its last run.
-    /// When it is cached, the files that it made or changed in its outputs
-    /// since `before` are urepo's, also when it failed.
-    async fn ended(
-        &self,
-        prepared: &Prepared,
-        name: TaskName,
-        mut ended: Ended,
-        before: Option<Listing>,
-        reason: Option<Reason>,
-    ) -> Finished {
-        let reason = match reason {
-            Some(reason) => reason,
-            None => self.why(prepared, &name).await,
-        };
-        if ended.passed {
-            let problem = match self.output_problem(&name) {
-                Ok(problem) => problem.or_else(|| self.leaving_output(&name)),
-                Err(error) => Some(error.to_string()),
-            };
-            if let Some(output) = problem {
-                ended.passed = false;
-                ended.output = output;
-            }
-        }
-        let key = &prepared.keys[&name];
-        if self.cached.contains(&name)
-            && let Some(before) = &before
-            && let Ok(result) = self.result(&name, &key.key)
-        {
-            let results = self.parts.results;
-            if ended.passed {
-                results.save(&result, before).await;
-                results.set_last(&name, &key.inputs).await;
-            } else {
-                results.claim(&result, before).await;
-            }
-        }
-        let state = if ended.passed {
-            State::Ran
-        } else {
-            State::Failed {
-                output: ended.output,
-            }
-        };
-        Finished {
-            task: name,
-            state,
-            time: Some(ended.time),
-            reason: Some(reason),
-        }
-    }
-
     /// Whether the result of `task` stays on this machine: a task with
     /// `secrets`, and a task that is not a check task and has no `outputs`.
     /// The effect of such a task, such as an installed browser, stays on the
@@ -546,41 +851,10 @@ impl<'runner> Runner<'runner> {
         })
     }
 
-    /// Orders `selected` with what they wait for, checks that this urepo
-    /// runs each of them, and asks the key of each and the ports of the
-    /// worktree.
-    async fn prepare(&self, selected: &[TaskName]) -> Result<Prepared, TaskError> {
-        let order = order::order(&self.projects, selected)?;
-        for name in &order.tasks {
-            let (_, task) = self.task(name)?;
-            let unbuilt = [
-                ("inputs", !task.inputs.is_empty()),
-                ("services", task.services),
-                ("shards", task.shards > 1),
-                ("retries", task.retries > 0),
-                ("together", task.together.is_some()),
-            ];
-            if let Some((key, _)) = unbuilt.iter().find(|(_, set)| *set) {
-                return Err(TaskError::NotBuilt {
-                    task: name.to_string(),
-                    key: (*key).to_owned(),
-                });
-            }
-        }
-        let waits: Vec<Waits> = order
-            .tasks
-            .iter()
-            .map(|task| Waits {
-                task: task.clone(),
-                waits: order.waits[task].clone(),
-            })
-            .collect();
-        let keys = self.parts.keys.keys(&waits).await?;
-        let ports = self.parts.ports.ports(self.all).await?;
-        Ok(Prepared { order, keys, ports })
-    }
-
-    fn task(&self, name: &TaskName) -> Result<(&'runner Project, &'runner Task), TaskError> {
+    pub(crate) fn task(
+        &self,
+        name: &TaskName,
+    ) -> Result<(&'runner Project, &'runner Task), TaskError> {
         let project = self.project_of(name)?;
         let task = project.task(&name.task).ok_or_else(|| TaskError::NoTask {
             project: name.project.clone(),
@@ -590,7 +864,7 @@ impl<'runner> Runner<'runner> {
         Ok((project, task))
     }
 
-    fn project_of(&self, name: &TaskName) -> Result<&'runner Project, TaskError> {
+    pub(crate) fn project_of(&self, name: &TaskName) -> Result<&'runner Project, TaskError> {
         self.projects
             .get(name.project.as_str())
             .copied()
@@ -600,197 +874,78 @@ impl<'runner> Runner<'runner> {
             })
     }
 
-    /// The variables that a command gets: the base variables, the
-    /// `passthrough` of the file, and `[env]`, with the `env` and `secrets`
-    /// of `task`, the folders of its pinned tools first on `PATH`, and a
-    /// variable for each port of the worktree.
-    fn variables(
-        &self,
-        task: Option<&Task>,
-        tools: &[PathBuf],
-        ports: &[Port],
-    ) -> BTreeMap<String, String> {
-        let mut names: Vec<&str> = BASE_VARIABLES.to_vec();
-        if let Some(task) = task {
-            names.extend(task.env.iter().map(String::as_str));
-            names.extend(task.secrets.iter().map(String::as_str));
-        }
-        names.extend(self.config.passthrough.iter().map(String::as_str));
-        let mut variables = Variables::none(self.sys).with_caller(self.sys, &names);
-        for (name, value) in &self.config.env {
-            variables = variables.with(name, value);
-        }
-        for port in ports {
-            variables = variables.with(port_variable(port), port.port.to_string());
-        }
-        let mut variables: BTreeMap<String, String> = variables.into();
-        if !tools.is_empty() {
-            let separator = self.sys.platform().operating_system.path_separator();
-            let mut path: Vec<String> = tools
-                .iter()
-                .map(|folder| folder.to_string_lossy().into_owned())
-                .collect();
-            path.extend(variables.get("PATH").cloned());
-            variables.insert("PATH".to_owned(), path.join(separator));
-        }
-        variables
+    pub(crate) fn sys(&self) -> &'runner dyn Sys {
+        self.sys
     }
 
-    /// The install of the dependencies of the workspace of `project`, or
-    /// `None` when its language installs nothing, or when they were
-    /// installed from the manifests and the lockfile that it has now and
-    /// each folder that the install makes is there.
-    async fn install(
-        &self,
-        project: &'runner Project,
-    ) -> Result<Option<impl Future<Output = Work> + Send + '_>, TaskError> {
-        let workspace = &project.workspace;
-        let Some(command) = workspace.install.clone() else {
-            return Ok(None);
-        };
-        let mut read: BTreeMap<String, Option<String>> = BTreeMap::new();
-        for name in &workspace.files {
-            let path = join(&workspace.path, name);
-            read.insert(path.clone(), self.file(&path)?);
-        }
-        for member in self.projects.values() {
-            if member.lang == project.lang && member.workspace.path == workspace.path {
-                for name in &workspace.stub {
-                    let path = join(&member.path, name);
-                    read.insert(path.clone(), self.file(&path)?);
-                }
-            }
-        }
-        let id = workspace_id(project);
-        let key = hash::json(&(&command, &read));
-        let made = workspace.made.iter().try_fold(true, |all, folder| {
-            let path = self.root.join(join(&workspace.path, folder));
-            Ok::<bool, urepo_sys::Error>(all && self.sys.metadata(&path)?.is_some())
-        })?;
-        if made && self.parts.results.installed(&id).await.as_deref() == Some(key.as_str()) {
-            return Ok(None);
-        }
-        let folder = self.root.join(&workspace.path);
-        let variables = self.variables(None, &[], &[]);
-        let sys = self.sys;
-        let results = self.parts.results;
-        Ok(Some(async move {
-            let mut ended =
-                commands(sys, std::slice::from_ref(&command), &folder, &variables).await;
-            if ended.passed {
-                // An install that cannot be noted runs again next time.
-                results.set_installed(&id, &key).await;
-            } else {
-                let place = if workspace.path == "." {
-                    "at the root".to_owned()
-                } else {
-                    format!("in {}", workspace.path)
-                };
-                ended.output = format!("{command} failed {place}:\n{}", ended.output);
-            }
-            Work::Install(id, ended)
-        }))
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
     }
 
-    /// The hash of the bytes of the file `path`, from the root, or `None`
-    /// when no file is there.
-    fn file(&self, path: &str) -> Result<Option<String>, TaskError> {
-        match self.sys.read(&self.root.join(path)) {
-            Ok(bytes) => Ok(Some(hash::bytes(&bytes))),
-            Err(urepo_sys::Error::NotFound { .. }) => Ok(None),
-            Err(error) => Err(error.into()),
-        }
+    pub(crate) fn config(&self) -> &'runner Config {
+        self.config
     }
 
-    /// The commands of `name`, one after another, in the folder of its
-    /// project. When it is cached, the files of its outputs are listed
-    /// first, so that its result holds only what the run made or changed.
-    fn start(
-        &self,
-        prepared: &Prepared,
-        name: TaskName,
-    ) -> Result<impl Future<Output = Work> + Send + '_, TaskError> {
-        let (project, task) = self.task(&name)?;
-        let folder = self.root.join(&project.path);
-        let ports = prepared.ports.clone();
-        let key = prepared.keys[&name].key.clone();
-        Ok(async move {
-            let before = match self.result(&name, &key) {
-                Ok(result) if self.cached.contains(&name) => self.parts.results.list(&result).await,
-                Ok(_) | Err(_) => None,
-            };
-            let ended = match self.parts.tools.programs(project, task).await {
-                Ok(programs) => {
-                    let variables = self.variables(Some(task), &programs.path, &ports);
-                    commands(self.sys, &task.run, &folder, &variables).await
-                }
-                Err(error) => Ended {
-                    passed: false,
-                    output: error.to_string(),
-                    time: Duration::ZERO,
-                },
-            };
-            Work::Task(name, ended, before)
-        })
+    pub(crate) fn projects(&self) -> &ByName<'runner> {
+        &self.projects
+    }
+
+    pub(crate) fn history(&self) -> &'runner dyn History {
+        self.parts.history
+    }
+
+    pub(crate) fn results(&self) -> &'runner dyn Results {
+        self.parts.results
     }
 }
 
-/// The variable of a port, such as `UREPO_PORT_A_DB`.
-fn port_variable(port: &Port) -> String {
-    let name = format!("UREPO_PORT_{}_{}", port.project, port.name);
-    name.chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() {
-                character.to_ascii_uppercase()
-            } else {
-                '_'
+/// The key of each task that `task` waits for, from the keys of the rows
+/// that ended. A task with shards stands for the keys of all of its shards.
+fn waits_of(
+    projects: &ByName<'_>,
+    order: &Order,
+    keys: &BTreeMap<Row, String>,
+    task: &TaskName,
+) -> BTreeMap<TaskName, String> {
+    order.waits[task]
+        .iter()
+        .filter_map(|wait| {
+            let shards: Vec<&String> = units::rows(projects, wait, None)
+                .iter()
+                .filter_map(|row| keys.get(row))
+                .collect();
+            match shards.as_slice() {
+                [] => None,
+                [one] => Some((wait.clone(), (*one).clone())),
+                many => Some((wait.clone(), hash::json(&many))),
             }
         })
         .collect()
 }
 
-/// Runs `lines` one after another in `folder`, and stops at the first that
-/// fails.
-async fn commands(
-    sys: &dyn Sys,
-    lines: &[String],
-    folder: &Path,
-    variables: &BTreeMap<String, String>,
-) -> Ended {
-    let start = sys.now();
-    let mut output = Vec::new();
-    let mut passed = true;
-    for line in lines {
-        let mut command = Command::shell(line, folder.to_path_buf());
-        command.variables.clone_from(variables);
-        let ended = match sys.spawn(command) {
-            Ok(mut child) => child.finish().await,
-            Err(error) => Err(error),
-        };
-        match ended {
-            Ok(ended) => {
-                let printed = ended.interleaved();
-                if !ended.exit.success() {
-                    passed = false;
-                    if printed.iter().all(u8::is_ascii_whitespace) {
-                        output.extend(format!("`{line}` {}\n", ended.exit).into_bytes());
-                    }
-                }
-                output.extend(printed);
-            }
-            Err(error) => {
-                output.extend(format!("{error}\n").into_bytes());
-                passed = false;
-            }
-        }
-        if !passed {
-            break;
+/// Marks unit `index` as ended, and makes each unit ready that waited only
+/// for it.
+fn unblock(
+    index: usize,
+    dependents: &[Vec<usize>],
+    waiting: &mut [usize],
+    ready: &mut VecDeque<usize>,
+) {
+    for dependent in &dependents[index] {
+        waiting[*dependent] -= 1;
+        if waiting[*dependent] == 0 {
+            ready.push_back(*dependent);
         }
     }
-    Ended {
-        passed,
-        output: tail(&String::from_utf8_lossy(&output)),
-        time: sys.now().duration_since(start),
+}
+
+/// `row` failed with `output`, for `reason`.
+fn failed(row: Row, output: String, reason: Option<Reason>) -> Done {
+    let mut finished = Finished::quiet(row, State::Failed { output });
+    finished.reason = reason;
+    Done {
+        finished,
+        key: None,
     }
 }
 
@@ -801,20 +956,19 @@ impl Tasks for Runner<'_> {
             let finished = Runner::run(self, std::slice::from_ref(task), &Options::default())
                 .await
                 .map_err(|error| failed(error.to_string()))?;
-            let state = finished
-                .into_iter()
-                .find(|finished| &finished.task == task)
-                .map(|finished| finished.state)
-                .ok_or_else(|| {
-                    failed(format!(
-                        "{task} did not run\n  fix: report it with the command that you ran"
-                    ))
-                })?;
-            Ok(match state {
-                State::Ran => TaskOutcome::Ran,
-                State::Cached => TaskOutcome::Cached,
-                State::Failed { output } => TaskOutcome::Failed { output },
-                State::Skipped { failed } => TaskOutcome::Skipped { failed },
+            let mut outcome = None;
+            for done in finished.into_iter().filter(|done| &done.task == task) {
+                outcome = Some(match done.state {
+                    State::Failed { output } => return Ok(TaskOutcome::Failed { output }),
+                    State::Skipped { failed } => return Ok(TaskOutcome::Skipped { failed }),
+                    State::Ran => TaskOutcome::Ran,
+                    State::Cached => outcome.unwrap_or(TaskOutcome::Cached),
+                });
+            }
+            outcome.ok_or_else(|| {
+                failed(format!(
+                    "{task} did not run\n  fix: report it with the command that you ran"
+                ))
             })
         })
     }
@@ -826,53 +980,13 @@ impl Tasks for Runner<'_> {
                 self.projects.get(project).copied().ok_or_else(|| {
                     failed(format!("{project} is not a project\n  fix: urepo list"))
                 })?;
-            let Some(install) = self
-                .install(found)
-                .await
-                .map_err(|error| failed(error.to_string()))?
-            else {
-                return Ok(());
-            };
-            match install.await {
-                Work::Install(_, ended) if !ended.passed => Err(failed(format!(
+            match Installs::new().ensure_alone(self, found).await {
+                Ok(()) => Ok(()),
+                Err(ended) => Err(failed(format!(
                     "{}\n  fix: correct what the install reports, then deploy again",
-                    ended.output
+                    ended.tail().trim_end()
                 ))),
-                Work::Install(..) | Work::Task(..) => Ok(()),
             }
         })
     }
-}
-
-/// What names the workspace of `project` among those of every language.
-fn workspace_id(project: &Project) -> String {
-    format!("{} {}", project.lang, project.workspace.path)
-}
-
-/// The task that failed, when `finished` failed or was skipped for it.
-fn failure(finished: &Finished) -> Option<TaskName> {
-    match &finished.state {
-        State::Failed { .. } => Some(finished.task.clone()),
-        State::Skipped { failed } => Some(failed.clone()),
-        State::Ran | State::Cached => None,
-    }
-}
-
-/// `task` in `state`, with no time and no reason.
-fn quiet(task: TaskName, state: State) -> Finished {
-    Finished {
-        task,
-        state,
-        time: None,
-        reason: None,
-    }
-}
-
-/// The last lines of `output` that are not empty.
-fn tail(output: &str) -> String {
-    let lines: Vec<&str> = output
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .collect();
-    lines[lines.len().saturating_sub(TAIL)..].join("\n")
 }

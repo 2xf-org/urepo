@@ -75,14 +75,13 @@ fn run_install_failed() {
 }
 
 #[test]
-#[ignore = "T1: shards are not built yet"]
 fn check_summary_with_shards() {
     let mut repo = Repo::acme();
     repo.append(
         "urepo.toml",
         "\n[project.a.task.test]\nrun    = \"uv run --locked pytest\"\nshards = 2\n",
     );
-    repo.write("uv.lock", "version = 1\nrevision = 3\n\n[[package]]\nname = \"pytest-split\"\nversion = \"0.10.0\"\nsource = { registry = \"https://pypi.org/simple\" }\n");
+    repo.write("a/uv.lock", "version = 1\nrevision = 3\n\n[[package]]\nname = \"pytest-split\"\nversion = \"0.10.0\"\nsource = { registry = \"https://pypi.org/simple\" }\n");
     repo.commit("shards");
     assert_eq!(repo.urepo(&["run"]).status, 0);
     repo.append("d/prices.py", "\n\nTAX = 0.2\n");
@@ -202,7 +201,6 @@ fn run_unknown_far_from_every_name() {
 }
 
 #[test]
-#[ignore = "T1: retries are not built yet"]
 fn run_passed_on_a_retry() {
     let mut repo = Repo::acme();
     repo.append(
@@ -256,7 +254,6 @@ fn run_json() {
 }
 
 #[test]
-#[ignore = "T1: the JSON of a failed run is not built yet"]
 fn run_failed_json() {
     let repo = started();
     repo.append("d/prices.py", "\n\nTAX = 0.2\n");

@@ -23,6 +23,18 @@ pub trait History: Send + Sync {
         until: &'a Commit,
     ) -> BoxFuture<'a, Result<Vec<Change>, HistoryError>>;
 
+    /// The files of the checkout at this moment, from the root, with `/`
+    /// between names: the files that git tracks, and the new files that it
+    /// does not ignore. A submodule, or a repository inside this one, is
+    /// its folder.
+    fn files<'a>(&'a self) -> BoxFuture<'a, Result<Vec<String>, HistoryError>> {
+        Box::pin(async {
+            Err(HistoryError {
+                message: "the files of this checkout cannot be listed\n  fix: run urepo in a git repository".to_owned(),
+            })
+        })
+    }
+
     /// Whether `commit` is on `main`.
     fn on_main<'a>(&'a self, commit: &'a Commit) -> BoxFuture<'a, Result<bool, HistoryError>>;
 

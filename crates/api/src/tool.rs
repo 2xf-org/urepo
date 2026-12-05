@@ -26,6 +26,16 @@ pub trait Tools: Send + Sync {
         project: &'a Project,
         task: &'a Task,
     ) -> BoxFuture<'a, Result<Programs, ExtensionError>>;
+
+    /// The programs that `task` of `project` would get, from the lock as it
+    /// is, for a plan: it installs no tool and writes no file.
+    fn planned<'a>(
+        &'a self,
+        _project: &'a Project,
+        _task: &'a Task,
+    ) -> BoxFuture<'a, Result<Programs, ExtensionError>> {
+        ExtensionError::later("the programs of a task for a plan")
+    }
 }
 
 /// The programs of one task.

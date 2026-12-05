@@ -17,7 +17,6 @@ fn check_workflow_behind() {
 }
 
 #[test]
-#[ignore = "integration: needs T1 and P2"]
 fn run_shards_cannot_split() {
     let mut repo = Repo::acme();
     repo.append(

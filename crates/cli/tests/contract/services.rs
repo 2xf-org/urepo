@@ -110,7 +110,6 @@ fn down_with_nothing_up_shows_each_service_stopped() {
 /// A task with `services = true` starts the services of its project before
 /// it runs.
 #[test]
-#[ignore = "integration: needs S1 and T1, the runner asks Ports::up for services = true"]
 fn a_task_with_services_starts_them_first() {
     let mut repo = Repo::acme();
     with_services(&mut repo);

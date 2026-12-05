@@ -61,13 +61,23 @@ pub(crate) fn order(projects: &ByName<'_>, selected: &[TaskName]) -> Result<Orde
     }
     if ordered.len() < waits.len() {
         let done: BTreeSet<&TaskName> = ordered.iter().collect();
-        let circle: Vec<String> = waits
-            .keys()
-            .filter(|task| !done.contains(task))
-            .map(ToString::to_string)
-            .collect();
-        return Err(TaskError::Circle {
-            tasks: circle.join(", "),
+        let circle: BTreeSet<&TaskName> =
+            waits.keys().filter(|task| !done.contains(task)).collect();
+        let tasks: Vec<String> = circle.iter().map(ToString::to_string).collect();
+        let tasks = tasks.join(", ");
+        let links = links_of(projects, &waits, &circle);
+        return Err(match links.first() {
+            Some((project, needed)) => TaskError::LinkCircle {
+                tasks,
+                links: links
+                    .iter()
+                    .map(|(project, needed)| format!("{project} needs {needed}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                project: project.clone(),
+                needed: needed.clone(),
+            },
+            None => TaskError::Circle { tasks },
         });
     }
     Ok(Order {
@@ -95,6 +105,10 @@ pub(crate) fn closure(projects: &ByName<'_>, roots: Vec<TaskName>) -> BTreeSet<T
 }
 
 /// The tasks that `task` waits for, from its `after`.
+///
+/// `^name` waits for `name` in each project that the project needs. A
+/// project that has no task `name` passes the wait on to the projects that
+/// it needs in turn.
 fn waits_of(projects: &ByName<'_>, task: &TaskName) -> Result<Vec<TaskName>, TaskError> {
     let project = find_project(projects, &task.project)?;
     let Some(found) = project.task(&task.task) else {
@@ -107,12 +121,23 @@ fn waits_of(projects: &ByName<'_>, task: &TaskName) -> Result<Vec<TaskName>, Tas
     let mut waits = BTreeSet::new();
     for after in &found.after {
         if let Some(name) = after.strip_prefix('^') {
-            for link in &project.needs {
-                if projects
-                    .get(link.project.as_str())
-                    .is_some_and(|needed| needed.task(name).is_some())
-                {
-                    waits.insert(TaskName::new(&link.project, name));
+            let mut seen: BTreeSet<&str> = BTreeSet::from([project.name.as_str()]);
+            let mut queue: Vec<&str> = project
+                .needs
+                .iter()
+                .map(|link| link.project.as_str())
+                .collect();
+            while let Some(needed) = queue.pop() {
+                if !seen.insert(needed) {
+                    continue;
+                }
+                let Some(needed) = projects.get(needed) else {
+                    continue;
+                };
+                if needed.task(name).is_some() {
+                    waits.insert(TaskName::new(&needed.name, name));
+                } else {
+                    queue.extend(needed.needs.iter().map(|link| link.project.as_str()));
                 }
             }
         } else {
@@ -120,20 +145,59 @@ fn waits_of(projects: &ByName<'_>, task: &TaskName) -> Result<Vec<TaskName>, Tas
                 Some((other, name)) => TaskName::new(other, name),
                 None => TaskName::new(&project.name, after),
             };
-            if find_project(projects, &wait.project)?
-                .task(&wait.task)
-                .is_none()
-            {
-                return Err(TaskError::NoTask {
-                    fix: format!("urepo list {}", wait.project),
-                    project: wait.project,
-                    task: wait.task,
+            let named = projects.get(wait.project.as_str());
+            if named.is_none_or(|named| named.task(&wait.task).is_none()) {
+                let rest: Vec<String> = found
+                    .after
+                    .iter()
+                    .filter(|other| *other != after)
+                    .map(|other| format!("{other:?}"))
+                    .collect();
+                return Err(TaskError::After {
+                    task: task.to_string(),
+                    after: after.clone(),
+                    missing: if named.is_none() {
+                        format!("{} is not a project", wait.project)
+                    } else {
+                        format!("{} has no task {}", wait.project, wait.task)
+                    },
+                    table: format!("project.{}.task.{}", project.name, found.name),
+                    rest: rest.join(", "),
                 });
             }
             waits.insert(wait);
         }
     }
     Ok(waits.into_iter().collect())
+}
+
+/// Why the tasks of `circle` wait for each other: for each wait that comes
+/// from `^`, the link of the projects, such as `a needs d`.
+fn links_of(
+    projects: &ByName<'_>,
+    waits: &BTreeMap<TaskName, Vec<TaskName>>,
+    circle: &BTreeSet<&TaskName>,
+) -> Vec<(String, String)> {
+    let mut links = Vec::new();
+    for task in circle {
+        let Some(project) = projects.get(task.project.as_str()) else {
+            continue;
+        };
+        for wait in waits.get(*task).into_iter().flatten() {
+            if circle.contains(wait)
+                && wait.project != task.project
+                && project
+                    .needs
+                    .iter()
+                    .any(|link| link.project == wait.project)
+            {
+                links.push((task.project.clone(), wait.project.clone()));
+            }
+        }
+    }
+    links.sort();
+    links.dedup();
+    links
 }
 
 fn find_project<'projects>(
@@ -247,14 +311,49 @@ mod tests {
     }
 
     #[test]
-    fn an_after_that_names_no_task_is_refused() {
+    fn an_after_that_names_no_task_names_the_line_of_the_file() {
         let projects = vec![
-            project("a", &[], &[("x", &["d:build"])]),
+            project("a", &[], &[("x", &["d:build", "y"]), ("y", &[])]),
             project("d", &[], &[]),
         ];
-        assert!(matches!(
-            order(&by_name(&projects), &["a:x".parse().unwrap()]),
-            Err(TaskError::NoTask { .. })
-        ));
+        assert_eq!(
+            order(&by_name(&projects), &["a:x".parse().unwrap()])
+                .unwrap_err()
+                .to_string(),
+            "a:x waits for d:build, and d has no task build\n  fix: write after = [\"y\"] in [project.a.task.x] of urepo.toml"
+        );
+        let projects = vec![project("a", &[], &[("x", &["q:build"])])];
+        assert_eq!(
+            order(&by_name(&projects), &["a:x".parse().unwrap()])
+                .unwrap_err()
+                .to_string(),
+            "a:x waits for q:build, and q is not a project\n  fix: write after = [] in [project.a.task.x] of urepo.toml"
+        );
+    }
+
+    #[test]
+    fn a_caret_passes_through_a_project_that_lacks_the_task() {
+        let projects = vec![
+            project("a", &["m"], &[("build", &["^build"])]),
+            project("m", &["c"], &[]),
+            project("c", &[], &[("build", &["^build"])]),
+        ];
+        let order = order(&by_name(&projects), &["a:build".parse().unwrap()]).unwrap();
+        assert_eq!(names(&order.tasks), ["c:build", "a:build"]);
+    }
+
+    #[test]
+    fn a_circle_of_links_names_the_links_and_without() {
+        let projects = vec![
+            project("a", &["d"], &[("test", &["^test"])]),
+            project("d", &["e"], &[("test", &["^test"])]),
+            project("e", &["a"], &[("test", &["^test"])]),
+        ];
+        assert_eq!(
+            order(&by_name(&projects), &["a:test".parse().unwrap()])
+                .unwrap_err()
+                .to_string(),
+            "a:test, d:test, e:test wait for each other, because a needs d, d needs e, e needs a\n  fix: write without = [\"d\"] in [project.a] of urepo.toml, or remove the link from the manifest of a"
+        );
     }
 }

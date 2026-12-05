@@ -116,6 +116,10 @@ impl History for Repository<'_> {
         Box::pin(self.main_commit())
     }
 
+    fn files<'a>(&'a self) -> BoxFuture<'a, Result<Vec<String>, HistoryError>> {
+        Box::pin(async move { Ok(Repository::files(self).await?) })
+    }
+
     fn changes<'a>(
         &'a self,
         since: Option<&'a Commit>,

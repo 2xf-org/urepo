@@ -33,6 +33,12 @@ pub trait Results: Send + Sync {
     /// those files. A result that cannot be kept never fails a run.
     fn save<'a>(&'a self, result: &'a TaskResult<'a>, before: &'a Listing) -> BoxFuture<'a, ()>;
 
+    /// What a person should know about the cache after a run, such as a
+    /// bucket that does not answer, each as one line.
+    fn warnings(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// What the last run of `task` that passed read.
     fn last<'a>(&'a self, task: &'a TaskName) -> BoxFuture<'a, Option<Value>>;
 

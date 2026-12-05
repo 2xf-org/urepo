@@ -5,7 +5,7 @@ use super::*;
 /// CI has a shallow clone, and the commit to compare with is not in it:
 /// urepo runs every check task, and says why.
 #[test]
-#[ignore = "T1: the reason of a shallow clone is not built yet"]
+#[ignore = "T1: a run compares keys, not commits, so a shallow clone has nothing to say; the lead decides the words"]
 fn a_shallow_clone_runs_every_check_task_and_says_why() {
     let mut repo = started();
     repo.git(&["checkout", "-q", "-b", "feature"]);
@@ -113,7 +113,6 @@ fn a_damaged_entry_of_the_cache_counts_as_not_there() {
 /// Two runs start in one checkout at the same time: each task runs at most
 /// one time.
 #[test]
-#[ignore = "T1: two runs at once are not built yet"]
 fn two_runs_at_the_same_time_run_each_task_one_time() {
     let repo = Repo::acme();
     for project in PROJECTS {
@@ -315,9 +314,12 @@ fn a_result_is_never_put_back_through_an_output_that_became_a_link() {
     passes(&repo.urepo(&["run", "c:gen"]));
     repo.remove("c/gen");
     repo.symlink("../d/dist", "c/gen");
-    for arguments in [&["run", "c:gen"][..], &["run", "c:gen", "--dry-run"]] {
+    for (arguments, status) in [
+        (&["run", "c:gen"][..], 1),
+        (&["run", "c:gen", "--dry-run"], 0),
+    ] {
         let run = repo.urepo(arguments);
-        assert_eq!(run.status, 1, "{}", run.both());
+        assert_eq!(run.status, status, "{}", run.both());
         assert!(
             run.out
                 .contains("c:gen writes gen through c/gen, a symbolic link"),
@@ -359,18 +361,29 @@ fn a_file_that_urepo_did_not_write_blocks_the_restore_and_is_the_reason() {
     assert_eq!(state(&repo.urepo(&["run", "c:gen"]).out, "c:gen"), "cached");
 }
 
-/// A hard link to a file outside the outputs is put back as a new file, and
-/// the file that it linked to keeps its edit.
+/// A restore over a file of the outputs that is a hard link to a file
+/// outside them writes a new file, and the file that it linked to keeps its
+/// bytes.
 #[test]
 fn a_hard_link_in_an_output_never_changes_the_file_that_it_links_to() {
-    let repo = generating("\"gen\"", "mkdir -p gen && ln -f ../d/prices.py gen/x.py");
+    let repo = generating("\"gen\"", "mkdir -p gen && cp input.txt gen/x.py");
+    repo.write("c/input.txt", "A\n");
     passes(&repo.urepo(&["run", "c:gen"]));
-    repo.append("d/prices.py", "TAX = 2\n");
+    repo.write("c/input.txt", "B\n");
     passes(&repo.urepo(&["run", "c:gen"]));
+    repo.write("d/prices.py", "B\n");
     repo.remove("c/gen/x.py");
+    fs::hard_link(
+        repo.root().join("d/prices.py"),
+        repo.root().join("c/gen/x.py"),
+    )
+    .expect("a hard link is made");
+    repo.write("c/input.txt", "A\n");
     let run = repo.urepo(&["run", "c:gen"]);
     passes(&run);
-    assert!(repo.read("d/prices.py").ends_with("TAX = 2\n"));
+    assert_eq!(state(&run.out, "c:gen"), "cached", "{}", run.out);
+    assert_eq!(repo.read("c/gen/x.py"), "A\n");
+    assert_eq!(repo.read("d/prices.py"), "B\n");
 }
 
 /// A folder on the way to an output that a process turns into a link and
@@ -627,4 +640,135 @@ fn an_output_inside_a_nested_repository_fails_before_it_runs() {
     }
     assert_eq!(repo.read("c/nested/dist/x.txt"), "user v2\n");
     assert!(!nested.join("dist/gen.txt").exists());
+}
+
+/// A dry run changes nothing: it installs no tool, and writes no
+/// `urepo.lock`, also when the lock is gone.
+#[test]
+fn a_dry_run_installs_no_tool_and_writes_no_lock() {
+    let repo = Repo::acme();
+    let lock = repo.root().join("urepo.lock");
+    let _ = fs::remove_file(&lock);
+    let tools = repo.outside().join("home/.urepo/tools");
+    let _ = fs::remove_dir_all(&tools);
+    let run = repo.urepo(&["run", "--dry-run"]);
+    passes(&run);
+    assert!(!lock.exists(), "a dry run wrote urepo.lock");
+    assert!(!tools.exists(), "a dry run installed a tool");
+    for task in ["a:test", "c:build", "d:test"] {
+        assert_eq!(state(&run.out, task), "would", "{task}: {}", run.out);
+    }
+}
+
+/// `--all` runs the cached tasks too.
+#[test]
+fn all_runs_the_cached_tasks_too() {
+    let repo = Repo::acme();
+    passes(&repo.urepo(&["run", "d:test"]));
+    assert_eq!(
+        state(&repo.urepo(&["run", "d:test"]).out, "d:test"),
+        "cached"
+    );
+    let run = repo.urepo(&["run", "d:test", "--all"]);
+    passes(&run);
+    assert_eq!(
+        row(&run.out, "d:test").split_whitespace().last(),
+        Some("--all")
+    );
+}
+
+/// The words after `--` reach the command of the task that was named, and
+/// change what it reads.
+#[test]
+fn the_words_after_two_dashes_reach_the_command_of_the_task() {
+    let repo = Repo::acme();
+    passes(&repo.urepo(&["run", "d:test"]));
+    repo.forget_calls();
+    let run = repo.urepo(&["run", "d:test", "--", "-k", "tax rate"]);
+    passes(&run);
+    assert_eq!(state(&run.out, "d:test"), "ran", "{}", run.out);
+    assert!(
+        row(&run.out, "d:test").ends_with("command changed"),
+        "{}",
+        run.out
+    );
+    let calls = repo.calls_of("uv run --locked pytest");
+    assert!(
+        calls.iter().any(|call| call.contains("-k tax rate")),
+        "{calls:?}"
+    );
+}
+
+/// The whole output of each task is kept in a log below `~/.urepo/logs`.
+#[test]
+fn the_log_of_each_task_is_kept() {
+    let repo = Repo::acme();
+    passes(&repo.urepo(&["run", "d:test"]));
+    repo.append("d/prices.py", "\n\nTAX = 0.2\n");
+    repo.fail("d");
+    let run = repo.urepo(&["run", "d:test"]);
+    assert_eq!(run.status, 1, "{}", run.both());
+    let logs = repo.outside().join("home/.urepo/logs");
+    let found: Vec<String> = walk(&logs)
+        .into_iter()
+        .filter(|path| path.ends_with("d%3Atest.log"))
+        .map(|path| fs::read_to_string(path).expect("a log is read"))
+        .collect();
+    assert_eq!(found.len(), 1, "{:?}", walk(&logs));
+    assert!(found[0].contains("FAILED"), "{}", found[0]);
+}
+
+/// Each file below `folder`.
+fn walk(folder: &Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(walk(&path));
+        } else {
+            found.push(path);
+        }
+    }
+    found
+}
+
+/// `--watch` runs again when a file changes, until a signal stops it.
+#[test]
+fn watch_runs_again_when_a_file_changes() {
+    use std::io::Read as _;
+
+    let repo = Repo::acme();
+    let mut child = repo
+        .command(&repo.root(), &["run", "d:test", "--watch"], &[])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("urepo starts");
+    let runs = || {
+        repo.calls()
+            .iter()
+            .filter(|call| call.starts_with("uv run --locked pytest") && call.ends_with("(in d)"))
+            .count()
+    };
+    wait_until("the first run", || runs() == 1);
+    thread::sleep(Duration::from_secs(1));
+    repo.append("d/prices.py", "\n\nTAX = 0.2\n");
+    wait_until("the run after the change", || runs() == 2);
+    thread::sleep(Duration::from_secs(2));
+    let status = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .expect("kill starts");
+    assert!(status.success());
+    let status = child.wait().expect("urepo ends");
+    assert!(!status.success());
+    let mut out = String::new();
+    child
+        .stdout
+        .take()
+        .expect("the output is piped")
+        .read_to_string(&mut out)
+        .expect("the output is read");
+    assert_eq!(out.matches("d:test").count(), 2, "{out}");
+    assert!(out.contains("prices.py changed"), "{out}");
 }

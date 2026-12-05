@@ -12,17 +12,22 @@ use crate::hash;
 /// result in the cache.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Inputs {
-    /// The commands.
+    /// The commands, with the words after `--`.
     pub(crate) command: Vec<String>,
-    /// The other keys of the task that change what it does: `after`,
-    /// `outputs`, `env`, and `secrets`, by key.
+    /// Every other key of the task, by key, such as `outputs`.
     pub(crate) keys: BTreeMap<String, Vec<String>>,
+    /// The shard that runs, such as `1/2`, or `None` for the whole task.
+    pub(crate) shard: Option<String>,
     /// The hash of each file of the project, with its executable bit, by its
     /// path from the folder of the project. A symbolic link is its target.
+    /// It holds the files of a project inside its folder, and the files that
+    /// `inputs` adds, and leaves out what `inputs` leaves out.
     pub(crate) files: BTreeMap<String, String>,
     /// The hash of each root file of its workspace, by its path from the root
-    /// of the repository. The lockfile is what stands for the locked
-    /// packages of the project, when its language gives that.
+    /// of the repository: each file that its language names, and each other
+    /// file at the top of the folder of the workspace. The lockfile is what
+    /// stands for the locked packages of the project, when its language
+    /// gives that.
     pub(crate) root: BTreeMap<String, String>,
     /// For each project that it needs directly, the hash of its files, of
     /// the root files of its workspace, and of the same of each project that
@@ -32,9 +37,8 @@ pub(crate) struct Inputs {
     pub(crate) waits: BTreeMap<String, String>,
     /// Each pinned tool that the task reads, by name.
     pub(crate) tools: BTreeMap<String, Pinned>,
-    /// At `PATH`, the hash of the folders of the pinned tools and of the
-    /// other programs that the tools give the task. Then the hash of each
-    /// variable of `[env]` and of `env`.
+    /// The hash of each variable that the task gets and reads, from the
+    /// values that it gets: `[env]`, `env`, `UREPO_SHARD`, and `PATH`.
     pub(crate) env: BTreeMap<String, String>,
     /// The operating system and the processor.
     pub(crate) platform: String,
@@ -78,16 +82,20 @@ impl Inputs {
             return Reason::Key(key);
         }
         if let Some(name) = first_difference(&self.tools, &last.tools) {
-            return match self.tools.get(&name) {
-                Some(pinned) => Reason::Tool {
+            return match (self.tools.get(&name), last.tools.get(&name)) {
+                (Some(now), Some(before)) if now.version == before.version => Reason::Program(name),
+                (Some(pinned), _) => Reason::Tool {
                     version: pinned.version.clone(),
                     name,
                 },
-                None => Reason::Key("tools".to_owned()),
+                (None, _) => Reason::Key("tools".to_owned()),
             };
         }
         if let Some(name) = first_difference(&self.env, &last.env) {
             return Reason::Variable(name);
+        }
+        if self.platform != last.platform {
+            return Reason::Platform(self.platform.clone());
         }
         if let Some(project) = first_difference(&self.needs, &last.needs) {
             return Reason::Needs(project);
@@ -138,6 +146,7 @@ mod tests {
                 },
             )]),
             env: BTreeMap::new(),
+            shard: None,
             platform: "linux-x86_64".to_owned(),
         }
     }
@@ -191,9 +200,21 @@ mod tests {
         );
         assert_eq!(
             reason(|now| {
+                if let Some(pinned) = now.tools.get_mut("python") {
+                    pinned.program = "/opt/python3".to_owned();
+                }
+            }),
+            "python changed"
+        );
+        assert_eq!(
+            reason(|now| {
                 now.tools.remove("python");
             }),
             "tools changed"
+        );
+        assert_eq!(
+            reason(|now| "macos-aarch64".clone_into(&mut now.platform)),
+            "macos-aarch64 is new"
         );
         assert_eq!(
             reason(|now| {

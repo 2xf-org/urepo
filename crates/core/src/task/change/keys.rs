@@ -1,15 +1,25 @@
-//! The key of each task of a run, from what it reads.
+//! The key of a task, from what it reads at the moment that it starts.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use urepo_api::path::{below, inside, join};
-use urepo_api::{Config, ExtensionError, Key, Keys, Project, Reason, Task, TaskName, Tools, Waits};
+use urepo_api::path::{below, inside, join, resolve};
+use urepo_api::{
+    Config, ExtensionError, FILE, Key, Keys, Project, Reason, Task, TaskName, TaskNow, Tools,
+};
 use urepo_sys::{BoxFuture, Kind, Sys};
 
 use crate::hash;
 use crate::links::{self, ByName};
 use crate::task::change::inputs::{Inputs, Pinned};
+use crate::task::command;
+use crate::task::variables::{self, Asked};
+
+/// The name of the folder of a git repository, which no task reads.
+const GIT: &str = ".git";
+
+/// What a folder reads as.
+const FOLDER: &str = "folder";
 
 /// What a project gives each task that reads it.
 struct Read {
@@ -19,229 +29,270 @@ struct Read {
 }
 
 /// What the tasks of one repository read, and the key of each.
-pub struct Change<'change> {
-    sys: &'change dyn Sys,
+pub struct Reader<'reader> {
+    sys: &'reader dyn Sys,
     root: PathBuf,
-    config: &'change Config,
-    projects: ByName<'change>,
-    files: &'change [String],
-    tools: &'change dyn Tools,
+    config: &'reader Config,
+    projects: ByName<'reader>,
+    tracked: BTreeSet<&'reader str>,
+    outputs: Vec<String>,
+    tools: &'reader dyn Tools,
 }
 
-impl<'change> Change<'change> {
-    /// What the tasks of `projects` read, in the repository at `root` that
-    /// holds `files`, with the programs that `tools` gives.
+impl<'reader> Reader<'reader> {
+    /// What the tasks of `projects` read, in the repository at `root`, where
+    /// git tracks `tracked`, with the programs that `tools` gives.
     #[must_use]
     pub fn new(
-        sys: &'change dyn Sys,
+        sys: &'reader dyn Sys,
         root: &Path,
-        config: &'change Config,
-        projects: &'change [Project],
-        files: &'change [String],
-        tools: &'change dyn Tools,
+        config: &'reader Config,
+        projects: &'reader [Project],
+        tracked: &'reader [String],
+        tools: &'reader dyn Tools,
     ) -> Self {
+        let outputs = projects
+            .iter()
+            .flat_map(|project| {
+                project.tasks.iter().flat_map(|task| {
+                    task.outputs
+                        .iter()
+                        .map(|output| join(&project.path, output))
+                })
+            })
+            .collect();
         Self {
             sys,
             root: root.to_path_buf(),
             config,
             projects: links::by_name(projects),
-            files,
+            tracked: tracked.iter().map(String::as_str).collect(),
+            outputs,
             tools,
         }
     }
 
-    /// The inputs of each task of `order`, each after the tasks that it
-    /// waits for.
-    async fn inputs(
-        &self,
-        order: &[Waits],
-    ) -> Result<BTreeMap<TaskName, (Inputs, String)>, ExtensionError> {
-        let owned = self.owned();
+    /// What `now` reads.
+    async fn inputs(&self, now: TaskNow<'_>) -> Result<Inputs, ExtensionError> {
+        let (project, task) = self.task(now.task)?;
         let mut read: BTreeMap<String, Read> = BTreeMap::new();
-        let mut queue: Vec<&Project> = order
-            .iter()
-            .filter_map(|waits| self.projects.get(waits.task.project.as_str()).copied())
-            .collect();
-        while let Some(project) = queue.pop() {
-            if read.contains_key(&project.name) {
-                continue;
-            }
-            let files = owned
-                .get(project.path.as_str())
-                .map_or(&[][..], Vec::as_slice);
-            read.insert(project.name.clone(), self.read(project, files)?);
-            queue.extend(
-                project
-                    .needs
-                    .iter()
-                    .filter_map(|link| self.projects.get(link.project.as_str()).copied()),
-            );
+        read.insert(
+            project.name.clone(),
+            self.read(project, Some(task), now.files)?,
+        );
+        for needed in links::needed(&self.projects, project) {
+            read.insert(needed.name.clone(), self.read(needed, None, now.files)?);
         }
         let mut deeps: BTreeMap<String, String> = BTreeMap::new();
-        let mut found: BTreeMap<TaskName, (Inputs, String)> = BTreeMap::new();
-        for waits in order {
-            let name = &waits.task;
-            let (project, task) = self.task(name)?;
-            let needs = project
-                .needs
-                .iter()
-                .filter_map(|link| {
-                    let deep = deep(&self.projects, &read, &mut deeps, &link.project)?;
-                    Some((link.project.clone(), deep))
-                })
-                .collect();
-            let mut waited = BTreeMap::new();
-            for wait in &waits.waits {
-                let key = found.get(wait).map(|(_, key)| key.clone()).ok_or_else(|| {
-                    ExtensionError::new(format!(
-                        "{name} waits for {wait}, which comes after it\n  fix: report it with the command that you ran"
-                    ))
-                })?;
-                waited.insert(wait.to_string(), key);
-            }
-            let mut env: BTreeMap<String, String> = self
-                .config
-                .env
-                .iter()
-                .map(|(variable, value)| (variable.clone(), hash::bytes(value.as_bytes())))
-                .collect();
-            for variable in &task.env {
-                env.insert(variable.clone(), hash::json(&self.sys.variable(variable)));
-            }
-            let programs = self.tools.programs(project, task).await?;
-            env.insert(
-                "PATH".to_owned(),
-                hash::json(&(&programs.path, hash::bytes(programs.shell.as_bytes()))),
-            );
-            let own = &read[&project.name];
-            let inputs = Inputs {
-                command: task.run.clone(),
-                keys: BTreeMap::from([
-                    ("after".to_owned(), task.after.clone()),
-                    ("outputs".to_owned(), task.outputs.clone()),
-                    ("env".to_owned(), task.env.clone()),
-                    ("secrets".to_owned(), task.secrets.clone()),
-                ]),
-                files: own.files.clone(),
-                root: own.root.clone(),
-                needs,
-                waits: waited,
-                tools: programs
-                    .pinned
-                    .into_iter()
-                    .map(|pinned| {
-                        let read = Pinned {
-                            version: pinned.version,
-                            program: pinned.program,
-                        };
-                        (pinned.name, read)
-                    })
-                    .collect(),
-                env,
-                platform: self.sys.platform().to_string(),
-            };
-            let key = inputs.key();
-            found.insert(name.clone(), (inputs, key));
-        }
-        Ok(found)
-    }
-
-    /// The files of the repository by the folder of the project that holds
-    /// them: the deepest project above each file.
-    fn owned(&self) -> BTreeMap<&'change str, Vec<&'change str>> {
-        let folders: BTreeSet<&str> = self
-            .projects
-            .values()
-            .map(|project| project.path.as_str())
-            .collect();
-        let mut owned: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        for file in self.files {
-            let mut folder = file.as_str();
-            let owner = loop {
-                match folder.rsplit_once('/') {
-                    Some((parent, _)) => {
-                        folder = parent;
-                        if folders.contains(folder) {
-                            break Some(folder);
-                        }
-                    }
-                    None => break folders.contains(".").then_some("."),
-                }
-            };
-            if let Some(owner) = owner {
-                owned.entry(owner).or_default().push(file);
-            }
-        }
-        owned
-    }
-
-    /// The files of `project`, which `files` holds, and the root files of
-    /// its workspace, each with its hash, and one hash of both.
-    ///
-    /// The outputs of the tasks of the project are left out, by their exact
-    /// names: a task reads the outputs of a task of its project only through
-    /// the key of a task that it waits for. A lockfile is what stands for the locked packages
-    /// of the project, when its language gives that.
-    fn read(&self, project: &Project, files: &[&str]) -> Result<Read, ExtensionError> {
-        let outputs: BTreeSet<&str> = project
-            .tasks
+        let needs = project
+            .needs
             .iter()
-            .flat_map(|task| task.outputs.iter().map(String::as_str))
+            .filter_map(|link| {
+                let deep = deep(&self.projects, &read, &mut deeps, &link.project)?;
+                Some((link.project.clone(), deep))
+            })
             .collect();
-        let mut hashes = BTreeMap::new();
-        for file in files {
-            let Some(relative) = below(file, &project.path) else {
-                continue;
-            };
-            if !outputs.iter().any(|output| inside(relative, output))
-                && let Some(found) = self.file(file)?
+        let programs = if now.planned {
+            self.tools.planned(project, task).await?
+        } else {
+            self.tools.programs(project, task).await?
+        };
+        let given = variables::given(
+            self.sys,
+            self.config,
+            Asked {
+                task: Some(task),
+                shard: now.shard,
+                programs: &programs,
+                ports: &[],
+            },
+        );
+        let own = read.remove(&project.name).unwrap_or(Read {
+            files: BTreeMap::new(),
+            root: BTreeMap::new(),
+            digest: String::new(),
+        });
+        Ok(Inputs {
+            command: command::lines(task, now.passed),
+            keys: keys_of(task),
+            shard: now.shard.map(|shard| shard.to_string()),
+            files: own.files,
+            root: own.root,
+            needs,
+            waits: now
+                .waits
+                .iter()
+                .map(|(task, key)| (task.to_string(), key.clone()))
+                .collect(),
+            tools: programs
+                .pinned
+                .into_iter()
+                .map(|pinned| {
+                    let read = Pinned {
+                        version: pinned.version,
+                        program: pinned.program,
+                    };
+                    (pinned.name, read)
+                })
+                .collect(),
+            env: given
+                .read
+                .into_iter()
+                .map(|(name, value)| (name, hash::bytes(value.as_bytes())))
+                .collect(),
+            platform: self.sys.platform().to_string(),
+        })
+    }
+
+    /// The files of `project` in `files`, the root files of its workspace,
+    /// each with its hash, and one hash of both. `task`, when given, adds
+    /// and leaves out the files of its `inputs`.
+    ///
+    /// A project reads each file below its folder, also in the folder of a
+    /// project inside it. A file that git does not track, in an output of a
+    /// task by its exact name, is left out: a task reads the outputs of another task only
+    /// through the key of a task that it waits for. A folder in `files`,
+    /// such as a submodule, is read as the files in it. A manifest link to a
+    /// folder that is no project, written with a `/` at its end, adds each
+    /// file of that folder.
+    fn read(
+        &self,
+        project: &Project,
+        task: Option<&Task>,
+        files: &[String],
+    ) -> Result<Read, ExtensionError> {
+        let mut paths: BTreeSet<String> = BTreeSet::new();
+        let mut left_out: Vec<String> = Vec::new();
+        for file in below_folder(files, &project.path) {
+            if !self.tracked.contains(file.as_str())
+                && self.outputs.iter().any(|output| inside(file, output))
             {
-                hashes.insert(relative.to_owned(), found);
+                continue;
             }
+            paths.extend(self.walk(file)?);
         }
-        let files = hashes;
-        let workspace = &project.workspace;
-        let mut root = BTreeMap::new();
-        for name in &workspace.files {
-            let path = join(&workspace.path, name);
-            let found = match (&workspace.lockfile, &project.locked) {
-                (Some(lockfile), Some(locked)) if lockfile == name => {
-                    Some(format!("locked {locked}"))
+        for link in &project.needs {
+            if let Some(folder) = link.project.strip_suffix('/') {
+                for file in below_folder(files, folder) {
+                    paths.extend(self.walk(file)?);
                 }
-                _ => self.file(&path)?,
-            };
-            if let Some(found) = found {
-                root.insert(path, found);
             }
         }
-        let digest = hash::json(&(&files, &root));
+        if let Some(task) = task {
+            for input in &task.inputs {
+                if let Some(path) = input.strip_prefix('!') {
+                    left_out.extend(resolve(&project.path, path));
+                } else if let Some(added) = resolve(&project.path, input) {
+                    paths.extend(self.walk(&added)?);
+                }
+            }
+        }
+        paths.retain(|file| !left_out.iter().any(|left| inside(file, left)));
+        let mut hashes = BTreeMap::new();
+        for file in &paths {
+            if let Some(found) = self.file(file)? {
+                hashes.insert(relative(file, &project.path), found);
+            }
+        }
+        let mut root = self.root_files(project, files)?;
+        root.retain(|file, _| !left_out.iter().any(|left| inside(file, left)));
+        let digest = hash::json(&(&hashes, &root));
         Ok(Read {
-            files,
+            files: hashes,
             root,
             digest,
         })
     }
 
+    /// The root files of the workspace of `project`, each with its hash:
+    /// each file that its language names, and each other file at the top of
+    /// the folder of the workspace, but `urepo.toml`. The lockfile is what
+    /// stands for the locked packages of the project, when its language
+    /// gives that.
+    fn root_files(
+        &self,
+        project: &Project,
+        files: &[String],
+    ) -> Result<BTreeMap<String, String>, ExtensionError> {
+        let workspace = &project.workspace;
+        let mut names: BTreeSet<String> = workspace
+            .files
+            .iter()
+            .map(|name| join(&workspace.path, name))
+            .collect();
+        for file in below_folder(files, &workspace.path) {
+            let top = below(file, &workspace.path).is_some_and(|name| !name.contains('/'));
+            if top && file != FILE {
+                names.insert(file.clone());
+            }
+        }
+        let lockfile = workspace
+            .lockfile
+            .as_ref()
+            .map(|name| join(&workspace.path, name));
+        let mut root = BTreeMap::new();
+        for path in names {
+            let found = match &project.locked {
+                Some(locked) if lockfile.as_ref() == Some(&path) => {
+                    Some(format!("locked {locked}"))
+                }
+                _ => self.file(&path)?,
+            };
+            if let Some(found) = found.filter(|found| found != FOLDER) {
+                root.insert(path, found);
+            }
+        }
+        Ok(root)
+    }
+
+    /// `path`, from the root, when it is not a folder, or else each file
+    /// below it. No symbolic link is followed, and no folder `.git` is read.
+    fn walk(&self, path: &str) -> Result<Vec<String>, ExtensionError> {
+        let mut found = Vec::new();
+        let mut queue = vec![path.to_owned()];
+        while let Some(path) = queue.pop() {
+            let full = self.root.join(&path);
+            let metadata = self
+                .sys
+                .metadata(&full)
+                .map_err(|error| unreadable(&path, &error))?;
+            match metadata.map(|metadata| metadata.kind) {
+                Some(Kind::Folder) => {
+                    let entries = self
+                        .sys
+                        .list(&full)
+                        .map_err(|error| unreadable(&path, &error))?;
+                    queue.extend(
+                        entries
+                            .into_iter()
+                            .filter(|entry| entry.name != GIT)
+                            .map(|entry| join(&path, &entry.name)),
+                    );
+                }
+                Some(Kind::File | Kind::Link) | None => found.push(path),
+            }
+        }
+        Ok(found)
+    }
+
     /// The hash of the file `path`, from the root, or `None` when nothing is
     /// there. A file is its bytes and its executable bit. A symbolic link is
-    /// its target, which is never followed. A folder, such as a submodule,
-    /// is only a folder.
+    /// its target, which is never followed.
     fn file(&self, path: &str) -> Result<Option<String>, ExtensionError> {
         let full = self.root.join(path);
-        let unreadable = |error: urepo_sys::Error| {
-            ExtensionError::new(format!(
-                "cannot read {path}: {error}\n  fix: give urepo the right to read {path}"
-            ))
-        };
+        let unreadable = |error: urepo_sys::Error| unreadable(path, &error);
         let Some(metadata) = self.sys.metadata(&full).map_err(unreadable)? else {
             return Ok(None);
         };
         Ok(Some(match metadata.kind {
             Kind::Link => {
                 let target = self.sys.read_link(&full).map_err(unreadable)?;
-                format!("link {}", target.to_string_lossy())
+                format!(
+                    "link {}",
+                    hash::bytes(target.as_os_str().as_encoded_bytes())
+                )
             }
-            Kind::Folder => "folder".to_owned(),
+            Kind::Folder => FOLDER.to_owned(),
             Kind::File => {
                 let bytes = match self.sys.read(&full) {
                     Ok(bytes) => bytes,
@@ -254,7 +305,7 @@ impl<'change> Change<'change> {
         }))
     }
 
-    fn task(&self, name: &TaskName) -> Result<(&'change Project, &'change Task), ExtensionError> {
+    fn task(&self, name: &TaskName) -> Result<(&'reader Project, &'reader Task), ExtensionError> {
         let missing = || {
             ExtensionError::new(format!(
                 "{name} is not a task\n  fix: urepo list {}",
@@ -271,20 +322,13 @@ impl<'change> Change<'change> {
     }
 }
 
-impl Keys for Change<'_> {
-    fn keys<'a>(
-        &'a self,
-        order: &'a [Waits],
-    ) -> BoxFuture<'a, Result<BTreeMap<TaskName, Key>, ExtensionError>> {
+impl Keys for Reader<'_> {
+    fn key<'a>(&'a self, now: TaskNow<'a>) -> BoxFuture<'a, Result<Key, ExtensionError>> {
         Box::pin(async move {
-            let found = self.inputs(order).await?;
-            Ok(found
-                .into_iter()
-                .map(|(task, (inputs, key))| {
-                    let inputs = serde_json::to_value(&inputs).expect("inputs are JSON");
-                    (task, Key { key, inputs })
-                })
-                .collect())
+            let inputs = self.inputs(now).await?;
+            let key = inputs.key();
+            let inputs = serde_json::to_value(&inputs).expect("inputs are JSON");
+            Ok(Key { key, inputs })
         })
     }
 
@@ -305,6 +349,60 @@ impl Keys for Change<'_> {
             .unwrap_or_default();
         now.reason(last.as_ref(), &needs)
     }
+}
+
+/// Every key of `task` beside its command, by key.
+fn keys_of(task: &Task) -> BTreeMap<String, Vec<String>> {
+    let one = |value: String| vec![value];
+    let mut keys = BTreeMap::from([
+        ("after".to_owned(), task.after.clone()),
+        ("outputs".to_owned(), task.outputs.clone()),
+        ("env".to_owned(), task.env.clone()),
+        ("secrets".to_owned(), task.secrets.clone()),
+        ("inputs".to_owned(), task.inputs.clone()),
+        ("services".to_owned(), one(task.services.to_string())),
+        ("shards".to_owned(), one(task.shards.to_string())),
+        ("retries".to_owned(), one(task.retries.to_string())),
+        ("runner".to_owned(), task.runner.iter().cloned().collect()),
+    ]);
+    if let Some(together) = &task.together {
+        let mut run = together.run.clone();
+        run.push(together.each.clone());
+        keys.insert("together".to_owned(), run);
+    }
+    keys
+}
+
+/// The paths of `files`, which is sorted, that are `folder` or below it.
+fn below_folder<'files>(files: &'files [String], folder: &str) -> Vec<&'files String> {
+    if folder == "." {
+        return files.iter().collect();
+    }
+    let itself = files
+        .binary_search_by(|file| file.as_str().cmp(folder))
+        .ok()
+        .map(|found| &files[found]);
+    let first = format!("{folder}/");
+    let after = format!("{folder}0");
+    let start = files.partition_point(|file| file.as_str() < first.as_str());
+    let end = files.partition_point(|file| file.as_str() < after.as_str());
+    itself.into_iter().chain(&files[start..end]).collect()
+}
+
+/// `file`, from the root, as a path from `folder`, with `..` for a file
+/// outside it.
+fn relative(file: &str, folder: &str) -> String {
+    if let Some(inside) = below(file, folder) {
+        return inside.to_owned();
+    }
+    let up = folder.split('/').filter(|name| *name != ".").count();
+    format!("{}{file}", "../".repeat(up))
+}
+
+fn unreadable(path: &str, error: &urepo_sys::Error) -> ExtensionError {
+    ExtensionError::new(format!(
+        "cannot read {path}: {error}\n  fix: give urepo the right to read {path}"
+    ))
 }
 
 /// The hash of the files of the project `name`, of the root files of its
@@ -430,5 +528,32 @@ impl Circles<'_, '_> {
         for member in members {
             self.deeps.insert(member, digest.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_files_of_a_folder_are_a_range_of_the_sorted_list() {
+        let files: Vec<String> = [
+            "a.txt", "ab/x", "ab0", "b/x", "b/y/z", "b0/x", "b-c/x", "v", "v.txt", "v/w",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let mut sorted = files.clone();
+        sorted.sort();
+        assert_eq!(below_folder(&sorted, "b"), ["b/x", "b/y/z"]);
+        assert_eq!(below_folder(&sorted, "ab"), ["ab/x"]);
+        assert_eq!(below_folder(&sorted, "v"), ["v", "v/w"]);
+        assert_eq!(below_folder(&sorted, ".").len(), files.len());
+    }
+
+    #[test]
+    fn a_file_outside_the_folder_reads_with_dots() {
+        assert_eq!(relative("a/x.py", "a"), "x.py");
+        assert_eq!(relative("shared/s.txt", "a/b"), "../../shared/s.txt");
+        assert_eq!(relative("x", "."), "x");
     }
 }

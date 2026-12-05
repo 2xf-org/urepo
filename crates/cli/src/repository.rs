@@ -99,7 +99,8 @@ impl Repository {
         let checkout = self.checkout(sys);
         let tools = tool::open(&checkout);
         let ports = service::open(&checkout);
-        task::run_with(&checkout, &tools, &ports, body).await
+        let history = git::Repository::new(sys, self.root.clone());
+        task::run_with(&checkout, &tools, &ports, &history, body).await
     }
 }
 

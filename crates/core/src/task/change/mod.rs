@@ -4,4 +4,4 @@
 mod inputs;
 mod keys;
 
-pub use keys::Change;
+pub use keys::Reader;

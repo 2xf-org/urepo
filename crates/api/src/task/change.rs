@@ -8,15 +8,27 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 use urepo_sys::BoxFuture;
 
-use crate::{ExtensionError, TaskName};
+use crate::{ExtensionError, Shard, TaskName};
 
-/// One task of a run, with the tasks that it waits for.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Waits {
+/// One task as it is about to start, after each task that it waits for
+/// ended: what its key is computed from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TaskNow<'now> {
     /// The task.
-    pub task: TaskName,
-    /// The tasks that it waits for, which come before it in the run.
-    pub waits: Vec<TaskName>,
+    pub task: &'now TaskName,
+    /// The shard of the task that runs, or `None` for the whole task.
+    pub shard: Option<Shard>,
+    /// The words after `--` that its command gets.
+    pub passed: &'now [String],
+    /// The key of each task that it waits for, by name. For a task with
+    /// shards, it stands for the keys of all of its shards.
+    pub waits: &'now BTreeMap<TaskName, String>,
+    /// The files of the repository at this moment, from the root, as
+    /// [`History::files`](crate::History::files) lists them.
+    pub files: &'now [String],
+    /// Whether the key is for a plan, which installs no tool and writes no
+    /// file.
+    pub planned: bool,
 }
 
 /// What a task reads, and the key that stands for it.
@@ -32,12 +44,8 @@ pub struct Key {
 
 /// What a task reads, its key, and why it runs again.
 pub trait Keys: Send + Sync {
-    /// The key of each task of `order`, which lists each task after the
-    /// tasks that it waits for.
-    fn keys<'a>(
-        &'a self,
-        order: &'a [Waits],
-    ) -> BoxFuture<'a, Result<BTreeMap<TaskName, Key>, ExtensionError>>;
+    /// The key of `now`, from what it reads at this moment.
+    fn key<'a>(&'a self, now: TaskNow<'a>) -> BoxFuture<'a, Result<Key, ExtensionError>>;
 
     /// Why `task` with the key `now` runs, when its last run that passed
     /// read `last`, or `None` when it never passed.
@@ -57,14 +65,20 @@ pub enum Reason {
     /// `outputs changed`. A pin that the task no longer reads is `tools
     /// changed`.
     Key(String),
-    /// The version of a pinned tool that the task reads changed, or the
-    /// program that it runs: `node 24.18.0 is new`.
+    /// The version of a pinned tool that the task reads changed: `node
+    /// 24.18.0 is new`.
     Tool {
         /// The name of the tool.
         name: String,
         /// The version that the file pins now.
         version: String,
     },
+    /// The program of a pinned tool changed, at the same version: `node
+    /// changed`.
+    Program(String),
+    /// The operating system or the processor changed: `linux-x86_64 is
+    /// new`.
+    Platform(String),
     /// A variable that the task reads changed: `CI changed`.
     Variable(String),
     /// The files, or the result of a task, of a project that it needs
@@ -83,6 +97,8 @@ pub enum Reason {
     Lost,
     /// It is not cached, so it runs each time.
     Always,
+    /// It is cached, and `--all` asked to run it.
+    All,
 }
 
 impl Display for Reason {
@@ -92,12 +108,14 @@ impl Display for Reason {
             Self::Command => formatter.write_str("command changed"),
             Self::Key(key) => write!(formatter, "{key} changed"),
             Self::Tool { name, version } => write!(formatter, "{name} {version} is new"),
-            Self::Variable(name) => write!(formatter, "{name} changed"),
+            Self::Program(name) | Self::Variable(name) => write!(formatter, "{name} changed"),
+            Self::Platform(platform) => write!(formatter, "{platform} is new"),
             Self::Needs(name) | Self::Waits(name) => write!(formatter, "needs {name}"),
             Self::Foreign(path) => write!(formatter, "{path} is not from this task"),
             Self::FirstRun => formatter.write_str("first run"),
             Self::Lost => formatter.write_str("no cached result"),
             Self::Always => formatter.write_str("runs each time"),
+            Self::All => formatter.write_str("--all"),
         }
     }
 }

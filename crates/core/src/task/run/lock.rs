@@ -1,0 +1,178 @@
+//! One run of a task at a time in a checkout. A run that needs a task that
+//! another run of the same checkout runs waits for it, and then finds its
+//! result.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use urepo_sys::{Created, Sys};
+
+use crate::hash;
+
+/// How often a run writes the time into each lock that it holds.
+const BEAT: Duration = Duration::from_secs(2);
+
+/// How old the time in a lock is when the run that held it is gone, such as
+/// a run that was killed.
+const GONE: Duration = Duration::from_secs(30);
+
+/// How long a run waits before it looks at a lock again.
+const POLL: Duration = Duration::from_millis(200);
+
+/// The locks of the tasks of one checkout, in a folder of `~/.urepo`.
+#[derive(Clone)]
+pub(crate) struct Locks<'locks> {
+    sys: &'locks dyn Sys,
+    folder: PathBuf,
+    held: Arc<Mutex<BTreeSet<PathBuf>>>,
+}
+
+/// A lock that this run holds. It is given back when it is dropped.
+pub(crate) struct Held<'locks> {
+    locks: Locks<'locks>,
+    path: PathBuf,
+}
+
+impl<'locks> Locks<'locks> {
+    /// The locks of the checkout at `root`, kept below `home`.
+    pub(crate) fn new(sys: &'locks dyn Sys, home: &Path, root: &Path) -> Self {
+        let checkout = hash::bytes(root.as_os_str().as_encoded_bytes());
+        Self {
+            sys,
+            folder: home.join("locks").join(&checkout[..16.min(checkout.len())]),
+            held: Arc::default(),
+        }
+    }
+
+    /// Takes the lock of `name`, and waits while another run holds it. A
+    /// lock whose run is gone is taken over. When the folder of the locks
+    /// cannot be written, the task runs with no lock.
+    pub(crate) async fn take(&self, name: &str) -> Option<Held<'locks>> {
+        let path = self.folder.join(hash::bytes(name.as_bytes()));
+        loop {
+            match self.sys.write_new(&path, &self.stamp()) {
+                Ok(Created::New) => {
+                    lock(&self.held).insert(path.clone());
+                    return Some(Held {
+                        locks: self.clone(),
+                        path,
+                    });
+                }
+                Ok(Created::Existed) => {
+                    if self.gone(&path) {
+                        let _ = self.sys.remove(&path);
+                        continue;
+                    }
+                    self.sys.sleep(POLL).await;
+                }
+                Err(_) => return None,
+            }
+        }
+    }
+
+    /// Writes the time into each lock that this run holds, so that no other
+    /// run takes it over. It never ends.
+    pub(crate) async fn beat(&self) {
+        loop {
+            self.sys.sleep(BEAT).await;
+            let held: Vec<PathBuf> = lock(&self.held).iter().cloned().collect();
+            for path in held {
+                let _ = urepo_sys::replace(self.sys, &path, &self.stamp());
+            }
+        }
+    }
+
+    /// Whether the run that holds the lock at `path` is gone: the time in it
+    /// is older than [`GONE`].
+    fn gone(&self, path: &Path) -> bool {
+        let Ok(Some(metadata)) = self.sys.metadata(path) else {
+            return false;
+        };
+        let age = self
+            .sys
+            .wall()
+            .since_epoch()
+            .saturating_sub(metadata.modified.since_epoch());
+        age > GONE
+    }
+
+    fn stamp(&self) -> Vec<u8> {
+        format!("{}\n", self.sys.random()).into_bytes()
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        lock(&self.locks.held).remove(&self.path);
+        let _ = self.locks.sys.remove(&self.path);
+    }
+}
+
+fn lock(held: &Mutex<BTreeSet<PathBuf>>) -> std::sync::MutexGuard<'_, BTreeSet<PathBuf>> {
+    held.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use futures::future::{self, Either};
+    use urepo_sys::sim;
+
+    use super::*;
+
+    #[test]
+    fn a_second_run_waits_until_the_first_gives_the_lock_back() {
+        sim::check(|world| {
+            let order = world
+                .run(async |sys| {
+                    let locks = Locks::new(sys, Path::new("/home"), Path::new("/repo"));
+                    let other = Locks::new(sys, Path::new("/home"), Path::new("/repo"));
+                    let events = Mutex::new(Vec::new());
+                    let first = async {
+                        let held = locks.take("a:test").await;
+                        events.lock().unwrap().push("first takes");
+                        sys.sleep(Duration::from_secs(5)).await;
+                        events.lock().unwrap().push("first gives back");
+                        drop(held);
+                    };
+                    let second = async {
+                        sys.sleep(Duration::from_secs(1)).await;
+                        let _held = other.take("a:test").await;
+                        events.lock().unwrap().push("second takes");
+                    };
+                    let beat = async {
+                        future::join(locks.beat(), other.beat()).await;
+                    };
+                    let work = future::join(first, second);
+                    match future::select(Box::pin(work), Box::pin(beat)).await {
+                        Either::Left(_) | Either::Right(_) => {}
+                    }
+                    events.into_inner().unwrap()
+                })
+                .finished()
+                .unwrap();
+            assert_eq!(order, ["first takes", "first gives back", "second takes"]);
+        });
+    }
+
+    #[test]
+    fn a_lock_whose_run_is_gone_is_taken_over() {
+        sim::check(|world| {
+            let taken = world
+                .run(async |sys| {
+                    let locks = Locks::new(sys, Path::new("/home"), Path::new("/repo"));
+                    std::mem::forget(locks.take("a:test").await);
+                    let other = Locks::new(sys, Path::new("/home"), Path::new("/repo"));
+                    let start = sys.now();
+                    other.take("a:test").await.is_some() && sys.now().duration_since(start) > GONE
+                })
+                .finished()
+                .unwrap();
+            assert!(taken);
+        });
+    }
+}

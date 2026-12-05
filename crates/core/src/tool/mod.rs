@@ -215,7 +215,57 @@ impl Shell<'_> {
     }
 }
 
+impl Shell<'_> {
+    /// The programs that `task` of `project` would get, from the lock as it
+    /// is: no tool is installed, and no file is written. A pin that the lock
+    /// does not have stands as `none`, so the task would run.
+    fn planned_of(&self, project: &Project, task: &Task) -> Result<Programs, ToolError> {
+        let Checkout {
+            sys, config, home, ..
+        } = self.checkout;
+        let lock = Lock::read(sys, self.checkout.root)?;
+        let platform = sys.platform();
+        let mut path = Vec::new();
+        let mut pinned = Vec::new();
+        for pin in pins_of(config, project)
+            .into_iter()
+            .filter(|pin| task.tools.contains(&pin.name))
+            .filter(|pin| known::source(config, &pin.name).is_ok())
+        {
+            let program = match lock.archive(&pin.name, &pin.version, platform) {
+                Some(locked) => {
+                    if installed::is_installed(sys, home, locked)? {
+                        path.extend(installed::bin(sys, config, home, locked)?);
+                    }
+                    installed::folder(home, locked)
+                        .to_string_lossy()
+                        .into_owned()
+                }
+                None => "none".to_owned(),
+            };
+            pinned.push(Pinned {
+                name: pin.name,
+                version: pin.version,
+                program,
+            });
+        }
+        Ok(Programs {
+            path,
+            pinned,
+            shell: sys.variable("PATH").unwrap_or_default(),
+        })
+    }
+}
+
 impl Tools for Shell<'_> {
+    fn planned<'a>(
+        &'a self,
+        project: &'a Project,
+        task: &'a Task,
+    ) -> urepo_sys::BoxFuture<'a, Result<Programs, ExtensionError>> {
+        Box::pin(async move { Ok(self.planned_of(project, task)?) })
+    }
+
     fn programs<'a>(
         &'a self,
         project: &'a Project,

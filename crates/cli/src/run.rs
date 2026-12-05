@@ -53,7 +53,8 @@ fn start<'a>(sys: &'a dyn Sys, arguments: &'a Arguments) -> BoxFuture<'a, Outcom
     Box::pin(run(sys, arguments))
 }
 
-/// What `urepo run --dry-run` shows: one row for each task.
+/// What `urepo run --dry-run` shows: one row for each task, or for each
+/// shard of a task with `shards`.
 #[derive(Serialize)]
 struct PlanView {
     tasks: Vec<PlanRow>,
@@ -62,22 +63,41 @@ struct PlanView {
 #[derive(Serialize)]
 struct PlanRow {
     task: String,
-    state: &'static str,
+    state: PlanState,
     reason: Option<String>,
     /// The folder of the workspace of the project of the task, from the
-    /// root. The check workflow plans one job for each workspace from it.
-    /// The text has no column for it.
+    /// root. The text has no column for it.
     workspace: String,
-    /// The shard of the task, such as `1/2`, or `None`. The check workflow
-    /// plans one job for each shard from it.
+    /// The shard of the task, such as `1/2`, or `None`.
     shard: Option<String>,
     /// Why the task would fail before it runs, with the fix.
     #[serde(skip_serializing_if = "Option::is_none")]
     output: Option<String>,
 }
 
-/// What `urepo run` shows: one row for each task, then the end of the
-/// output of each task that failed.
+/// What a task of a plan would do.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum PlanState {
+    #[serde(rename = "would run")]
+    WouldRun,
+    #[serde(rename = "would fail")]
+    WouldFail,
+    Cached,
+}
+
+impl PlanState {
+    const fn text(self) -> &'static str {
+        match self {
+            Self::WouldRun => "would run",
+            Self::WouldFail => "would fail",
+            Self::Cached => "cached",
+        }
+    }
+}
+
+/// What `urepo run` shows: one row for each task, or for each shard of a
+/// task with `shards`, then the end of the output of each task that failed.
 #[derive(Serialize)]
 struct RunView {
     tasks: Vec<RunRow>,
@@ -86,13 +106,37 @@ struct RunView {
 #[derive(Serialize)]
 struct RunRow {
     task: String,
-    state: &'static str,
+    /// The shard of the task, such as `1/2`, for a task with `shards`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shard: Option<String>,
+    state: RunState,
     /// The time in whole seconds, as the text shows it.
     seconds: Option<u64>,
     reason: Option<String>,
     /// The end of the output of a task that failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     output: Option<String>,
+}
+
+/// How a task of a run ended.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RunState {
+    Ran,
+    Cached,
+    Failed,
+    Skipped,
+}
+
+impl RunState {
+    const fn text(self) -> &'static str {
+        match self {
+            Self::Ran => "ran",
+            Self::Cached => "cached",
+            Self::Failed => "failed",
+            Self::Skipped => "skipped",
+        }
+    }
 }
 
 /// Runs `urepo run`.
@@ -104,58 +148,59 @@ async fn run(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
         &arguments.words,
         &repository.folder,
     )?;
-    let dry_run = arguments.dry_run();
     let options = Options {
         all: arguments.has("--all"),
-        watch: arguments.has("--watch"),
         passed: arguments.passed.clone(),
     };
-    let ran = repository
+    let json = arguments.json();
+    let dry_run = arguments.dry_run();
+    let watch = arguments.has("--watch");
+    repository
         .run_with(sys, async |runner| {
             if dry_run {
-                runner.plan(&selected).await.map(Ran::Planned)
-            } else {
-                runner.run(&selected, &options).await.map(Ran::Finished)
+                let planned = runner.plan(&selected).await?;
+                let view = plan_view(&planned);
+                return Ok(if json {
+                    Report::json(&view)
+                } else {
+                    Report::of(plan_text(&view))
+                });
+            }
+            loop {
+                let finished = runner.run(&selected, &options).await?;
+                let mut report = run_report(&finished, json);
+                for warning in runner.warnings() {
+                    report.err.push_str(&warning);
+                    report.err.push('\n');
+                }
+                if !watch {
+                    return Ok(report);
+                }
+                crate::print(urepo_sys::Stream::Out, report.out.as_bytes());
+                crate::print(urepo_sys::Stream::Error, report.err.as_bytes());
+                runner.wait_for_change().await?;
             }
         })
-        .await?;
-    let json = arguments.json();
-    match ran {
-        Ran::Planned(planned) => {
-            let view = plan_view(&planned);
-            let mut report = if json {
-                Report::json(&view)
-            } else {
-                Report::of(plan_text(&view))
-            };
-            if view.tasks.iter().any(|row| row.output.is_some()) {
-                report.status = FAILED;
-            }
-            Ok(report)
-        }
-        Ran::Finished(finished) => {
-            let view = run_view(&finished);
-            let failed = view
-                .tasks
-                .iter()
-                .any(|row| row.state == "failed" || row.state == "skipped");
-            let mut report = if json {
-                Report::json(&view)
-            } else {
-                Report::of(run_text(&view))
-            };
-            if failed {
-                report.status = FAILED;
-            }
-            Ok(report)
-        }
-    }
+        .await
 }
 
-/// What a run did, or would do.
-enum Ran {
-    Planned(Vec<Planned>),
-    Finished(Vec<Finished>),
+/// The report of a run that ended: as JSON or as text, with the exit
+/// status 1 when a task failed or was skipped.
+fn run_report(finished: &[Finished], json: bool) -> Report {
+    let view = run_view(finished);
+    let failed = view
+        .tasks
+        .iter()
+        .any(|row| matches!(row.state, RunState::Failed | RunState::Skipped));
+    let mut report = if json {
+        Report::json(&view)
+    } else {
+        Report::of(run_text(&view))
+    };
+    if failed {
+        report.status = FAILED;
+    }
+    report
 }
 
 fn plan_view(planned: &[Planned]) -> PlanView {
@@ -165,11 +210,11 @@ fn plan_view(planned: &[Planned]) -> PlanView {
             .map(|planned| PlanRow {
                 task: planned.task.to_string(),
                 state: if planned.fails.is_some() {
-                    "would fail"
+                    PlanState::WouldFail
                 } else if planned.reason.is_some() {
-                    "would run"
+                    PlanState::WouldRun
                 } else {
-                    "cached"
+                    PlanState::Cached
                 },
                 reason: planned.reason.as_ref().map(ToString::to_string),
                 workspace: planned.workspace.clone(),
@@ -184,18 +229,27 @@ fn plan_text(view: &PlanView) -> String {
     let mut table = Table::default();
     let mut failures = String::new();
     for row in &view.tasks {
+        let name = shown(&row.task, row.shard.as_deref());
         if let Some(output) = &row.output {
-            push_failure(&mut failures, &row.task, "would fail", output);
+            push_failure(&mut failures, &name, "would fail", output);
         }
         table.push([
-            row.task.clone(),
-            row.state.to_owned(),
+            name,
+            row.state.text().to_owned(),
             row.reason.clone().unwrap_or_default(),
         ]);
     }
     let mut out = table.render();
     out.push_str(&failures);
     out
+}
+
+/// A task as a row shows it: `a:test`, or `a:test 1/2` for a shard.
+fn shown(task: &str, shard: Option<&str>) -> String {
+    match shard {
+        Some(shard) => format!("{task} {shard}"),
+        None => task.to_owned(),
+    }
 }
 
 /// Adds the end of the output of a task that failed, or would fail, under
@@ -212,17 +266,21 @@ fn run_view(finished: &[Finished]) -> RunView {
         tasks: finished
             .iter()
             .map(|finished| {
-                let reason = finished.reason.as_ref().map(ToString::to_string);
+                let mut reason = finished.reason.as_ref().map(ToString::to_string);
+                if let (Some(retry), Some(why)) = (finished.retry, reason.as_mut()) {
+                    let _ = write!(why, ", passed on retry {retry}");
+                }
                 let (state, reason, output) = match &finished.state {
-                    State::Ran => ("ran", reason, None),
-                    State::Cached => ("cached", None, None),
-                    State::Failed { output } => ("failed", reason, Some(output.clone())),
+                    State::Ran => (RunState::Ran, reason, None),
+                    State::Cached => (RunState::Cached, None, None),
+                    State::Failed { output } => (RunState::Failed, reason, Some(output.clone())),
                     State::Skipped { failed } => {
-                        ("skipped", Some(format!("{failed} failed")), None)
+                        (RunState::Skipped, Some(format!("{failed} failed")), None)
                     }
                 };
                 RunRow {
                     task: finished.task.to_string(),
+                    shard: finished.shard.map(|shard| shard.to_string()),
                     state,
                     seconds: finished.time.map(report::seconds),
                     reason,
@@ -237,12 +295,13 @@ fn run_text(view: &RunView) -> String {
     let mut table = Table::default();
     let mut failures = String::new();
     for row in &view.tasks {
+        let name = shown(&row.task, row.shard.as_deref());
         if let Some(output) = &row.output {
-            push_failure(&mut failures, &row.task, "failed", output);
+            push_failure(&mut failures, &name, "failed", output);
         }
         table.push([
-            row.task.clone(),
-            row.state.to_owned(),
+            name,
+            row.state.text().to_owned(),
             row.seconds.map(report::time).unwrap_or_default(),
             row.reason.clone().unwrap_or_default(),
         ]);
@@ -255,15 +314,22 @@ fn run_text(view: &RunView) -> String {
 impl From<TaskError> for Failure {
     fn from(error: TaskError) -> Self {
         match error {
-            TaskError::Machine(_)
-            | TaskError::Part(_)
-            | TaskError::NotBuilt { .. }
-            | TaskError::Option { .. } => Self::failed(error.to_string()),
+            TaskError::Stopped(signal) => Self {
+                message: error.to_string(),
+                status: signal.exit_status(),
+            },
+            TaskError::Machine(_) | TaskError::Part(_) | TaskError::History(_) => {
+                Self::failed(error.to_string())
+            }
             TaskError::Ambiguous { .. }
             | TaskError::Unknown { .. }
             | TaskError::NoProject { .. }
             | TaskError::NoTask { .. }
-            | TaskError::Circle { .. } => Self::usage(error.to_string()),
+            | TaskError::After { .. }
+            | TaskError::Circle { .. }
+            | TaskError::LinkCircle { .. }
+            | TaskError::CannotSplit { .. }
+            | TaskError::Shard(_) => Self::usage(error.to_string()),
         }
     }
 }
@@ -286,6 +352,8 @@ mod tests {
                 },
                 time: Some(Duration::from_secs(4)),
                 reason: None,
+                shard: None,
+                retry: None,
             },
             Finished {
                 task: TaskName::new("a", "test"),
@@ -294,6 +362,8 @@ mod tests {
                 },
                 time: None,
                 reason: None,
+                shard: None,
+                retry: None,
             },
         ];
         let view = run_view(&finished);

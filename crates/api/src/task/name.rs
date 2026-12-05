@@ -74,6 +74,48 @@ impl Task {
     }
 }
 
+/// One shard of a task with `shards`, such as `1/2`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Shard {
+    /// Which shard, from 1.
+    pub index: u32,
+    /// How many shards the task has.
+    pub count: u32,
+}
+
+impl Display for Shard {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}/{}", self.index, self.count)
+    }
+}
+
+impl FromStr for Shard {
+    type Err = ShardError;
+
+    fn from_str(text: &str) -> Result<Self, ShardError> {
+        let error = || ShardError {
+            text: text.to_owned(),
+        };
+        let (index, count) = text.split_once('/').ok_or_else(error)?;
+        let index: u32 = index.parse().map_err(|_| error())?;
+        let count: u32 = count.parse().map_err(|_| error())?;
+        if index == 0 || index > count {
+            return Err(error());
+        }
+        Ok(Self { index, count })
+    }
+}
+
+/// Text that is not a shard, such as `1/2`.
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+#[error(
+    "UREPO_SHARD is {text:?}, which is not a shard\n  fix: set UREPO_SHARD to a shard such as 1/2, or to nothing"
+)]
+pub struct ShardError {
+    /// The text as given.
+    pub text: String,
+}
+
 /// The name of a task of one project, written `project:task`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct TaskName {
@@ -134,6 +176,16 @@ mod tests {
         let name: TaskName = "a:test".parse().unwrap();
         assert_eq!(name, TaskName::new("a", "test"));
         assert_eq!(name.to_string(), "a:test");
+    }
+
+    #[test]
+    fn a_shard_reads_and_prints_as_index_slash_count() {
+        let shard: Shard = "1/2".parse().unwrap();
+        assert_eq!(shard, Shard { index: 1, count: 2 });
+        assert_eq!(shard.to_string(), "1/2");
+        for text in ["", "0/2", "3/2", "1", "a/b", "1/2/3"] {
+            assert!(text.parse::<Shard>().is_err(), "{text:?} was accepted");
+        }
     }
 
     #[test]
