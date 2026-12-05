@@ -48,9 +48,7 @@ const TOP_OLD: [Old; 4] = [
     },
     Old {
         key: "store",
-        fix: Fix::Say(
-            "write [cache] with bucket = \"s3://<the name of the bucket>\" in its place",
-        ),
+        fix: Fix::Say("write [cache] with bucket = \"s3://<the name of the bucket>\" in its place"),
     },
     Old {
         key: "workspace",
