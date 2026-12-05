@@ -1,6 +1,7 @@
 //! The golden files of `urepo run`. They belong to track T.
 
 use super::*;
+use crate::support::stand_ins::tools::rebuild;
 
 #[test]
 fn run_after_change_to_c() {
@@ -107,6 +108,48 @@ fn run_reason_tool_is_new() {
     let repo = started();
     repo.replace("urepo.toml", "node   = \"24.18.0\"", "node   = \"24.19.0\"");
     expect(&repo, "run-reason-tool-is-new", 0);
+}
+
+/// A new archive of python at the same version: the lock gets its new
+/// checksum, and each task that reads python runs again.
+#[test]
+fn run_reason_program_changed() {
+    let repo = started();
+    rebuild(&repo, "python");
+    let lock = repo.read("urepo.lock");
+    let kept: Vec<&str> = lock
+        .split("\n[[archive]]")
+        .filter(|block| !block.contains("tool = \"python\""))
+        .collect();
+    repo.write("urepo.lock", &kept.join("\n[[archive]]"));
+    expect(&repo, "run-reason-program-changed", 0);
+}
+
+/// The record of the last run of `c:test` comes from another platform, and
+/// its result is gone: the reason names the platform of this machine, which
+/// the golden file shows as `linux-x86_64`.
+#[test]
+fn run_reason_platform_is_new() {
+    let repo = started();
+    let cache = repo.outside().join("home/.urepo/cache");
+    std::fs::remove_dir_all(cache.join("tasks")).expect("the results are removed");
+    let mut platform = None;
+    for entry in std::fs::read_dir(cache.join("last")).expect("the last runs are kept") {
+        let path = entry.expect("an entry").path();
+        let mut last: Value =
+            serde_json::from_slice(&std::fs::read(&path).expect("a file is read")).expect("JSON");
+        platform = last["platform"].as_str().map(str::to_owned);
+        last["platform"] = Value::from("another-platform");
+        std::fs::write(&path, last.to_string()).expect("a file is written");
+    }
+    let platform = platform.expect("a last run names its platform");
+    let expected = support::read_golden(GOLDEN, "run-reason-platform-is-new.txt").remove(0);
+    let run = repo.urepo(&expected.words());
+    assert_eq!(run.status, 0, "{}", run.both());
+    assert_eq!(
+        run.both().replace(&platform, "linux-x86_64"),
+        repo.shown(&expected.output)
+    );
 }
 
 #[test]

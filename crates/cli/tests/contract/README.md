@@ -27,6 +27,7 @@ The same situation always uses the same words, in every file and in every messag
 | `<task>   would fail`, `<task> would fail:` | `--dry-run` of a task that fails before it runs, with its error under the table |
 | `<task>   skipped   d:test failed` | A task that waits for a task that failed |
 | `dist/notes.txt is not from this task` | The reason of a task that runs because an output holds a file that urepo did not put there for that task |
+| `prices.py changed`, `needs d`, `needs c:build`, `command changed`, `outputs changed`, `node 24.18.0 is new`, `tools changed`, `CI changed`, `python changed`, `linux-x86_64 is new`, `--all`, `first run`, `no cached result`, `runs each time` | The reason of a task that runs, one for each row of the table of reasons in the design |
 | `wrote`, `updated` | A file that `init` or `install` writes for the first time, or again |
 | `fix: <command or line>` | The second line of every error: the command to run, or the line to write |
 
@@ -36,7 +37,7 @@ A name that urepo prints can be typed back: `a:test`, `c@qa`, `crates/config`, a
 
 - A line that starts with `$ ` is a command. The lines after it are what the command prints, until the next command. A blank line comes before each command after the first.
 - The output is standard output, then standard error.
-- The test changes each time, such as `3s` or `1m4s`, to `#s`, on both sides. It changes the digits after each `localhost:` to `#`, and the version of urepo to `<version>`.
+- The test changes each time, such as `3s` or `1m4s`, to `#s`, on both sides. It changes the digits after each `localhost:` to `#`, and the version of urepo to `<version>`. The test of `run-reason-platform-is-new.txt` changes the platform of the machine to `linux-x86_64`.
 - Each commit has the name that the design gives it, such as `8d2c7f0`. The test changes each real commit id to that name, and each name in a command to the real commit id.
 - A file whose name ends in `-json` holds JSON after its command. The test compares the two values, not the bytes, and changes each number at the key `seconds` to 0.
 - Three spaces come between two columns, everywhere, also in the help. A column is as wide as its widest cell. No line ends with a space.
@@ -81,7 +82,7 @@ The design states or implies each of these outputs, but does not give its words.
 | `version.txt` | `urepo --version` |
 | `list-help.txt`, `up-help.txt`, `down-help.txt`, `deploy-help.txt`, `init-help.txt`, `install-help.txt`, `check-help.txt` | The help of each command, in the shape of `run --help`. The examples are in the lines of the arguments, with "such as", as in `run --help` |
 | `list-folded-workspaces.txt`, `list-engine.txt` | `urepo list` with folded rows, and `urepo list engine`, on the fixture `large` |
-| `run-reason-command-changed.txt`, `run-reason-key-changed.txt`, `run-reason-task-it-waits-for.txt`, `run-reason-tool-is-new.txt`, `run-reason-tool-no-longer-pinned.txt`, `run-reason-variable-changed.txt`, `run-reason-first-run.txt`, `run-reason-no-cached-result.txt`, `run-reason-not-from-this-task.txt`, `run-reason-runs-each-time.txt` | Each reason of a rerun in the table of the design that the example does not show |
+| `run-reason-command-changed.txt`, `run-reason-key-changed.txt`, `run-reason-task-it-waits-for.txt`, `run-reason-tool-is-new.txt`, `run-reason-tool-no-longer-pinned.txt`, `run-reason-variable-changed.txt`, `run-reason-first-run.txt`, `run-reason-no-cached-result.txt`, `run-reason-not-from-this-task.txt`, `run-reason-runs-each-time.txt`, `run-reason-program-changed.txt`, `run-reason-platform-is-new.txt`, `run-reason-all.txt` | Each reason of a rerun in the table of the design that the example does not show |
 | `run-unknown-word.txt`, `run-unknown-project.txt`, `run-unknown-task.txt`, `run-unknown-far-from-every-name.txt` | An unknown name, with the close name in the fix |
 | `run-passed-on-a-retry.txt` | A task that passed on a retry |
 | `run-shards-cannot-split.txt` | A test task that cannot split |

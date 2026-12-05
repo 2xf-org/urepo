@@ -1,0 +1,5 @@
+$ urepo run test
+d:test   ran      2s   python changed
+a:test   ran      3s   python changed
+b:test   ran      3s   python changed
+c:test   cached

@@ -67,6 +67,25 @@ pub(crate) fn serve(repo: &Repo, tool: &str, programs: &[&str]) -> String {
     )
 }
 
+/// Writes a new archive of the made-up tool `tool` of [`TOOLS`] at its
+/// address: the same programs, and one more file, so the archive has
+/// another checksum at the same version.
+pub(crate) fn rebuild(repo: &Repo, tool: &str) {
+    let (_, programs) = TOOLS
+        .iter()
+        .find(|(name, _)| *name == tool)
+        .expect("a made-up tool");
+    let bytes = archive(&repo.outside().join("bin"), programs);
+    let path = repo.outside().join("archives").join(format!("{tool}.zip"));
+    let mut writer = zip::ZipWriter::new_append(std::io::Cursor::new(bytes)).expect("a zip opens");
+    writer
+        .start_file("NOTES", zip::write::SimpleFileOptions::default())
+        .expect("an entry starts");
+    writer.write_all(b"rebuilt\n").expect("an entry is written");
+    let bytes = writer.finish().expect("the archive ends").into_inner();
+    fs::write(path, bytes).expect("an archive is written");
+}
+
 /// A `.zip` with `bin/<program>` for each of `programs`, which runs the
 /// stand-in of that name in `stand_ins`.
 fn archive(stand_ins: &Path, programs: &[&str]) -> Vec<u8> {

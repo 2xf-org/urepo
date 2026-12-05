@@ -1,0 +1,2 @@
+$ urepo run c:test
+c:test   ran   3s   linux-x86_64 is new
