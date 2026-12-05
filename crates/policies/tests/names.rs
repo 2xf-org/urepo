@@ -53,8 +53,13 @@ const MIGRATIONS: [&str; 3] = [
     "write deploy in [project.<name>] of each project that is deployed, and remove [release]",
 ];
 
-/// Identifiers that other packages name, such as a method of `urepo-sys`.
-const FOREIGN: [&str; 1] = ["current_folder"];
+/// The keys of `urepo.toml` that the design names with a word of a host,
+/// which the core reads as strings.
+const KEYS: [&str; 1] = ["compose"];
+
+/// Identifiers that other packages name, such as a method of `urepo-sys`,
+/// or the field of `urepo-api` for the key `compose`.
+const FOREIGN: [&str; 2] = ["current_folder", "compose"];
 
 /// The source folders of the new packages.
 const NEW_SOURCES: [&str; 4] = [
@@ -185,7 +190,7 @@ fn uses(folder: &str, banned: &[&str], skipped: &'static [&'static str]) -> Vec<
 
 #[test]
 fn the_core_names_no_language_host_or_forge() {
-    let found = uses("crates/core/src", &OUTSIDE_WORDS, &[]);
+    let found = uses("crates/core/src", &OUTSIDE_WORDS, &KEYS);
     assert!(
         found.is_empty(),
         "the core names what an extension knows:\n  {}",

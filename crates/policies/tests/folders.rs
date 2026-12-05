@@ -3,6 +3,11 @@
 //! `urepo-api`. It uses its own modules and the modules at the top of
 //! `crates/core/src`, such as `hash` and `links`, which hold what more than
 //! one folder uses.
+//!
+//! The parts of a folder that different workstreams build, such as
+//! `task/run/` and `task/cache/`, hold the same seam between each other: a
+//! file of one part reaches no other part, and a file of the folder outside
+//! its parts reaches no part. Only a `tests.rs` joins them.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -14,60 +19,98 @@ use urepo_policies::{Metadata, Tree};
 /// The source folder of the core.
 const CORE: &str = "crates/core/src";
 
-/// The first name after `crate::` of each path of a file, in `use` items
-/// and in expressions.
+/// The parts of the folders of the core that different workstreams build.
+const PARTS: [&str; 4] = ["task/change", "task/run", "task/cache", "deploy/build"];
+
+/// The first two names after `crate::` of each path of a file, joined with
+/// `/`, in `use` items and in expressions, such as `task/run`, or one name,
+/// such as `hash`.
 #[derive(Default)]
 struct Reached {
     found: BTreeSet<String>,
 }
 
 impl Reached {
-    fn add_use(&mut self, tree: &UseTree, under_crate: bool) {
+    fn add_use(&mut self, tree: &UseTree, prefix: Option<Vec<String>>) {
+        let named = |prefix: &Option<Vec<String>>, name: String| {
+            prefix.as_ref().map(|prefix| {
+                let mut path = prefix.clone();
+                path.push(name);
+                path
+            })
+        };
         match tree {
-            UseTree::Path(path) if !under_crate && path.ident == "crate" => {
-                self.add_use(&path.tree, /* under_crate */ true);
+            UseTree::Path(path) if prefix.is_none() && path.ident == "crate" => {
+                self.add_use(&path.tree, Some(Vec::new()));
             }
-            UseTree::Path(path) if under_crate => {
-                self.found.insert(path.ident.to_string());
+            UseTree::Path(path) => {
+                if let Some(path_now) = named(&prefix, path.ident.to_string()) {
+                    if path_now.len() >= 2 {
+                        self.found.insert(path_now[..2].join("/"));
+                    } else {
+                        self.add_use(&path.tree, Some(path_now));
+                    }
+                }
             }
-            UseTree::Name(name) if under_crate => {
-                self.found.insert(name.ident.to_string());
+            UseTree::Name(name) => {
+                if let Some(path) = named(&prefix, name.ident.to_string()) {
+                    self.found.insert(path.join("/"));
+                }
             }
-            UseTree::Rename(rename) if under_crate => {
-                self.found.insert(rename.ident.to_string());
+            UseTree::Rename(rename) => {
+                if let Some(path) = named(&prefix, rename.ident.to_string()) {
+                    self.found.insert(path.join("/"));
+                }
             }
             UseTree::Group(group) => {
                 for item in &group.items {
-                    self.add_use(item, under_crate);
+                    self.add_use(item, prefix.clone());
                 }
             }
-            _ => {}
+            UseTree::Glob(_) => {
+                if let Some(prefix) = prefix.filter(|prefix| !prefix.is_empty()) {
+                    self.found.insert(prefix.join("/"));
+                }
+            }
         }
     }
 }
 
 impl Visit<'_> for Reached {
     fn visit_item_use(&mut self, item: &syn::ItemUse) {
-        self.add_use(&item.tree, /* under_crate */ false);
+        self.add_use(&item.tree, None);
     }
 
     fn visit_path(&mut self, path: &syn::Path) {
         let mut segments = path.segments.iter();
-        if segments.next().is_some_and(|first| first.ident == "crate")
-            && let Some(second) = segments.next()
-        {
-            self.found.insert(second.ident.to_string());
+        if segments.next().is_some_and(|first| first.ident == "crate") {
+            let names: Vec<String> = segments
+                .take(2)
+                .map(|segment| segment.ident.to_string())
+                .collect();
+            if !names.is_empty() {
+                self.found.insert(names.join("/"));
+            }
         }
         visit::visit_path(self, path);
     }
 }
 
-/// The first names after `crate::` that `text`, Rust source, uses.
+/// The paths after `crate::` that `text`, Rust source, uses.
 fn reached(text: &str) -> BTreeSet<String> {
     let file: File = syn::parse_file(text).expect("a Rust file of the workspace parses");
     let mut reached = Reached::default();
     reached.visit_file(&file);
     reached.found
+}
+
+/// The part of `PARTS` that holds `path`, a path from the source folder of
+/// the core with `/` between names, if any.
+fn part_of(path: &str) -> Option<&'static str> {
+    PARTS
+        .iter()
+        .copied()
+        .find(|part| path.starts_with(&format!("{part}/")))
 }
 
 #[test]
@@ -91,12 +134,22 @@ fn a_folder_of_the_core_uses_no_other_folder() {
     let mut crossed = Vec::new();
     for folder in &folders {
         for path in Tree::files(&root.join(folder), "rs", &[]) {
-            for name in reached(&Tree::read(&path)) {
-                if &name != folder && !shared.contains(&name) {
-                    let relative = path.strip_prefix(&root).unwrap_or(&path);
+            let relative = path.strip_prefix(&root).unwrap_or(&path);
+            let shown = relative.to_string_lossy().replace('\\', "/");
+            let own = part_of(&shown);
+            let tests = path.file_name().is_some_and(|name| name == "tests.rs");
+            for reached in reached(&Tree::read(&path)) {
+                let first = reached.split('/').next().unwrap_or_default();
+                let other_folder = first != folder && !shared.contains(first);
+                let other_part = !tests
+                    && first == folder
+                    && PARTS.contains(&reached.as_str())
+                    && own != Some(reached.as_str());
+                if other_folder || other_part {
                     crossed.push(format!(
-                        "{}: crate::{name}",
-                        Path::new(CORE).join(relative).display()
+                        "{}: crate::{}",
+                        Path::new(CORE).join(relative).display(),
+                        reached.replace('/', "::")
                     ));
                 }
             }
@@ -111,7 +164,23 @@ fn a_folder_of_the_core_uses_no_other_folder() {
 
 #[test]
 fn every_path_after_crate_is_found() {
-    let text = "use crate::config::FILE;\nuse crate::{hash, task::{Runner}};\nfn f() { crate::deploy::x(); }\n";
+    let text = "use crate::config::FILE;\nuse crate::{hash, task::{run::Runner, cache}};\nfn f() { crate::deploy::build::x(); }\n";
     let found: Vec<String> = reached(text).into_iter().collect();
-    assert_eq!(found, ["config", "deploy", "hash", "task"]);
+    assert_eq!(
+        found,
+        [
+            "config/FILE",
+            "deploy/build",
+            "hash",
+            "task/cache",
+            "task/run"
+        ]
+    );
+}
+
+#[test]
+fn a_part_of_a_folder_is_found_for_its_files() {
+    assert_eq!(part_of("task/run/runner.rs"), Some("task/run"));
+    assert_eq!(part_of("deploy/step.rs"), None);
+    assert_eq!(part_of("deploy/build/store.rs"), Some("deploy/build"));
 }
