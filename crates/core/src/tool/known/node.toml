@@ -1,0 +1,35 @@
+# Node.js: the official archives.
+
+url = "https://nodejs.org/dist/v{version}/node-v{version}-{target}.{format}"
+checksums = "https://nodejs.org/dist/v{version}/SHASUMS256.txt"
+programs = ["node", "npm", "npx", "corepack"]
+
+[platform.linux-x86_64]
+target = "linux-x64"
+format = "tar.gz"
+bin = ["node-v{version}-linux-x64/bin"]
+
+[platform.linux-aarch64]
+target = "linux-arm64"
+format = "tar.gz"
+bin = ["node-v{version}-linux-arm64/bin"]
+
+[platform.macos-x86_64]
+target = "darwin-x64"
+format = "tar.gz"
+bin = ["node-v{version}-darwin-x64/bin"]
+
+[platform.macos-aarch64]
+target = "darwin-arm64"
+format = "tar.gz"
+bin = ["node-v{version}-darwin-arm64/bin"]
+
+[platform.windows-x86_64]
+target = "win-x64"
+format = "zip"
+bin = ["node-v{version}-win-x64"]
+
+[platform.windows-aarch64]
+target = "win-arm64"
+format = "zip"
+bin = ["node-v{version}-win-arm64"]

@@ -1,0 +1,37 @@
+# Python: the standalone builds that uv also uses. Their addresses name a
+# release tag, which urepo finds in the tags of `tags`.
+
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/{tag}/cpython-{version}+{tag}-{target}-install_only.{format}"
+checksums = "https://github.com/astral-sh/python-build-standalone/releases/download/{tag}/SHA256SUMS"
+tags = "astral-sh/python-build-standalone"
+programs = ["python", "python3", "pip", "pip3"]
+
+[platform.linux-x86_64]
+target = "x86_64-unknown-linux-gnu"
+format = "tar.gz"
+bin = ["python/bin"]
+
+[platform.linux-aarch64]
+target = "aarch64-unknown-linux-gnu"
+format = "tar.gz"
+bin = ["python/bin"]
+
+[platform.macos-x86_64]
+target = "x86_64-apple-darwin"
+format = "tar.gz"
+bin = ["python/bin"]
+
+[platform.macos-aarch64]
+target = "aarch64-apple-darwin"
+format = "tar.gz"
+bin = ["python/bin"]
+
+[platform.windows-x86_64]
+target = "x86_64-pc-windows-msvc"
+format = "tar.gz"
+bin = ["python", "python/Scripts"]
+
+[platform.windows-aarch64]
+target = "aarch64-pc-windows-msvc"
+format = "tar.gz"
+bin = ["python", "python/Scripts"]

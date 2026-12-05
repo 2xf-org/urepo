@@ -15,12 +15,16 @@ path = "tests/file_errors/main.rs"
 
 [dependencies]
 blake3.workspace = true
+flate2.workspace = true
 futures.workspace = true
 icu_normalizer.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
 thiserror.workspace = true
 toml_edit.workspace = true
+zip.workspace = true
 urepo-api.workspace = true
 urepo-sys.workspace = true
 
