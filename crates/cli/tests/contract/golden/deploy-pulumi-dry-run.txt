@@ -1,0 +1,10 @@
+$ urepo deploy infra@qa --dry-run
+infra@qa can go from 8d2c7f0 to 3e1f0c2, which dev runs.
+  Previewing update (qa)
+
+       Type                      Name   Plan
+   ~   cloudflare:index:Record   www    update
+
+  Resources:
+      ~ 1 to update
+      2 unchanged

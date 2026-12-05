@@ -26,6 +26,7 @@ mod deploys;
 mod file;
 mod integration;
 mod projects;
+mod pulumi;
 mod services;
 #[expect(dead_code, reason = "each test target uses a part of the support")]
 #[path = "../support/mod.rs"]

@@ -1,0 +1,5 @@
+$ urepo deploy infra@dev
+infra@dev goes from 8d2c7f0 to 3e1f0c2. Deployed.
+
+$ urepo deploy infra@qa --commit 3e1f0c2
+infra@qa goes from 8d2c7f0 to 3e1f0c2, which dev runs. Deployed.
