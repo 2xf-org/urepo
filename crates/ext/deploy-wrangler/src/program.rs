@@ -14,7 +14,8 @@ const NEEDED: [&str; 2] = ["PATH", "HOME"];
 pub(crate) const SECRETS: [&str; 2] = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"];
 
 /// Runs `wrangler deploy` of the kept files of `question` to the Worker of
-/// its environment, in the folder of the project, with `extra` arguments
+/// its environment, in the folder of the project in `{context}`, which holds
+/// the project at the commit of the build, with `extra` arguments
 /// after the others.
 ///
 /// It answers with what `wrangler` printed.
@@ -29,8 +30,8 @@ pub(crate) async fn deploy(
     kept: &str,
     extra: &[&str],
 ) -> Result<String, ExtensionError> {
-    let folder = question.root.join(&question.project.path);
-    let program = program(sys, &question.root, &folder);
+    let folder = question.context.join(&question.project.path);
+    let program = program(sys, question);
     let assets = question.files.join(kept).to_string_lossy().into_owned();
     let message = format!("urepo deploys {}", question.build.commit.short());
     let mut arguments = vec![
@@ -78,13 +79,19 @@ pub(crate) async fn deploy(
     )))
 }
 
-/// The `wrangler` that npm installed for the project in `folder`, in it or
-/// in a folder above it up to `root`, or else `wrangler` from `PATH`.
-fn program(sys: &dyn Sys, root: &Path, folder: &Path) -> PathBuf {
-    folder
-        .ancestors()
-        .take_while(|above| above.starts_with(root))
-        .map(|above| above.join("node_modules").join(".bin").join("wrangler"))
+/// The `wrangler` that npm installed for the project of `question`: in
+/// `node_modules/.bin` of its folder or of a folder above it, first in
+/// `{context}` and then in the repository, or else `wrangler` from `PATH`.
+fn program(sys: &dyn Sys, question: &RunQuestion) -> PathBuf {
+    [&question.context, &question.root]
+        .into_iter()
+        .flat_map(|base| {
+            base.join(&question.project.path)
+                .ancestors()
+                .take_while(|above| above.starts_with(base))
+                .map(|above| above.join("node_modules").join(".bin").join("wrangler"))
+                .collect::<Vec<_>>()
+        })
         .find(|installed| sys.metadata(installed).is_ok_and(|found| found.is_some()))
         .unwrap_or_else(|| PathBuf::from("wrangler"))
 }

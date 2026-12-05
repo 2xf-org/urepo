@@ -48,12 +48,19 @@ fn place() -> ProjectPlace {
     }
 }
 
+/// The wrangler config of `c` in the example.
+const CONFIG: &str = include_str!("../../../../examples/acme/c/wrangler.jsonc");
+
+/// A world with the config of `c` in the checkout at `/work/acme`, and in
+/// `{context}` of the build at `/work/build`.
 fn world() -> World {
     let mut world = World::new(3);
-    world.files_mut().write(
-        "/work/acme/c/wrangler.jsonc",
-        include_str!("../../../../examples/acme/c/wrangler.jsonc"),
-    );
+    world
+        .files_mut()
+        .write("/work/acme/c/wrangler.jsonc", CONFIG);
+    world
+        .files_mut()
+        .write("/work/build/c/wrangler.jsonc", CONFIG);
     world
 }
 
@@ -132,7 +139,7 @@ fn a_build_whose_task_fails_says_so() {
 fn run_question() -> RunQuestion {
     RunQuestion {
         root: PathBuf::from("/work/acme"),
-        context: PathBuf::from("/work/acme"),
+        context: PathBuf::from("/work/build"),
         project: place(),
         environment: "qa".to_owned(),
         from: Some("8d2c7f0".parse().unwrap()),
@@ -183,7 +190,7 @@ fn a_run_deploys_the_kept_files_to_the_worker_of_the_environment() {
             ]
             .map(str::to_owned)
             .to_vec(),
-            PathBuf::from("/work/acme/c"),
+            PathBuf::from("/work/build/c"),
         )
     );
 }
@@ -209,7 +216,7 @@ fn a_run_that_fails_shows_what_wrangler_said() {
 fn world_with_a_host() -> World {
     let mut world = World::new(3);
     world.files_mut().write(
-        "/work/acme/c/wrangler.jsonc",
+        "/work/build/c/wrangler.jsonc",
         r#"{"assets": {"directory": "./dist"}, "env": {"qa": {"routes": [{"pattern": "qa.example.org", "custom_domain": true}]}}}"#,
     );
     world.process(|_| Some(Behaviour::exit(0)));
@@ -427,10 +434,9 @@ fn preview_runs_a_dry_run_and_shows_what_wrangler_prints() {
 fn a_run_starts_wrangler_one_time_over_many_seeds() {
     for seed in 0..64 {
         let mut world = World::new(seed);
-        world.files_mut().write(
-            "/work/acme/c/wrangler.jsonc",
-            include_str!("../../../../examples/acme/c/wrangler.jsonc"),
-        );
+        world
+            .files_mut()
+            .write("/work/build/c/wrangler.jsonc", CONFIG);
         let seen: Started = Arc::default();
         let kept = Arc::clone(&seen);
         world.process(move |invocation| {
@@ -451,5 +457,85 @@ fn a_run_starts_wrangler_one_time_over_many_seeds() {
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 1, "seed {seed}");
         assert_eq!(seen[0].1[..3], ["deploy", "--env", "qa"], "seed {seed}");
+    }
+}
+
+#[test]
+fn a_run_takes_the_config_of_the_build_and_not_of_the_checkout() {
+    let mut world = World::new(3);
+    world.files_mut().write(
+        "/work/build/c/wrangler.jsonc",
+        r#"{"assets": {"directory": "./dist"}, "env": {"qa": {"routes": [{"pattern": "qa.example.org", "custom_domain": true}]}}}"#,
+    );
+    world.files_mut().write(
+        "/work/acme/c/wrangler.jsonc",
+        r#"{"assets": {"directory": "./dist"}, "env": {"qa": {"routes": [{"pattern": "new.example.org", "custom_domain": true}]}}}"#,
+    );
+    let asked = serve(&mut world, 0);
+    let folders: Arc<Mutex<Vec<PathBuf>>> = Arc::default();
+    let kept = Arc::clone(&folders);
+    world.process(move |invocation| {
+        kept.lock().unwrap().push(invocation.command.folder.clone());
+        Some(Behaviour::exit(0))
+    });
+    let question = run_question();
+    world
+        .run(async |sys| Wrangler.run(sys, &question).await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(*folders.lock().unwrap(), [PathBuf::from("/work/build/c")]);
+    assert_eq!(*asked.lock().unwrap(), 1);
+}
+
+#[test]
+fn a_run_without_the_config_in_the_build_is_refused() {
+    let mut world = World::new(3);
+    world
+        .files_mut()
+        .write("/work/acme/c/wrangler.jsonc", CONFIG);
+    world.process(|_| Some(Behaviour::exit(0)));
+    let question = run_question();
+    let error = world
+        .run(async |sys| Wrangler.run(sys, &question).await)
+        .finished()
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        error.to_string().starts_with("c has no wrangler config"),
+        "{error}"
+    );
+}
+
+/// Over a link at the assets folder, and at the folder of the project, a
+/// build refuses to keep files from outside the repository.
+#[test]
+fn a_build_refuses_assets_behind_a_symbolic_link() {
+    for link in ["/work/acme/c/dist", "/work/acme/c"] {
+        let mut world = World::new(3);
+        world.files_mut().write("/outside/wrangler.jsonc", CONFIG);
+        world.files_mut().write("/outside/dist/index.html", "<h1>");
+        if link == "/work/acme/c/dist" {
+            world
+                .files_mut()
+                .write("/work/acme/c/wrangler.jsonc", CONFIG);
+            world.files_mut().link("/outside/dist", link);
+        } else {
+            world.files_mut().link("/outside", link);
+        }
+        let tasks = Answering {
+            outcome: TaskOutcome::Ran,
+            asked: Mutex::new(Vec::new()),
+        };
+        let question = build_question();
+        let error = world
+            .run(async |sys| Wrangler.build(sys, &question, &tasks).await)
+            .finished()
+            .unwrap()
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("symbolic link"),
+            "{link}: {error}"
+        );
     }
 }

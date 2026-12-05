@@ -14,8 +14,8 @@ const FILES: [&str; 3] = ["wrangler.jsonc", "wrangler.json", "wrangler.toml"];
 /// What the extension reads of a wrangler config.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct WranglerConfig {
-    /// `assets.directory`, from the folder of the project, without a leading
-    /// `./`.
+    /// `assets.directory`, as names below the folder of the project, such
+    /// as `dist`.
     pub(crate) assets: String,
     /// The hosts of the routes of each environment, from `env.<name>.routes`
     /// and `env.<name>.route`. A pattern with a `*` names no one host, and is
@@ -74,12 +74,11 @@ impl WranglerConfig {
                 "{shown} has no assets.directory\n  fix: add \"assets\": {{ \"directory\": \"./dist\" }}"
             )));
         };
-        let assets = directory.trim_start_matches("./").trim_end_matches('/');
-        if assets.is_empty() || assets.starts_with("..") || assets.starts_with('/') {
+        let Some(assets) = inside(directory) else {
             return Err(ExtensionError::new(format!(
                 "{shown} has assets.directory {directory}, outside the folder of the project\n  fix: set assets.directory in {shown} to a folder of the project, such as dist"
             )));
-        }
+        };
         let hosts = value
             .get("env")
             .and_then(Value::as_object)
@@ -90,11 +89,25 @@ impl WranglerConfig {
                     .collect()
             })
             .unwrap_or_default();
-        Ok(Self {
-            assets: assets.to_owned(),
-            hosts,
-        })
+        Ok(Self { assets, hosts })
     }
+}
+
+/// `directory` as a path of names below the folder of the project, such as
+/// `dist`, or `None` when it is empty, absolute, or has a `..`.
+fn inside(directory: &str) -> Option<String> {
+    if directory.starts_with(['/', '\\']) || directory.contains(':') {
+        return None;
+    }
+    let mut names = Vec::new();
+    for name in directory.split(['/', '\\']) {
+        match name {
+            "" | "." => {}
+            ".." => return None,
+            name => names.push(name),
+        }
+    }
+    (!names.is_empty()).then(|| names.join("/"))
 }
 
 /// The hosts of the routes of one environment of a wrangler config.
@@ -243,7 +256,23 @@ mod tests {
         assert!(error.to_string().contains("build.command"), "{error}");
         let value: Value = serde_json::from_str(r#"{"main": "src/index.ts"}"#).unwrap();
         assert!(WranglerConfig::from_value(&value, "c/wrangler.json").is_err());
-        let value: Value = serde_json::from_str(r#"{"assets": {"directory": "../x"}}"#).unwrap();
-        assert!(WranglerConfig::from_value(&value, "c/wrangler.json").is_err());
+        for directory in [
+            "../x",
+            "dist/../../..",
+            "/etc",
+            "C:/x",
+            "\\\\host\\x",
+            ".",
+            "",
+        ] {
+            let value = serde_json::json!({"assets": {"directory": directory}});
+            let error = WranglerConfig::from_value(&value, "c/wrangler.json").unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("outside the folder of the project"),
+                "{directory}: {error}"
+            );
+        }
     }
 }

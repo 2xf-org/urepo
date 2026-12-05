@@ -6,7 +6,9 @@
 //!   build for one environment is made the same way, and the core keeps it
 //!   for that environment.
 //! - `run` runs `wrangler deploy --env <environment>` in the folder of the
-//!   project, with the kept files as its assets. It does not build again.
+//!   project in `{context}`, which holds the project at the commit of the
+//!   build, with the kept files as its assets. It reads the wrangler config
+//!   there, and never in the checkout. It does not build again.
 //!   It then waits until each host of the routes of the environment answers
 //!   `GET /` with a success.
 //! - `verify` checks one time that each of those hosts answers.
@@ -15,20 +17,22 @@
 //!
 //! The wrangler config of the project names the Worker of each environment.
 //! The program is the `wrangler` that npm installed for the project, in the
-//! `node_modules/.bin` of its folder or of a folder above it in the
-//! repository, or else the `wrangler` of `PATH`. It gets `PATH`, `HOME`,
+//! `node_modules/.bin` of its folder or of a folder above it, in `{context}`
+//! or in the repository, or else the `wrangler` of `PATH`. It gets `PATH`, `HOME`,
 //! `CLOUDFLARE_API_TOKEN`, and `CLOUDFLARE_ACCOUNT_ID`, and no other variable.
 
 mod config;
 mod hosts;
 mod program;
 
+use std::path::Path;
 use urepo_api::path::join;
 use urepo_api::{
     BuildAnswer, BuildQuestion, Deploy, ExtensionError, RunAnswer, RunQuestion, TaskName,
     TaskOutcome, Tasks,
 };
-use urepo_sys::{BoxFuture, Sys};
+
+use urepo_sys::{BoxFuture, Found, Sys};
 
 use crate::config::WranglerConfig;
 
@@ -75,17 +79,28 @@ impl Deploy for Wrangler {
                     )));
                 }
             }
-            let assets = folder.join(&config.assets);
-            if sys.metadata(&assets).ok().flatten().is_none() {
-                return Err(ExtensionError::new(format!(
-                    "{task} wrote no {}, the assets.directory of the wrangler config\n  fix: add outputs = [\"{}\"] to [project.{}.task.{BUILD_TASK}] in urepo.toml",
-                    join(&question.project.path, &config.assets),
-                    config.assets,
-                    question.project.name
-                )));
+            let kept = join(&question.project.path, &config.assets);
+            match sys.look_below(&question.root, Path::new(&kept)) {
+                Ok(Some(Found::Folder { .. })) => {}
+                Ok(Some(Found::Link { .. })) => {
+                    return Err(ExtensionError::new(format!(
+                        "{kept}, the assets.directory of the wrangler config, is a symbolic link\n  fix: make {task} write the files in {kept} itself"
+                    )));
+                }
+                Ok(Some(Found::File { .. }) | None) => {
+                    return Err(ExtensionError::new(format!(
+                        "{task} wrote no {kept}, the assets.directory of the wrangler config\n  fix: add outputs = [\"{}\"] to [project.{}.task.{BUILD_TASK}] in urepo.toml",
+                        config.assets, question.project.name
+                    )));
+                }
+                Err(error) => {
+                    return Err(ExtensionError::new(format!(
+                        "{kept}, the assets.directory of the wrangler config, cannot be read: {error}\n  fix: make {task} write the files in {kept}, with no symbolic link on its way"
+                    )));
+                }
             }
             Ok(BuildAnswer {
-                keep: vec![join(&question.project.path, &config.assets)],
+                keep: vec![kept],
                 image: None,
             })
         })
@@ -132,9 +147,10 @@ impl Deploy for Wrangler {
     }
 }
 
-/// The wrangler config of the project of `question`.
+/// The wrangler config of the project of `question`, at the commit of the
+/// build: from `{context}`, and never from the checkout.
 fn read_config(sys: &dyn Sys, question: &RunQuestion) -> Result<WranglerConfig, ExtensionError> {
-    let folder = question.root.join(&question.project.path);
+    let folder = question.context.join(&question.project.path);
     WranglerConfig::read(sys, &folder, &question.project.path)
 }
 
