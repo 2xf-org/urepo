@@ -310,7 +310,10 @@ fn the_plan_puts_back_the_results_of_main_before_it_plans() {
         .unwrap();
     assert!(restore < find, "{plan:?}");
     let step = &workflow["jobs"]["plan"]["steps"][restore];
-    assert_eq!(step["uses"], "actions/cache/restore@v4");
+    assert_eq!(
+        step["uses"],
+        "actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830"
+    );
     assert_eq!(
         step["with"]["restore-keys"],
         "urepo-results-${{ runner.os }}-"
@@ -326,7 +329,10 @@ fn the_plan_puts_back_the_results_of_main_before_it_plans() {
     );
     let result = &workflow["jobs"]["result"]["steps"];
     let save = result.as_array().unwrap().last().unwrap();
-    assert_eq!(save["uses"], "actions/cache/save@v4");
+    assert_eq!(
+        save["uses"],
+        "actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830"
+    );
     assert_eq!(save["with"]["key"], step["with"]["key"]);
 }
 
@@ -400,7 +406,8 @@ fn each_workspace_keeps_the_folders_of_its_language_by_its_lockfile() {
         .unwrap()
         .iter()
         .find(|step| {
-            step["with"]["path"] == "${{ matrix.keep }}" && step["uses"] == "actions/cache/save@v4"
+            step["with"]["path"] == "${{ matrix.keep }}"
+                && step["uses"] == "actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830"
         })
         .unwrap();
     assert_eq!(save["with"]["key"], restore["with"]["key"]);
@@ -426,7 +433,10 @@ fn a_job_on_main_saves_the_results_of_each_deployed_project_for_the_deploy() {
         })
         .collect();
     assert_eq!(saves.len(), 1, "only c is deployed");
-    assert_eq!(saves[0]["uses"], "actions/cache/save@v4");
+    assert_eq!(
+        saves[0]["uses"],
+        "actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830"
+    );
     assert_eq!(
         saves[0]["if"],
         "github.ref == 'refs/heads/main' && matrix.shard == '' && contains(matrix.projects, 'c')"
@@ -508,4 +518,27 @@ fn checks_of(config: &Config, projects: &[Project]) -> Vec<ForgeFile> {
         .finished()
         .unwrap()
         .unwrap()
+}
+
+#[test]
+fn each_action_of_the_workflows_is_pinned_by_its_commit_with_its_version() {
+    for text in [
+        include_str!("../../tests/golden/check.yml"),
+        include_str!("../../tests/golden/deploy.yml"),
+    ] {
+        for line in text.lines().filter(|line| line.contains("- uses: ")) {
+            let (_, action) = line.split_once("uses: ").expect("a step uses an action");
+            let (name, rest) = action.split_once('@').expect("an action names its version");
+            let (commit, version) = rest.split_once(" # v").unwrap_or((rest, ""));
+            assert!(name.starts_with("actions/"), "{line}");
+            assert!(
+                commit.len() == 40 && commit.chars().all(|c| c.is_ascii_hexdigit()),
+                "{line} is not pinned by its commit"
+            );
+            assert!(
+                version.split('.').count() == 3,
+                "{line} names no exact version"
+            );
+        }
+    }
 }

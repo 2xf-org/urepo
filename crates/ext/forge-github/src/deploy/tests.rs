@@ -571,7 +571,9 @@ fn a_deploy_job_puts_back_the_check_results_of_each_deployed_project() {
             .clone();
         let restores: Vec<&Value> = steps
             .iter()
-            .filter(|step| step["uses"] == "actions/cache/restore@v4")
+            .filter(|step| {
+                step["uses"] == "actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830"
+            })
             .collect();
         assert_eq!(restores.len(), 1, "only site is deployed");
         assert_eq!(
@@ -739,7 +741,9 @@ fn each_deploy_job_runs_in_its_environment_in_its_queue_with_only_the_named_secr
         );
         let upload = steps
             .iter()
-            .find(|step| step["uses"] == "actions/upload-artifact@v4")
+            .find(|step| {
+                step["uses"] == "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
+            })
             .unwrap();
         assert_eq!(upload["if"], "always()");
         assert_eq!(
@@ -933,7 +937,10 @@ fn a_deploy_job_has_a_time_limit_and_the_job_finish_ends_what_it_left_running() 
     assert_eq!(step["env"]["RUN"], "${{ github.run_id }}");
     assert_eq!(step["env"]["GITHUB_TOKEN"], "${{ github.token }}");
     let upload = &finish["steps"][1];
-    assert_eq!(upload["uses"], "actions/upload-artifact@v4");
+    assert_eq!(
+        upload["uses"],
+        "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
+    );
     assert_eq!(upload["with"]["path"], step["env"]["FOLDER"]);
     assert_eq!(
         upload["with"]["name"], "urepo-deploys-finish-${{ github.run_attempt }}",

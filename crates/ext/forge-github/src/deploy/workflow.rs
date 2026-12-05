@@ -103,7 +103,7 @@ const JOB: &str = r#"
 @PACKAGES@    outputs:
       deployed: ${{ steps.deploy.outputs.deployed }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: main
           fetch-depth: 0
@@ -154,7 +154,7 @@ const JOB: &str = r#"
           jq -r '.errors[] | "\(.error)\n  fix: \(.fix)"' deploys.json >&2
           echo "deployed=$(jq -c '[.deploys[] | select(.state == "deployed") | {project: (.deploy | split("@")[0]), commit: .to}]' deploys.json)" >> "$GITHUB_OUTPUT"
           exit "$status"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: urepo-deploys-@ENVIRONMENT@-${{ github.run_attempt }}
@@ -195,7 +195,7 @@ const FINISH: &str = r#"
               echo "deployment $id failed, because its job ended before it"
             fi
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: urepo-deploys-finish-${{ github.run_attempt }}
           path: ${{ runner.temp }}/urepo-deploys

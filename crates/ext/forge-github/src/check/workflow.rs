@@ -29,7 +29,7 @@ const CHECK: &str = include_str!("check.yml");
 /// `@PROJECT@`, where the deploy workflow finds the build of the check. A
 /// name of a project holds no `@`, so the name of one project never starts
 /// the name of another.
-const SAVE_BUILD: &str = r"      - uses: actions/cache/save@v4
+const SAVE_BUILD: &str = r"      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: github.ref == 'refs/heads/main' && matrix.shard == '' && contains(matrix.projects, '@PROJECT@')
         with:
           path: |
