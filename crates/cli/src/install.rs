@@ -84,7 +84,7 @@ async fn install(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     let home = sys.home_folder()?.join(".urepo");
     let started = sys.current_folder()?;
     let view = if tool::name::root_of(sys, &started)?.is_none() {
-        tool::refresh_entries(sys, &home, None, None)?;
+        tool::refresh_entries(sys, &home)?;
         InstallView {
             tools: Vec::new(),
             files: Vec::new(),
@@ -203,6 +203,9 @@ async fn by_name(sys: &dyn Sys, home: &Path, name: &str) -> Outcome {
             status: NO_PROGRAM,
         });
     };
+    if let Some(aside) = &found.aside {
+        crate::print(urepo_sys::Stream::Error, format!("{aside}\n").as_bytes());
+    }
     let variables = Variables::all(sys)
         .with("PATH", found.path)
         .with(DEPTH, (depth + 1).to_string());

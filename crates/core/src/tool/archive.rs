@@ -69,6 +69,25 @@ pub(crate) async fn get(
     named: Named<'_>,
     url: &str,
 ) -> Result<Option<Vec<u8>>, ToolError> {
+    fetch(sys, named, url, Vec::new()).await
+}
+
+/// The whole file at `url`, asked for with `headers`, or `None` when it is
+/// not there. An `https://` address is read from the mirror that
+/// [`MIRROR`] names, when the caller sets it, and a `file://` address from
+/// the disk.
+///
+/// # Errors
+///
+/// [`ToolError::Download`] when the server answers anything but 200 or 404,
+/// or the network fails.
+pub(crate) async fn fetch(
+    sys: &dyn Sys,
+    named: Named<'_>,
+    url: &str,
+    mut headers: Vec<(String, String)>,
+) -> Result<Option<Vec<u8>>, ToolError> {
+    let url = &mirrored(sys, url);
     if let Some(path) = url.strip_prefix("file://") {
         return match sys.read(Path::new(path)) {
             Ok(bytes) => Ok(Some(bytes)),
@@ -76,10 +95,11 @@ pub(crate) async fn get(
             Err(error) => Err(named.download(url, error.to_string())),
         };
     }
+    headers.push(("User-Agent".to_owned(), "urepo".to_owned()));
     let request = Request {
         method: Method::Get,
-        url: url.to_owned(),
-        headers: vec![("User-Agent".to_owned(), "urepo".to_owned())],
+        url: url.clone(),
+        headers,
         body: Vec::new(),
     };
     match sys.http(request).await {
@@ -89,6 +109,22 @@ pub(crate) async fn get(
             Err(named.download(url, format!("the server answered {}", response.status)))
         }
         Err(error) => Err(named.download(url, error.to_string())),
+    }
+}
+
+/// The variable of the caller's shell that names a mirror: the address that
+/// takes the place of `https://` in each address that urepo downloads a tool
+/// from, so that `https://nodejs.org/dist/...` is read from
+/// `<mirror>/nodejs.org/dist/...`.
+pub const MIRROR: &str = "UREPO_TOOLS_URL";
+
+/// `url`, read from the mirror that [`MIRROR`] names when it is set.
+fn mirrored(sys: &dyn Sys, url: &str) -> String {
+    match (url.strip_prefix("https://"), sys.variable(MIRROR)) {
+        (Some(rest), Some(mirror)) if !mirror.is_empty() => {
+            format!("{}/{rest}", mirror.trim_end_matches('/'))
+        }
+        _ => url.to_owned(),
     }
 }
 

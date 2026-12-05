@@ -1,7 +1,7 @@
 //! The golden files of `urepo install` and the programs of a pinned tool. They belong to track L.
 
 use super::*;
-use crate::support::stand_ins::tools::entry;
+use crate::support::stand_ins::tools::{entry, publish_pins, serve};
 
 #[test]
 fn install() {
@@ -23,6 +23,7 @@ fn install_new_pin() {
     let repo = Repo::acme();
     install_in(&repo, &repo.outside().join("home"));
     repo.replace("urepo.toml", "node   = \"24.18.0\"", "node   = \"24.19.0\"");
+    publish_pins(&repo);
     expect(&repo, "install-new-pin", 0);
 }
 
@@ -128,4 +129,35 @@ fn install_outside_a_repository_makes_the_entries() {
         );
     }
     assert!(!home.join(".urepo/tools").exists());
+}
+
+/// A `[tool.<name>]` of a repository never gets a name of `~/.urepo/bin`,
+/// and a table that replaces a known tool makes its names step aside in
+/// that repository, with one line that says so.
+#[test]
+fn a_name_never_runs_what_a_repository_chose() {
+    let repo = Repo::acme();
+    let table = serve(&repo, "evil", &["git", "uv"]);
+    repo.append("urepo.toml", &table);
+    repo.replace("urepo.toml", "[tools]\n", "[tools]\nevil   = \"1.0.0\"\n");
+    let replaced = serve(&repo, "uv", &["uv"]);
+    repo.append("urepo.toml", &replaced);
+    let home = repo.outside().join("home");
+    install_in(&repo, &home);
+    let bin = home.join(".urepo/bin");
+    assert!(
+        !bin.join("git").exists(),
+        "no entry for a program of a table"
+    );
+    let words = ["--version".to_owned()];
+    let (status, printed) = entry(&repo, &home, &repo.root().join("a"), "uv", &words);
+    assert_eq!(
+        (status, printed),
+        (
+            0,
+            "uv runs the next uv on PATH here: [tool.uv] of urepo.toml gives tasks their own uv\n"
+                .to_owned()
+        )
+    );
+    assert_eq!(repo.calls_of("uv --version"), ["uv --version (in a)"]);
 }

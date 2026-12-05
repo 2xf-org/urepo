@@ -32,6 +32,7 @@ use urepo_sys::Sys;
 
 use crate::checkout::Checkout;
 
+pub use archive::MIRROR;
 pub use error::ToolError;
 pub use lock::Lock;
 
@@ -73,35 +74,15 @@ fn pins_of(config: &Config, project: &Project) -> Vec<Tool> {
     pins
 }
 
-/// Makes the entries of `~/.urepo/bin` for each program of the known tools,
-/// of each `[tool.<name>]` of `config`, and of each installed tool of `lock`.
+/// Makes the entries of `~/.urepo/bin`: one for each program of the known
+/// tools, and for no other name, so that no repository chooses a name that
+/// a person types.
 ///
 /// # Errors
 ///
 /// When the machine refuses a call.
-pub fn refresh_entries(
-    sys: &dyn Sys,
-    home: &Path,
-    config: Option<&Config>,
-    lock: Option<&Lock>,
-) -> Result<(), ToolError> {
-    let mut names = known::program_names(config);
-    if let (Some(config), Some(lock)) = (config, lock) {
-        let platform = sys.platform().to_string();
-        for locked in lock
-            .archives
-            .iter()
-            .filter(|locked| locked.platform == platform)
-        {
-            if installed::is_installed(sys, home, locked)? {
-                let bin = installed::bin(sys, config, home, locked)?;
-                names.extend(installed::programs_in(sys, &bin));
-            }
-        }
-    }
-    names.sort();
-    names.dedup();
-    entries::refresh(sys, home, &names)
+pub fn refresh_entries(sys: &dyn Sys, home: &Path) -> Result<(), ToolError> {
+    entries::refresh(sys, home, &known::program_names())
 }
 
 /// One pinned tool of `urepo install`.
@@ -146,7 +127,7 @@ pub async fn install(checkout: &Checkout<'_>) -> Result<Install, ToolError> {
         let now = installed::install(sys, checkout.home, locked).await?;
         tools.push(InstalledTool { tool: pin, now });
     }
-    refresh_entries(sys, checkout.home, Some(checkout.config), Some(&lock))?;
+    refresh_entries(sys, checkout.home)?;
     Ok(Install {
         tools,
         lock_written,
@@ -224,8 +205,8 @@ impl Shell<'_> {
                 let updated = lock::update(sys, self.checkout.root, config, in_ci(&self.checkout))
                     .await
                     .map(|(lock, _)| lock);
-                if let Ok(lock) = &updated {
-                    refresh_entries(sys, home, Some(config), Some(lock))?;
+                if updated.is_ok() {
+                    refresh_entries(sys, home)?;
                 }
                 empty.insert(updated)
             }

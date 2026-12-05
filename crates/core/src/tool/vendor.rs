@@ -4,7 +4,7 @@
 use futures::StreamExt as _;
 use futures::stream;
 use serde::Deserialize;
-use urepo_sys::{Method, Request, Sys};
+use urepo_sys::Sys;
 
 use crate::tool::archive::{self, Named};
 use crate::tool::error::ToolError;
@@ -73,31 +73,21 @@ pub(crate) async fn tag(
     tags: &str,
     named: Named<'_>,
 ) -> Result<String, ToolError> {
-    let url = tags.to_owned();
-    let request = Request {
-        method: Method::Get,
-        url: url.clone(),
-        headers: vec![
-            (
-                "Accept".to_owned(),
-                "application/vnd.github+json".to_owned(),
-            ),
-            ("User-Agent".to_owned(), "urepo".to_owned()),
-        ],
-        body: Vec::new(),
-    };
     let failed = |reason: String| ToolError::Download {
         tool: named.tool.to_owned(),
         version: named.version.to_owned(),
-        url: url.clone(),
+        url: tags.to_owned(),
         reason,
     };
-    let tags: Vec<Tag> = match sys.http(request).await {
-        Ok(response) if response.status == 200 => serde_json::from_slice(&response.body)
-            .map_err(|error| failed(format!("it is not a list of tags: {error}")))?,
-        Ok(response) => return Err(failed(format!("the server answered {}", response.status))),
-        Err(error) => return Err(failed(error.to_string())),
-    };
+    let accept = vec![(
+        "Accept".to_owned(),
+        "application/vnd.github+json".to_owned(),
+    )];
+    let body = archive::fetch(sys, named, tags, accept)
+        .await?
+        .ok_or_else(|| failed("it is not there".to_owned()))?;
+    let tags: Vec<Tag> = serde_json::from_slice(&body)
+        .map_err(|error| failed(format!("it is not a list of tags: {error}")))?;
     let platform = sys.platform();
     let mut found = stream::iter(tags)
         .map(|tag| async move {

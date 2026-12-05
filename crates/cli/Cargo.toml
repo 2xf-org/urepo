@@ -45,6 +45,7 @@ urepo-sys.workspace = true
 urepo-sys = { workspace = true, features = ["sim"] }
 flate2.workspace = true
 saphyr.workspace = true
+tar.workspace = true
 tempfile.workspace = true
 zip.workspace = true
 

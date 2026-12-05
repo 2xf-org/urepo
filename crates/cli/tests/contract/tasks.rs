@@ -1,7 +1,7 @@
 //! The golden files of `urepo run`. They belong to track T.
 
 use super::*;
-use crate::support::stand_ins::tools::rebuild;
+use crate::support::stand_ins::tools::{publish_pins, rebuild};
 
 #[test]
 fn run_after_change_to_c() {
@@ -107,6 +107,7 @@ fn run_reason_command_changed() {
 fn run_reason_tool_is_new() {
     let repo = started();
     repo.replace("urepo.toml", "node   = \"24.18.0\"", "node   = \"24.19.0\"");
+    publish_pins(&repo);
     expect(&repo, "run-reason-tool-is-new", 0);
 }
 

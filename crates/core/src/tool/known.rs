@@ -125,24 +125,46 @@ pub fn source(config: &Config, name: &str) -> Result<Source, ToolError> {
         })
 }
 
-/// Every program name of the known tools, and of each `[tool.<name>]` of
-/// `config`, sorted, one time each.
+/// Every program name of the known tools, sorted, one time each. These are
+/// the only names of `~/.urepo/bin`.
 #[must_use]
-pub fn program_names(config: Option<&Config>) -> Vec<String> {
+pub fn program_names() -> Vec<String> {
     let mut names: Vec<String> = known()
         .values()
         .flat_map(|source| source.programs.iter().cloned())
         .collect();
-    if let Some(config) = config {
-        for name in config.sources.keys() {
-            if let Ok(source) = source(config, name) {
-                names.extend(source.programs);
-            }
-        }
-    }
     names.sort();
     names.dedup();
     names
+}
+
+/// The known tool, as urepo ships it, that has the program `program`, and
+/// that no `[tool.<name>]` of `config` replaces. `Err` with the name of the
+/// known tool when `config` replaces it, and `Ok(None)` when no known tool
+/// has the program.
+///
+/// # Errors
+///
+/// The name of the known tool that has `program` when `config` replaces
+/// its address.
+pub fn shipped_with(config: &Config, program: &str) -> Result<Option<&'static str>, String> {
+    let Some((name, _)) = known()
+        .iter()
+        .find(|(_, source)| source.programs.iter().any(|known| known == program))
+    else {
+        return Ok(None);
+    };
+    if config.sources.contains_key(name) {
+        return Err(name.clone());
+    }
+    Ok(Some(name.as_str()))
+}
+
+/// Whether `name` is a known tool that no `[tool.<name>]` of `config`
+/// replaces, so that the names of `~/.urepo/bin` may run it.
+#[must_use]
+pub fn is_shipped(config: &Config, name: &str) -> bool {
+    known().contains_key(name) && !config.sources.contains_key(name)
 }
 
 impl Source {
@@ -298,7 +320,11 @@ mod tests {
         let just = source(&config, "just").expect("the table");
         assert_eq!(just.programs, ["just"]);
         assert!(!just.by_platform());
-        assert!(program_names(Some(&config)).contains(&"just".to_owned()));
+        assert!(!program_names().contains(&"just".to_owned()));
+        assert_eq!(shipped_with(&config, "npm"), Err("node".to_owned()));
+        assert_eq!(shipped_with(&config, "uvx"), Ok(Some("uv")));
+        assert_eq!(shipped_with(&config, "just"), Ok(None));
+        assert!(!is_shipped(&config, "node") && is_shipped(&config, "uv"));
         assert_eq!(
             source(&Config::default(), "ruby").map(|_| ()),
             Err(ToolError::Unknown {

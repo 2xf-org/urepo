@@ -1688,6 +1688,7 @@ dependencies = [
  "saphyr",
  "serde",
  "serde_json",
+ "tar",
  "tempfile",
  "urepo-api",
  "urepo-core",
