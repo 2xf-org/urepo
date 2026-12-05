@@ -1,0 +1,9 @@
+$ urepo list a
+a   python   deploys with fly, one build for each environment
+
+needs   from
+d       a/pyproject.toml
+
+task   runs                           after   from     state
+test   uv run --locked pytest         ^test   python   cached
+lint   uv run --locked ruff check .           python   cached

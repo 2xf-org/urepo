@@ -27,7 +27,6 @@ fn run_shards_cannot_split() {
 }
 
 #[test]
-#[ignore = "integration: needs P3, C1, and L1"]
 fn check_ok() {
     let mut repo = Repo::acme();
     assert_eq!(repo.urepo(&["init"]).status, 0);
@@ -37,7 +36,6 @@ fn check_ok() {
 
 /// This test downloads the real tools.
 #[test]
-#[ignore = "integration: needs P3, C1, and L1"]
 fn check_problems() {
     let mut repo = Repo::acme();
     assert_eq!(repo.urepo(&["init"]).status, 0);
@@ -131,4 +129,68 @@ fn tool_not_in_the_lock() {
         !repo.root().join("urepo.lock").exists(),
         "a name never changes the lock"
     );
+}
+
+/// A project whose build names `{environment}` gets one build for each
+/// environment, and `urepo list` says so.
+#[test]
+fn list_a_each_environment() {
+    let mut repo = Repo::acme();
+    repo.replace(
+        "urepo.toml",
+        "[project.a]\ndeploy = \"railway\"\n",
+        "[project.a]\ndeploy = \"fly\"\n",
+    );
+    repo.append(
+        "urepo.toml",
+        "\n[deploy.fly]\nbuild = \"docker build -t a:{environment} {context}\"\nrun   = \"fly deploy --image a:{environment}\"\n",
+    );
+    repo.commit("fly");
+    assert_eq!(repo.urepo(&["run"]).status, 0);
+    expect(&repo, "list-a-each-environment", 0);
+}
+
+/// With `--json`, a failure of each command prints as JSON on standard
+/// output, with its fix, and nothing on standard error. The exit status
+/// stays.
+#[test]
+fn a_failure_of_each_command_prints_as_json() {
+    let mut repo = Repo::acme();
+    repo.replace("urepo.toml", "node   = \"24.18.0\"", "node   = \"24\"");
+    repo.commit("broken");
+    let nowhere = Repo::nowhere();
+    let outside = nowhere.outside().join("nowhere");
+    let cases: [(&Repo, &Path, &[&str], i32); 10] = [
+        (&repo, &repo.root(), &["run", "--json"], 2),
+        (&repo, &repo.root(), &["list", "--json"], 2),
+        (&repo, &repo.root(), &["up", "a", "--json"], 2),
+        (&repo, &repo.root(), &["down", "--json"], 2),
+        (&repo, &repo.root(), &["deploy", "--json"], 2),
+        (&repo, &repo.root(), &["init", "--json"], 2),
+        (&repo, &repo.root(), &["install", "--json"], 2),
+        (&nowhere, &outside, &["check", "--json"], 2),
+        (&repo, &repo.root(), &["run", "--bogus", "--json"], 2),
+        (&repo, &repo.root(), &["build", "--json"], 2),
+    ];
+    for (repo, folder, words, status) in cases {
+        let run = repo.run_in(folder, words, &[]);
+        assert_eq!(run.status, status, "urepo {words:?}: {}", run.both());
+        assert!(
+            run.err.is_empty(),
+            "urepo {words:?} writes to standard error: {}",
+            run.err
+        );
+        let printed: Value = serde_json::from_str(&run.out).unwrap_or_else(|error| {
+            panic!("urepo {words:?} prints no JSON ({error}): {}", run.out)
+        });
+        assert!(printed["error"].is_string(), "urepo {words:?}: {printed}");
+        assert!(
+            !printed["fix"].as_str().unwrap_or_default().is_empty(),
+            "urepo {words:?} names no fix: {printed}"
+        );
+    }
+    let run = repo.urepo(&["list", "--json"]);
+    let printed: Value = serde_json::from_str(&run.out).expect("JSON");
+    assert_eq!(printed["file"], "urepo.toml");
+    assert!(printed["line"].is_u64(), "{printed}");
 }

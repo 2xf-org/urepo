@@ -18,5 +18,25 @@ pub use error::DeployError;
 pub use status::{Cell, Row};
 pub use step::{Action, Commits, Deploys, Held, Options, Source, Step, Why};
 
+use urepo_api::{Config, Project};
+
+/// Whether `project` gets one build for each environment: the `build` of
+/// the commands that deploy it names `{environment}`.
+#[must_use]
+pub fn builds_for_each_environment(config: &Config, project: &Project) -> bool {
+    let Some(written) = &project.deploy else {
+        return false;
+    };
+    let own = &written.commands;
+    if !own.build.is_empty() || !own.run.is_empty() || !own.keep.is_empty() {
+        return commands::Commands::per_environment(own);
+    }
+    written
+        .extension
+        .as_deref()
+        .and_then(|name| config.deploys.get(name))
+        .is_some_and(commands::Commands::per_environment)
+}
+
 #[cfg(test)]
 mod tests;

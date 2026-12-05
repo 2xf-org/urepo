@@ -13,6 +13,7 @@ use crate::render::report::{Outcome, Report};
 use crate::render::table::Table;
 use crate::repository::Repository;
 use urepo_core::config::ConfigError;
+use urepo_core::deploy;
 use urepo_core::project::{self, ProjectError};
 use urepo_core::task::run::Planned;
 
@@ -78,6 +79,9 @@ struct OneView {
     project: String,
     lang: String,
     deploy: Option<String>,
+    /// Whether the project gets one build for each environment.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    each_environment: bool,
     needs: Vec<NeedRow>,
     tasks: Vec<TaskRow>,
 }
@@ -296,6 +300,7 @@ async fn one_view(
         project: project.name.clone(),
         lang: project.lang.clone(),
         deploy: project.deploy_extension().map(str::to_owned),
+        each_environment: deploy::builds_for_each_environment(&repository.config, project),
         needs: project
             .needs
             .iter()
@@ -326,7 +331,13 @@ fn one_text(view: &OneView) -> String {
     let mut heading = Table::default();
     let mut first = vec![view.project.clone(), view.lang.clone()];
     if let Some(deploy) = &view.deploy {
-        first.push(format!("deploys with {deploy}"));
+        if view.each_environment {
+            first.push(format!(
+                "deploys with {deploy}, one build for each environment"
+            ));
+        } else {
+            first.push(format!("deploys with {deploy}"));
+        }
     }
     heading.push(first);
     let mut needs = Table::new(["needs", "from"]);

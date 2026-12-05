@@ -3,9 +3,13 @@
 //! host, and writes nothing.
 
 use serde::Serialize;
-use urepo_api::{ExtensionError, FILE};
-use urepo_core::config::{self, ConfigError, Known};
+use std::path::Path;
+
+use urepo_api::{Config, ExtensionError, FILE};
+use urepo_core::config::{self, ConfigError};
 use urepo_core::project::{self, ProjectError};
+use urepo_core::tool::Lock;
+use urepo_core::tool::lock::LOCK;
 use urepo_core::{extension, git};
 use urepo_sys::{BoxFuture, Sys};
 
@@ -82,7 +86,7 @@ async fn problems(sys: &dyn Sys) -> Result<Vec<ProblemRow>, Failure> {
         .map_err(|_| Failure::usage("this folder is not in a git repository\n  fix: git init"))?;
     let root = repository::root(sys, &started, &top)?;
     let shipped = extensions::shipped(&root);
-    let config = match config::read(sys, &root, &Known::new(&shipped, &extensions::TOOLS)) {
+    let config = match config::read(sys, &root, &extensions::known_to(&shipped)) {
         Ok(config) => config,
         Err(ConfigError::Problems { problems }) => {
             return Ok(problems
@@ -97,35 +101,47 @@ async fn problems(sys: &dyn Sys) -> Result<Vec<ProblemRow>, Failure> {
         }
         Err(error) => return Err(error.into()),
     };
+    let mut problems = Vec::new();
+    problems.extend(lock_behind(sys, &root, &config));
     let files = git::Repository::new(sys, root.clone()).files().await?;
     let extensions = match extension::load(sys, &root, &files, &config, shipped) {
         Ok(extensions) => extensions,
-        Err(error) => return Ok(vec![said(FILE, None, &error.to_string())]),
+        Err(error) => {
+            problems.insert(0, said(FILE, None, &error.to_string()));
+            return Ok(problems);
+        }
     };
     let projects = match project::find(sys, &root, &config, &extensions.languages, &files).await {
         Ok(projects) => projects,
-        Err(ProjectError::File { line, message, fix }) => {
-            return Ok(vec![ProblemRow {
-                file: FILE.to_owned(),
-                line,
-                problem: message,
-                fix,
-            }]);
+        Err(error) => {
+            problems.insert(0, project_problem(error));
+            match project::find(
+                sys,
+                &root,
+                &without_links(&config),
+                &extensions.languages,
+                &files,
+            )
+            .await
+            {
+                Ok(projects) => projects,
+                Err(_) => return Ok(problems),
+            }
         }
-        Err(error) => return Ok(vec![said(FILE, None, &error.to_string())]),
     };
     if let Err(error) = config::check_files(&files, &projects) {
         let path = match &error {
             ConfigError::Nested { path, .. } => path.clone(),
             _ => FILE.to_owned(),
         };
-        return Ok(vec![said(&path, None, &error.to_string())]);
+        problems.insert(0, said(&path, None, &error.to_string()));
+        return Ok(problems);
     }
+    let projects = extensions::with_deploy_secrets(&projects, &extensions);
     let written = extensions
         .forge
         .checks(sys, &config, &projects)
         .map_err(|error: ExtensionError| Failure::failed(error.to_string()))?;
-    let mut problems = Vec::new();
     for file in written {
         let now = sys.read(&root.join(&file.path)).ok();
         if now.as_deref() != Some(file.text.as_bytes()) {
@@ -143,6 +159,53 @@ async fn problems(sys: &dyn Sys) -> Result<Vec<ProblemRow>, Failure> {
         }
     }
     Ok(problems)
+}
+
+/// A problem of the projects.
+fn project_problem(error: ProjectError) -> ProblemRow {
+    match error {
+        ProjectError::File { line, message, fix } => ProblemRow {
+            file: FILE.to_owned(),
+            line,
+            problem: message,
+            fix,
+        },
+        error => said(FILE, None, &error.to_string()),
+    }
+}
+
+/// `config` with no link of its own, so that urepo finds the projects that
+/// the workflows follow when a link of the file breaks a rule. The workflows
+/// do not read links.
+fn without_links(config: &Config) -> Config {
+    let mut config = config.clone();
+    for project in config.projects.values_mut() {
+        project.needs.clear();
+        project.without.clear();
+    }
+    config
+}
+
+/// The problem of a lock that does not hold each pin of `config`.
+fn lock_behind(sys: &dyn Sys, root: &Path, config: &Config) -> Option<ProblemRow> {
+    let behind = match Lock::read(sys, root) {
+        Ok(lock) => lock.behind(config),
+        Err(error) => return Some(said(LOCK, None, &error.to_string())),
+    };
+    let verb = match behind.len() {
+        0 => return None,
+        1 => "is",
+        _ => "are",
+    };
+    Some(ProblemRow {
+        file: LOCK.to_owned(),
+        line: None,
+        problem: format!(
+            "{LOCK} is behind {FILE}: {} {verb} not in it",
+            behind.join(", ")
+        ),
+        fix: "urepo install".to_owned(),
+    })
 }
 
 /// A problem of `file` from an error that says what is wrong, and its fix

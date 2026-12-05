@@ -18,6 +18,7 @@ use urepo_sys::{BoxFuture, Error, Sys};
 
 use crate::arguments::Arguments;
 use crate::command::{Command, Opt};
+use crate::extensions;
 use crate::failure::Failure;
 use crate::render::report::{Outcome, Report};
 use crate::render::table::Table;
@@ -123,19 +124,7 @@ async fn init(sys: &dyn Sys) -> Result<InitView, Failure> {
 /// workflows.
 async fn write(sys: &dyn Sys, new: bool) -> Result<InitView, Failure> {
     let repository = Repository::open(sys).await?;
-    let mut projects = repository.projects.clone();
-    for deploy in projects
-        .iter_mut()
-        .filter_map(|project| project.deploy.as_mut())
-    {
-        let extension = deploy
-            .extension
-            .as_deref()
-            .and_then(|name| repository.extensions.deploy(name));
-        if let Some(extension) = extension {
-            deploy.commands.secrets.extend(extension.secrets());
-        }
-    }
+    let projects = extensions::with_deploy_secrets(&repository.projects, &repository.extensions);
     let files = repository
         .extensions
         .forge
