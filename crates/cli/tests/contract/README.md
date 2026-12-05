@@ -109,7 +109,7 @@ The design states or implies each of these outputs, but does not give its words.
 | `deploy-rollback.txt`, `deploy-build-is-gone.txt` | A rollback, and the build of an old commit that is gone |
 | `deploy-run-failed.txt` | The deploy job when `run` fails, with what the `wrangler` stand-in prints |
 | `up-two-worktrees.txt`, `down.txt` | `urepo up` in two worktrees, and `urepo down` |
-| `down-nothing-runs.txt`, `init-nothing-behind.txt` | `urepo down` when no service runs, and `urepo init` when no file is behind |
+| `init-nothing-behind.txt` | `urepo init` when no file is behind |
 | `install-first-time.txt` | The first `urepo install` of a repository, as the tutorial shows it |
 | `install-new-pin.txt`, `install-lock-behind-in-ci.txt` | A new pin on a laptop, and the same in CI |
 | `tool-not-in-the-lock.txt` | A program of a pinned tool when the lock does not have the pin |

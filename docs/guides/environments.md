@@ -231,7 +231,7 @@ This is true only when GitHub refuses other branches. When the file names a depl
 
 ```text
 $ urepo init
-wrote .github/workflows/check.yml
+updated .github/workflows/check.yml
 wrote .github/workflows/deploy.yml
 
 Only main deploys when GitHub holds two rules:

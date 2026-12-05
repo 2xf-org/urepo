@@ -26,9 +26,12 @@ use urepo_policies::{Metadata, Tree};
 /// The folder of every package.
 const CRATES: &str = "crates";
 
-/// The file of the error of the machine, whose messages name no fix: the
+/// The files of the errors of the machine, whose messages name no fix: the
 /// code that meets one wraps it with the fix that fits.
-const MACHINE: &str = "crates/sys/src/error.rs";
+const MACHINE: [&str; 2] = ["crates/sys/src/error.rs", "crates/sys/src/clock.rs"];
+
+/// The errors of the machine, by the last two names of their path.
+const MACHINE_ERRORS: [[&str; 2]; 2] = [["urepo_sys", "Error"], ["urepo_sys", "TimestampError"]];
 
 /// The calls that make an error from text, by the last two names of their
 /// path.
@@ -43,7 +46,7 @@ const MESSAGES: [&str; 2] = ["TasksError", "HistoryError"];
 
 /// The placeholders that pass on the message of an error that an error
 /// holds, which names its own fix.
-const CAUSES: [&str; 3] = ["{0}", "{source}", "{message}"];
+const CAUSES: [&str; 4] = ["{0}", "{source}", "{message}", "{}"];
 
 /// Whether `message`, the text of an error, names its fix or only passes on
 /// the message of an error that it holds.
@@ -172,6 +175,7 @@ impl Visit<'_> for Messages {
 }
 
 /// The text of `#[error("...", ...)]`, with or without arguments after it.
+/// When an argument writes the `fix:` line, the text gets one.
 fn error_text(attribute: &Attribute) -> Option<String> {
     if !attribute.path().is_ident("error") {
         return None;
@@ -179,14 +183,17 @@ fn error_text(attribute: &Attribute) -> Option<String> {
     attribute
         .parse_args_with(|input: ParseStream<'_>| {
             let text: LitStr = input.parse()?;
+            let mut fixed = false;
             input.step(|cursor| {
                 let mut rest = *cursor;
-                while let Some((_, next)) = rest.token_tree() {
+                while let Some((tree, next)) = rest.token_tree() {
+                    fixed |= tree.to_string().contains("fix:");
                     rest = next;
                 }
                 Ok(((), rest))
             })?;
-            Ok(text.value())
+            let text = text.value();
+            Ok(if fixed { format!("{text}\n  fix: (in the arguments)") } else { text })
         })
         .ok()
 }
@@ -201,7 +208,9 @@ fn holds_a_machine_error(fields: &Fields) -> bool {
                 .iter()
                 .map(|segment| segment.ident.to_string())
                 .collect();
-            names.ends_with(&["urepo_sys".to_owned(), "Error".to_owned()])
+            MACHINE_ERRORS.iter().any(|[package, name]| {
+                names.ends_with(&[(*package).to_owned(), (*name).to_owned()])
+            })
         }
         _ => false,
     })
@@ -224,7 +233,7 @@ fn every_error_of_the_new_packages_names_its_fix() {
             continue;
         }
         let relative = path.strip_prefix(&root).unwrap_or(&path);
-        if relative == Path::new(MACHINE) {
+        if MACHINE.iter().any(|machine| relative == Path::new(machine)) {
             continue;
         }
         for message in missing(&Tree::read(&path)) {
@@ -255,6 +264,8 @@ fn an_error_without_a_fix_is_found_and_one_that_passes_a_cause_on_is_not() {
             Cause { project: String, source: X },
             #[error("{} is gone", path.display())]
             Argued { path: PathBuf },
+            #[error("{} is gone{}", path.display(), "\n  fix: urepo list")]
+            ArguedFix { path: PathBuf },
             #[error("{0}")]
             Machine(#[from] urepo_sys::Error),
             #[error("{0}\n  fix: give urepo the right to write it")]

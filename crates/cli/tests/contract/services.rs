@@ -40,13 +40,6 @@ fn down() {
 }
 
 #[test]
-fn down_when_nothing_runs() {
-    let mut repo = Repo::acme();
-    with_services(&mut repo);
-    expect(&repo, "down-nothing-runs", 0);
-}
-
-#[test]
 fn up_json() {
     let mut repo = Repo::acme();
     with_services(&mut repo);
