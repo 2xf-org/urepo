@@ -79,7 +79,10 @@ impl Forge for GitHub {
         config: &Config,
         projects: &[Project],
     ) -> Result<Vec<ForgeFile>, ExtensionError> {
-        Ok(vec![check::file(config, projects), deploy::file(config)])
+        Ok(vec![
+            check::file(config, projects),
+            deploy::file(config, projects),
+        ])
     }
 
     fn marks<'a>(

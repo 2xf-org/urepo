@@ -204,9 +204,9 @@ impl<'runner> Runner<'runner> {
 
     /// Runs `selected` and each task that they wait for. A cached task is
     /// not run, and its outputs are put back. A task that waits for a task
-    /// that failed is skipped. Before the first task of a workspace runs,
-    /// the dependencies of the workspace are installed, when what they come
-    /// from changed. A task whose outputs hold a file that git tracks fails
+    /// that failed is skipped. Before a task runs, the dependencies of the
+    /// workspace of its project, and of each project that it needs, are
+    /// installed, when what they come from changed. A task whose outputs hold a file that git tracks fails
     /// before it runs.
     ///
     /// The result lists the tasks that ran, failed, or were skipped, in the
@@ -270,7 +270,7 @@ impl<'runner> Runner<'runner> {
             finished.insert(result.task.clone(), result);
         };
         loop {
-            while let Some(task) = ready.pop_front() {
+            'ready: while let Some(task) = ready.pop_front() {
                 let waits = &prepared.order.waits[&task];
                 if let Some(failed) = waits.iter().find_map(|wait| failure(&finished[wait])) {
                     done(
@@ -295,47 +295,51 @@ impl<'runner> Runner<'runner> {
                     continue;
                 }
                 let project = self.project_of(&task)?;
-                let workspace = workspace_id(project);
-                match installs.get_mut(&workspace) {
-                    Some(Install::Running(parked)) => {
-                        parked.push(task);
-                        continue;
-                    }
-                    Some(Install::Failed {
-                        output,
-                        time,
-                        first,
-                    }) => {
-                        let result = match first {
-                            Some(failed) => quiet(
-                                task,
-                                State::Skipped {
-                                    failed: failed.clone(),
-                                },
-                            ),
-                            None => {
-                                *first = Some(task.clone());
-                                let output = output.clone();
-                                let time = *time;
-                                Finished {
-                                    reason: Some(self.why(&prepared, &task).await),
-                                    task,
-                                    state: State::Failed { output },
-                                    time: Some(time),
-                                }
-                            }
-                        };
-                        done(&mut finished, &mut ready, result);
-                        continue;
-                    }
-                    Some(Install::Done) => {}
-                    None => {
-                        if let Some(install) = self.install(project).await? {
-                            installs.insert(workspace, Install::Running(vec![task]));
-                            running.push(Box::pin(install));
-                            continue;
+                let mut read = vec![project];
+                read.extend(links::needed(&self.projects, project));
+                for project in read {
+                    let workspace = workspace_id(project);
+                    match installs.get_mut(&workspace) {
+                        Some(Install::Running(parked)) => {
+                            parked.push(task);
+                            continue 'ready;
                         }
-                        installs.insert(workspace, Install::Done);
+                        Some(Install::Failed {
+                            output,
+                            time,
+                            first,
+                        }) => {
+                            let result = match first {
+                                Some(failed) => quiet(
+                                    task,
+                                    State::Skipped {
+                                        failed: failed.clone(),
+                                    },
+                                ),
+                                None => {
+                                    *first = Some(task.clone());
+                                    let output = output.clone();
+                                    let time = *time;
+                                    Finished {
+                                        reason: Some(self.why(&prepared, &task).await),
+                                        task,
+                                        state: State::Failed { output },
+                                        time: Some(time),
+                                    }
+                                }
+                            };
+                            done(&mut finished, &mut ready, result);
+                            continue 'ready;
+                        }
+                        Some(Install::Done) => {}
+                        None => {
+                            if let Some(install) = self.install(project).await? {
+                                installs.insert(workspace, Install::Running(vec![task]));
+                                running.push(Box::pin(install));
+                                continue 'ready;
+                            }
+                            installs.insert(workspace, Install::Done);
+                        }
                     }
                 }
                 if running.len() >= limit {

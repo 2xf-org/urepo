@@ -5,7 +5,7 @@ use std::io::{Cursor, Write};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use urepo_api::{Build, Environment, Mark};
+use urepo_api::{Build, DeployConfig, Environment, Mark, Workspace};
 use urepo_sys::sim::{Behaviour, World};
 use urepo_sys::{Request as HttpRequest, Response, Timestamp};
 use zip::write::SimpleFileOptions;
@@ -544,4 +544,51 @@ fn every_job_runs_on_the_runner_of_the_check() {
             file.path
         );
     }
+}
+
+#[test]
+fn a_deploy_job_puts_back_the_check_results_of_each_deployed_project() {
+    let project = |name: &str, deploy: Option<DeployConfig>| Project {
+        name: name.to_owned(),
+        path: name.to_owned(),
+        lang: "js".to_owned(),
+        workspace: Workspace::default(),
+        locked: None,
+        needs: Vec::new(),
+        deploy,
+        tasks: Vec::new(),
+        services: None,
+        tools: Vec::new(),
+    };
+    let wrangler = DeployConfig {
+        extension: Some("wrangler".to_owned()),
+        ..DeployConfig::default()
+    };
+    let projects = [project("site", Some(wrangler)), project("design", None)];
+    let forge = GitHub::new(Path::new("/work/acme"));
+    let files = World::new(5)
+        .run(async |sys| forge.checks(sys, &acme(), &projects))
+        .finished()
+        .unwrap()
+        .unwrap();
+    let text = &files[1].text;
+    let restore = "          key: urepo-${{ runner.os }}-site-${{ github.sha }}\n          restore-keys: urepo-${{ runner.os }}-site-\n";
+    assert_eq!(text.matches(restore).count(), 3, "one in each job");
+    assert!(!text.contains("-design-"), "design is not deployed");
+}
+
+#[test]
+fn an_environment_without_auto_deploys_only_on_a_request_for_it() {
+    let mut config = acme();
+    for environment in &mut config.environments {
+        environment.auto = false;
+    }
+    let text = checks(&mut World::new(5), &config).remove(1).text;
+    for environment in ["qa", "prod"] {
+        assert!(
+            text.contains(&format!("  deploy-{environment}:\n    needs: [plan]\n    if: ${{{{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.environment == '{environment}' }}}}\n")),
+            "{environment}"
+        );
+    }
+    assert!(!text.contains("deploy-dev.outputs"));
 }

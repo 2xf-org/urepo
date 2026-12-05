@@ -619,6 +619,32 @@ fn the_dependencies_of_a_workspace_install_once_before_its_first_task() {
 }
 
 #[test]
+fn a_task_installs_the_dependencies_of_each_project_that_it_needs() {
+    sim::check(|world| {
+        let started = prepare(world);
+        let mut projects = vec![
+            project("a", &["d"], vec![task("test", "pass", &[], &[])]),
+            project("d", &[], vec![task("test", "pass", &[], &[])]),
+        ];
+        for project in &mut projects {
+            project.workspace.install = Some("install".to_owned());
+        }
+        let rows = run(world, &projects, &["a:test"]);
+        assert_eq!(rows, ["a:test ran first run"]);
+        let started = started.lock().unwrap().clone();
+        let position = |call: &str| started.iter().position(|seen| seen == call);
+        let test = position("pass in /repo/a").expect("a:test ran");
+        for folder in ["a", "d"] {
+            let install = position(&format!("install in /repo/{folder}"));
+            assert!(
+                install.is_some_and(|install| install < test),
+                "{folder} installs before a:test: {started:?}"
+            );
+        }
+    });
+}
+
+#[test]
 fn a_plan_runs_nothing_and_says_why() {
     sim::check(|world| {
         let started = prepare(world);

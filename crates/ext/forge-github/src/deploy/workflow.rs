@@ -9,10 +9,12 @@
 //! form or from `urepo deploy`, is a run of its own, and only the job of its
 //! environment, and the automatic jobs after it, deploy in it. No job asks
 //! for another run, and no job can write the contents of the repository.
+//! Each job puts back the task results that the check saved for each
+//! deployed project, so a deploy uses the build of the check.
 
 use std::fmt::Write as _;
 
-use urepo_api::{Config, Environment, ForgeFile};
+use urepo_api::{Config, Environment, ForgeFile, Project};
 
 use crate::check;
 
@@ -69,8 +71,9 @@ const PLAN_END: &str = r#"          COMMIT: ${{ github.event.client_payload.comm
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
 "#;
 
-/// The job of one environment, with `@ENVIRONMENT@`, `@NEEDS@`, `@IF@`, and
-/// `@BEFORE@` to fill.
+/// The job of one environment, with `@ENVIRONMENT@`, `@NEEDS@`, `@IF@`,
+/// `@BEFORE@`, and the steps that put back the results of the check to
+/// fill.
 const JOB: &str = r#"
   deploy-@ENVIRONMENT@:
     needs: [@NEEDS@]
@@ -99,7 +102,7 @@ const JOB: &str = r#"
         run: |
           curl -fsSL https://github.com/2xf-org/urepo/releases/download/v@VERSION@/install.sh | UREPO_VERSION=@VERSION@ sh
           echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
-      - id: deploy
+@PUT_BACK@      - id: deploy
         name: Deploy
         env:
           REQUESTED: ${{ needs.plan.outputs.environment == '@ENVIRONMENT@' }}
@@ -128,8 +131,13 @@ const JOB: &str = r#"
           exit "$status"
 "#;
 
-/// The deploy workflow of a repository with `config`.
-pub(crate) fn file(config: &Config) -> ForgeFile {
+/// The step that puts back the task results that the check job of
+/// `@PROJECT@` saved, so a deploy uses the build of the check.
+const PUT_BACK: &str = include_str!("put-back.yml");
+
+/// The deploy workflow of a repository with `config`, which deploys the
+/// deployed ones of `projects`.
+pub(crate) fn file(config: &Config, projects: &[Project]) -> ForgeFile {
     let mut text = String::from(HEAD);
     for environment in &config.environments {
         let _ = writeln!(text, "          - {}", environment.name);
@@ -144,9 +152,14 @@ pub(crate) fn file(config: &Config) -> ForgeFile {
         "          ENVIRONMENT: ${{{{ inputs.environment || github.event.client_payload.environment || '{first}' }}}}"
     );
     text.push_str(PLAN_END);
+    let put_back: String = projects
+        .iter()
+        .filter(|project| project.deploy.is_some())
+        .map(|project| PUT_BACK.replace("@PROJECT@", &project.name))
+        .collect();
     let mut before: Option<&Environment> = None;
     for environment in &config.environments {
-        text.push_str(&job(environment, before));
+        text.push_str(&job(environment, before).replace("@PUT_BACK@", &put_back));
         before = Some(environment);
     }
     ForgeFile {
