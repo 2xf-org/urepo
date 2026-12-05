@@ -193,7 +193,11 @@ fn error_text(attribute: &Attribute) -> Option<String> {
                 Ok(((), rest))
             })?;
             let text = text.value();
-            Ok(if fixed { format!("{text}\n  fix: (in the arguments)") } else { text })
+            Ok(if fixed {
+                format!("{text}\n  fix: (in the arguments)")
+            } else {
+                text
+            })
         })
         .ok()
 }
