@@ -311,17 +311,16 @@ fn inputs(settings: &Settings) -> String {
     let environments = options(&mut settings.environments.iter().map(|(name, _)| name.as_str()));
     format!(
         "      project:
-        description: The project to release. `{all}` releases every project that is behind
+        description: Project
         required: true
         type: choice
         options:
 {projects}      environment:
-        description: The environment to release it to
+        description: Environment
         required: true
         type: choice
         options:
-{environments}",
-        all = Scope::ALL,
+{environments}"
     )
 }
 
