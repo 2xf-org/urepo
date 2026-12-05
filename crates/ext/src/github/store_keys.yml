@@ -11,8 +11,8 @@
           ENDPOINT: ${{ vars.UREPO_STORE_ENDPOINT }}
         run: |
           {
-            echo "AWS_ACCESS_KEY_ID=$ID"
-            echo "AWS_SECRET_ACCESS_KEY=$SECRET"
-            echo "AWS_REGION=$REGION"
-            echo "AWS_ENDPOINT_URL=$ENDPOINT"
+            echo "UREPO_STORE_ACCESS_KEY_ID=$ID"
+            echo "UREPO_STORE_SECRET_ACCESS_KEY=$SECRET"
+            echo "UREPO_STORE_REGION=$REGION"
+            echo "UREPO_STORE_ENDPOINT=$ENDPOINT"
           } >> "$GITHUB_ENV"

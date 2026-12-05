@@ -110,7 +110,7 @@ pub enum StoreError {
     /// caller set none.
     #[error(
         "the remote store {address} refused a write under `trusted` sent without credentials: \
-         set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY"
+         set UREPO_STORE_ACCESS_KEY_ID and UREPO_STORE_SECRET_ACCESS_KEY"
     )]
     NoCredentials {
         /// The store's address.

@@ -871,7 +871,11 @@ impl Lab {
             ledger.on_apply(project, environment, &target, token);
             let name = format!("{environment}:{project}");
             let status = i32::from(ledger.fail_applies.contains(&name) || ledger.fails());
-            Some(Behaviour::exit(status).lasting(Duration::from_millis(5)))
+            Some(
+                Behaviour::exit(status)
+                    .stdout(format!("deployed {project} to {environment}\n"))
+                    .lasting(Duration::from_millis(5)),
+            )
         });
     }
 

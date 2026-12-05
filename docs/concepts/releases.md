@@ -187,7 +187,8 @@ urepo runs `apply` and `plan` with `sh -c` in the workspace root. It replaces th
 
 Release commands and extensions get the full environment of the caller. The tools that the lock pins for the project come first on `PATH`, as with `urepo exec`.
 
-- urepo removes the token of the extension that holds the releases from this environment, and from the tasks of `prepare`. For the `github` extension, the variables are `GITHUB_TOKEN` and `GH_TOKEN`. The token of the release job can write deployments, and a deployment tells what is live.
+- urepo removes the token of the extension that holds the releases from this environment, and from the tasks of `prepare`. For the `github` extension, the variables are `GITHUB_TOKEN` and `GH_TOKEN`. The token of the release job can write deployments, and a deployment tells what is live. urepo also removes the store's own key, `UREPO_STORE_ACCESS_KEY_ID`, `UREPO_STORE_SECRET_ACCESS_KEY` and `UREPO_STORE_SESSION_TOKEN`.
+- The report of a release shows what `apply` wrote, when it succeeds and when it fails.
 - urepo installs a locked tool that the machine does not have. When it cannot install a tool, the release stops before it applies anything.
 
 ### runner

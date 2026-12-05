@@ -1797,7 +1797,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "urepo-cli"
-version = "202612.4.6"
+version = "202612.4.7"
 dependencies = [
  "anyhow",
  "clap",
@@ -1811,7 +1811,7 @@ dependencies = [
 
 [[package]]
 name = "urepo-core"
-version = "202612.4.6"
+version = "202612.4.7"
 dependencies = [
  "blake3",
  "flate2",
@@ -1831,7 +1831,7 @@ dependencies = [
 
 [[package]]
 name = "urepo-ext"
-version = "202612.4.6"
+version = "202612.4.7"
 dependencies = [
  "futures",
  "globset",
@@ -1846,7 +1846,7 @@ dependencies = [
 
 [[package]]
 name = "urepo-policies"
-version = "202612.4.6"
+version = "202612.4.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -1857,7 +1857,7 @@ dependencies = [
 
 [[package]]
 name = "urepo-sys"
-version = "202612.4.6"
+version = "202612.4.7"
 dependencies = [
  "futures",
  "getrandom 0.3.4",

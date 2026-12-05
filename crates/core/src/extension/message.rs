@@ -183,4 +183,6 @@ pub struct ApplyRequest {
 pub struct ApplyAnswer {
     /// Whether the release succeeded.
     pub ok: bool,
+    /// What the release wrote, for the report.
+    pub output: String,
 }

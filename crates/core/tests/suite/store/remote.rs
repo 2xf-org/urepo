@@ -5,8 +5,8 @@
 use std::path::Path;
 
 use crate::support::store::{
-    self, Job, LAPTOP, MAIN, PULL_REQUEST, a_blob_file, bucket_of, carry, key, keys, log_of,
-    machine, open, succeed,
+    self, Job, LAPTOP, MAIN, PULL_REQUEST, SECRET, TOKEN, a_blob_file, bucket_of, carry, key, keys,
+    log_of, machine, open, succeed,
 };
 use urepo_core::model::StoreSettings;
 use urepo_core::store::{Objects, Remote, Sharing, StoreError, WorkspaceStore};
@@ -183,6 +183,24 @@ fn a_main_job_writes_under_trusted() {
     store::assert_readable(bucket);
 }
 
+/// The store's own key wins over the AWS key, which a deploy tool may set
+/// for itself: with a read-only AWS key and the main key in
+/// `UREPO_STORE_*`, a main job still writes under `trusted`.
+#[test]
+fn the_stores_own_key_wins_over_the_aws_key() {
+    let mut main = machine(1, PULL_REQUEST, Some(Job::Main));
+    main.set_variable("UREPO_STORE_ACCESS_KEY_ID", MAIN);
+    main.set_variable("UREPO_STORE_SECRET_ACCESS_KEY", SECRET);
+    main.set_variable("UREPO_STORE_SESSION_TOKEN", TOKEN);
+    main.set_variable("AWS_ENDPOINT_URL", "https://wrong.test");
+    main.set_variable("UREPO_STORE_ENDPOINT", "https://s3.test");
+    main.run(async |sys| succeed(&open(sys), 1, "shared", Sharing::Shared).await)
+        .finished()
+        .expect("the run is not killed")
+        .expect("the store's own key writes trusted");
+    assert_eq!(keys(bucket_of(&mut main), "trusted/").len(), 3);
+}
+
 /// A refused write never fails the run: the result stays local, the
 /// refusal waits in the store's problems, and the process stops writing.
 #[test]
@@ -261,7 +279,9 @@ fn a_write_without_credentials_is_refused_once_and_the_run_goes_on() {
         problems[0]
     );
     assert!(
-        problems[0].to_string().contains("AWS_ACCESS_KEY_ID"),
+        problems[0]
+            .to_string()
+            .contains("UREPO_STORE_ACCESS_KEY_ID"),
         "the message names the variables: {}",
         problems[0]
     );
@@ -425,7 +445,7 @@ fn the_bucket_is_addressed_by_path_with_an_endpoint_and_by_host_without_one() {
     let mut hosted = World::new(1);
     hosted.set_variable("AWS_REGION", "eu-west-1");
     hosted.set_variable("AWS_ACCESS_KEY_ID", LAPTOP);
-    hosted.set_variable("AWS_SECRET_ACCESS_KEY", store::SECRET);
+    hosted.set_variable("AWS_SECRET_ACCESS_KEY", SECRET);
     hosted.serve(
         "https://bucket.s3.eu-west-1.amazonaws.com",
         urepo_sys::sim::Bucket::new("https://bucket.s3.eu-west-1.amazonaws.com")

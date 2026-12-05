@@ -47,10 +47,15 @@ pub(crate) struct Call<'a> {
 
 /// A bucket that holds a store, reached with the caller's credentials.
 ///
-/// Everything it needs comes from the caller's variables: `AWS_ACCESS_KEY_ID`,
-/// `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` for the key,
-/// `AWS_REGION` or `AWS_DEFAULT_REGION` for the region (`us-east-1` when
-/// neither is set), and `AWS_ENDPOINT_URL` for a service other than Amazon's.
+/// Everything it needs comes from the caller's variables. The store's own
+/// variables win over the standard AWS ones, so a tool that sets the AWS
+/// variables for itself never moves the store:
+/// `UREPO_STORE_ACCESS_KEY_ID`, `UREPO_STORE_SECRET_ACCESS_KEY` and
+/// `UREPO_STORE_SESSION_TOKEN`, else `AWS_ACCESS_KEY_ID`,
+/// `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, for the key;
+/// `UREPO_STORE_REGION`, else `AWS_REGION` or `AWS_DEFAULT_REGION`, for the
+/// region (`us-east-1` when none is set); and `UREPO_STORE_ENDPOINT`, else
+/// `AWS_ENDPOINT_URL`, for a service other than Amazon's.
 /// With an endpoint the bucket is addressed in the path
 /// (`https://endpoint/bucket/key`); without one it is addressed by host
 /// (`https://bucket.s3.region.amazonaws.com/key`). Without a key the calls
@@ -102,8 +107,9 @@ impl<'sys> Remote<'sys> {
         Ok(Self {
             sys,
             address: RemoteAddress::parse(address)?,
-            endpoint: present("AWS_ENDPOINT_URL"),
-            region: present("AWS_REGION")
+            endpoint: present("UREPO_STORE_ENDPOINT").or_else(|| present("AWS_ENDPOINT_URL")),
+            region: present("UREPO_STORE_REGION")
+                .or_else(|| present("AWS_REGION"))
                 .or_else(|| present("AWS_DEFAULT_REGION"))
                 .unwrap_or_else(|| DEFAULT_REGION.to_owned()),
             credentials: Credentials::from_variables(sys),

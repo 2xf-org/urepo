@@ -181,7 +181,12 @@ impl View for CiApplyView {
             None => {}
         }
         if let Some(output) = &report.output {
-            sections.push(format!("apply  failed\n{}", indented(output)));
+            let ended = if report.outcome == ReleaseOutcome::Failed {
+                "failed"
+            } else {
+                "succeeded"
+            };
+            sections.push(format!("apply  {ended}\n{}", indented(output)));
         }
         if self.dry_run == DryRun::On && report.outcome == ReleaseOutcome::WouldApply {
             sections.insert(0, "dry run: nothing was changed".to_owned());

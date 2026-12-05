@@ -10,6 +10,7 @@ use crate::release::capabilities::forge::Forge;
 use crate::release::capabilities::history::History;
 use crate::release::capabilities::trusted::Trusted;
 use crate::session::Session;
+use crate::store::STORE_KEY_VARIABLES;
 use crate::tool::Toolbox;
 
 /// What a release reads beyond the workspace's files, which the command
@@ -107,8 +108,8 @@ impl<'call> Reach<'call> {
     }
 }
 
-/// `overlay` without the variables that hold the credentials of `forge`, for
-/// the tasks and commands of a release.
+/// `overlay` without the variables that hold the credentials of `forge` or
+/// the store's own key, for the tasks and commands of a release.
 pub(crate) fn without_credentials<'sys>(
     forge: &dyn Forge,
     overlay: Overlay<'sys>,
@@ -116,5 +117,6 @@ pub(crate) fn without_credentials<'sys>(
     forge
         .credentials()
         .iter()
+        .chain(STORE_KEY_VARIABLES.iter())
         .fold(overlay, |overlay, name| overlay.without_variable(*name))
 }

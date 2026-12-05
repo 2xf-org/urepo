@@ -227,7 +227,7 @@ remote      = "s3://acme-urepo"
 credentials = "keys"
 ```
 
-`urepo config init --store-keys` writes this key for a new workspace. The store step of each workflow then reads keys from secrets. The step sets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, and `AWS_ENDPOINT_URL` for the steps after it. Define these values:
+`urepo config init --store-keys` writes this key for a new workspace. The store step of each workflow then reads keys from secrets. The step sets `UREPO_STORE_ACCESS_KEY_ID`, `UREPO_STORE_SECRET_ACCESS_KEY`, `UREPO_STORE_REGION`, and `UREPO_STORE_ENDPOINT` for the steps after it. Only urepo reads these names. Thus a step or a deploy tool that sets the `AWS_` variables for itself does not change the key of the store. A tool that reads the store's bucket with the `AWS_` variables, such as sccache, must get the key from these names. Define these values:
 
 | Where | Name | Value |
 | --- | --- | --- |
@@ -240,7 +240,7 @@ The store step does not run until you set `UREPO_STORE_REGION`. A pull request f
 
 ### The release jobs
 
-The release jobs use the read-only key or role. They read `trusted/` for the `checks` gate. A release command sees the store key in `AWS_ACCESS_KEY_ID`. Thus a deployment to AWS must set its own variables.
+The release jobs use the read-only key or role. They read `trusted/` for the `checks` gate. A release command does not see the store's own key in `UREPO_STORE_ACCESS_KEY_ID`. With a role, the key is in the `AWS_` variables, so a deployment to AWS must set its own.
 
 ### Expire old objects
 
