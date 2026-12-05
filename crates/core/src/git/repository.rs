@@ -35,32 +35,15 @@ impl<'sys> Repository<'sys> {
 
     /// The files of the repository below the root, from the root, with `/`
     /// between names. They are the files that git tracks, and the new files
-    /// that it does not ignore.
+    /// that it does not ignore. A submodule, or a repository inside this
+    /// one, is one entry: its folder.
     ///
     /// # Errors
     ///
     /// When git cannot list them.
     pub async fn files(&self) -> Result<Vec<String>, GitError> {
-        let listed = process::output(
-            self.sys,
-            &self.root,
-            &[
-                "ls-files",
-                "-z",
-                "--cached",
-                "--others",
-                "--exclude-standard",
-            ],
-        )
-        .await?;
-        let mut files: Vec<String> = listed
-            .split('\0')
-            .filter(|path| !path.is_empty())
-            .map(str::to_owned)
-            .collect();
-        files.sort();
-        files.dedup();
-        Ok(files)
+        self.list(&["--cached", "--others", "--exclude-standard"])
+            .await
     }
 
     /// The files that git tracks below the root, from the root, with `/`
@@ -70,9 +53,18 @@ impl<'sys> Repository<'sys> {
     ///
     /// When git cannot list them.
     pub async fn tracked(&self) -> Result<Vec<String>, GitError> {
-        let listed = process::output(self.sys, &self.root, &["ls-files", "-z", "--cached"]).await?;
+        self.list(&["--cached"]).await
+    }
+
+    /// The paths of `git ls-files -z` with `kinds`, sorted, each once, and
+    /// with no `/` at the end of a folder.
+    async fn list(&self, kinds: &[&str]) -> Result<Vec<String>, GitError> {
+        let mut arguments = vec!["ls-files", "-z"];
+        arguments.extend_from_slice(kinds);
+        let listed = process::output(self.sys, &self.root, &arguments).await?;
         let mut files: Vec<String> = listed
             .split('\0')
+            .map(|path| path.trim_end_matches('/'))
             .filter(|path| !path.is_empty())
             .map(str::to_owned)
             .collect();
@@ -145,6 +137,7 @@ impl History for Repository<'_> {
                     "--relative",
                     "--no-renames",
                     "--name-only",
+                    "-z",
                     "--format=%x00%H %P",
                     &range,
                 ],
@@ -163,7 +156,7 @@ impl History for Repository<'_> {
         path: &'a str,
     ) -> BoxFuture<'a, Result<Option<Vec<u8>>, HistoryError>> {
         Box::pin(async move {
-            let object = format!("{commit}:{path}");
+            let object = format!("{commit}:./{path}");
             let ran = process::run(self.sys, &self.root, &["cat-file", "-e", &object]).await?;
             if !ran.succeeded {
                 return Ok(None);
@@ -199,29 +192,45 @@ impl History for Repository<'_> {
     }
 }
 
-/// The commits of `git log --format=%x00%H %P --name-only`, each with its
-/// first parent and its files.
+/// The commits of `git log -z --format=%x00%H %P --name-only`, each with
+/// its first parent and its files. Each name is whole: `-z` keeps git from
+/// quoting a name with a byte that is not ASCII, a tab, or a quote.
+///
+/// The log is a list of fields, each ended by a NUL. An empty field comes
+/// before the field of each commit. The first name of a commit comes after
+/// a line break.
 fn parse_log(log: &str) -> Vec<Change> {
-    let mut changes = Vec::new();
-    for entry in log.split('\0').filter(|entry| !entry.trim().is_empty()) {
-        let mut lines = entry.lines();
-        let mut ids = lines.next().unwrap_or_default().split_whitespace();
-        let Some(commit) = ids.next().and_then(|id| id.parse().ok()) else {
+    let mut changes: Vec<Change> = Vec::new();
+    let mut header = true;
+    for field in log.split('\0') {
+        if field.is_empty() {
+            header = true;
             continue;
-        };
-        let parent = ids.next().and_then(|id| id.parse().ok());
-        let mut files: Vec<String> = lines
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .map(str::to_owned)
-            .collect();
-        files.sort();
-        files.dedup();
-        changes.push(Change {
-            commit,
-            parent,
-            files,
-        });
+        }
+        if header {
+            header = false;
+            let mut ids = field.split_whitespace();
+            let Some(commit) = ids.next().and_then(|id| id.parse().ok()) else {
+                continue;
+            };
+            let parent = ids.next().and_then(|id| id.parse().ok());
+            changes.push(Change {
+                commit,
+                parent,
+                files: Vec::new(),
+            });
+            continue;
+        }
+        let name = field.strip_prefix('\n').unwrap_or(field);
+        if let Some(change) = changes.last_mut()
+            && !name.is_empty()
+        {
+            change.files.push(name.to_owned());
+        }
+    }
+    for change in &mut changes {
+        change.files.sort();
+        change.files.dedup();
     }
     changes
 }
@@ -232,7 +241,7 @@ mod tests {
 
     #[test]
     fn a_log_reads_as_commits_with_their_files() {
-        let log = "\0aaaa111\n\nc/index.html\n\0bbbb222 aaaa111\n\nd/prices.py\na/app.py\n";
+        let log = "\0aaaa111 \0\nc/index.html\0\0bbbb222 aaaa111\0\nd/prices.py\0a/app.py\0";
         let changes = parse_log(log);
         assert_eq!(changes.len(), 2);
         assert_eq!(changes[0].commit.as_str(), "aaaa111");
@@ -244,31 +253,103 @@ mod tests {
 
     #[test]
     fn a_file_at_a_commit_reads_as_its_bytes() {
-        let mut world = urepo_sys::sim::World::new(3);
-        world.files_mut().create_folder("/repo");
-        world.process(|invocation| {
-            let show = invocation.command.arguments.first().map(String::as_str) == Some("show");
-            Some(if show {
-                urepo_sys::sim::Behaviour::exit(0).stdout(vec![0xff, 0xfe, b'\n'])
-            } else {
-                urepo_sys::sim::Behaviour::exit(0)
-            })
+        urepo_sys::sim::check(|world| {
+            world.files_mut().create_folder("/repo");
+            world.process(|invocation| {
+                let show = invocation.command.arguments.first().map(String::as_str) == Some("show");
+                Some(if show {
+                    urepo_sys::sim::Behaviour::exit(0).stdout(vec![0xff, 0xfe, b'\n'])
+                } else {
+                    urepo_sys::sim::Behaviour::exit(0)
+                })
+            });
+            let read = world
+                .run(async |sys| {
+                    let repository = Repository::new(sys, PathBuf::from("/repo"));
+                    let commit: Commit = "3e1f0c2".parse().unwrap();
+                    repository.read(&commit, "logo.png").await.unwrap()
+                })
+                .finished()
+                .unwrap();
+            assert_eq!(read, Some(vec![0xff, 0xfe, b'\n']));
         });
-        let read = world
-            .run(async |sys| {
-                let repository = Repository::new(sys, PathBuf::from("/repo"));
-                let commit: Commit = "3e1f0c2".parse().unwrap();
-                repository.read(&commit, "logo.png").await.unwrap()
-            })
-            .finished()
-            .unwrap();
-        assert_eq!(read, Some(vec![0xff, 0xfe, b'\n']));
     }
 
     #[test]
     fn a_commit_with_no_file_has_an_empty_list() {
-        let changes = parse_log("\0aaaa111\n");
+        let changes = parse_log("\0aaaa111 \0\0bbbb222 aaaa111\0\nd/x.py\0");
+        assert_eq!(changes.len(), 2);
+        assert!(changes[0].files.is_empty());
+        assert_eq!(changes[1].files, ["d/x.py"]);
+        let changes = parse_log("\0aaaa111 \0");
         assert_eq!(changes.len(), 1);
         assert!(changes[0].files.is_empty());
+    }
+
+    /// git quotes a name with a byte that is not ASCII, a tab, or a quote,
+    /// unless it is asked for `-z`. Each such name reaches the project that
+    /// holds it whole.
+    #[test]
+    fn a_name_that_git_would_quote_reads_whole() {
+        urepo_sys::sim::check(|world| {
+            world.files_mut().create_folder("/repo");
+            world.process(|invocation| {
+                let arguments = &invocation.command.arguments;
+                if arguments.first().map(String::as_str) != Some("log") {
+                    return Some(urepo_sys::sim::Behaviour::exit(1));
+                }
+                let quiet = arguments.iter().any(|argument| argument == "-z");
+                Some(if quiet {
+                    urepo_sys::sim::Behaviour::exit(0)
+                        .stdout("\0aaaa111 \0\nd/caf\u{e9}.py\0d/tab\tx.py\0d/\"q\".py\0")
+                } else {
+                    urepo_sys::sim::Behaviour::exit(0)
+                        .stdout("\0aaaa111 \n\n\"d/caf\\303\\251.py\"\n")
+                })
+            });
+            let changes = world
+                .run(async |sys| {
+                    let repository = Repository::new(sys, PathBuf::from("/repo"));
+                    let until: Commit = "aaaa111".parse().unwrap();
+                    repository.changes(None, &until).await.unwrap()
+                })
+                .finished()
+                .unwrap();
+            assert_eq!(
+                changes[0].files,
+                ["d/\"q\".py", "d/caf\u{e9}.py", "d/tab\tx.py"]
+            );
+        });
+    }
+
+    #[test]
+    fn a_file_at_a_commit_is_read_from_the_root_of_urepo() {
+        urepo_sys::sim::check(|world| {
+            world.files_mut().create_folder("/repo");
+            let asked: std::sync::Arc<std::sync::Mutex<Vec<String>>> = std::sync::Arc::default();
+            let seen = std::sync::Arc::clone(&asked);
+            world.process(move |invocation| {
+                seen.lock()
+                    .unwrap()
+                    .extend(invocation.command.arguments.last().cloned());
+                Some(urepo_sys::sim::Behaviour::exit(0))
+            });
+            world
+                .run(async |sys| {
+                    let repository = Repository::new(sys, PathBuf::from("/repo"));
+                    let commit: Commit = "3e1f0c2".parse().unwrap();
+                    repository.read(&commit, "urepo.toml").await.unwrap()
+                })
+                .finished()
+                .unwrap();
+            assert!(
+                asked
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .all(|object| object == "3e1f0c2:./urepo.toml"),
+                "{asked:?}"
+            );
+        });
     }
 }
