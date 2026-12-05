@@ -152,6 +152,13 @@ fn run_reason_no_cached_result() {
 }
 
 #[test]
+fn run_reason_not_from_this_task() {
+    let repo = started();
+    repo.write("c/dist/notes.txt", "mine\n");
+    expect(&repo, "run-reason-not-from-this-task", 0);
+}
+
+#[test]
 fn run_reason_runs_each_time() {
     let repo = started();
     expect(&repo, "run-reason-runs-each-time", 0);

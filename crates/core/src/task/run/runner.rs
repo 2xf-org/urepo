@@ -10,8 +10,8 @@ use futures::StreamExt;
 use futures::stream::FuturesUnordered;
 use urepo_api::path::join;
 use urepo_api::{
-    Config, Key, Keys, Port, Ports, Project, Reason, Restore, Results, Task, TaskName, TaskOutcome,
-    TaskResult, Tasks, TasksError, Tools, Waits,
+    Config, Key, Keys, Listing, Port, Ports, Project, Reason, Restore, Results, Task, TaskName,
+    TaskOutcome, TaskResult, Tasks, TasksError, Tools, Waits,
 };
 use urepo_sys::{BoxFuture, Command, Sys, Variables};
 
@@ -48,7 +48,7 @@ struct Ended {
 /// What ends in a run: a task, or the install of the dependencies of a
 /// workspace.
 enum Work {
-    Task(TaskName, Ended),
+    Task(TaskName, Ended, Option<Listing>),
     Install(String, Ended),
 }
 
@@ -189,7 +189,7 @@ impl<'runner> Runner<'runner> {
         for task in &prepared.order.tasks {
             let reason = match self.restore(&prepared, task, /* write */ false).await? {
                 Restore::Done => None,
-                Restore::Blocked { path } => Some(Reason::File(path)),
+                Restore::Blocked { path } => Some(Reason::Foreign(path)),
                 Restore::Missing => Some(self.why(&prepared, task).await),
             };
             let fails = self.output_problem(task)?;
@@ -307,7 +307,7 @@ impl<'runner> Runner<'runner> {
                         continue;
                     }
                     Restore::Blocked { path } => {
-                        blocked.insert(task.clone(), Reason::File(path));
+                        blocked.insert(task.clone(), Reason::Foreign(path));
                     }
                     Restore::Missing => {}
                 }
@@ -363,7 +363,7 @@ impl<'runner> Runner<'runner> {
                     ready.push_front(task);
                     break;
                 }
-                running.push(Box::pin(self.start(task, &prepared.ports)?));
+                running.push(Box::pin(self.start(&prepared, task)?));
             }
             let Some(work) = running.next().await else {
                 break;
@@ -388,9 +388,9 @@ impl<'runner> Runner<'runner> {
                         ready.push_front(task);
                     }
                 }
-                Work::Task(task, ended) => {
+                Work::Task(task, ended, before) => {
                     let reason = blocked.remove(&task);
-                    let result = self.ended(&prepared, task, ended, reason).await;
+                    let result = self.ended(&prepared, task, ended, before, reason).await;
                     done(&mut finished, &mut ready, result);
                 }
             }
@@ -454,15 +454,20 @@ impl<'runner> Runner<'runner> {
         if !self.cached.contains(name) {
             return Ok(Restore::Missing);
         }
+        let result = self.result(name, &prepared.keys[name].key)?;
+        Ok(self.parts.results.restore(&result, write).await)
+    }
+
+    /// The result of `name` under `key`, in the folder of its project.
+    fn result<'a>(&'a self, name: &'a TaskName, key: &'a str) -> Result<TaskResult<'a>, TaskError> {
         let (project, task) = self.task(name)?;
-        let result = TaskResult {
+        Ok(TaskResult {
             task: name,
-            key: &prepared.keys[name].key,
+            key,
             machine: self.machine_only(name),
             project: &project.path,
             outputs: &task.outputs,
-        };
-        Ok(self.parts.results.restore(&result, write).await)
+        })
     }
 
     /// Why `task` runs: it is not cached, or what changed since its last run
@@ -479,11 +484,14 @@ impl<'runner> Runner<'runner> {
 
     /// The result of `task`, which ran and ended, kept when it passed and is
     /// cached. It ran for `reason`, or for what changed since its last run.
+    /// When it is cached, the files that it made or changed in its outputs
+    /// since `before` are urepo's, also when it failed.
     async fn ended(
         &self,
         prepared: &Prepared,
         name: TaskName,
         mut ended: Ended,
+        before: Option<Listing>,
         reason: Option<Reason>,
     ) -> Finished {
         let reason = match reason {
@@ -500,21 +508,18 @@ impl<'runner> Runner<'runner> {
                 ended.output = output;
             }
         }
-        if ended.passed
-            && self.cached.contains(&name)
-            && let Ok((project, task)) = self.task(&name)
+        let key = &prepared.keys[&name];
+        if self.cached.contains(&name)
+            && let Some(before) = &before
+            && let Ok(result) = self.result(&name, &key.key)
         {
-            let key = &prepared.keys[&name];
-            let result = TaskResult {
-                task: &name,
-                key: &key.key,
-                machine: self.machine_only(&name),
-                project: &project.path,
-                outputs: &task.outputs,
-            };
             let results = self.parts.results;
-            results.save(&result).await;
-            results.set_last(&name, &key.inputs).await;
+            if ended.passed {
+                results.save(&result, before).await;
+                results.set_last(&name, &key.inputs).await;
+            } else {
+                results.claim(&result, before).await;
+            }
         }
         let state = if ended.passed {
             State::Ran
@@ -698,16 +703,22 @@ impl<'runner> Runner<'runner> {
     }
 
     /// The commands of `name`, one after another, in the folder of its
-    /// project.
+    /// project. When it is cached, the files of its outputs are listed
+    /// first, so that its result holds only what the run made or changed.
     fn start(
         &self,
+        prepared: &Prepared,
         name: TaskName,
-        ports: &[Port],
     ) -> Result<impl Future<Output = Work> + Send + '_, TaskError> {
         let (project, task) = self.task(&name)?;
         let folder = self.root.join(&project.path);
-        let ports = ports.to_vec();
+        let ports = prepared.ports.clone();
+        let key = prepared.keys[&name].key.clone();
         Ok(async move {
+            let before = match self.result(&name, &key) {
+                Ok(result) if self.cached.contains(&name) => self.parts.results.list(&result).await,
+                Ok(_) | Err(_) => None,
+            };
             let ended = match self.parts.tools.programs(project, task).await {
                 Ok(programs) => {
                     let variables = self.variables(Some(task), &programs.path, &ports);
@@ -719,7 +730,7 @@ impl<'runner> Runner<'runner> {
                     time: Duration::ZERO,
                 },
             };
-            Work::Task(name, ended)
+            Work::Task(name, ended, before)
         })
     }
 }

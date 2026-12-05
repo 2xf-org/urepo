@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use urepo_api::path::{below, inside, join};
 use urepo_api::{
-    Config, ExtensionError, Link, Port, Ports, Programs, Project, Task, TaskName, Tools, Workspace,
+    Config, ExtensionError, Keys, Link, Port, Ports, Programs, Project, Task, TaskName, Tools,
+    Waits, Workspace,
 };
 use urepo_sys::sim::{self, Behaviour, World};
 use urepo_sys::{BoxFuture, Sys};
@@ -549,7 +550,7 @@ fn a_cached_output_is_never_put_back_over_a_file_that_urepo_did_not_write() {
         world.files_mut().write("/repo/c/dist/stale.js", "mine");
         assert_eq!(
             run(world, &projects, &["c:build"]),
-            ["c:build ran dist/stale.js changed"]
+            ["c:build ran dist/stale.js is not from this task"]
         );
         assert_eq!(
             world.files().read("/repo/c/dist/stale.js"),
@@ -574,7 +575,10 @@ fn an_output_is_read_only_by_the_tasks_that_wait_for_its_task() {
             .write("/repo/c/dist/index.html", "edited by hand");
         assert_eq!(
             run_with(world, &config(), &projects, &files, &["c:test"]),
-            ["c:build ran dist/index.html changed", "c:test cached"],
+            [
+                "c:build ran dist/index.html is not from this task",
+                "c:test cached"
+            ],
             "c:test reads dist through the key of c:build, which it waits for, and the build does not overwrite the edit"
         );
         assert_eq!(
@@ -1196,11 +1200,74 @@ fn an_output_below_a_link_fails_before_it_runs_and_writes_nothing() {
     });
 }
 
+/// Attack 18 of the fifth review, on a disk that keeps case: `c/Gen/x.txt`
+/// is an input of a task whose output is `gen`, so its change changes the
+/// key, and the rule of outputs refuses `gen` beside `Gen` before the task
+/// runs. No run is ever `cached` over a changed `Gen/x.txt`.
+#[test]
+fn an_untracked_input_that_differs_from_an_output_only_in_case_is_read_and_refused() {
+    let mut world = World::new(5);
+    world.files_mut().write("/repo/c/Gen/x.txt", "1");
+    let projects = generating(&["gen"]);
+    let config = config();
+    let files = vec!["c/Gen/x.txt".to_owned()];
+    let waits = [Waits {
+        task: TaskName::new("c", "gen"),
+        waits: Vec::new(),
+    }];
+    let mut keys = Vec::new();
+    let mut rows = Vec::new();
+    for content in ["1", "2"] {
+        world.files_mut().write("/repo/c/Gen/x.txt", content);
+        let (key, row) = world
+            .run(async |sys| {
+                let change = Change::new(
+                    sys,
+                    Path::new("/repo"),
+                    &config,
+                    &projects,
+                    &files,
+                    &NoTools,
+                );
+                let key = change.keys(&waits).await.unwrap()[&waits[0].task]
+                    .key
+                    .clone();
+                let ran = with_runner(sys, &config, &projects, &files, &[], async |runner| {
+                    runner
+                        .run(&[waits[0].task.clone()], &Options::default())
+                        .await
+                        .unwrap()
+                })
+                .await;
+                (key, row(&ran[0]))
+            })
+            .finished()
+            .unwrap();
+        keys.push(key);
+        rows.push(row);
+    }
+    assert_ne!(keys[0], keys[1], "Gen/x.txt is an input of c:gen");
+    for row in rows {
+        assert_eq!(
+            row,
+            "c:gen failed (c:gen writes gen, and c/Gen differs from it only in case or Unicode form\n  fix: rename c/Gen, or write the output as the disk has it in urepo.toml)"
+        );
+    }
+}
+
 #[test]
 fn a_link_in_an_output_is_kept_as_a_link_and_one_that_leaves_it_fails_the_task() {
     sim::check(|world| {
-        prepare_gen(world);
-        world.files_mut().link("made.txt", "/repo/c/gen/same.txt");
+        let files = world.files_mut();
+        files.write("/repo/c/index.html", "<h1>");
+        files.write("/outside/secret.txt", "outside secret");
+        world.process(|_| {
+            Some(
+                Behaviour::exit(0)
+                    .writes("gen/made.txt", "made")
+                    .links("gen/same.txt", "made.txt"),
+            )
+        });
         let projects = generating(&["gen"]);
         assert_eq!(
             run_tracked(world, &projects, &[], &["c:gen"]),

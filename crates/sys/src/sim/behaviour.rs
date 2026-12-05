@@ -49,15 +49,24 @@ impl Invocation<'_> {
     }
 }
 
+/// What a process makes at a path when it exits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Made {
+    /// A file with these bytes.
+    File(Vec<u8>),
+    /// A symbolic link to this target.
+    Link(PathBuf),
+}
+
 /// What a simulated process writes, how long it runs, and how it exits.
 ///
 /// Its output arrives through [`Child::next`](crate::Child::next) in order,
-/// spread over its duration; its files appear when it exits. A duration left
-/// unset is drawn from the seed.
+/// spread over its duration; its files and links appear when it exits. A
+/// duration left unset is drawn from the seed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Behaviour {
     pub(crate) output: Vec<Chunk>,
-    pub(crate) writes: Vec<(PathBuf, Vec<u8>)>,
+    pub(crate) writes: Vec<(PathBuf, Made)>,
     pub(crate) duration: Option<Duration>,
     pub(crate) exit: Exit,
 }
@@ -100,7 +109,15 @@ impl Behaviour {
     /// relative `path` taken from the process's folder.
     #[must_use]
     pub fn writes(mut self, path: impl Into<PathBuf>, bytes: impl Into<Vec<u8>>) -> Self {
-        self.writes.push((path.into(), bytes.into()));
+        self.writes.push((path.into(), Made::File(bytes.into())));
+        self
+    }
+
+    /// Adds a symbolic link to `target` that the process makes where no
+    /// entry is, with a relative `path` taken from the process's folder.
+    #[must_use]
+    pub fn links(mut self, path: impl Into<PathBuf>, target: impl Into<PathBuf>) -> Self {
+        self.writes.push((path.into(), Made::Link(target.into())));
         self
     }
 

@@ -1,6 +1,8 @@
 //! The seam between `task/cache/` and `task/run/`, and the bucket of
 //! `[cache]` that `deploy/` uses too.
 
+use std::collections::BTreeMap;
+
 use serde_json::Value;
 use urepo_sys::BoxFuture;
 
@@ -10,16 +12,26 @@ use crate::{ExtensionError, TaskName};
 /// them.
 pub trait Results: Send + Sync {
     /// Puts back the outputs of the result of `result`, when `write` says
-    /// so, or says only whether it would. A file is written only where
-    /// nothing is, or where the file is what urepo last put there for that
-    /// task. A file is removed only when urepo put it there and the result
-    /// does not have it. Anything else in the outputs blocks the restore.
+    /// so, or says only whether it would. It puts them back only when each
+    /// file in the outputs is one that urepo put there for that task, with
+    /// the content that urepo put there. Anything else blocks the restore.
     fn restore<'a>(&'a self, result: &'a TaskResult<'a>, write: bool) -> BoxFuture<'a, Restore>;
 
-    /// Keeps that the task of `result` passed, with its outputs, and notes
-    /// each file of the outputs as what urepo put there. A result that
-    /// cannot be kept never fails a run.
-    fn save<'a>(&'a self, result: &'a TaskResult<'a>) -> BoxFuture<'a, ()>;
+    /// The files of the outputs of `result` before its task runs, or `None`
+    /// when they cannot be read.
+    fn list<'a>(&'a self, result: &'a TaskResult<'a>) -> BoxFuture<'a, Option<Listing>>;
+
+    /// Notes which files of the outputs of `result` urepo put there, after
+    /// its task ran and failed: each file that is new or changed since
+    /// `before`, and each file that urepo put there before and that is
+    /// unchanged. Every other file is not urepo's, and urepo never removes
+    /// or replaces it.
+    fn claim<'a>(&'a self, result: &'a TaskResult<'a>, before: &'a Listing) -> BoxFuture<'a, ()>;
+
+    /// Notes the files of the outputs of `result` as [`Results::claim`]
+    /// does, after its task ran and passed, and keeps that it passed, with
+    /// those files. A result that cannot be kept never fails a run.
+    fn save<'a>(&'a self, result: &'a TaskResult<'a>, before: &'a Listing) -> BoxFuture<'a, ()>;
 
     /// What the last run of `task` that passed read.
     fn last<'a>(&'a self, task: &'a TaskName) -> BoxFuture<'a, Option<Value>>;
@@ -51,6 +63,14 @@ pub struct TaskResult<'result> {
     pub outputs: &'result [String],
 }
 
+/// The files of the outputs of a task, as they were before it ran.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Listing {
+    /// What the cache knows of each file and link, by its path from the
+    /// folder of the project.
+    pub files: BTreeMap<String, String>,
+}
+
 /// What a restore did, or would do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Restore {
@@ -58,8 +78,9 @@ pub enum Restore {
     Done,
     /// No result is kept.
     Missing,
-    /// A result is kept, and the outputs hold something that urepo did not
-    /// put there, so it is not put back.
+    /// A result is kept, and the outputs hold a file that urepo did not
+    /// put there for the task, or not with that content, so it is not put
+    /// back.
     Blocked {
         /// The first such path, from the folder of the project.
         path: String,

@@ -482,6 +482,14 @@ impl Files {
         }
     }
 
+    /// Makes a link to `target` at `path` and the folders above it, as a
+    /// process does.
+    pub(crate) fn made_link(&mut self, target: &Path, path: &Path) -> Result<()> {
+        let path = self.resolve(path, Last::Keep);
+        self.create_parents("link", &path)?;
+        self.make_link(target, &path)
+    }
+
     pub(crate) fn make_link(&mut self, target: &Path, path: &Path) -> Result<()> {
         let path = self.resolve(path, Last::Keep);
         if self.kind(&path).is_some() {

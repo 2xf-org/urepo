@@ -177,7 +177,7 @@ pub(crate) fn holds(folder: &str, path: &str) -> bool {
 }
 
 /// `name` in lower case and in Unicode normal form C.
-fn fold(name: &str) -> String {
+pub(crate) fn fold(name: &str) -> String {
     ComposingNormalizerBorrowed::new_nfc()
         .normalize(&name.to_lowercase())
         .into_owned()

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use crate::error::{Error, Result};
 use crate::process::{Child, Chunk, Command, Exit, Output};
-use crate::sim::behaviour::{Behaviour, Invocation};
+use crate::sim::behaviour::{Behaviour, Invocation, Made};
 use crate::sim::child::SimChild;
 use crate::sim::faults::Chance;
 use crate::sim::files::{self, Files};
@@ -33,7 +33,7 @@ struct Process {
     delivered: VecDeque<Chunk>,
     end: Duration,
     ending: Result<Exit>,
-    writes: Vec<(PathBuf, Vec<u8>)>,
+    writes: Vec<(PathBuf, Made)>,
     exit: Option<Result<Exit>>,
     next_waker: Option<Waker>,
     wait_waker: Option<Waker>,
@@ -99,7 +99,7 @@ impl Processes {
             writes: behaviour
                 .writes
                 .into_iter()
-                .map(|(path, bytes)| (files::absolute(&command.folder, &path), bytes))
+                .map(|(path, made)| (files::absolute(&command.folder, &path), made))
                 .collect(),
             exit: None,
             next_waker: None,
@@ -266,10 +266,22 @@ impl Processes {
             process.program,
             process.ending.describe()
         );
-        for (path, bytes) in process.writes.drain(..) {
-            let described = trace::bytes(&bytes);
-            match files.put(&path, bytes) {
-                Ok(()) => text.push_str(&format!("; wrote {} {described}", path.display())),
+        for (path, made) in process.writes.drain(..) {
+            let (done, described) = match made {
+                Made::File(bytes) => {
+                    let described = trace::bytes(&bytes);
+                    (
+                        files.put(&path, bytes),
+                        format!("wrote {} {described}", path.display()),
+                    )
+                }
+                Made::Link(target) => (
+                    files.made_link(&target, &path),
+                    format!("linked {} to {}", path.display(), target.display()),
+                ),
+            };
+            match done {
+                Ok(()) => text.push_str(&format!("; {described}")),
                 Err(error) => text.push_str(&format!("; {error}")),
             }
         }

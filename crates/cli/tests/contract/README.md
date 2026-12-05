@@ -26,6 +26,7 @@ The same situation always uses the same words, in every file and in every messag
 | `<task> failed:` | The heading of the end of the output of a task or a deploy that failed |
 | `<task>   would fail`, `<task> would fail:` | `--dry-run` of a task that fails before it runs, with its error under the table |
 | `<task>   skipped   d:test failed` | A task that waits for a task that failed |
+| `dist/notes.txt is not from this task` | The reason of a task that runs because an output holds a file that urepo did not put there for that task |
 | `wrote`, `updated` | A file that `init` or `install` writes for the first time, or again |
 | `fix: <command or line>` | The second line of every error: the command to run, or the line to write |
 
@@ -80,7 +81,7 @@ The design states or implies each of these outputs, but does not give its words.
 | `version.txt` | `urepo --version` |
 | `list-help.txt`, `up-help.txt`, `down-help.txt`, `deploy-help.txt`, `init-help.txt`, `install-help.txt`, `check-help.txt` | The help of each command, in the shape of `run --help`. The examples are in the lines of the arguments, with "such as", as in `run --help` |
 | `list-folded-workspaces.txt`, `list-engine.txt` | `urepo list` with folded rows, and `urepo list engine`, on the fixture `large` |
-| `run-reason-command-changed.txt`, `run-reason-key-changed.txt`, `run-reason-task-it-waits-for.txt`, `run-reason-tool-is-new.txt`, `run-reason-tool-no-longer-pinned.txt`, `run-reason-variable-changed.txt`, `run-reason-first-run.txt`, `run-reason-no-cached-result.txt`, `run-reason-runs-each-time.txt` | Each reason of a rerun in the table of the design that the example does not show |
+| `run-reason-command-changed.txt`, `run-reason-key-changed.txt`, `run-reason-task-it-waits-for.txt`, `run-reason-tool-is-new.txt`, `run-reason-tool-no-longer-pinned.txt`, `run-reason-variable-changed.txt`, `run-reason-first-run.txt`, `run-reason-no-cached-result.txt`, `run-reason-not-from-this-task.txt`, `run-reason-runs-each-time.txt` | Each reason of a rerun in the table of the design that the example does not show |
 | `run-unknown-word.txt`, `run-unknown-project.txt`, `run-unknown-task.txt`, `run-unknown-far-from-every-name.txt` | An unknown name, with the close name in the fix |
 | `run-passed-on-a-retry.txt` | A task that passed on a retry |
 | `run-shards-cannot-split.txt` | A test task that cannot split |

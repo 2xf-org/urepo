@@ -331,7 +331,8 @@ fn a_result_is_never_put_back_through_an_output_that_became_a_link() {
 }
 
 /// A file in an output that urepo did not put there blocks the restore:
-/// the task runs, and the reason names the file.
+/// the task runs, the reason names the file, and the file stays. It is
+/// never urepo's, so it blocks each restore until it is gone.
 #[test]
 fn a_file_that_urepo_did_not_write_blocks_the_restore_and_is_the_reason() {
     let repo = generating("\"gen\"", "mkdir -p gen && echo made > gen/made.txt");
@@ -340,18 +341,21 @@ fn a_file_that_urepo_did_not_write_blocks_the_restore_and_is_the_reason() {
     let planned = repo.urepo(&["run", "c:gen", "--dry-run"]);
     assert_eq!(
         row(&planned.out, "c:gen"),
-        "c:gen   would run   gen/mine.txt changed",
+        "c:gen   would run   gen/mine.txt is not from this task",
         "{}",
         planned.out
     );
-    let run = repo.urepo(&["run", "c:gen"]);
-    passes(&run);
-    assert!(
-        row(&run.out, "c:gen").ends_with("gen/mine.txt changed"),
-        "{}",
-        run.out
-    );
-    assert_eq!(repo.read("c/gen/mine.txt"), "mine\n");
+    for _ in 0..2 {
+        let run = repo.urepo(&["run", "c:gen"]);
+        passes(&run);
+        assert!(
+            row(&run.out, "c:gen").ends_with("gen/mine.txt is not from this task"),
+            "{}",
+            run.out
+        );
+        assert_eq!(repo.read("c/gen/mine.txt"), "mine\n");
+    }
+    repo.remove("c/gen/mine.txt");
     assert_eq!(state(&repo.urepo(&["run", "c:gen"]).out, "c:gen"), "cached");
 }
 
@@ -393,19 +397,231 @@ fn a_link_swapped_in_while_urepo_restores_is_never_followed() {
                 thread::sleep(Duration::from_micros(200));
                 let _ = fs::remove_file(&out);
                 let _ = fs::create_dir_all(out.join("dist"));
-                let _ = fs::write(out.join("dist/made.txt"), "made\n");
+                thread::sleep(Duration::from_micros(200));
             }
         })
     };
+    let mut restores = 0;
     for _ in 0..60 {
         let _ = fs::remove_dir_all(repo.root().join("d/dist"));
-        let _ = repo.urepo(&["run", "c:gen"]);
+        let run = repo.urepo(&["run", "c:gen"]);
+        // A task that runs writes through the link itself; only a restore is urepo's write.
+        if run
+            .out
+            .lines()
+            .any(|line| line.starts_with("c:gen   cached"))
+        {
+            restores += 1;
+            assert!(
+                !repo.root().join("d/dist").exists(),
+                "a restore wrote through the link"
+            );
+        }
     }
     stop.store(true, Ordering::Relaxed);
     flipper.join().expect("the thread ends");
-    assert!(
-        !repo.root().join("d/dist").exists(),
-        "a restore wrote through the link"
-    );
     assert_eq!(repo.read("d/keep.txt"), "mine\n");
+    assert!(restores > 0, "no run restored");
+}
+
+// The attacks of the fifth review that got through, each by its number.
+
+/// `generating` with an input `c/input.txt` that `gen` copies to
+/// `gen/out.txt`.
+fn copying() -> Repo {
+    let repo = generating("\"gen\"", "mkdir -p gen && cat input.txt > gen/out.txt");
+    repo.write("c/input.txt", "1\n");
+    repo
+}
+
+/// Attack 7: a file that the user adds in an output after the first run
+/// stays when an older result is put back.
+#[test]
+fn a_file_that_the_user_adds_in_an_output_survives_a_restore_of_an_older_result() {
+    let repo = copying();
+    passes(&repo.urepo(&["run", "c:gen"]));
+    repo.write("c/gen/mine.txt", "mine\n");
+    repo.write("c/input.txt", "2\n");
+    passes(&repo.urepo(&["run", "c:gen"]));
+    repo.write("c/input.txt", "1\n");
+    let run = repo.urepo(&["run", "c:gen"]);
+    passes(&run);
+    assert_eq!(state(&run.out, "c:gen"), "ran", "{}", run.out);
+    assert!(
+        row(&run.out, "c:gen").ends_with("gen/mine.txt is not from this task"),
+        "{}",
+        run.out
+    );
+    assert_eq!(repo.read("c/gen/mine.txt"), "mine\n");
+    assert_eq!(repo.read("c/gen/out.txt"), "1\n");
+}
+
+/// Attack 8: a file of the user that was in an output before the first run,
+/// and that the user edits later, keeps the edit when an older result is
+/// put back.
+#[test]
+fn an_edit_to_a_file_of_the_user_in_an_output_survives_a_restore_of_an_older_result() {
+    let repo = copying();
+    repo.write("c/gen/mine.txt", "v1\n");
+    passes(&repo.urepo(&["run", "c:gen"]));
+    repo.write("c/gen/mine.txt", "v2\n");
+    repo.write("c/input.txt", "2\n");
+    passes(&repo.urepo(&["run", "c:gen"]));
+    repo.write("c/input.txt", "1\n");
+    let run = repo.urepo(&["run", "c:gen"]);
+    passes(&run);
+    assert_ne!(state(&run.out, "c:gen"), "cached", "{}", run.out);
+    assert_eq!(repo.read("c/gen/mine.txt"), "v2\n");
+    let cache = repo.outside().join("home/.urepo/cache/tasks");
+    for entry in fs::read_dir(cache)
+        .expect("the cache has results")
+        .flatten()
+    {
+        assert!(!entry.path().join("files/gen/mine.txt").exists());
+    }
+}
+
+/// `acme` where `c` has the tasks `one` and `two`, whose outputs are
+/// `first` and `second`.
+fn two_outputs(first: &str, second: &str) -> Repo {
+    let mut repo = Repo::acme();
+    repo.append(
+        "urepo.toml",
+        &format!(
+            "\n[project.c.task.one]\nrun = \"mkdir -p {first} && echo 1 > {first}/one.txt\"\noutputs = [\"{first}\"]\n[project.c.task.two]\nrun = \"mkdir -p {second} && echo 2 > {second}/two.txt\"\noutputs = [\"{second}\"]\n"
+        ),
+    );
+    repo.commit("8d2c7f0");
+    repo
+}
+
+/// Attack 11: two tasks whose outputs differ only in Unicode form name one
+/// folder on the disks of macOS, so they are an error of every command.
+#[test]
+fn two_tasks_whose_outputs_differ_only_in_unicode_form_are_an_error_of_every_command() {
+    let repo = two_outputs("caf\u{e9}", "cafe\u{301}");
+    for arguments in [&["list"][..], &["run", "c:one"]] {
+        let run = repo.urepo(arguments);
+        assert_eq!(run.status, 2, "{arguments:?}: {}", run.both());
+        assert!(
+            run.err.contains("so one holds the other"),
+            "{arguments:?}: {}",
+            run.err
+        );
+    }
+}
+
+/// Attack 12: an output in NFD over a tracked file in a folder in NFC fails
+/// before it runs, and the tracked file is not changed.
+#[test]
+fn an_output_in_another_unicode_form_over_a_tracked_file_fails_before_it_runs() {
+    let nfd = "cafe\u{301}";
+    let mut repo = Repo::acme();
+    repo.write("c/caf\u{e9}/app.js", "original\n");
+    repo.append(
+        "urepo.toml",
+        &format!(
+            "\n[project.c.task.gen]\nrun = \"mkdir -p {nfd} && echo formatted > {nfd}/app.js\"\noutputs = [\"{nfd}\"]\n"
+        ),
+    );
+    repo.commit("8d2c7f0");
+    let run = repo.urepo(&["run", "c:gen"]);
+    assert_eq!(run.status, 1, "{}", run.both());
+    assert_eq!(state(&run.out, "c:gen"), "failed");
+    assert!(run.out.contains("a file that git tracks"), "{}", run.out);
+    assert_eq!(repo.read("c/caf\u{e9}/app.js"), "original\n");
+}
+
+/// Attack 13: an output in NFD over the folder of a project in NFC is an
+/// error of every command.
+#[test]
+fn an_output_in_another_unicode_form_over_a_project_is_an_error_of_every_command() {
+    let nfd = "cafe\u{301}";
+    let mut repo = Repo::acme();
+    repo.write(
+        "c/caf\u{e9}/package.json",
+        r#"{"name": "cafe", "private": true}"#,
+    );
+    repo.write("c/caf\u{e9}/work.txt", "mine\n");
+    repo.append(
+        "urepo.toml",
+        &format!(
+            "\n[project.c.task.gen]\nrun = \"mkdir -p {nfd} && echo gen > {nfd}/gen.txt\"\noutputs = [\"{nfd}\"]\n"
+        ),
+    );
+    repo.commit("8d2c7f0");
+    for arguments in [&["list"][..], &["run", "c:gen"]] {
+        let run = repo.urepo(arguments);
+        assert_eq!(run.status, 2, "{arguments:?}: {}", run.both());
+        assert!(
+            run.err.contains("the folder of another project"),
+            "{arguments:?}: {}",
+            run.err
+        );
+    }
+    assert_eq!(repo.read("c/caf\u{e9}/work.txt"), "mine\n");
+}
+
+/// Attack 14: an output named `.git`, below `.git`, `urepo.toml`, or a
+/// manifest that a language reads is an error of every command.
+#[test]
+fn an_output_in_a_folder_of_git_or_over_a_file_that_urepo_reads_is_an_error() {
+    for (output, says) in [
+        (".git", "c/.git, a folder that git keeps apart"),
+        (".git/hooks", "c/.git, a folder that git keeps apart"),
+        ("urepo.toml", "c/urepo.toml, a file that urepo reads"),
+        ("Package.json", "c/package.json, a file that urepo reads"),
+    ] {
+        let repo = generating(
+            &format!("{output:?}"),
+            "mkdir -p .git/hooks && echo hook > .git/hooks/x",
+        );
+        let run = repo.urepo(&["run", "c:gen"]);
+        assert_eq!(run.status, 2, "{output}: {}", run.both());
+        assert!(run.err.contains(says), "{output}: {}", run.err);
+        assert!(!repo.root().join("c/.git").exists(), "{output}");
+    }
+}
+
+/// Attack 16: an output inside a nested repository, which the parent tracks
+/// as a gitlink, fails before it runs, so no restore puts back a file that
+/// the nested repository tracks.
+#[test]
+fn an_output_inside_a_nested_repository_fails_before_it_runs() {
+    let mut repo = Repo::acme();
+    let nested = repo.root().join("c/nested");
+    fs::create_dir_all(nested.join("dist")).expect("a folder is made");
+    let git = |arguments: &[&str]| {
+        let status = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(arguments)
+            .current_dir(&nested)
+            .stdout(Stdio::null())
+            .status()
+            .expect("git starts");
+        assert!(status.success());
+    };
+    git(&["init", "-q"]);
+    fs::write(nested.join("dist/x.txt"), "v1\n").expect("a file is written");
+    git(&["add", "."]);
+    git(&["commit", "-qm", "nested"]);
+    repo.write("c/input.txt", "1\n");
+    repo.append(
+        "urepo.toml",
+        "\n[project.c.task.gen]\nrun = \"cat input.txt > nested/dist/gen.txt\"\noutputs = [\"nested/dist\"]\n",
+    );
+    repo.commit("8d2c7f0");
+    for input in ["1\n", "2\n", "1\n"] {
+        repo.write("c/input.txt", input);
+        let run = repo.urepo(&["run", "c:gen"]);
+        assert_eq!(run.status, 1, "{}", run.both());
+        assert!(
+            run.out.contains("c/nested, a folder that git keeps apart"),
+            "{}",
+            run.out
+        );
+        fs::write(nested.join("dist/x.txt"), "user v2\n").expect("a file is written");
+    }
+    assert_eq!(repo.read("c/nested/dist/x.txt"), "user v2\n");
+    assert!(!nested.join("dist/gen.txt").exists());
 }

@@ -73,6 +73,10 @@ pub enum Reason {
     /// The result of a task that it waits for, in its own project or in a
     /// project that it does not need, changed: `needs c:build`.
     Waits(String),
+    /// An output holds a file that urepo did not put there for the task,
+    /// so its result is not put back: `dist/notes.txt is not from this
+    /// task`.
+    Foreign(String),
     /// It never ran on this machine.
     FirstRun,
     /// It ran with these inputs, and its result is no longer in the cache.
@@ -90,6 +94,7 @@ impl Display for Reason {
             Self::Tool { name, version } => write!(formatter, "{name} {version} is new"),
             Self::Variable(name) => write!(formatter, "{name} changed"),
             Self::Needs(name) | Self::Waits(name) => write!(formatter, "needs {name}"),
+            Self::Foreign(path) => write!(formatter, "{path} is not from this task"),
             Self::FirstRun => formatter.write_str("first run"),
             Self::Lost => formatter.write_str("no cached result"),
             Self::Always => formatter.write_str("runs each time"),

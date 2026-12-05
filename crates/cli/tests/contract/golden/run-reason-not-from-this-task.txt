@@ -1,0 +1,2 @@
+$ urepo run c:build
+c:build   ran   3s   dist/notes.txt is not from this task
