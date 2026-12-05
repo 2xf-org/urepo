@@ -5,6 +5,7 @@
 - Serve `SHA256SUMS` of the pinned urepo in the test support, and turn on `install_first_time` and `the_tutorial_adds_urepo` (both ignored).
 - Cut the design and the docs shorter: remove extensions as programs (design "As a program", `docs/guides/extensions.md`, key tables), and Yarn and Bun.
 - Deploy words: `deploy-approve.txt` ends with `Requested.`; the branch refusal as `c@qa cannot take 3e1f0c2: ...`; `deploy-run-failed.txt` fix line; `--force ... and record why` in the deploy help; one JSON shape for `all@qa` and `failed` deploys.
+- Folder names in `project/names.rs`: the rule in the fix line, every bad folder in one run, the folder in quotes.
 - Close names in one form for `list`, `deploy`, `up`, and `run ''`; `urepo lsit` gets `fix: urepo list`.
 - `list a`: `would run` in `state` and a `why` column; `requested` in the deploy table.
 - `a:test has shards = 2, and pytest-split is not in a/uv.lock` (lang-python-uv); the wrangler fix for a missing `dist`; `install` outside a repository says what it made; the JSON of `init` keeps one shape.
