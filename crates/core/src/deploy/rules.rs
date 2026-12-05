@@ -1,0 +1,84 @@
+//! The two rules of a deploy.
+
+use urepo_api::{Commit, DeployState, Mark, Project};
+
+use crate::deploy::deployer::Deployer;
+use crate::deploy::error::DeployError;
+use crate::links;
+
+impl Deployer<'_> {
+    /// Checks that `commit` may go to the environment at `index` for
+    /// `project`:
+    ///
+    /// 1. The checks of that commit passed, for the project and for each
+    ///    project that it needs.
+    /// 2. The environment before runs that commit, or ran it at some time.
+    ///
+    /// The commit must also be on `main`. When urepo cannot know that a rule
+    /// holds, the deploy is refused.
+    pub(crate) async fn check_rules(
+        &self,
+        project: &Project,
+        index: usize,
+        commit: &Commit,
+    ) -> Result<(), DeployError> {
+        let environment = &self.config.environments[index].name;
+        let refused = |rule: String, fix: String| DeployError::Refused {
+            project: project.name.clone(),
+            environment: environment.clone(),
+            commit: commit.short().to_owned(),
+            rule,
+            fix,
+        };
+        if !self.history.on_main(commit).await? {
+            return Err(refused(
+                format!("{} is not on main", commit.short()),
+                "merge it to main".to_owned(),
+            ));
+        }
+        let Some(marks) = self.extensions.forge.marks(self.sys, commit).await? else {
+            return Err(refused(
+                format!("no check of {} on main left marks", commit.short()),
+                format!("run the check of {} on main again", commit.short()),
+            ));
+        };
+        let mut checked = vec![project];
+        checked.extend(links::needed(self.projects, project));
+        for checked in checked {
+            if marks.projects.get(&checked.name) != Some(&Mark::Passed) {
+                return Err(refused(
+                    format!(
+                        "the checks of {} did not pass at {}",
+                        checked.name,
+                        commit.short()
+                    ),
+                    format!(
+                        "correct {} on main, and deploy the commit that passes",
+                        checked.name
+                    ),
+                ));
+            }
+        }
+        if index == 0 {
+            return Ok(());
+        }
+        let before = &self.config.environments[index - 1].name;
+        let ran = self
+            .extensions
+            .forge
+            .deployments(self.sys, &project.name, before)
+            .await?
+            .iter()
+            .any(|deployment| {
+                &deployment.commit == commit && deployment.state == DeployState::Succeeded
+            });
+        if ran {
+            Ok(())
+        } else {
+            Err(refused(
+                format!("{before} never ran it"),
+                format!("urepo deploy {}@{before}", project.name),
+            ))
+        }
+    }
+}

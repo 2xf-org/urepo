@@ -18,7 +18,7 @@ Each package owns one folder under `crates/`. A folder under `crates/ext/` has t
 | --- | --- | --- |
 | `urepo-sys` | `crates/sys` | The only code that touches the clock, the disk, a process, or the network. The simulator |
 | `urepo-api` | `crates/api` | The six primitives as types, the questions of each extension point as traits, and the seams between the folders of the core |
-| `urepo-core` | `crates/core` | Everything that needs no knowledge of a language, a host, or a forge, in `project/`, `task/`, `deploy/`, `service/`, `tool/`, `config/`, and `extension/` |
+| `urepo-core` | `crates/core` | Everything that needs no knowledge of a language, a host, or a forge, in `project/`, `task/`, `deploy/`, `service/`, `tool/`, `config/`, `extension/`, and `git/` |
 | `urepo-lang-rust-cargo` | `crates/ext/lang-rust-cargo` | Cargo workspaces, their links, and their tasks |
 | `urepo-lang-python-uv` | `crates/ext/lang-python-uv` | The same for uv |
 | `urepo-lang-js-npm` | `crates/ext/lang-js-npm` | The same for npm, pnpm, Yarn, and Bun |

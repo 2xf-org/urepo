@@ -1,1 +1,25 @@
-//! The core of urepo: what needs no knowledge of a language, a host, or a forge.
+//! The core of urepo: what needs no knowledge of a language, a host, or a
+//! forge.
+//!
+//! Each folder reaches its neighbours only through the types of
+//! `urepo-api`:
+//!
+//! - [`config`] reads `urepo.toml` into a [`Config`](urepo_api::Config).
+//! - [`git`] lists the files of the repository and reads the commits of
+//!   `main`, as a [`History`](urepo_api::History).
+//! - [`project`] joins the answers of the language extensions with the file
+//!   into the [`Project`](urepo_api::Project) list.
+//! - [`task`] knows what changed, runs tasks in order, and keeps their
+//!   results, as [`Tasks`](urepo_api::Tasks).
+//! - [`deploy`] makes builds and deploys them through the environments,
+//!   with the forge and the deploy extensions.
+
+pub mod config;
+pub mod deploy;
+mod files;
+pub mod git;
+mod hash;
+mod links;
+mod path;
+pub mod project;
+pub mod task;
