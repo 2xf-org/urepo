@@ -1,9 +1,9 @@
 $ urepo list --json
 {
   "projects": [
-    {"project": "a", "workspace": "a", "lang": "python", "needs": ["d"], "deploy": "railway", "tasks": ["test", "lint"]},
-    {"project": "b", "workspace": "b", "lang": "python", "needs": ["d"], "deploy": "railway", "tasks": ["test", "lint"]},
-    {"project": "c", "workspace": "c", "lang": "js", "needs": [], "deploy": "wrangler", "tasks": ["build", "test", "lint", "dev"]},
-    {"project": "d", "workspace": "d", "lang": "python", "needs": [], "deploy": null, "tasks": ["test", "lint"]}
+    {"project": "a", "workspace": "a", "lang": "python", "needs": ["d"], "deploys_with": "railway", "tasks": ["test", "lint"]},
+    {"project": "b", "workspace": "b", "lang": "python", "needs": ["d"], "deploys_with": "railway", "tasks": ["test", "lint"]},
+    {"project": "c", "workspace": "c", "lang": "js", "needs": [], "deploys_with": "wrangler", "tasks": ["build", "test", "lint", "dev"]},
+    {"project": "d", "workspace": "d", "lang": "python", "needs": [], "deploys_with": null, "tasks": ["test", "lint"]}
   ]
 }

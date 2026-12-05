@@ -261,6 +261,9 @@ fn rule_row(rule: ForgeRule) -> RuleRow {
 }
 
 fn text(view: &InitView) -> String {
+    if view.projects.is_none() && view.files.is_empty() && view.heading.is_none() {
+        return "the workflows follow urepo.toml\n".to_owned();
+    }
     let mut out = String::new();
     if let Some(projects) = &view.projects {
         let count = projects.len();

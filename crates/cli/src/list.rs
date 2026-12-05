@@ -64,6 +64,8 @@ struct ProjectRow {
     workspace: String,
     lang: String,
     needs: Vec<String>,
+    /// The deploy extension, as the column `deploys with` shows it.
+    #[serde(rename = "deploys_with")]
     deploy: Option<String>,
     tasks: Vec<String>,
     /// The projects that fold into this row, or none for the row of one
@@ -86,6 +88,8 @@ struct ProjectRow {
 struct OneView {
     project: String,
     lang: String,
+    /// The deploy extension, as the text `deploys with` shows it.
+    #[serde(rename = "deploys_with")]
     deploy: Option<String>,
     /// Whether the project gets one build for each environment.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -106,7 +110,12 @@ struct NeedRow {
 
 #[derive(Serialize)]
 struct TaskRow {
+    /// The name of the task in its project, such as `test`. The JSON gives
+    /// the name that a person types, such as `a:test`.
+    #[serde(skip)]
     task: String,
+    #[serde(rename = "task")]
+    typed: String,
     runs: Vec<String>,
     after: Vec<String>,
     from: String,
@@ -500,6 +509,7 @@ async fn one_view(
             }));
             TaskRow {
                 task: task.name.clone(),
+                typed: format!("{}:{}", project.name, task.name),
                 runs: task.run.clone(),
                 after: task.after.clone(),
                 from: task.from.clone(),

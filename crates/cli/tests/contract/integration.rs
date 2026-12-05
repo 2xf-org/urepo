@@ -45,7 +45,7 @@ fn check_problems() {
         "urepo.toml",
         concat!(
             "name         = \"acme\"\n",
-            "urepo        = \"202701.1.0\"\n",
+            "urepo        = \"202612.5.0\"\n",
             "environments = [\"dev\", \"qa\", \"staging\", \"prod\"]\n",
             "\n",
             "[tools]\n",

@@ -125,6 +125,12 @@ d         python                          test lint
 
 `d` has no deploy. It is part of the builds of `a` and `b`.
 
+Run the tests one time, so that urepo has a result of each task:
+
+```sh
+urepo run test
+```
+
 Commit the files, and push them to `main`. When the check of `main` passes, the Deploy workflow deploys each project to `dev`. Deploy them to `qa` with `urepo deploy all@qa`. After that deploy job runs, deploy them to `prod` with `urepo deploy all@prod`. This page calls that commit `8d2c7f0`.
 
 ## 2. Change c

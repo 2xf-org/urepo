@@ -14,12 +14,7 @@ fn init_new_repository() {
         )
     );
     assert!(repo.root().join(".github/workflows/check.yml").is_file());
-    let again = repo.urepo(&["init"]);
-    assert_eq!(
-        (again.status, again.both()),
-        (0, String::new()),
-        "nothing is behind"
-    );
+    expect(&repo, "init-nothing-behind", 0);
 }
 
 #[test]

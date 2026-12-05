@@ -12,7 +12,7 @@ It does three things:
 
 urepo has a small core and extensions. The core knows six things: projects, tasks, builds, environments, services, and tools. An extension teaches it a language, a host, a forge, or a way to run local services. urepo ships with the extensions for Cargo, uv, npm, Railway, Cloudflare Workers, Pulumi, GitHub, and Docker Compose.
 
-This document describes urepo as it is designed. One small repository, `acme`, is the example in every section.
+One small repository, `acme`, is the example in every section.
 
 ## An example, from a change to a deploy
 
@@ -258,8 +258,6 @@ A deploy is not a seventh thing. It is one sentence made from these: this enviro
 
 The core does not know what Rust is, what GitHub is, or what Docker is. Extensions tell it. Each extension works on one or two primitives, and no extension can add a new one.
 
-
-
 | Extension point | Works on | What it tells the core | Ships with urepo |
 | --- | --- | --- | --- |
 | Language | Project, Task | Which folders are projects, what each one needs, and which tasks it has | `urepo-lang-rust-cargo`, `urepo-lang-python-uv`, `urepo-lang-js-npm` |
@@ -273,7 +271,7 @@ Each one is its own package, and it reaches the core only through the questions 
 
 Two things are not extensions, because they are data and not knowledge:
 
-- **A tool** is data: an address, a checksum, and the names of its programs. [Tools](#tools) says how to add one.
+- **A tool** is an address, a checksum, and the names of its programs. [Tools](#tools) says how to add one.
 - **The shared cache** is a bucket that speaks the S3 protocol, which Amazon S3, Cloudflare R2, and others all do.
 
 ## The file
@@ -308,7 +306,7 @@ urepo finds each project by itself, so a project needs a table only when you dec
 
 urepo finds these on every run, and never writes them down:
 
-- **The projects.** A folder is a project when a language extension recognises it, for example by a `pyproject.toml`. A project has the name of its folder, such as `a`, or the name of the `[project.<name>]` table whose `folder` names it. The root of the repository is a project only when a language finds a manifest with tasks there, and its name is `name` of `urepo.toml`. A folder project with that name is an error of every command. When two project folders have one name, each project takes the shortest end of its path that no other project has, such as `service/web` and `console/web`. urepo never uses the name in a manifest, and `urepo list` shows each name. A `[project.<name>]` table that names no project is an error that lists the close names.
+- **The projects.** A folder is a project when a language extension recognises it, for example by a `pyproject.toml`. A project has the name of its folder, such as `a`, or the name of the `[project.<name>]` table whose `folder` names it. The root of the repository is a project only when a language finds a manifest with tasks there, and its name is `name` of `urepo.toml`. A folder project with that name is an error of every command. When two project folders have one name, each project takes the shortest end of its path that is unique, such as `service/web`. urepo never uses the name in a manifest, and `urepo list` shows each name. A `[project.<name>]` table that names no project is an error that lists the close names.
 - **The links.** The source of a link is a manifest, such as the path dependency in `a/pyproject.toml`. The language says if a link is for the build or only for tests. The order of tasks follows build links. Each link makes the files of the other project part of what the project reads. A cycle of links is an error only when each link of it is a build link.
 - **The tasks.** Each language gives its projects their tasks.
 
@@ -346,7 +344,6 @@ A project is a folder that you test or deploy as one unit.
 - **One bad manifest does not stop the repository.** A manifest that urepo cannot read fails its own project. Each project that needs it is `skipped`, and every other project runs. urepo never shows `cached` for a task that it could not check.
 - A workspace is a group of projects that share one lockfile at its root, such as a Cargo workspace. Each member of a workspace is a project: a crate, a uv package, or an npm package. So a change to one crate tests that crate and the crates that need it, and not the whole workspace. `urepo list` folds the members that are not deployed into one row for their workspace, such as `engine (20 crates)`, and `urepo list engine` shows them.
 - **One process for a workspace.** A language extension can run one task for several projects of a workspace with one command, such as `cargo test -p a -p b`. urepo then starts one process for the projects of that workspace that have work. It still shows one row for each project, with its own state.
-
 
 ### Tasks
 
@@ -403,11 +400,11 @@ urepo runs a task again only when one of these changed. The reason shows beside 
 | A tool that is no longer pinned | `tools changed` |
 | A variable in `env` | `DATABASE_URL changed` |
 | The program of a pinned tool, at the same version | `python changed` |
-| Nothing, but an older urepo made the result | `urepo is new` |
 | The operating system or the processor | `linux-x86_64 is new` |
 | Nothing, but you asked for `--all` | `--all` |
 | Nothing, but it never ran | `first run` |
 | Nothing, but its result is no longer in the cache | `no cached result` |
+| Nothing, but an older urepo made the result | `urepo is new` |
 | Nothing, but an output holds a file that urepo did not put there | `dist/notes.txt is not from this task` |
 | Nothing, and urepo does not cache it | `runs each time` |
 
@@ -462,7 +459,7 @@ urepo keeps each result on your machine, in `~/.urepo/cache`, and trims it by it
 - **Only `main` writes.** A pull request can read the shared cache and can never write to it, so it cannot put a false result there.
 - **urepo downloads only what is needed from a bucket.** A cached task whose files nothing uses costs no download.
 - **The cache trims itself.** A result that no run uses for 14 days leaves the cache.
-- **A restore puts back each file with the permission bits that it had.** So a script in an output stays executable.
+- **A restore keeps the permission bits of each file.** So a script in an output stays executable.
 - **urepo reads the key of the bucket from your variables.** These are `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN`.
 - A cache that does not answer never fails a run.
 
@@ -755,8 +752,6 @@ You do not edit the workflow. `urepo init` writes it again when `urepo.toml` or 
 
 A deploy is one sentence: this environment should run this build of this project. urepo holds it until it is true. Each project is deployed by itself.
 
-
-
 A commit that changes `c` and not `a` checks, builds, and deploys only `c`.
 
 ### Say how a project is deployed
@@ -793,6 +788,7 @@ verify = "sh tools/smoke.sh a {environment}"
 
 | Key | Runs | Meaning |
 | --- | --- | --- |
+| `use` |  | The deploy extension whose keys the table sets, such as `railway` |
 | `build` | Once per commit | Makes what will run: an image in a registry, or the files of a site |
 | `keep` |  | Files that `build` makes and `run` needs. urepo keeps them with the build and restores them for `run` |
 | `run` | Once per environment | Puts the build in one environment |
@@ -801,8 +797,6 @@ verify = "sh tools/smoke.sh a {environment}"
 | `after` |  | Projects whose deploy to an environment ends before this deploy to that environment starts, such as `after = ["infra"]`. It makes no link: nothing is read, and nothing runs again |
 
 A deploy gets the secrets that its extension names, and the secrets that `secrets` of its table names, also with `use`. It never gets the token of the forge.
-
-
 
 A build can also be a list of steps, each on its own runner, for an app that builds on several platforms.
 
@@ -888,7 +882,7 @@ test  = "go test ./..."
 lint  = "go vet ./..."
 ```
 
-Every folder with a `go.mod` is now a Go project, with three tasks.
+Every folder with a `go.mod` is then a Go project, with three tasks.
 
 A way to deploy to a host that urepo does not ship:
 
@@ -951,7 +945,7 @@ Four things stay in the core, and no extension can change them: what a commit ch
 - **It does not host anything.** A deploy extension talks to Railway, Cloudflare, or AWS.
 - **It does not look inside a project.** It caches a task of a project, and splits a large one into shards. It does not cache one test file at a time.
 - **It does not know when two running services depend on each other.** When `a` and `b` share a database, a deploy of one can break the other. `needs` makes their tests run together, and that is all.
-- **It does not undo a database migration.** A rollback puts an older build back.
+- **It does not undo a database migration.** A rollback runs an older build again.
 - **It does not pick version numbers or publish packages.** A deploy extension can do that for a library.
 - **It does not make a temporary environment for each pull request.** A deploy extension can, on a host that has them.
 - **It ships with one forge, GitHub.** A different forge is an extension that someone has to write.

@@ -66,6 +66,9 @@ async fn down(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     if arguments.json() {
         return Ok(Report::of(up::json(&view)));
     }
+    if rows.is_empty() {
+        return Ok(Report::of("no service of this worktree runs\n".to_owned()));
+    }
     let mut table = Table::default();
     for row in &view.services {
         table.push([row.service.clone(), row.state.clone()]);
