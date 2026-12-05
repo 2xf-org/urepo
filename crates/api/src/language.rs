@@ -133,7 +133,8 @@ pub struct FoundProject {
     /// The folder of its workspace, one of the [`Workspace::path`] of the
     /// answer.
     pub workspace: String,
-    /// The projects that its manifest says it needs.
+    /// The projects that its manifest says it needs, and each other folder
+    /// that its manifest names as a dependency.
     pub needs: Vec<FoundLink>,
     /// What stands for the locked packages that it uses, or `None` when the
     /// extension cannot tell. Then each task of the project reads the whole
@@ -144,8 +145,9 @@ pub struct FoundProject {
 /// A link that a manifest states.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FoundLink {
-    /// The folder of the project that is needed, from the root of the
-    /// repository.
+    /// The folder that is needed, from the root of the repository. It is
+    /// the folder of a project, or a folder that is no project, such as one
+    /// that `ignore` hides. Each task of the project reads its files.
     pub path: String,
     /// The manifest that states it, from the root of the repository.
     pub from: String,

@@ -167,37 +167,43 @@ impl Member {
 }
 
 /// The links of `member`: each requirement with a source that names another
-/// project.
+/// project. A `path` source names its folder also when no project is there,
+/// such as a folder that `ignore` hides, so the member still reads its files.
 fn links(member: &Member, members: &[Member]) -> Vec<FoundLink> {
     let from = folder::join(&member.folder, MANIFEST);
-    let mut links: Vec<FoundLink> = Vec::new();
+    let mut targets: Vec<String> = Vec::new();
     for requirement in member.requirements() {
         let Some((written_in, source)) = member.sources.get(&requirement) else {
             continue;
         };
-        let mut targets: Vec<&Member> = Vec::new();
         if source.is_workspace() {
-            targets.extend(members.iter().filter(|other| {
-                other.workspace == member.workspace
-                    && pyproject::normalized(&other.project.name) == requirement
-            }));
+            targets.extend(
+                members
+                    .iter()
+                    .filter(|other| {
+                        other.workspace == member.workspace
+                            && pyproject::normalized(&other.project.name) == requirement
+                    })
+                    .map(|other| other.folder.clone()),
+            );
         }
-        for path in source.paths() {
-            if let Some(target) = folder::resolve(written_in, path) {
-                targets.extend(members.iter().filter(|other| other.folder == target));
-            }
-        }
-        for target in targets {
-            let path = &target.folder;
-            if target.folder != member.folder && !links.iter().any(|link| &link.path == path) {
-                links.push(FoundLink {
-                    path: path.clone(),
-                    from: from.clone(),
-                });
-            }
-        }
+        targets.extend(
+            source
+                .paths()
+                .into_iter()
+                .filter_map(|path| folder::resolve(written_in, path)),
+        );
     }
-    links.sort_by(|left, right| left.path.cmp(&right.path));
+    targets.sort();
+    targets.dedup();
+    let links: Vec<FoundLink> = targets
+        .into_iter()
+        .filter(|target| *target != member.folder)
+        .map(|path| FoundLink {
+            path,
+            from: from.clone(),
+        })
+        .collect();
     links
 }
 
@@ -616,5 +622,51 @@ mod tests {
             answer.projects[1].locked, None,
             "no entry of legacy in its lock"
         );
+    }
+
+    #[test]
+    fn a_path_to_a_folder_that_is_no_project_is_still_a_link() {
+        let mut world = World::new(1);
+        let files = world.files_mut();
+        files.write(
+            "/work/acme/a/pyproject.toml",
+            "[project]\nname = \"a\"\ndependencies = [\"d\", \"e\"]\n\n[tool.uv.sources]\nd = { path = \"../d\" }\ne = { path = \"../e\", editable = true }\n",
+        );
+        files.write("/work/acme/d/pyproject.toml", "[project]\nname = \"d\"\n");
+        files.write("/work/acme/e/pyproject.toml", "[build-system]\n");
+        let answer = answer(&mut world, &[".", "a", "e"]).unwrap();
+        let needs: Vec<(&str, &str)> = answer.projects[0]
+            .needs
+            .iter()
+            .map(|link| (link.path.as_str(), link.from.as_str()))
+            .collect();
+        assert_eq!(
+            needs,
+            [("d", "a/pyproject.toml"), ("e", "a/pyproject.toml")],
+            "d is hidden from the question, and e has no [project]"
+        );
+    }
+
+    #[test]
+    fn the_answer_names_the_root_folder_and_the_lockfile_of_a_workspace() {
+        let mut world = World::new(1);
+        let files = world.files_mut();
+        files.write(
+            "/work/acme/py/pyproject.toml",
+            "[tool.uv.workspace]\nmembers = [\"packages/*\"]\n",
+        );
+        files.write("/work/acme/py/uv.lock", "version = 1\n");
+        files.write("/work/acme/py/ruff.toml", "line-length = 100\n");
+        files.write("/work/acme/py/conftest.py", "");
+        files.write(
+            "/work/acme/py/packages/api/pyproject.toml",
+            "[project]\nname = \"api\"\n",
+        );
+        let answer = answer(&mut world, &[".", "py", "py/packages", "py/packages/api"]).unwrap();
+        assert_eq!(answer.projects[0].workspace, "py");
+        assert_eq!(answer.workspaces.len(), 1);
+        assert_eq!(answer.workspaces[0].path, "py");
+        assert_eq!(answer.workspaces[0].lockfile.as_deref(), Some("uv.lock"));
+        assert!(answer.read.contains(&"py/uv.lock".to_owned()));
     }
 }
