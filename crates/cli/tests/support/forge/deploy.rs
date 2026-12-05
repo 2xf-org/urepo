@@ -1,6 +1,6 @@
 //! The calls of the deploy side of the simulated GitHub: deployments and
 //! their states, the branch rules of each environment, the protection of
-//! `main`, and requests. They belong to track D.
+//! `main`, and requests, among them approvals. They belong to track D.
 
 use std::collections::BTreeMap;
 
@@ -105,6 +105,40 @@ impl GitHub {
         });
     }
 
+    /// The payload of each deployment of `project` to `environment`, oldest
+    /// first.
+    pub(crate) fn payloads(&self, project: &str, environment: &str) -> Vec<Value> {
+        let task = format!("urepo:{project}");
+        self.state()
+            .deploy
+            .deployments
+            .iter()
+            .filter(|deployment| deployment.task == task && deployment.environment == environment)
+            .map(|deployment| deployment.payload.clone())
+            .collect()
+    }
+
+    /// The approvals that urepo sent, as `project@environment by <login>`,
+    /// in order. An approval is a request with `approve`. The deploy job
+    /// that it starts takes the person from the actors of its run.
+    pub(crate) fn approvals(&self) -> Vec<String> {
+        self.state()
+            .deploy
+            .dispatches
+            .iter()
+            .map(|dispatch| &dispatch["client_payload"])
+            .filter(|payload| payload["approve"] == true)
+            .map(|payload| {
+                format!(
+                    "{}@{} by {}",
+                    payload["project"].as_str().unwrap_or_default(),
+                    payload["environment"].as_str().unwrap_or_default(),
+                    payload["by"].as_str().unwrap_or("nobody")
+                )
+            })
+            .collect()
+    }
+
     /// The commit of the newest request, as urepo sent it.
     pub(crate) fn requested_commit(&self) -> Option<String> {
         self.state().deploy.dispatches.last().and_then(|dispatch| {
@@ -143,13 +177,25 @@ pub(super) fn answer(
 ) -> Option<Answer> {
     Some(match (method, segments) {
         ("GET", ["deployments"]) => {
-            let task = query.get("task").copied().unwrap_or_default();
-            let environment = query.get("environment").copied().unwrap_or_default();
+            let task = query.get("task").copied();
+            let environment = query.get("environment").copied();
             let mut found: Vec<Value> = state
                 .deployments
                 .iter()
-                .filter(|deployment| deployment.task == task && deployment.environment == environment)
-                .map(|deployment| json!({"id": deployment.id, "sha": deployment.sha, "payload": deployment.payload}))
+                .filter(|deployment| {
+                    task.is_none_or(|task| deployment.task == task)
+                        && environment
+                            .is_none_or(|environment| deployment.environment == environment)
+                })
+                .map(|deployment| {
+                    json!({
+                        "id": deployment.id,
+                        "sha": deployment.sha,
+                        "task": deployment.task,
+                        "environment": deployment.environment,
+                        "payload": deployment.payload,
+                    })
+                })
                 .collect();
             found.reverse();
             ok(&json!(found))

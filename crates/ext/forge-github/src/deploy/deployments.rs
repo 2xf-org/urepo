@@ -130,10 +130,13 @@ fn read(
 }
 
 /// Creates a GitHub deployment of `deployment`, with its state as its first
-/// status, and returns its id.
+/// status, and returns its id. In a job, the payload names the run of the
+/// job, `GITHUB_RUN_ID`, so the job `finish` of that run can end a deploy
+/// that the job left running.
 pub(crate) async fn add(
     api: &Api<'_>,
     deployment: &DeployRecord,
+    run: Option<String>,
 ) -> Result<String, ExtensionError> {
     let build = &deployment.build;
     let body = json!({
@@ -146,6 +149,7 @@ pub(crate) async fn add(
             "image": build.image,
             "by": deployment.by,
             "force": deployment.force,
+            "run_id": run,
         },
         "description": format!("urepo deploys {}", build.project),
         "auto_merge": false,

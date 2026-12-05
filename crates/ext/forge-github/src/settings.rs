@@ -7,10 +7,10 @@ use urepo_api::ExtensionError;
 use urepo_sys::{Command, Input, Output, Sys, Variables};
 
 /// The variables that hold a GitHub token.
-const TOKEN_VARIABLES: [&str; 2] = ["GITHUB_TOKEN", "GH_TOKEN"];
+pub(crate) const TOKEN_VARIABLES: [&str; 2] = ["GITHUB_TOKEN", "GH_TOKEN"];
 
 /// The variables that `gh` and `git` need to find their configuration.
-const TOOL_VARIABLES: [&str; 6] = [
+pub(crate) const TOOL_VARIABLES: [&str; 6] = [
     "PATH",
     "HOME",
     "USERPROFILE",

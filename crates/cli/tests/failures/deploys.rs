@@ -288,3 +288,96 @@ fn an_auto_environment_uses_only_its_own_secrets() {
     );
     assert!(repo.github.requests().is_empty());
 }
+
+/// The script of the job `finish` of the deploy workflow, as GitHub reads
+/// it, with the variables of its step.
+fn finish_step() -> (String, Vec<(String, String)>) {
+    use saphyr::{LoadableYamlNode, Scalar, Yaml};
+    let text = include_str!("../../../ext/forge-github/tests/golden/deploy.yml");
+    let documents = Yaml::load_from_str(text).expect("the workflow is YAML");
+    let get = |node: &Yaml<'static>, key: &str| node.as_mapping_get(key).cloned();
+    let string = |node: Option<Yaml<'_>>| match node {
+        Some(Yaml::Value(Scalar::String(value)) | Yaml::Representation(value, _, _)) => {
+            value.to_string()
+        }
+        other => panic!("{other:?} is not a string"),
+    };
+    let jobs = get(&documents[0], "jobs").expect("the workflow has jobs");
+    let finish = get(&jobs, "finish").expect("the workflow has the job finish");
+    let steps = get(&finish, "steps").expect("finish has steps");
+    let step = steps.as_sequence_get(0).expect("finish has a step").clone();
+    let script = string(get(&step, "run"));
+    let env = get(&step, "env").expect("the step has variables");
+    let variables = env
+        .as_mapping()
+        .expect("the variables are a table")
+        .iter()
+        .map(|(name, value)| (string(Some(name.clone())), string(Some(value.clone()))))
+        .collect();
+    (script, variables)
+}
+
+/// A deploy job reaches its time limit while a deploy runs: the job
+/// `finish` of its run ends that deploy as `failed`, leaves the deploys of
+/// other runs alone, and the next deploy goes at once.
+#[test]
+fn the_job_finish_ends_a_deploy_that_its_job_left_running_as_failed() {
+    let repo = c_in_dev();
+    passes(&repo.urepo(&["deploy", "c@qa"]));
+    let commit = repo
+        .github
+        .requested_commit()
+        .expect("a request names its commit");
+    let build = json!({"build": "0b5e", "keep": ["c/dist"], "run_id": "77"});
+    repo.github
+        .deployment("c", "qa", &commit, build, &["in_progress"]);
+    let other = json!({"build": "0b5e", "keep": ["a/dist"], "run_id": "78"});
+    repo.github
+        .deployment("a", "qa", &commit, other, &["in_progress"]);
+    let (script, variables) = finish_step();
+    let mut command = Command::new("bash");
+    command
+        .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", &script])
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("GITHUB_API_URL", repo.github.address())
+        .env("GITHUB_REPOSITORY", "acme/acme");
+    for (name, value) in variables {
+        let given = match value.as_str() {
+            "${{ github.token }}" => "acme-token",
+            "${{ github.run_id }}" => "77",
+            _ => panic!("{name} reads {value}, which the test does not know"),
+        };
+        command.env(name, given);
+    }
+    let finished = command.output().expect("bash runs");
+    assert!(
+        finished.status.success(),
+        "{}",
+        String::from_utf8_lossy(&finished.stderr)
+    );
+    let last = |project: &str| {
+        repo.github
+            .deployments(project, "qa")
+            .last()
+            .map(|(_, state)| state.clone())
+    };
+    assert_eq!(last("c").as_deref(), Some("failure"));
+    assert_eq!(
+        last("a").as_deref(),
+        Some("in_progress"),
+        "a deploy of another run stays"
+    );
+    let mut variables = DEPLOY_JOB.to_vec();
+    variables.push(("GITHUB_RUN_ID", "79"));
+    passes(&repo.urepo_with(&["deploy", "c@qa", "--commit", &commit], &variables));
+    assert_eq!(last("c").as_deref(), Some("success"));
+    assert_eq!(
+        repo.github
+            .payloads("c", "qa")
+            .last()
+            .map(|payload| payload["run_id"].clone()),
+        Some(json!("79")),
+        "a deploy names the run of its job"
+    );
+}

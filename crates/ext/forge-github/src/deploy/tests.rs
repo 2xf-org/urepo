@@ -2,13 +2,14 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
-use serde_json::json;
+use serde_json::{Value, json};
 use urepo_api::{
     Build, Config, DeployConfig, DeployRecord, DeployState, Environment, ForgeChecks, ForgeDeploys,
-    Job, Project, Request, Workspace,
+    Job, Person, Project, Request, Workspace,
 };
-use urepo_sys::sim::World;
+use urepo_sys::sim::{Behaviour, World};
 
 use crate::GitHub;
 use crate::tests::{acme, checks, commit, json_answer, parsed, world};
@@ -125,6 +126,7 @@ fn a_deploy_is_a_deployment_with_its_states() {
         ),
     ]);
     let (mut world, seen) = world(answers);
+    world.set_variable("GITHUB_RUN_ID", "77");
     let forge = GitHub::new(Path::new("/work/acme"));
     let build = Build {
         project: "c".to_owned(),
@@ -159,7 +161,8 @@ fn a_deploy_is_a_deployment_with_its_states() {
     assert_eq!(seen[0].body["environment"], "dev");
     assert_eq!(
         seen[0].body["payload"],
-        json!({"build": "b2", "keep": ["c/dist"], "image": null, "by": null, "force": null})
+        json!({"build": "b2", "keep": ["c/dist"], "image": null, "by": null, "force": null, "run_id": "77"}),
+        "the payload names the run, for the job finish"
     );
     assert_eq!(seen[0].body["required_contexts"], json!([]));
     assert_eq!(seen[1].body, json!({"state": "in_progress"}));
@@ -178,9 +181,9 @@ fn a_request_is_a_dispatch_to_the_deploy_workflow() {
         project: "c".to_owned(),
         environment: "qa".to_owned(),
         commit: commit(),
-        approve: false,
-        force: None,
-        by: None,
+        approve: true,
+        force: Some("hotfix".to_owned()),
+        by: Some("mara".to_owned()),
     };
     world
         .run(async |sys| forge.request(sys, &request).await)
@@ -189,7 +192,14 @@ fn a_request_is_a_dispatch_to_the_deploy_workflow() {
         .unwrap();
     assert_eq!(
         seen.lock().unwrap()[0].body,
-        json!({"event_type": "urepo-deploy", "client_payload": {"project": "c", "environment": "qa", "commit": commit().as_str()}})
+        json!({"event_type": "urepo-deploy", "client_payload": {
+            "project": "c",
+            "environment": "qa",
+            "commit": commit().as_str(),
+            "approve": true,
+            "force": "hotfix",
+            "by": "mara",
+        }})
     );
 }
 
@@ -379,4 +389,175 @@ fn each_deploy_job_runs_in_its_environment_in_a_queue_with_its_own_secrets() {
         3,
         "only the deploy steps read secrets"
     );
+}
+
+#[test]
+fn in_a_job_the_person_is_whoever_started_the_run_and_whoever_started_it_again() {
+    let forge = GitHub::new(Path::new("/work/acme"));
+    let person = |variables: &[(&str, &str)]| {
+        let mut world = World::new(5);
+        for (name, value) in variables {
+            world.set_variable(*name, *value);
+        }
+        world
+            .run(async |sys| forge.person(sys).await)
+            .finished()
+            .unwrap()
+    };
+    let started = |login: &str, again: Option<&str>| Person {
+        login: login.to_owned(),
+        again: again.map(str::to_owned),
+    };
+    let job = [("GITHUB_ACTIONS", "true"), ("GITHUB_ACTOR", "mara")];
+    assert_eq!(person(&job).unwrap(), started("mara", None));
+    let again = [job[0], job[1], ("GITHUB_TRIGGERING_ACTOR", "bob")];
+    assert_eq!(person(&again).unwrap(), started("mara", Some("bob")));
+    let same = [job[0], job[1], ("GITHUB_TRIGGERING_ACTOR", "mara")];
+    assert_eq!(person(&same).unwrap(), started("mara", None));
+    let error = person(&job[..1]).unwrap_err().to_string();
+    assert!(error.contains("GITHUB_ACTOR is not set"), "{error}");
+    assert!(error.contains("\n  fix: "), "{error}");
+}
+
+#[test]
+fn on_a_laptop_the_person_is_the_login_of_gh_with_the_token_of_urepo() {
+    let tokens: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
+    let kept = Arc::clone(&tokens);
+    let mut world = World::new(5);
+    world.set_variable("GITHUB_TOKEN", "acme-token");
+    world.process(move |invocation| {
+        let command = invocation.command;
+        if command.program != "gh" || command.arguments != ["api", "user"] {
+            return None;
+        }
+        kept.lock()
+            .unwrap()
+            .push(command.variables.get("GH_TOKEN").cloned());
+        Some(Behaviour::exit(0).stdout("{\"login\": \"mara\", \"id\": 7}\n"))
+    });
+    let forge = GitHub::new(Path::new("/work/acme"));
+    let person = world
+        .run(async |sys| forge.person(sys).await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        person,
+        Person {
+            login: "mara".to_owned(),
+            again: None
+        }
+    );
+    assert_eq!(*tokens.lock().unwrap(), [Some("acme-token".to_owned())]);
+}
+
+#[test]
+fn without_a_login_of_gh_urepo_does_not_know_the_person_and_names_the_fix() {
+    let mut world = World::new(5);
+    world.process(|invocation| {
+        (invocation.command.program == "gh").then(|| Behaviour::exit(1).stderr("not logged in\n"))
+    });
+    let forge = GitHub::new(Path::new("/work/acme"));
+    let error = world
+        .run(async |sys| forge.person(sys).await)
+        .finished()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "urepo cannot tell who you are on GitHub, because gh api user did not answer\n  fix: gh auth login"
+    );
+}
+
+#[test]
+fn the_registry_of_a_project_is_its_package_of_the_repository_in_lower_case() {
+    let (mut world, _) = world(BTreeMap::new());
+    world.set_variable("GITHUB_REPOSITORY", "Acme/Shop");
+    let forge = GitHub::new(Path::new("/work/acme"));
+    let registry = world
+        .run(async |sys| forge.registry(sys, "Api").await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(registry, "ghcr.io/acme/shop/api");
+}
+
+/// The jobs of the deploy workflow of `acme`, as GitHub reads them.
+fn deploy_jobs() -> Value {
+    let text = checks(&mut World::new(5), &acme()).remove(1).text;
+    parsed(&text)["jobs"].clone()
+}
+
+#[test]
+fn a_deploy_job_has_a_time_limit_and_the_job_finish_ends_what_it_left_running() {
+    let jobs = deploy_jobs();
+    let deploys: Vec<String> = ["dev", "qa", "prod"]
+        .iter()
+        .map(|environment| format!("deploy-{environment}"))
+        .collect();
+    for name in &deploys {
+        assert!(
+            jobs[name]["timeout-minutes"].as_i64().is_some(),
+            "{name} has a time limit"
+        );
+    }
+    let finish = &jobs["finish"];
+    assert_eq!(
+        finish["needs"],
+        json!(deploys),
+        "finish waits for each deploy job"
+    );
+    let condition = finish["if"].as_str().unwrap();
+    assert!(
+        condition.starts_with("${{ always() && "),
+        "finish runs when a job was cancelled: {condition}"
+    );
+    for result in ["failure", "cancelled"] {
+        assert!(
+            condition.contains(&format!("contains(needs.*.result, '{result}')")),
+            "finish runs after a job that ended as {result}: {condition}"
+        );
+    }
+    assert!(finish["timeout-minutes"].as_i64().unwrap() <= 5);
+    assert_eq!(finish["permissions"], json!({"deployments": "write"}));
+    assert_eq!(finish["environment"], Value::Null, "finish gets no secret");
+    let step = &finish["steps"][0];
+    assert_eq!(step["env"]["RUN"], "${{ github.run_id }}");
+    assert_eq!(step["env"]["GITHUB_TOKEN"], "${{ github.token }}");
+}
+
+#[test]
+fn a_requested_deploy_job_passes_on_the_approval_and_the_reason_of_the_request() {
+    let jobs = deploy_jobs();
+    for environment in ["dev", "qa", "prod"] {
+        let deploy = jobs[format!("deploy-{environment}")]["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|step| step["id"] == "deploy")
+            .unwrap()
+            .clone();
+        let env = &deploy["env"];
+        assert_eq!(
+            env["APPROVE"],
+            "${{ github.event.client_payload.approve == true && 'yes' || '' }}"
+        );
+        assert_eq!(env["FORCE"], "${{ github.event.client_payload.force }}");
+        let script = deploy["run"].as_str().unwrap();
+        let requested = script
+            .lines()
+            .find(|line| line.contains("\"$PROJECT@"))
+            .unwrap();
+        assert!(requested.contains("${APPROVE:+--approve}"), "{requested}");
+        assert!(
+            requested.contains("${FORCE:+--force \"$FORCE\"}"),
+            "{requested}"
+        );
+        let automatic = script
+            .lines()
+            .find(|line| line.contains("\"$project@"))
+            .unwrap();
+        assert!(!automatic.contains("APPROVE"), "{automatic}");
+        assert!(!automatic.contains("FORCE"), "{automatic}");
+    }
 }

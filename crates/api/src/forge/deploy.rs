@@ -53,7 +53,8 @@ pub trait ForgeDeploys: Send + Sync {
         ExtensionError::later("the branch rules of an environment")
     }
 
-    /// Where the images of `project` go, such as `ghcr.io/acme/acme/a`.
+    /// Where the images of `project` go, such as `ghcr.io/acme/acme/a`, in
+    /// lower case.
     fn registry<'a>(
         &'a self,
         _sys: &'a dyn Sys,
@@ -62,9 +63,38 @@ pub trait ForgeDeploys: Send + Sync {
         ExtensionError::later("the registry of the forge")
     }
 
+    /// The person who asks for a deploy: on a laptop, the login of the
+    /// forge on that machine; in a job of the forge, the people who started
+    /// its run.
+    fn person<'a>(&'a self, _sys: &'a dyn Sys) -> BoxFuture<'a, Result<Person, ExtensionError>> {
+        ExtensionError::later("the login of a person on the forge")
+    }
+
     /// Where this process runs, as the forge knows it: on a machine of a
     /// person, or in a job of the forge for a branch.
     fn job(&self, sys: &dyn Sys) -> Job;
+}
+
+/// The person who asks for a deploy, as the forge knows them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Person {
+    /// The login of the person who asks, such as `mara`.
+    pub login: String,
+    /// The login of the person who started the job again, when it is not
+    /// `login`. A run that a second person starts again keeps the first
+    /// person as `login`.
+    #[serde(default)]
+    pub again: Option<String>,
+}
+
+impl Person {
+    /// Whether `people` names the person who asks, and also the person who
+    /// started the job again, when there is one.
+    #[must_use]
+    pub fn is_one_of(&self, people: &[String]) -> bool {
+        let named = |login: &str| people.iter().any(|person| person == login);
+        named(&self.login) && self.again.as_deref().is_none_or(named)
+    }
 }
 
 /// Where urepo runs, as the forge knows it.
@@ -139,4 +169,24 @@ pub struct Request {
     /// by itself.
     #[serde(default)]
     pub by: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Person;
+
+    #[test]
+    fn a_person_is_named_only_when_whoever_started_the_job_again_is_named_too() {
+        let people = ["mara".to_owned(), "bob".to_owned()];
+        let person = |login: &str, again: Option<&str>| Person {
+            login: login.to_owned(),
+            again: again.map(str::to_owned),
+        };
+        assert!(person("mara", None).is_one_of(&people));
+        assert!(person("mara", Some("bob")).is_one_of(&people));
+        assert!(!person("ann", None).is_one_of(&people));
+        assert!(!person("mara", Some("ann")).is_one_of(&people));
+        assert!(!person("ann", Some("mara")).is_one_of(&people));
+        assert!(!person("mara", None).is_one_of(&[]));
+    }
 }

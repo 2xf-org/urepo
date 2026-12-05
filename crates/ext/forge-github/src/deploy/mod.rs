@@ -1,12 +1,13 @@
 //! The deploys: the deploy workflow, the record of each deploy as a GitHub
-//! deployment, and requests.
+//! deployment, requests, the person who asks, and the registry.
 
 mod deployments;
+mod person;
 mod workflow;
 
 use serde::Deserialize;
 use serde_json::json;
-use urepo_api::{DeployRecord, DeployState, ExtensionError, ForgeDeploys, Job, Request};
+use urepo_api::{DeployRecord, DeployState, ExtensionError, ForgeDeploys, Job, Person, Request};
 use urepo_sys::{BoxFuture, Method, Sys};
 
 use crate::GitHub;
@@ -34,7 +35,12 @@ impl ForgeDeploys for GitHub {
         sys: &'a dyn Sys,
         deployment: &'a DeployRecord,
     ) -> BoxFuture<'a, Result<String, ExtensionError>> {
-        Box::pin(async move { deployments::add(&self.api(sys).await?, deployment).await })
+        Box::pin(async move {
+            let run = sys
+                .variable("GITHUB_RUN_ID")
+                .filter(|run| !run.trim().is_empty());
+            deployments::add(&self.api(sys).await?, deployment, run).await
+        })
     }
 
     fn set_state<'a>(
@@ -62,12 +68,23 @@ impl ForgeDeploys for GitHub {
         Box::pin(async move { only_main(&self.api(sys).await?, environment).await })
     }
 
+    /// The package of `project` in the GitHub registry of the repository,
+    /// `ghcr.io/<owner>/<name>/<project>`, in lower case, as the registry
+    /// requires.
     fn registry<'a>(
         &'a self,
-        _sys: &'a dyn Sys,
-        _project: &'a str,
+        sys: &'a dyn Sys,
+        project: &'a str,
     ) -> BoxFuture<'a, Result<String, ExtensionError>> {
-        ExtensionError::later("the registry of GitHub")
+        Box::pin(async move {
+            self.api(sys).await?;
+            let settings = self.settings.get().expect("the API read the settings");
+            Ok(format!("ghcr.io/{}/{project}", settings.repository).to_lowercase())
+        })
+    }
+
+    fn person<'a>(&'a self, sys: &'a dyn Sys) -> BoxFuture<'a, Result<Person, ExtensionError>> {
+        Box::pin(person::read(sys, &self.root))
     }
 
     /// A job of GitHub Actions has `GITHUB_ACTIONS` set to `true`. Its
@@ -99,20 +116,19 @@ impl ForgeDeploys for GitHub {
 }
 
 /// Asks GitHub to run the deploy workflow of `main` for `request`, with a
-/// `repository_dispatch` event.
+/// `repository_dispatch` event. The deploy job reads `approve` and `force`.
+/// It takes the person who asks from the actors of its run, and not from
+/// `by`, which only shows who asked.
 async fn send_request(api: &Api<'_>, request: &Request) -> Result<(), ExtensionError> {
-    if request.approve {
-        return Err(ExtensionError::not_built("urepo deploy --approve"));
-    }
-    if request.force.is_some() {
-        return Err(ExtensionError::not_built("urepo deploy --force"));
-    }
     let body = json!({
         "event_type": "urepo-deploy",
         "client_payload": {
             "project": request.project,
             "environment": request.environment,
             "commit": request.commit.as_str(),
+            "approve": request.approve,
+            "force": request.force,
+            "by": request.by,
         },
     });
     api.send(Method::Post, &api.repository("/dispatches"), Some(&body))

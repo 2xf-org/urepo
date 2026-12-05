@@ -12,7 +12,10 @@
 //! Each job puts back the task results that the check saved for each
 //! deployed project, so a deploy uses the build of the check. The jobs of
 //! one project and one environment wait in the queue of their concurrency
-//! group, so a request that waits is never cancelled by a newer one.
+//! group, so a request that waits is never cancelled by a newer one. A job
+//! that reaches its time limit, or is cancelled, can leave its deploy
+//! running: the job `finish` ends such a deploy as `failed`, so the next
+//! deploy of that project to that environment does not wait for it.
 
 use std::fmt::Write as _;
 
@@ -111,6 +114,8 @@ const JOB: &str = r#"
           REQUESTED: ${{ needs.plan.outputs.environment == '@ENVIRONMENT@' }}
           PROJECT: ${{ needs.plan.outputs.project }}
           COMMIT: ${{ needs.plan.outputs.commit }}
+          APPROVE: ${{ github.event.client_payload.approve == true && 'yes' || '' }}
+          FORCE: ${{ github.event.client_payload.force }}
           BEFORE: @BEFORE@
           GITHUB_TOKEN: ${{ github.token }}
           SECRETS: ${{ toJSON(secrets) }}
@@ -121,7 +126,7 @@ const JOB: &str = r#"
           unset SECRETS
           status=0
           if [ "$REQUESTED" = true ]; then
-            urepo deploy "$PROJECT@@ENVIRONMENT@" ${COMMIT:+--commit "$COMMIT"} --json >> deploys.jsonl || status=1
+            urepo deploy "$PROJECT@@ENVIRONMENT@" ${COMMIT:+--commit "$COMMIT"} ${APPROVE:+--approve} ${FORCE:+--force "$FORCE"} --json >> deploys.jsonl || status=1
           else
             while IFS=' ' read -r project commit; do
               urepo deploy "$project@@ENVIRONMENT@" --commit "$commit" --json >> deploys.jsonl || status=1
@@ -132,6 +137,34 @@ const JOB: &str = r#"
           jq -r '.held[] | "\(.deploy) \(.state): \(.reason)"' deploys.json >&2
           echo "deployed=$(jq -c '[.deploys[] | select(.action == "deployed") | {project: (.deploy | split("@")[0]), commit: .to}]' deploys.json)" >> "$GITHUB_OUTPUT"
           exit "$status"
+"#;
+
+/// The job that ends each deploy that a job of this run left running, such
+/// as one that reached its time limit or was cancelled, as `failed`, with
+/// `@NEEDS@` to fill. It finds the deploys by the run in their payload.
+const FINISH: &str = r#"
+  finish:
+    needs: [@NEEDS@]
+    if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: @RUNNER@
+    timeout-minutes: 5
+    permissions:
+      deployments: write
+    steps:
+      - name: End each deploy that its job left running as failed
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+        run: |
+          api() { curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+          deployments="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/deployments"
+          for id in $(api "$deployments?per_page=100" | jq --arg run "$RUN" '.[] | select((.task | startswith("urepo:")) and .payload.run_id == $run) | .id'); do
+            state=$(api "$deployments/$id/statuses?per_page=1" | jq -r '.[0].state // ""')
+            if [ "$state" = in_progress ]; then
+              api -X POST "$deployments/$id/statuses" -d '{"state": "failure", "description": "its job ended before the deploy did"}' > /dev/null
+              echo "deployment $id failed, because its job ended before it"
+            fi
+          done
 "#;
 
 /// The step that puts back the task results that the check job of
@@ -164,6 +197,14 @@ pub(crate) fn file(config: &Config, projects: &[Project]) -> ForgeFile {
     for environment in &config.environments {
         text.push_str(&job(environment, before).replace("@PUT_BACK@", &put_back));
         before = Some(environment);
+    }
+    let jobs: Vec<String> = config
+        .environments
+        .iter()
+        .map(|environment| format!("deploy-{}", environment.name))
+        .collect();
+    if !jobs.is_empty() {
+        text.push_str(&FINISH.replace("@NEEDS@", &jobs.join(", ")));
     }
     ForgeFile {
         path: ".github/workflows/deploy.yml".to_owned(),
