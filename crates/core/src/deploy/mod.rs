@@ -5,16 +5,18 @@
 //! through that seam.
 
 pub mod build;
+mod commands;
 mod deployer;
 mod error;
 mod rules;
+mod run;
 mod status;
 mod step;
 
 pub use deployer::Deployer;
 pub use error::DeployError;
 pub use status::{Cell, Row};
-pub use step::{Action, Commits, Deploys, Held, Options, Step, Why};
+pub use step::{Action, Commits, Deploys, Held, Options, Source, Step, Why};
 
 #[cfg(test)]
 mod tests;

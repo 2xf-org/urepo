@@ -1,24 +1,14 @@
 //! One deploy of a project to an environment: requested from a laptop, and
-//! run in the deploy job of the forge.
+//! run in the deploy job of the forge, with approvals and `--force`.
 
-use std::time::Duration;
-
+use futures::future;
 use serde::Serialize;
-use urepo_api::{
-    Commit, Deploy, DeployRecord, DeployState, Job, Project, ProjectPlace, Request, RunQuestion,
-};
+use urepo_api::{Commit, Deploy, DeployRecord, DeployState, Job, Person, Project, Request};
 
+use crate::deploy::commands::Commands;
 use crate::deploy::deployer::{Deployer, Live};
 use crate::deploy::error::DeployError;
 use crate::links;
-
-/// How long a deploy waits between two looks at a deploy before it that
-/// runs.
-const PAUSE: Duration = Duration::from_secs(10);
-
-/// How long a deploy waits for the deploy before it to end. It is the time
-/// limit of a deploy job.
-const WAIT: Duration = Duration::from_secs(60 * 60);
 
 /// What a deploy of a project to an environment did.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -32,17 +22,41 @@ pub struct Step {
     pub from: Option<Commit>,
     /// The commit of the build that it gets.
     pub to: Commit,
-    /// The environment whose build it takes, or `None` for the first
-    /// environment.
-    pub source: Option<String>,
+    /// The environment before it, whose build it takes, or `None` for the
+    /// first environment.
+    pub before: Option<String>,
+    /// Whether the environment before runs the build, ran it, or never ran
+    /// it.
+    pub source: Source,
     /// The commits that change the project, or a project that it needs,
-    /// between `from` and `to`, when there are two or more.
+    /// after `from` and up to `to`.
     pub carried: Vec<Commits>,
     /// What happened.
     pub action: Action,
     /// The people who can approve a deploy that waits, or the person who
-    /// approved it.
+    /// approved or forced it.
     pub by: Vec<String>,
+    /// The reason of `--force`, or `None`.
+    pub force: Option<String>,
+    /// Whether the build was gone, so urepo made it again from its commit.
+    pub remade: bool,
+    /// What the deploy extension says that `run` would change, for
+    /// `--dry-run`, or `None` when it does not say.
+    pub preview: Option<String>,
+    /// The end of what a `run` or a `verify` that failed printed, or `None`.
+    pub failure: Option<String>,
+}
+
+/// How the environment before stands to the build of a deploy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    /// It runs the build now, or there is no environment before.
+    Runs,
+    /// It ran the build at some time, and runs another now.
+    Ran,
+    /// It never ran the build, and `--force` sends it.
+    Never,
 }
 
 /// A commit that a deploy carries.
@@ -68,8 +82,11 @@ pub enum Action {
     Deployed,
     /// The deploy waits for the approval of one of the people of `by`.
     Waiting,
-    /// The deploy ran with the approval of the person of `by`.
+    /// The person of `by` approved the deploy, and the forge has it.
     Approved,
+    /// `run` or `verify` failed, so urepo does not claim to know what the
+    /// environment runs.
+    Failed,
 }
 
 /// A project of `all@<environment>` that did not go.
@@ -86,7 +103,7 @@ pub struct Held {
 /// Why a project of `all@<environment>` did not go.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Why {
-    /// Its deploy failed, or a rule refused it.
+    /// A rule refused its deploy, or a part of it failed before `run`.
     Failed(DeployError),
     /// A project that it needs did not go, so it waits.
     Waits(String),
@@ -98,10 +115,23 @@ pub enum Why {
 /// What a deploy did: the deploys that went, and the projects that did not.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Deploys {
-    /// What went, in order.
+    /// What went, in order, with each deploy whose `run` failed.
     pub steps: Vec<Step>,
     /// What did not go, in order.
     pub held: Vec<Held>,
+}
+
+impl Deploys {
+    /// Whether a deploy failed, or a rule or a part of urepo held one. A
+    /// project that waits for another is held by that one.
+    #[must_use]
+    pub fn failed(&self) -> bool {
+        self.steps.iter().any(|step| step.action == Action::Failed)
+            || self
+                .held
+                .iter()
+                .any(|held| matches!(held.why, Why::Failed(_)))
+    }
 }
 
 /// What a person asks of one deploy, beside its address.
@@ -117,12 +147,35 @@ pub struct Options {
     pub dry_run: bool,
 }
 
-/// How a deploy in the deploy job ended.
-enum Ran {
-    /// The environment runs the build now. It ran this commit before.
-    Deployed(Option<Commit>),
-    /// The environment already ran the build when its turn came.
-    Runs,
+/// The deploy extension of a project: one that ships, the commands of the
+/// file, and the `verify` of the file that follows either.
+pub(crate) struct Using<'using> {
+    /// What makes and runs the build.
+    pub(crate) deploy: By<'using>,
+    /// The `verify` of `[project.<name>.deploy]` beside a deploy extension.
+    pub(crate) verify: &'using [String],
+    /// The variables of the shell that the `verify` of the file gets.
+    pub(crate) secrets: &'using [String],
+    /// Whether each environment gets a build of its own.
+    pub(crate) per_environment: bool,
+}
+
+/// What makes and runs the builds of a project.
+pub(crate) enum By<'by> {
+    /// A deploy extension that ships, or a program.
+    Extension(&'by dyn Deploy),
+    /// The commands of the file.
+    Commands(Commands<'by>),
+}
+
+impl Using<'_> {
+    /// The deploy extension.
+    pub(crate) fn deploy(&self) -> &dyn Deploy {
+        match &self.deploy {
+            By::Extension(extension) => *extension,
+            By::Commands(commands) => commands,
+        }
+    }
 }
 
 impl Deployer<'_> {
@@ -136,27 +189,16 @@ impl Deployer<'_> {
     /// deploy never asks for another.
     ///
     /// With `all`, it deploys each project that is behind in the
-    /// environment, each after the projects that it needs. When one does not
-    /// go, each project that needs it waits, and the others go on.
+    /// environment, each after the projects that it needs, and the projects
+    /// that do not need each other at the same time. When one does not go,
+    /// each project that needs it waits, and the others go on.
     ///
     /// # Errors
     ///
     /// When `address` names no project or environment, and, for one
     /// project, when a rule holds the deploy, and when the forge, the deploy
-    /// extension, git, or a task fails.
+    /// extension, git, or a task fails before `run`.
     pub async fn deploy(&self, address: &str, options: &Options) -> Result<Deploys, DeployError> {
-        for (set, option) in [
-            (options.approve, "urepo deploy --approve"),
-            (options.force.is_some(), "urepo deploy --force"),
-        ] {
-            if set {
-                return Err(DeployError::NotBuilt {
-                    what: option.to_owned(),
-                });
-            }
-        }
-        let commit = options.commit.as_ref();
-        let dry_run = options.dry_run;
         let Some((project, environment)) = address.split_once('@') else {
             return Err(DeployError::Address {
                 text: address.to_owned(),
@@ -166,46 +208,80 @@ impl Deployer<'_> {
         let job = self.extensions.forge.job(self.sys);
         if project != "all" {
             let project = self.project(project)?;
-            let step = self.step(project, index, commit, dry_run, &job).await?;
+            let step = self.step(project, index, options, &job).await?;
             return Ok(Deploys {
                 steps: vec![step],
                 held: Vec::new(),
             });
         }
-        if commit.is_some() {
+        if options.commit.is_some() {
             return Err(DeployError::Address {
                 text: format!("{address} --commit"),
             });
         }
         let by_name = links::by_name(self.projects);
-        let mut deploys = Deploys::default();
-        for project in self.deployed() {
-            let needed = links::needed(&by_name, project);
-            let waits = deploys
-                .held
-                .iter()
-                .find(|held| needed.iter().any(|needed| needed.name == held.project))
-                .map(|held| held.project.clone());
-            let why = match waits {
-                Some(waits) => Why::Waits(waits),
-                None => match self.step(project, index, None, dry_run, &job).await {
-                    Ok(step) => {
-                        if step.action != Action::Runs {
-                            deploys.steps.push(step);
-                        }
-                        continue;
-                    }
-                    Err(DeployError::Unchecked { commit, .. }) if index == 0 => {
-                        Why::Checking(commit)
-                    }
-                    Err(error) => Why::Failed(error),
-                },
+        let mut left: Vec<&Project> = self.deployed();
+        let mut decided: Vec<(String, Result<Step, Why>)> = Vec::new();
+        while !left.is_empty() {
+            let waits_for = |project: &Project| {
+                links::needed(&by_name, project)
+                    .into_iter()
+                    .any(|needed| left.iter().any(|other| other.name == needed.name))
             };
-            deploys.held.push(Held {
-                project: project.name.clone(),
-                environment: environment.to_owned(),
-                why,
+            let (mut wave, mut later): (Vec<&Project>, Vec<&Project>) =
+                left.iter().partition(|project| !waits_for(project));
+            if wave.is_empty() {
+                wave = std::mem::take(&mut later);
+            }
+            let stopped = |name: &str| {
+                decided.iter().any(|(decided, result)| {
+                    decided == name
+                        && result
+                            .as_ref()
+                            .map_or(true, |step| step.action == Action::Failed)
+                })
+            };
+            let job = &job;
+            let steps = wave.iter().map(|project| {
+                let waits = links::needed(&by_name, project)
+                    .into_iter()
+                    .find(|needed| stopped(&needed.name))
+                    .map(|needed| needed.name.clone());
+                async move {
+                    if let Some(waits) = waits {
+                        return Err(Why::Waits(waits));
+                    }
+                    self.step(project, index, options, job)
+                        .await
+                        .map_err(|error| match error {
+                            DeployError::Unchecked { commit, .. } if index == 0 => {
+                                Why::Checking(commit)
+                            }
+                            error => Why::Failed(error),
+                        })
+                }
             });
+            let results = future::join_all(steps).await;
+            decided.extend(wave.iter().map(|project| project.name.clone()).zip(results));
+            left = later;
+        }
+        let order: Vec<String> = self
+            .deployed()
+            .iter()
+            .map(|project| project.name.clone())
+            .collect();
+        decided.sort_by_key(|(name, _)| order.iter().position(|ordered| ordered == name));
+        let mut deploys = Deploys::default();
+        for (project, result) in decided {
+            match result {
+                Ok(step) if step.action == Action::Runs => {}
+                Ok(step) => deploys.steps.push(step),
+                Err(why) => deploys.held.push(Held {
+                    project,
+                    environment: environment.to_owned(),
+                    why,
+                }),
+            }
         }
         Ok(deploys)
     }
@@ -218,14 +294,41 @@ impl Deployer<'_> {
         &self,
         project: &Project,
         index: usize,
-        commit: Option<&Commit>,
-        dry_run: bool,
+        options: &Options,
         job: &Job,
     ) -> Result<Step, DeployError> {
+        let using = self.using(project)?;
         let environment = &self.config.environments[index];
         let live = self.live(&project.name, &environment.name).await?;
-        let (to, source) = match commit {
-            Some(commit) => self.named(project, index, commit, &live).await?,
+        if let Job::Ci { branch, .. } = job
+            && branch != "main"
+            && !options.dry_run
+        {
+            let shown = match &options.commit {
+                Some(commit) => commit.short().to_owned(),
+                None => self
+                    .target(project, index, &live)
+                    .await?
+                    .0
+                    .short()
+                    .to_owned(),
+            };
+            return Err(DeployError::Refused {
+                project: project.name.clone(),
+                environment: environment.name.clone(),
+                commit: format!("{shown} from the branch {branch}"),
+                rule: "only main deploys".to_owned(),
+                fix: format!(
+                    "merge {branch} into main, and run urepo deploy {}@{}",
+                    project.name, environment.name
+                ),
+            });
+        }
+        let (to, source) = match &options.commit {
+            Some(commit) => {
+                self.named(project, index, commit, options.force.as_deref(), &live)
+                    .await?
+            }
             None => self.target(project, index, &live).await?,
         };
         let mut step = Step {
@@ -233,92 +336,164 @@ impl Deployer<'_> {
             environment: environment.name.clone(),
             from: live.commit().cloned(),
             to: to.clone(),
-            source: (index > 0).then(|| self.config.environments[index - 1].name.clone()),
+            before: (index > 0).then(|| self.config.environments[index - 1].name.clone()),
+            source: self.source(project, index, &to, source.as_ref()).await?,
             carried: Vec::new(),
             action: Action::Runs,
             by: Vec::new(),
+            force: options.force.clone(),
+            remade: false,
+            preview: None,
+            failure: None,
         };
         if step.from.as_ref() == Some(&to) && !live.failed {
             return Ok(step);
         }
-        let deploy = self.check_supported(project, index)?;
         if let Some(from) = &step.from {
-            let carried = self.changes(project, Some(from), &to).await?;
-            if carried.len() > 1 {
-                step.carried = carried
-                    .into_iter()
-                    .map(|changing| Commits {
-                        commit: changing.commit,
-                        changes: changing.projects,
-                    })
-                    .collect();
-            }
+            step.carried = self
+                .changes(project, Some(from), &to)
+                .await?
+                .into_iter()
+                .map(|changing| Commits {
+                    commit: changing.commit,
+                    changes: changing.projects,
+                })
+                .collect();
         }
-        let here = match job {
-            Job::Ci { branch, .. } if branch != "main" && !dry_run => {
-                return Err(DeployError::Refused {
-                    project: project.name.clone(),
-                    environment: environment.name.clone(),
-                    commit: format!("{} from the branch {branch}", to.short()),
-                    rule: "only main deploys".to_owned(),
-                    fix: format!(
-                        "merge {branch} into main, and run urepo deploy {}@{}",
-                        project.name, environment.name
-                    ),
-                });
-            }
-            Job::Ci { deploys, .. } => *deploys,
-            Job::Laptop => false,
-        };
-        self.check_rules(project, index, &to).await?;
+        let here = matches!(job, Job::Ci { deploys: true, .. });
+        let person = self.person(project, index, options).await?;
+        self.check_rules(project, index, &to, options.force.is_some())
+            .await?;
         if !here {
             self.extensions
                 .forge
                 .only_main(self.sys, &environment.name)
                 .await?;
         }
-        if dry_run {
+        if options.dry_run {
             step.action = Action::Allowed;
+            step.preview = self
+                .preview(project, &using, &step, source.as_ref())
+                .await?;
             return Ok(step);
         }
+        let login = person.as_ref().map(|person| person.login.clone());
+        let waits = !environment.approve.is_empty()
+            && !person
+                .as_ref()
+                .is_some_and(|person| person.is_one_of(&environment.approve));
+        step.by = if waits {
+            environment.approve.clone()
+        } else if options.approve || options.force.is_some() {
+            login.clone().into_iter().collect()
+        } else {
+            Vec::new()
+        };
         if !here {
             let request = Request {
                 project: project.name.clone(),
                 environment: environment.name.clone(),
                 commit: to.clone(),
-                approve: false,
-                force: None,
-                by: None,
+                approve: options.approve,
+                force: options.force.clone(),
+                by: login,
             };
             self.extensions.forge.request(self.sys, &request).await?;
-            step.action = Action::Requested;
+            step.action = if waits {
+                Action::Waiting
+            } else if options.approve {
+                Action::Approved
+            } else {
+                Action::Requested
+            };
             return Ok(step);
         }
-        match self.run_here(project, deploy, index, &to, source).await? {
-            Ran::Deployed(from) => {
-                step.from = from;
-                step.action = Action::Deployed;
-            }
-            Ran::Runs => step.action = Action::Runs,
-        }
+        let mark = Mark {
+            by: login,
+            force: options.force.clone(),
+            waits,
+        };
+        self.run_here(project, &using, index, source, &mark, &mut step)
+            .await?;
         Ok(step)
     }
 
+    /// The person who asks, when the environment at `index` names people
+    /// who approve, or the deploy is approved or forced. `--approve` from a
+    /// person that `approve` does not name is refused.
+    async fn person(
+        &self,
+        project: &Project,
+        index: usize,
+        options: &Options,
+    ) -> Result<Option<Person>, DeployError> {
+        let environment = &self.config.environments[index];
+        if options.approve && environment.approve.is_empty() {
+            return Err(DeployError::NoApproval {
+                project: project.name.clone(),
+                environment: environment.name.clone(),
+            });
+        }
+        if environment.approve.is_empty() && options.force.is_none() {
+            return Ok(None);
+        }
+        let person = self.extensions.forge.person(self.sys).await?;
+        if options.approve && !person.is_one_of(&environment.approve) {
+            let shown = match &person.again {
+                Some(again) if environment.approve.contains(&person.login) => again.clone(),
+                _ => person.login.clone(),
+            };
+            return Err(DeployError::Approver {
+                person: shown,
+                project: project.name.clone(),
+                environment: environment.name.clone(),
+                people: environment.approve.join(" or "),
+            });
+        }
+        Ok(Some(person))
+    }
+
+    /// How the environment before the one at `index` stands to `to`.
+    async fn source(
+        &self,
+        project: &Project,
+        index: usize,
+        to: &Commit,
+        source: Option<&DeployRecord>,
+    ) -> Result<Source, DeployError> {
+        if index == 0 {
+            return Ok(Source::Runs);
+        }
+        if source.is_none() {
+            return Ok(Source::Never);
+        }
+        let before = &self.config.environments[index - 1].name;
+        let live = self.live(&project.name, before).await?;
+        Ok(if live.commit() == Some(to) {
+            Source::Runs
+        } else {
+            Source::Ran
+        })
+    }
+
     /// The commit that a request names, whole or by its first digits, with
-    /// the deploy of the environment before that ran it. The first
-    /// environment builds from the checkout of `main`, so it takes only the
-    /// commit that it would take by itself.
+    /// the deploy of the environment before that ran it, or `None` when it
+    /// never ran it. Such a commit goes only with `force`, so then its first
+    /// digits must name a commit that urepo has deployed, or be whole.
+    /// Without `force`, the second rule refuses it here. The first environment builds from the checkout of
+    /// `main`, so it takes only the commit that it would take by itself.
     async fn named(
         &self,
         project: &Project,
         index: usize,
         commit: &Commit,
+        force: Option<&str>,
         live: &Live,
     ) -> Result<(Commit, Option<DeployRecord>), DeployError> {
+        let environment = &self.config.environments[index].name;
         if index == 0 {
             let (to, source) = self.target(project, index, live).await?;
             if !to.as_str().starts_with(commit.as_str()) {
-                let environment = &self.config.environments[index].name;
                 return Err(DeployError::Refused {
                     project: project.name.clone(),
                     environment: environment.clone(),
@@ -330,73 +505,82 @@ impl Deployer<'_> {
             return Ok((to, source));
         }
         let before = &self.config.environments[index - 1].name;
-        let source = self
+        let record = self
             .extensions
             .forge
             .record(self.sys, &project.name, before)
-            .await?
-            .into_iter()
-            .find(|deployment| {
-                deployment
-                    .build
-                    .commit
-                    .as_str()
-                    .starts_with(commit.as_str())
-                    && deployment.state == DeployState::Succeeded
-            });
-        let to = match &source {
-            Some(source) => source.build.commit.clone(),
-            None => self.whole(commit).await?,
+            .await?;
+        let named = |deployment: &DeployRecord| {
+            deployment
+                .build
+                .commit
+                .as_str()
+                .starts_with(commit.as_str())
         };
-        Ok((to, source))
-    }
-
-    /// The commit of `main` that `commit`, whole or by its first digits,
-    /// names, or `commit` itself when no commit of `main` starts with it.
-    async fn whole(&self, commit: &Commit) -> Result<Commit, DeployError> {
-        let main = self.history.main().await?;
-        let changes = self.history.changes(None, &main).await?;
-        Ok(changes
-            .into_iter()
-            .map(|change| change.commit)
-            .find(|found| found.as_str().starts_with(commit.as_str()))
-            .unwrap_or_else(|| commit.clone()))
-    }
-
-    /// The deploy extension of `project`, or why a deploy of it to the
-    /// environment at `index` needs something that this urepo does not
-    /// have.
-    fn check_supported(&self, project: &Project, index: usize) -> Result<&dyn Deploy, DeployError> {
-        let environment = &self.config.environments[index];
-        if !environment.approve.is_empty() {
-            return Err(DeployError::NotBuilt {
-                what: format!("environment.{}.approve", environment.name),
-            });
+        let source = record
+            .iter()
+            .find(|deployment| named(deployment) && deployment.state == DeployState::Succeeded)
+            .cloned();
+        if let Some(source) = source {
+            return Ok((source.build.commit.clone(), Some(source)));
         }
+        if commit.as_str().len() >= WHOLE {
+            return Ok((commit.clone(), None));
+        }
+        if force.is_none() {
+            self.second_rule(project, index, commit).await?;
+        }
+        let own = self
+            .extensions
+            .forge
+            .record(self.sys, &project.name, environment)
+            .await?;
+        record
+            .iter()
+            .chain(&own)
+            .find(|deployment| named(deployment))
+            .map(|deployment| (deployment.build.commit.clone(), None))
+            .ok_or_else(|| DeployError::WholeCommit {
+                project: project.name.clone(),
+                environment: environment.clone(),
+                commit: commit.as_str().to_owned(),
+            })
+    }
+
+    /// The deploy extension of `project`: the commands of its own table, or
+    /// of `[deploy.<name>]`, or a deploy extension that ships, with the
+    /// `verify` of its table.
+    pub(crate) fn using<'a>(&'a self, project: &'a Project) -> Result<Using<'a>, DeployError> {
         let Some(written) = &project.deploy else {
             return Err(DeployError::NotDeployed {
                 project: project.name.clone(),
             });
         };
-        let commands = &written.commands;
-        let own =
-            !commands.build.is_empty() || !commands.run.is_empty() || !commands.keep.is_empty();
-        let Some(name) = written.extension.as_deref().filter(|_| !own) else {
-            return Err(DeployError::NotBuilt {
-                what: format!("the commands of [project.{}.deploy]", project.name),
+        let own = &written.commands;
+        if !own.build.is_empty() || !own.run.is_empty() || !own.keep.is_empty() {
+            return Ok(Using {
+                deploy: By::Commands(Commands::new(&project.name, own, own.secrets.clone())),
+                verify: &[],
+                secrets: &[],
+                per_environment: Commands::per_environment(own),
+            });
+        }
+        let Some(name) = written.extension.as_deref() else {
+            return Err(DeployError::NotDeployed {
+                project: project.name.clone(),
             });
         };
-        if !commands.verify.is_empty() {
-            return Err(DeployError::NotBuilt {
-                what: format!("verify in [project.{}.deploy]", project.name),
+        if let Some(commands) = self.config.deploys.get(name) {
+            let mut secrets = commands.secrets.clone();
+            secrets.extend(own.secrets.iter().cloned());
+            return Ok(Using {
+                deploy: By::Commands(Commands::new(name, commands, secrets)),
+                verify: &own.verify,
+                secrets: &own.secrets,
+                per_environment: Commands::per_environment(commands),
             });
         }
-        if self.config.deploys.contains_key(name) {
-            return Err(DeployError::NotBuilt {
-                what: format!("[deploy.{name}]"),
-            });
-        }
-        self.extensions.deploy(name).ok_or_else(|| {
+        let extension = self.extensions.deploy(name).ok_or_else(|| {
             let known: Vec<&str> = self
                 .extensions
                 .deploys
@@ -408,6 +592,12 @@ impl Deployer<'_> {
                 deploy: name.to_owned(),
                 known: known.join(", "),
             }
+        })?;
+        Ok(Using {
+            deploy: By::Extension(extension),
+            verify: &own.verify,
+            secrets: &own.secrets,
+            per_environment: false,
         })
     }
 
@@ -447,156 +637,20 @@ impl Deployer<'_> {
             }),
         }
     }
+}
 
-    /// Installs the dependencies of the project, makes or finds the build,
-    /// waits for each older deploy of the project to the environment at
-    /// `index` to end, and has the deploy extension run and verify the
-    /// build, with the forge told of each state. When the environment runs
-    /// the build once its turn comes, it does nothing more.
-    async fn run_here(
-        &self,
-        project: &Project,
-        deploy: &dyn Deploy,
-        index: usize,
-        commit: &Commit,
-        source: Option<DeployRecord>,
-    ) -> Result<Ran, DeployError> {
-        let checkout = self.history.checkout().await?;
-        if !self.history.on_main(&checkout).await? {
-            return Err(DeployError::Refused {
-                project: project.name.clone(),
-                environment: self.config.environments[index].name.clone(),
-                commit: format!("{} from the checkout {}", commit.short(), checkout.short()),
-                rule: "only main deploys".to_owned(),
-                fix: "run the deploy job on a checkout of main".to_owned(),
-            });
-        }
-        self.tasks
-            .install(&project.name)
-            .await
-            .map_err(|error| DeployError::Part(urepo_api::ExtensionError::new(error.message)))?;
-        let build = match source {
-            Some(source) => source.build,
-            None => {
-                if &checkout != commit {
-                    return Err(DeployError::Checkout {
-                        project: project.name.clone(),
-                        checkout: checkout.short().to_owned(),
-                        commit: commit.short().to_owned(),
-                    });
-                }
-                self.builds.make(project, deploy, commit, None).await?
-            }
-        };
-        if &build.commit != commit || build.project != project.name {
-            return Err(DeployError::BuildCommit {
-                project: project.name.clone(),
-                built: build.commit.short().to_owned(),
-                commit: commit.short().to_owned(),
-                first: self.config.environments[0].name.clone(),
-            });
-        }
-        let files = self.builds.files(&build).await?;
-        let context = self.builds.context(project).await?;
-        let environment = self.config.environments[index].name.clone();
-        let forge = &self.extensions.forge;
-        let entry = DeployRecord {
-            id: String::new(),
-            environment: environment.clone(),
-            build: build.clone(),
-            state: DeployState::Running,
-            by: None,
-            force: None,
-        };
-        let id = forge.add_record(self.sys, &entry).await?;
-        if let Err(error) = self.wait_turn(project, &environment, &id).await {
-            forge.set_state(self.sys, &id, DeployState::Failed).await?;
-            return Err(error);
-        }
-        let live = self.live(&project.name, &environment).await?;
-        let from = live.commit().cloned();
-        if live
-            .deployment
-            .as_ref()
-            .is_some_and(|running| running.build == build)
-            && !live.failed
-        {
-            forge
-                .set_state(self.sys, &id, DeployState::Succeeded)
-                .await?;
-            return Ok(Ran::Runs);
-        }
-        let question = RunQuestion {
-            root: self.root.clone(),
-            context,
-            project: ProjectPlace::of(project),
-            environment: environment.clone(),
-            from: from.clone(),
-            build,
-            files,
-        };
-        let ran = match deploy.run(self.sys, &question).await {
-            Ok(_) => deploy.verify(self.sys, &question).await,
-            Err(error) => Err(error),
-        };
-        match ran {
-            Ok(_) => {
-                forge
-                    .set_state(self.sys, &id, DeployState::Succeeded)
-                    .await?;
-                Ok(Ran::Deployed(from))
-            }
-            Err(source) => {
-                forge.set_state(self.sys, &id, DeployState::Failed).await?;
-                Err(DeployError::Run {
-                    project: project.name.clone(),
-                    environment,
-                    source,
-                })
-            }
-        }
-    }
+/// How many digits a whole commit has.
+const WHOLE: usize = 40;
 
-    /// Waits until no deploy of `project` to `environment` that started
-    /// before the one with the id `id` runs, so that one deploy of a project
-    /// runs in an environment at a time.
-    ///
-    /// A deploy is in the record before it waits, and the forge gives each
-    /// deploy a larger id than the one before. So of two deploys that start
-    /// together, the older one goes first, and the newer one waits.
-    async fn wait_turn(
-        &self,
-        project: &Project,
-        environment: &str,
-        id: &str,
-    ) -> Result<(), DeployError> {
-        let start = self.sys.now();
-        loop {
-            let record = self
-                .extensions
-                .forge
-                .record(self.sys, &project.name, environment)
-                .await?;
-            let Some(position) = record.iter().position(|deployment| deployment.id == id) else {
-                return Err(DeployError::Lost {
-                    project: project.name.clone(),
-                    environment: environment.to_owned(),
-                });
-            };
-            let before_running = record[position + 1..]
-                .iter()
-                .any(|deployment| deployment.state == DeployState::Running);
-            if !before_running {
-                return Ok(());
-            }
-            if self.sys.now().duration_since(start) >= WAIT {
-                return Err(DeployError::Busy {
-                    project: project.name.clone(),
-                    environment: environment.to_owned(),
-                    minutes: WAIT.as_secs() / 60,
-                });
-            }
-            self.sys.sleep(PAUSE).await;
-        }
-    }
+/// Who asked for a deploy, and the reason of `--force`, as the record
+/// keeps them, and whether it waits for an approval.
+pub(crate) struct Mark {
+    /// Whether the deploy waits for an approval, so it is recorded and does
+    /// not run.
+    pub(crate) waits: bool,
+    /// The login of the person who asked, or `None` when a check of `main`
+    /// started it.
+    pub(crate) by: Option<String>,
+    /// The reason of `--force`, or `None`.
+    pub(crate) force: Option<String>,
 }

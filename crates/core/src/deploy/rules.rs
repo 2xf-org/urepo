@@ -14,13 +14,15 @@ impl Deployer<'_> {
     ///    project that it needs.
     /// 2. The environment before runs that commit, or ran it at some time.
     ///
-    /// The commit must also be on `main`. When urepo cannot know that a rule
-    /// holds, the deploy is refused.
+    /// The commit must also be on `main`. With `force`, the second rule does
+    /// not hold the deploy. When urepo cannot know that a rule holds, the
+    /// deploy is refused.
     pub(crate) async fn check_rules(
         &self,
         project: &Project,
         index: usize,
         commit: &Commit,
+        force: bool,
     ) -> Result<(), DeployError> {
         let environment = &self.config.environments[index].name;
         let refused = |rule: String, fix: String| DeployError::Refused {
@@ -67,31 +69,74 @@ impl Deployer<'_> {
                 }
             }
         }
-        if index == 0 {
+        if index == 0 || force {
             return Ok(());
         }
+        self.second_rule(project, index, commit).await
+    }
+
+    /// The second rule: the environment before the one at `index` runs
+    /// `commit`, or ran it at some time. A build whose `verify` of the file
+    /// failed there never counts as running there.
+    pub(crate) async fn second_rule(
+        &self,
+        project: &Project,
+        index: usize,
+        commit: &Commit,
+    ) -> Result<(), DeployError> {
+        let environment = &self.config.environments[index].name;
         let before = &self.config.environments[index - 1].name;
-        let ran = self
+        let record = self
             .extensions
             .forge
             .record(self.sys, &project.name, before)
-            .await?
-            .iter()
-            .any(|deployment| {
-                &deployment.build.commit == commit && deployment.state == DeployState::Succeeded
-            });
-        if ran {
-            Ok(())
+            .await?;
+        let of_commit = || {
+            record
+                .iter()
+                .filter(|deployment| &deployment.build.commit == commit)
+        };
+        if of_commit().any(|deployment| deployment.state == DeployState::Succeeded) {
+            return Ok(());
+        }
+        let verified = project
+            .deploy
+            .as_ref()
+            .is_some_and(|deploy| !deploy.commands.verify.is_empty());
+        if verified && of_commit().any(|deployment| deployment.state == DeployState::Failed) {
+            Err(DeployError::Refused {
+                project: project.name.clone(),
+                environment: environment.clone(),
+                commit: commit.short().to_owned(),
+                rule: format!("its verify failed in {before}"),
+                fix: format!("correct {}, and merge the fix", project.name),
+            })
         } else {
-            Err(refused(
-                format!("{before} never ran it"),
-                format!(
-                    "urepo deploy {}@{before}, or urepo deploy {}@{environment} --commit {} --force \"the reason\"",
-                    project.name,
-                    project.name,
-                    commit.short()
-                ),
-            ))
+            Err(self.never_ran(project, index, commit))
+        }
+    }
+
+    /// The refusal of the second rule: the environment before the one at
+    /// `index` never ran `commit`.
+    pub(crate) fn never_ran(
+        &self,
+        project: &Project,
+        index: usize,
+        commit: &Commit,
+    ) -> DeployError {
+        let environment = &self.config.environments[index].name;
+        let before = &self.config.environments[index - 1].name;
+        DeployError::Refused {
+            project: project.name.clone(),
+            environment: environment.clone(),
+            commit: commit.short().to_owned(),
+            rule: format!("{before} never ran it"),
+            fix: format!(
+                "urepo deploy {}@{before}, or urepo deploy {}@{environment} --commit {} --force \"the reason\"",
+                project.name,
+                project.name,
+                commit.short()
+            ),
         }
     }
 }

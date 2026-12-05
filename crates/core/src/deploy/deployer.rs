@@ -94,18 +94,22 @@ impl Deployer<'_> {
 
     /// The environment named `name`, with its place in the order.
     pub(crate) fn environment(&self, name: &str) -> Result<(usize, &Environment), DeployError> {
-        self.config
-            .environment(name)
-            .ok_or_else(|| DeployError::NoEnvironment {
+        self.config.environment(name).ok_or_else(|| {
+            let known: Vec<&str> = self
+                .config
+                .environments
+                .iter()
+                .map(|environment| environment.name.as_str())
+                .collect();
+            DeployError::NoEnvironment {
                 environment: name.to_owned(),
-                known: self
-                    .config
-                    .environments
-                    .iter()
-                    .map(|environment| environment.name.as_str())
-                    .collect::<Vec<&str>>()
-                    .join(", "),
-            })
+                known: if known.is_empty() {
+                    format!("add environments = [\"{name}\"] at the top of urepo.toml")
+                } else {
+                    format!("use one of {}", known.join(", "))
+                },
+            }
+        })
     }
 
     /// What `environment` runs of `project`.

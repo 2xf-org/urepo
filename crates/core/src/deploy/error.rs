@@ -19,11 +19,12 @@ pub enum DeployError {
         project: String,
     },
     /// No environment has the name.
-    #[error("{environment} is not an environment\n  fix: use one of {known}")]
+    #[error("{environment} is not an environment\n  fix: {known}")]
     NoEnvironment {
         /// The name as given.
         environment: String,
-        /// The environments of the file.
+        /// What corrects it: the environments of the file, or the line that
+        /// adds them.
         known: String,
     },
     /// The project is not deployed.
@@ -48,7 +49,7 @@ pub enum DeployError {
     },
     /// The environment before runs no build of the project.
     #[error(
-        "{project}@{environment} takes the build that {before} runs, and {before} runs no build of {project}\n  fix: urepo deploy {project}@{before}"
+        "{project}@{environment} cannot take a build: {before} runs no build of {project}\n  fix: urepo deploy {project}@{before}, and wait for that deploy"
     )]
     NothingToTake {
         /// The name of the project.
@@ -85,7 +86,7 @@ pub enum DeployError {
     /// The check of the commit on `main` left no marks yet: it runs, or it
     /// did not run.
     #[error(
-        "{project}@{environment} cannot take {commit}: no check of {commit} on main left marks\n  fix: run the check of {commit} on main again"
+        "{project}@{environment} cannot take {commit}: the check of {commit} on main has not passed yet\n  fix: wait for the check of {commit} on main, or run it again"
     )]
     Unchecked {
         /// The name of the project.
@@ -109,7 +110,7 @@ pub enum DeployError {
     },
     /// The build that the environment before runs is of another commit.
     #[error(
-        "the build of {project} that the record names is of {built}, and the deploy is of {commit}\n  fix: urepo deploy {project}@{first}"
+        "the build of {project} is of {built}, and the deploy is of {commit}\n  fix: urepo deploy {project}@{first}"
     )]
     BuildCommit {
         /// The name of the project.
@@ -143,16 +144,41 @@ pub enum DeployError {
         /// The name of the environment.
         environment: String,
     },
-    /// The deploy extension did not make the environment run the build, or
-    /// its `verify` failed.
-    #[error("{project}@{environment} failed: {source}")]
-    Run {
+    /// The person who approves is not one that `approve` names.
+    #[error(
+        "{person} cannot approve a deploy to {environment}\n  fix: ask {people} to run urepo deploy {project}@{environment} --approve"
+    )]
+    Approver {
+        /// The login of the person who approves.
+        person: String,
         /// The name of the project.
         project: String,
         /// The name of the environment.
         environment: String,
-        /// What the deploy extension reported.
-        source: ExtensionError,
+        /// The people that `approve` names, joined with `or`.
+        people: String,
+    },
+    /// `--approve` names an environment that needs no approval.
+    #[error(
+        "{environment} needs no approval, because [environment.{environment}] names no one in approve\n  fix: urepo deploy {project}@{environment}"
+    )]
+    NoApproval {
+        /// The name of the project.
+        project: String,
+        /// The name of the environment.
+        environment: String,
+    },
+    /// The first digits of a commit name no commit that urepo can see.
+    #[error(
+        "{commit} names no commit that {project}@{environment} or the environment before it ran\n  fix: give the whole commit, as git rev-parse {commit} prints it"
+    )]
+    WholeCommit {
+        /// The name of the project.
+        project: String,
+        /// The name of the environment.
+        environment: String,
+        /// The digits as given.
+        commit: String,
     },
     /// The forge, a deploy extension, or a part of the core did not answer,
     /// or answered that it is not built yet.
@@ -161,12 +187,4 @@ pub enum DeployError {
     /// Git did not answer.
     #[error("{0}")]
     History(#[from] HistoryError),
-    /// The deploy needs something that this urepo does not run yet.
-    #[error(
-        "{what} is not built yet in this urepo\n  fix: remove {what}, or use a urepo that runs it"
-    )]
-    NotBuilt {
-        /// What the deploy needs, such as `environment.prod.approve`.
-        what: String,
-    },
 }
