@@ -739,18 +739,21 @@ mod tests {
     }
 
     #[test]
-    fn a_script_whose_name_is_no_task_name_is_left_out() {
+    fn a_script_with_a_colon_is_a_task_and_one_with_another_unsafe_name_is_not() {
         let files = [(
             "libs/ui/package.json",
             r#"{"scripts": {"test": "vitest", "test:unit": "vitest", "../../x": "rm", "my script": "x"}}"#,
         )];
         let (_, tasks) = found(&files, &FOLDERS);
-        let names: Vec<&str> = tasks[0]
+        let names: Vec<(&str, &str)> = tasks[0]
             .tasks
             .iter()
-            .map(|task| task.name.as_str())
+            .map(|task| (task.name.as_str(), task.run[0].as_str()))
             .collect();
-        assert_eq!(names, ["test"]);
+        assert_eq!(
+            names,
+            [("test", "npm run test"), ("test.unit", "npm run test:unit")]
+        );
     }
 
     #[test]

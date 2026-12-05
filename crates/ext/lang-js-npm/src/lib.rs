@@ -7,7 +7,8 @@
 //! one workspace, and the root itself is no project. A link is a dependency
 //! on another member by its name or by `workspace:`, or a dependency on the
 //! folder of a project by `file:`, `link:`, or `portal:`. Every script of
-//! `package.json` is a task. The script `build` writes `dist`, and waits for
+//! `package.json` whose name is a task name is a task, with each `:` of its
+//! name written as `.`, so `test:unit` is the task `test.unit`. The script `build` writes `dist`, and waits for
 //! the `build` of each project that it needs. The script `test` waits for
 //! the `test` of each project that it needs. A test of vitest, jest, or
 //! Playwright takes one shard with `--shard`. The lockfile of the workspace says

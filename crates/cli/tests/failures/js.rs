@@ -146,3 +146,18 @@ fn a_yarn_and_a_bun_workspace_install_and_run_with_their_own_manager() {
         );
     }
 }
+
+#[test]
+fn a_script_with_a_colon_runs_as_the_task_with_a_dot() {
+    let mut repo = Repo::acme();
+    repo.replace(
+        "c/package.json",
+        "\"test\": \"vitest run\",",
+        "\"test\": \"vitest run\",\n    \"test:unit\": \"vitest run unit\",",
+    );
+    repo.commit("test:unit");
+    let run = repo.urepo(&["run", "c:test.unit"]);
+    passes(&run);
+    assert_eq!(state(&run.out, "c:test.unit"), "ran");
+    assert_eq!(repo.calls_of("npm run test:unit").len(), 1);
+}
