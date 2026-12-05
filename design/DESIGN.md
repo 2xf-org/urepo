@@ -423,6 +423,9 @@ urepo keeps each result on your machine, in `~/.urepo/cache`, and trims it by it
 - **A bucket shares them with laptops too.** With a bucket in `[cache]`, the check of `main` writes its results there, and every pull request and laptop reads them.
 - **Only `main` writes.** A pull request can read the shared cache and can never write to it, so it cannot put a false result there.
 - **urepo downloads only what is needed from a bucket.** A cached task whose files nothing uses costs no download.
+- **The cache trims itself.** A result that no run uses for 14 days leaves the cache.
+- **A restore puts back each file with the permission bits that it had.** So a script in an output stays executable.
+- **urepo reads the key of the bucket from your variables.** These are `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN`.
 - A cache that does not answer never fails a run.
 
 ## Commands
