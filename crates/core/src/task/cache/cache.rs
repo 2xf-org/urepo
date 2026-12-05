@@ -364,10 +364,6 @@ impl<'sys> Cache<'sys> {
 }
 
 impl Results for Cache<'_> {
-    fn has<'a>(&'a self, key: &'a str, machine: bool) -> BoxFuture<'a, bool> {
-        Box::pin(async move { self.entry(key, machine).is_some() })
-    }
-
     fn restore<'a>(&'a self, result: &'a TaskResult<'a>, write: bool) -> BoxFuture<'a, Restore> {
         Box::pin(async move { self.put_back(result, write) })
     }
@@ -438,12 +434,12 @@ mod tests {
                 let cache = Cache::new(sys, PathBuf::from("/cache"), Path::new("/repo"));
                 let outputs = dist();
                 let result = build(&task, "k", &outputs);
-                assert!(!cache.has("k", /* machine */ false).await);
+                assert!(!cache.entry("k", /* machine */ false).is_some());
                 cache.save(&result).await;
                 sys.remove(Path::new("/repo/c/dist")).unwrap();
                 let entry = cache.entry("k", /* machine */ false).unwrap();
                 assert_eq!(entry.files.keys().collect::<Vec<_>>(), ["dist/index.html"]);
-                assert!(!cache.has("k", /* machine */ true).await);
+                assert!(!cache.entry("k", /* machine */ true).is_some());
                 assert_eq!(
                     cache.restore(&result, /* write */ true).await,
                     Restore::Done
@@ -543,7 +539,7 @@ mod tests {
         world
             .run(async |sys| {
                 let cache = Cache::new(sys, PathBuf::from("/cache"), Path::new("/repo"));
-                assert!(!cache.has("k", /* machine */ false).await);
+                assert!(!cache.entry("k", /* machine */ false).is_some());
             })
             .finished()
             .unwrap();
@@ -565,8 +561,8 @@ mod tests {
                     outputs: &[],
                 };
                 cache.save(&result).await;
-                assert!(cache.has("k", /* machine */ true).await);
-                assert!(!cache.has("k", /* machine */ false).await);
+                assert!(cache.entry("k", /* machine */ true).is_some());
+                assert!(!cache.entry("k", /* machine */ false).is_some());
             })
             .finished()
             .unwrap();

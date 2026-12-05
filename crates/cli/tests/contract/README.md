@@ -24,6 +24,7 @@ The same situation always uses the same words, in every file and in every messag
 | `X is behind Y` | A file that must follow another file, such as `urepo.lock is behind urepo.toml` |
 | `X is not a project`, `X is not a project or a task`, `a has no task X` | A name that is not there, with the close names as the fix |
 | `<task> failed:` | The heading of the end of the output of a task or a deploy that failed |
+| `<task>   would fail`, `<task> would fail:` | `--dry-run` of a task that fails before it runs, with its error under the table |
 | `<task>   skipped   d:test failed` | A task that waits for a task that failed |
 | `wrote`, `updated` | A file that `init` or `install` writes for the first time, or again |
 | `fix: <command or line>` | The second line of every error: the command to run, or the line to write |

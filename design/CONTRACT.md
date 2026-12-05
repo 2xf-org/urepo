@@ -18,11 +18,11 @@ A question that no extension answers yet has a default method that returns `Exte
 
 | Module | Track | Holds |
 | --- | --- | --- |
-| `common/` | Integrator | `Commit`, `CommitError`, `ExtensionError`, and `path`: `join`, `inside`, `stays_below`, `below`, `resolve`, and `members` |
+| `common/` | Integrator | `Commit`, `CommitError`, `ExtensionError`, and `path`: `join`, `inside`, `below`, `resolve`, and `members` |
 | `project.rs` | P | `Project` and `Link` |
 | `language.rs` | P | `Language` (`name`, `find`, `tasks`), `FindQuestion`, `FindAnswer`, `Workspace` (with `install` and `made`, the folders that the install makes), `FoundProject`, `FoundLink`, `TasksQuestion`, `TasksAnswer`, `FoundTask`, and `Together` |
 | `config.rs` | P | `FILE`, `Config`, `ToolSource`, `CacheConfig`, `LanguageConfig`, `ProjectConfig`, `DeployConfig`, `DeployCommands`, `ServicesConfig`, and `TaskConfig` |
-| `task/` | T | `Task`, `TaskName`, `TaskNameError`; `Tasks` (`run`, `install`), `TaskOutcome`, `TasksError`; `Keys` (`keys`, `reason`), `Key`, `Waits`, `Reason`; `Results` (`has`, `restore`, `save`, `last`, `set_last`, `installed`, `set_installed`); `Bucket` (`get`, `put`), which `deploy/` uses for the kept files of builds; `History` (`checkout`, `main`, `changes`, `on_main`, `read`), `Change`, and `HistoryError` |
+| `task/` | T | `Task`, `TaskName`, `TaskNameError`; `Tasks` (`run`, `install`), `TaskOutcome`, `TasksError`; `Keys` (`keys`, `reason`), `Key`, `Waits`, `Reason`; `Results` (`restore` and `save` of a `TaskResult`, with a `Restore`; `last`, `set_last`, `installed`, `set_installed`); `Bucket` (`get`, `put`), which `deploy/` uses for the kept files of builds; `History` (`checkout`, `main`, `changes`, `on_main`, `read`), `Change`, and `HistoryError` |
 | `deploy/` | D | `Build`, `Builds` (`make`, `files`, `context`), `Environment`, `Deploy` (`name`, `settings`, `build`, `run`, `verify`), `ProjectPlace`, `BuildQuestion`, `BuildAnswer`, `RunQuestion`, and `RunAnswer` |
 | `forge/deploy.rs` | D | `ForgeDeploys` (`record`, `add_record`, `set_state`, `request`, `only_main`, `registry`, `job`), `Job` (`Laptop`, or `Ci` with its branch and whether it is a job of the deploy workflow of `main`), `DeployRecord`, `DeployState`, and `Request` |
 | `forge/check.rs` | C | `ForgeChecks` (`checks`, `marks`), `ForgeFile`, `Marks`, and `Mark` |
@@ -78,7 +78,7 @@ The unit tests of a folder are in its own `tests.rs` or in its files, and belong
 | --- | --- |
 | The root `Cargo.toml`, `Cargo.lock`, and each `Cargo.toml` of `crates/` | The packages and their dependencies |
 | `crates/api/src/lib.rs`, `crates/api/src/common`, `crates/api/src/forge/mod.rs` | The re-exports, the shared plain types, and `Forge` |
-| `crates/core/src/{lib,checkout,files,hash,links,words}.rs` | The modules of the core, what a command read, copies between the repository and the cache with links kept as links, hashes, the links between projects, and the nearest spelling of a word |
+| `crates/core/src/{lib,checkout,files,hash,links,output,words}.rs` | The modules of the core, what a command read, copies between the repository and the cache with links kept as links, hashes, the links between projects, the rule of outputs, and the nearest spelling of a word |
 | `crates/ext/forge-github/src/{lib,api,settings,tests}.rs` | `GitHub`, which implements `Forge` with its name, one REST call, the login, `fill`, and the shared helpers of the tests, such as `parsed` for a workflow as GitHub reads it |
 | `crates/cli/src/{lib,main,arguments,command,failure,help,repository,extensions}.rs`, `crates/cli/src/render/` | `COMMANDS`, one line for each command; the parse of the command line; the exit status; the help of urepo; the repository that a command reads; the extensions that ship; and the report, the text, the JSON, and the tables of every command |
 | `crates/cli/tests/acceptance`, `crates/cli/tests/contract/{main,integration}.rs`, `crates/cli/tests/failures/{main,integration}.rs`, `crates/cli/tests/support/{mod.rs,forge/mod.rs,stand_ins/mod.rs}`, `examples/acme` | The acceptance test, the shared helpers of the tests, the tests that need two tracks, and the parts of the support that join the files of the tracks |
@@ -99,6 +99,7 @@ The code of the old design is in `crates/old-core`, `crates/old-cli`, and `crate
 | `crates/core/Cargo.toml`, `crates/cli/Cargo.toml`, `Cargo.lock` | Each track that adds a dependency | The core and the command are one package each. A step adds one line for its dependency, uses a version that the root `Cargo.toml` has when it can, and names the line in its report. The integrator merges `Cargo.lock` |
 | `crates/sys` | T2 (the bucket), L1 (an archive), S1 (a claim of ports) | Only `urepo-sys` touches the machine. A step that needs a new call of the machine asks the integrator for it, and builds against a stand-in in its own tests until it is there |
 | `crates/core/src/files.rs` | T (the cache), D (the kept files of a build) | It copies files with links kept as links, for both. A change to it is an integrator change |
+| `crates/core/src/output.rs` | P (the file and the projects), T (the plan, the run, the save, and the restore) | The one rule of outputs. A change to it is an integrator change |
 | `crates/ext/forge-github/src/check/mod.rs` | C, and D through `deploy::file` | `ForgeChecks::checks` writes both workflows. It calls the deploy workflow of D and does not edit it |
 
 ## 3. The steps
@@ -198,7 +199,9 @@ The unit tests of `urepo-forge-github` have their own simulated GitHub in `crate
 - The npm `build` script writes `dist`. A repository whose build writes another folder sets `outputs` in the file. `npm ci` installs a workspace with a `package-lock.json`, and `npm install` one without.
 - uv: a requirement of `dependencies`, of `optional-dependencies`, of `[dependency-groups]`, or of `dev-dependencies` links to a workspace or path source. npm: a root `package.json` with `workspaces` is no project.
 - A failed install of a workspace fails the first task of that workspace with the end of its output, and skips the others.
-- An output path is checked name by name from the root of the repository. A symbolic link on the way fails the task before it runs, also for `--dry-run`. A link in an output is kept and put back as a link. A link in an output that points out of it fails the task, and its result is not kept. Two tasks of one project that write one output, or one inside the other, are an error of every command.
+- One function, `output::check` in `crates/core/src/output.rs`, holds the rule of outputs for the file, the projects, the plan, the run, the save, and the restore. It splits an output into names, removes `.` and empty names, and refuses `..` and an absolute path. It compares the result with the folders of projects and with tracked files with no regard to case. It checks each name on the way from the root of the repository without following a link.
+- A symbolic link on the way, or a tracked file in an output, fails the task before it runs and after it ran, also for `--dry-run`. Such a row shows no reason, because its error says what holds it. A link in an output is kept and put back as a link. A link in an output that points out of it fails the task, and its result is not kept. Two tasks of one project that write one output, or one inside the other, are an error of every command.
+- A save records each file of the outputs and its hash with the result, and notes the same in `machine/` of the cache as what urepo put there for the task. A missing or damaged note means that urepo cannot explain the files. A restore that finds a file that is neither noted nor in the result writes nothing, and the task runs with that file as its reason. The save and the restore read and write through `look_below`, `put_below`, and `remove_below` of `urepo-sys`, which follow no link.
 - A cell of `urepo deploy` that the forge cannot answer shows `unknown`. Its error goes to standard error, and the command exits with 1.
 - A GitHub deployment that GitHub makes `inactive` ran, so it counts for rule 2.
 - Each command refuses an option that its help does not list. Each `--json` prints the view that the text prints, with every column of the text.

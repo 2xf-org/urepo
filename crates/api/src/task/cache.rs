@@ -9,10 +9,6 @@ use crate::{ExtensionError, TaskName};
 /// The results of tasks that passed, on this machine and where it shares
 /// them.
 pub trait Results: Send + Sync {
-    /// Whether a result with `key` is kept. With `machine`, it is the result
-    /// of a task that stays on this machine.
-    fn has<'a>(&'a self, key: &'a str, machine: bool) -> BoxFuture<'a, bool>;
-
     /// Puts back the outputs of the result of `result`, when `write` says
     /// so, or says only whether it would. A file is written only where
     /// nothing is, or where the file is what urepo last put there for that

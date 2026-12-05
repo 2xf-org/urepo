@@ -1458,7 +1458,11 @@ fn urepo_changes_no_file_that_it_did_not_write_over_generated_trees_and_steps() 
             let output = script.strip_prefix("gen ")?.to_owned();
             let mut count = counter.lock().unwrap();
             *count += 1;
-            let other = if count.is_multiple_of(2) { "a.txt" } else { "b.txt" };
+            let other = if count.is_multiple_of(2) {
+                "a.txt"
+            } else {
+                "b.txt"
+            };
             Some(
                 Behaviour::exit(0)
                     .writes(format!("{output}/made.txt"), format!("task:{count}"))
