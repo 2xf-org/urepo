@@ -452,7 +452,7 @@ secrets = ["PAYMENTS_TOKEN"]
 
 ### The cache
 
-urepo keeps each result on your machine, in `~/.urepo/cache`, and trims it by itself.
+urepo keeps each result on your machine, in `~/.urepo/cache`.
 
 - **CI keeps results between runs with no setup.** Each job restores the task results of the last run of `main` and of its own branch from the cache of the forge. Only a run on `main` saves them. So the second check of a new repository is already fast.
 - **A bucket shares them with laptops too.** With a bucket in `[cache]`, the check of `main` writes its results there, and every pull request and laptop reads them.
@@ -460,7 +460,7 @@ urepo keeps each result on your machine, in `~/.urepo/cache`, and trims it by it
 - **urepo downloads only what is needed from a bucket.** A cached task whose files nothing uses costs no download.
 - **The cache trims itself.** A result that no run uses for 14 days leaves the cache.
 - **A restore keeps the permission bits of each file.** So a script in an output stays executable.
-- **urepo reads the key of the bucket from your variables.** These are `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN`.
+- **urepo reads the credentials of the bucket from your variables.** These are `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN`.
 - A cache that does not answer never fails a run.
 
 ## Commands
