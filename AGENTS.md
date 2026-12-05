@@ -30,7 +30,7 @@ Each package owns one folder under `crates/`. A folder under `crates/ext/` has t
 | `urepo-cli` | `crates/cli` | The eight commands, how they read, and the list of the extensions that ship |
 | `urepo-policies` | `crates/policies` | The tests that hold the rules: layers, the seam, names, words, and doc links |
 
-The old `urepo-ext` package in `crates/ext/src` stays until the plan removes it.
+The packages of the old design, `urepo-old-core`, `urepo-old-ext`, and `urepo-old-cli` in `crates/old-core`, `crates/old-ext`, and `crates/old-cli`, stay as the source to copy from until the plan removes them. Nothing new uses them.
 
 Dependencies follow [`crates/policies/layers.toml`](crates/policies/layers.toml):
 

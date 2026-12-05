@@ -50,19 +50,52 @@ fn the_shipped_layers_allow_the_intended_dependencies() {
     let root = root();
     let packages = [
         package(&root, "crates/sys", "urepo-sys", &[], &[]),
-        package(&root, "crates/core", "urepo-core", &["urepo-sys"], &[]),
+        package(&root, "crates/api", "urepo-api", &["urepo-sys"], &[]),
         package(
             &root,
-            "crates/ext",
-            "urepo-ext",
-            &["urepo-sys", "urepo-core"],
+            "crates/core",
+            "urepo-core",
+            &["urepo-sys", "urepo-api"],
+            &[],
+        ),
+        package(
+            &root,
+            "crates/ext/lang-python-uv",
+            "urepo-lang-python-uv",
+            &["urepo-sys", "urepo-api"],
             &[],
         ),
         package(
             &root,
             "crates/cli",
             "urepo-cli",
-            &["urepo-sys", "urepo-core", "urepo-ext"],
+            &[
+                "urepo-sys",
+                "urepo-api",
+                "urepo-core",
+                "urepo-lang-python-uv",
+            ],
+            &[],
+        ),
+        package(
+            &root,
+            "crates/old-core",
+            "urepo-old-core",
+            &["urepo-sys"],
+            &[],
+        ),
+        package(
+            &root,
+            "crates/old-ext",
+            "urepo-old-ext",
+            &["urepo-sys", "urepo-old-core"],
+            &[],
+        ),
+        package(
+            &root,
+            "crates/old-cli",
+            "urepo-old-cli",
+            &["urepo-sys", "urepo-old-core", "urepo-old-ext"],
             &[],
         ),
         package(&root, "crates/policies", "urepo-policies", &[], &[]),
@@ -71,14 +104,80 @@ fn the_shipped_layers_allow_the_intended_dependencies() {
 }
 
 #[test]
-fn a_core_that_depends_on_ext_is_rejected() {
+fn a_core_that_depends_on_an_extension_is_rejected() {
     let root = root();
     let packages = [
-        package(&root, "crates/core", "urepo-core", &["urepo-ext"], &[]),
-        package(&root, "crates/ext", "urepo-ext", &[], &[]),
+        package(
+            &root,
+            "crates/core",
+            "urepo-core",
+            &["urepo-forge-github"],
+            &[],
+        ),
+        package(
+            &root,
+            "crates/ext/forge-github",
+            "urepo-forge-github",
+            &[],
+            &[],
+        ),
     ];
     let violations = shipped().violations(&root, &packages);
-    assert_eq!(violations, ["urepo-core (core) depends on urepo-ext (ext)"]);
+    assert_eq!(
+        violations,
+        ["urepo-core (core) depends on urepo-forge-github (extensions)"]
+    );
+}
+
+#[test]
+fn an_extension_that_depends_on_the_core_is_rejected() {
+    let root = root();
+    let packages = [
+        package(
+            &root,
+            "crates/ext/deploy-wrangler",
+            "urepo-deploy-wrangler",
+            &["urepo-core"],
+            &[],
+        ),
+        package(&root, "crates/core", "urepo-core", &[], &[]),
+    ];
+    assert_eq!(
+        shipped().violations(&root, &packages),
+        ["urepo-deploy-wrangler (extensions) depends on urepo-core (core)"]
+    );
+}
+
+#[test]
+fn an_extension_that_depends_on_another_extension_is_rejected() {
+    let root = root();
+    let packages = [
+        package(
+            &root,
+            "crates/ext/deploy-wrangler",
+            "urepo-deploy-wrangler",
+            &["urepo-lang-js-npm"],
+            &[],
+        ),
+        package(
+            &root,
+            "crates/ext/lang-js-npm",
+            "urepo-lang-js-npm",
+            &[],
+            &[],
+        ),
+    ];
+    assert_eq!(shipped().violations(&root, &packages).len(), 1);
+}
+
+#[test]
+fn a_new_package_that_depends_on_an_old_one_is_rejected() {
+    let root = root();
+    let packages = [
+        package(&root, "crates/core", "urepo-core", &["urepo-old-core"], &[]),
+        package(&root, "crates/old-core", "urepo-old-core", &[], &[]),
+    ];
+    assert_eq!(shipped().violations(&root, &packages).len(), 1);
 }
 
 #[test]
@@ -91,13 +190,25 @@ fn a_sys_that_depends_on_core_is_rejected() {
     assert_eq!(shipped().violations(&root, &packages).len(), 1);
 }
 
-/// A dev-dependency is a dependency: a test of `core` may not use `ext` either.
+/// A dev-dependency is a dependency: a test of `core` may not use an extension either.
 #[test]
 fn a_dev_dependency_upward_is_rejected() {
     let root = root();
     let packages = [
-        package(&root, "crates/core", "urepo-core", &[], &["urepo-ext"]),
-        package(&root, "crates/ext", "urepo-ext", &[], &[]),
+        package(
+            &root,
+            "crates/core",
+            "urepo-core",
+            &[],
+            &["urepo-lang-js-npm"],
+        ),
+        package(
+            &root,
+            "crates/ext/lang-js-npm",
+            "urepo-lang-js-npm",
+            &[],
+            &[],
+        ),
     ];
     assert_eq!(shipped().violations(&root, &packages).len(), 1);
 }

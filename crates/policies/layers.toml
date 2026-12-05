@@ -11,46 +11,46 @@ name = "sys"
 paths = ["crates/sys"]
 may_use = ["sys"]
 
-# The contract: the six primitives as types, and the questions of the four extension points.
+# The contract: the six primitives as types, the questions of the four extension points, and the
+# seams between the folders of the core. Its questions take the seam to reach the world.
 [[group]]
 name = "api"
 paths = ["crates/api"]
-may_use = []
+may_use = ["sys"]
 
-# Layer 1: every domain rule of urepo, written against the seam and the contract.
+# Layer 1: everything that needs no knowledge of a language, a host, or a forge.
 [[group]]
 name = "core"
 paths = ["crates/core"]
 may_use = ["sys", "api"]
 
-# Layer 2: one package for each extension, written against the seam and the contract. This group
-# comes before `ext`, because these packages sit in folders inside `crates/ext`.
+# Layer 1: one package for each extension, written against the seam and the contract.
 [[group]]
 name = "extensions"
-paths = [
-    "crates/ext/lang-rust-cargo",
-    "crates/ext/lang-python-uv",
-    "crates/ext/lang-js-npm",
-    "crates/ext/deploy-railway",
-    "crates/ext/deploy-wrangler",
-    "crates/ext/deploy-pulumi",
-    "crates/ext/forge-github",
-    "crates/ext/services-compose",
-]
+paths = ["crates/ext"]
 may_use = ["sys", "api"]
 
-# The old package of the extensions, until the packages above replace it.
-[[group]]
-name = "ext"
-paths = ["crates/ext"]
-may_use = ["sys", "core"]
-
-# The `urepo` command: the core, and each extension that ships. `ext` stays until the
-# command no longer uses it.
+# Layer 2: the `urepo` command: the core, the contract, and each extension that ships.
 [[group]]
 name = "cli"
 paths = ["crates/cli"]
-may_use = ["sys", "core", "extensions", "ext"]
+may_use = ["sys", "api", "core", "extensions"]
+
+# The packages of the old design, which the new packages copy from. Nothing new uses them.
+[[group]]
+name = "old-core"
+paths = ["crates/old-core"]
+may_use = ["sys"]
+
+[[group]]
+name = "old-ext"
+paths = ["crates/old-ext"]
+may_use = ["sys", "old-core"]
+
+[[group]]
+name = "old-cli"
+paths = ["crates/old-cli"]
+may_use = ["sys", "old-core", "old-ext"]
 
 [[group]]
 name = "policies"

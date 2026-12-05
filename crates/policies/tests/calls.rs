@@ -1,14 +1,14 @@
 //! Enforces the manifest and lint-attribute rules of `AGENTS.md`:
-//! - `urepo-core` and `urepo-ext` never depend on a crate that reaches the world
-//!   on its own, and `urepo-cli` never depends on the runtime, HTTP, randomness or process crates.
-//! - Only the command (`urepo-cli`) depends on `anyhow`; libraries
-//!   return `thiserror` errors.
+//! - No package but `urepo-sys` depends on a crate that reaches the world on its own: the
+//!   runtime, HTTP, randomness or process crates.
+//! - Only the commands (`urepo-cli`, and `urepo-old-cli` of the old design) depend on `anyhow`;
+//!   libraries return `thiserror` errors.
 //! - The `sim` feature of `urepo-sys` is turned on only in dev-dependencies.
-//! - `urepo-core` and `urepo-ext` carry no `#[allow]` or `#[expect]` for Clippy's
-//!   `disallowed_*` seam lints or blanket suppressions, including inside `cfg_attr`.
-//! - `urepo-cli` restricts `#[expect(clippy::disallowed_methods)]` to its
-//!   stdio modules and carries no `allow`, `disallowed_types`, `disallowed_macros` or
-//!   blanket suppressions.
+//! - `urepo-api`, `urepo-core`, every extension, and the old libraries carry no `#[allow]` or
+//!   `#[expect]` for Clippy's `disallowed_*` seam lints or blanket suppressions, including inside
+//!   `cfg_attr`.
+//! - A command restricts `#[expect(clippy::disallowed_methods)]` to its stdio modules and carries
+//!   no `allow`, `disallowed_types`, `disallowed_macros` or blanket suppressions.
 
 use std::path::PathBuf;
 
@@ -17,27 +17,35 @@ use syn::visit::{self, Visit};
 use syn::{Attribute, File, Meta, Path, Token};
 use urepo_policies::{Dependency, Metadata, Package, Tree};
 
-/// The crates that hold rules and reach the world only through `urepo-sys`.
-const PURE: [&str; 2] = ["urepo-core", "urepo-ext"];
+/// The packages that may reach the world on their own, or that are no part of urepo.
+const SEAM_OR_TOOLING: [&str; 2] = ["urepo-sys", "urepo-policies"];
+
+/// The commands, which are applications and may use `anyhow`.
+const COMMANDS: [&str; 2] = ["urepo-cli", "urepo-old-cli"];
 
 /// Crates that run a runtime, open connections, draw random numbers or end process groups.
 const RUNTIME: [&str; 4] = ["tokio", "reqwest", "getrandom", "rustix"];
 
-/// Libraries that must return `thiserror` errors rather than `anyhow`.
-const LIBRARIES: [&str; 3] = ["urepo-sys", "urepo-core", "urepo-ext"];
-
-/// Source folders that may never exempt themselves from Clippy's seam lints.
-const UNEXEMPT_SOURCES: [&str; 2] = ["crates/core/src", "crates/ext/src"];
+/// Source folders that may never exempt themselves from Clippy's seam lints. Every extension
+/// is a folder of `crates/ext`.
+const UNEXEMPT_SOURCES: [&str; 5] = [
+    "crates/api/src",
+    "crates/core/src",
+    "crates/ext",
+    "crates/old-core/src",
+    "crates/old-ext/src",
+];
 
 /// The source folders of the commands, whose exemptions are limited to [`STDIO_FILES`].
-const COMMAND_SOURCES: [&str; 1] = ["crates/cli/src"];
+const COMMAND_SOURCES: [&str; 2] = ["crates/cli/src", "crates/old-cli/src"];
 
 /// The only command files that may write standard streams via
 /// `#[expect(clippy::disallowed_methods)]`.
-const STDIO_FILES: [&str; 3] = [
+const STDIO_FILES: [&str; 4] = [
     "crates/cli/src/lib.rs",
-    "crates/cli/src/progress.rs",
-    "crates/cli/src/stack.rs",
+    "crates/old-cli/src/lib.rs",
+    "crates/old-cli/src/progress.rs",
+    "crates/old-cli/src/stack.rs",
 ];
 
 /// One seam-lint or blanket-lint exemption found on an attribute.
@@ -61,14 +69,16 @@ impl Exemption {
 fn forbidden_dependencies(packages: &[Package]) -> Vec<String> {
     let mut found = Vec::new();
     for package in packages {
-        if PURE.contains(&package.name.as_str()) || package.name == "urepo-cli" {
-            for name in RUNTIME {
-                if package.depends_on(name) {
-                    found.push(format!("{} depends on {name}", package.name));
+        let name = package.name.as_str();
+        if !SEAM_OR_TOOLING.contains(&name) {
+            for runtime in RUNTIME {
+                if package.depends_on(runtime) {
+                    found.push(format!("{name} depends on {runtime}"));
                 }
             }
         }
-        if LIBRARIES.contains(&package.name.as_str()) && package.depends_on("anyhow") {
+        let library = !COMMANDS.contains(&name) && name != "urepo-policies";
+        if library && package.depends_on("anyhow") {
             found.push(format!(
                 "{} depends on anyhow (libraries use thiserror)",
                 package.name
@@ -181,9 +191,9 @@ fn workspace_manifests_follow_the_seam_and_error_rules() {
     );
 }
 
-/// Guards that `urepo-core` and `urepo-ext` never bypass Clippy's seam lints.
+/// Guards that the libraries never bypass Clippy's seam lints.
 #[test]
-fn core_and_ext_carry_no_disallowed_seam_exemptions() {
+fn libraries_carry_no_disallowed_seam_exemptions() {
     let root = Metadata::read().workspace_root;
     let mut violations = Vec::new();
     for folder in UNEXEMPT_SOURCES {
@@ -240,7 +250,7 @@ fn forbidden_dependencies_and_non_dev_sim_are_rejected() {
     };
     let packages = [
         package("urepo-core", "tokio", None, &[]),
-        package("urepo-ext", "reqwest", Some("dev"), &[]),
+        package("urepo-deploy-wrangler", "reqwest", Some("dev"), &[]),
         package("urepo-cli", "tokio", None, &[]),
         package("urepo-core", "anyhow", None, &[]),
         package("urepo-cli", "urepo-sys", None, &["sim"]),
@@ -252,7 +262,7 @@ fn forbidden_dependencies_and_non_dev_sim_are_rejected() {
         forbidden_dependencies(&packages),
         [
             "urepo-core depends on tokio",
-            "urepo-ext depends on reqwest",
+            "urepo-deploy-wrangler depends on reqwest",
             "urepo-cli depends on tokio",
             "urepo-core depends on anyhow (libraries use thiserror)",
             "urepo-cli enables urepo-sys/sim outside dev-dependencies",

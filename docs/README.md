@@ -33,7 +33,7 @@ Read the tutorial first. Then read the concept page of each area that you use, a
 
 ## Examples
 
-[`crates/cli/tests/suite/examples.rs`](../crates/cli/tests/suite/examples.rs) runs these workspaces with the real `urepo` binary:
+[`crates/old-cli/tests/suite/examples.rs`](../crates/old-cli/tests/suite/examples.rs) runs these workspaces with the real `urepo` binary:
 
 - [`examples/tally`](../examples/tally): the three projects of the tutorial, which need only `sh`.
 - [`examples/release`](../examples/release): three environments, an automatic first environment, and a release that prepares its checkout, prints a plan, and runs on its own runner.

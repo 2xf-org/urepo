@@ -2,7 +2,7 @@
 
 This tutorial makes `tally`, a workspace of three projects that need only `sh`. `lib` sorts a list of words, `app` counts the words, and `docs` adds the list to a page. At the end, you pin a tool and run it.
 
-The finished workspace, without the tool, is in [`examples/tally`](../examples/tally). [`crates/cli/tests/suite/examples.rs`](../crates/cli/tests/suite/examples.rs) runs it with the real `urepo` binary.
+The finished workspace, without the tool, is in [`examples/tally`](../examples/tally). [`crates/old-cli/tests/suite/examples.rs`](../crates/old-cli/tests/suite/examples.rs) runs it with the real `urepo` binary.
 
 ## Install urepo
 

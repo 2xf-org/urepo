@@ -6,7 +6,6 @@ members = [
     "crates/api",
     "crates/cli",
     "crates/core",
-    "crates/ext",
     "crates/ext/lang-rust-cargo",
     "crates/ext/lang-python-uv",
     "crates/ext/lang-js-npm",
@@ -17,6 +16,9 @@ members = [
     "crates/ext/services-compose",
     "crates/sys",
     "crates/policies",
+    "crates/old-core",
+    "crates/old-ext",
+    "crates/old-cli",
 ]
 
 [workspace.package]
@@ -33,7 +35,6 @@ categories = ["command-line-utilities", "development-tools", "development-tools:
 # workspace's version.
 urepo-api = { path = "crates/api", version = "=202612.4.7" }
 urepo-core = { path = "crates/core", version = "=202612.4.7" }
-urepo-ext = { path = "crates/ext", version = "=202612.4.7" }
 urepo-sys = { path = "crates/sys", version = "=202612.4.7" }
 urepo-lang-rust-cargo = { path = "crates/ext/lang-rust-cargo", version = "=202612.4.7" }
 urepo-lang-python-uv = { path = "crates/ext/lang-python-uv", version = "=202612.4.7" }
@@ -43,6 +44,9 @@ urepo-deploy-wrangler = { path = "crates/ext/deploy-wrangler", version = "=20261
 urepo-deploy-pulumi = { path = "crates/ext/deploy-pulumi", version = "=202612.4.7" }
 urepo-forge-github = { path = "crates/ext/forge-github", version = "=202612.4.7" }
 urepo-services-compose = { path = "crates/ext/services-compose", version = "=202612.4.7" }
+# The packages of the old design, which the new packages copy from.
+urepo-old-core = { path = "crates/old-core" }
+urepo-old-ext = { path = "crates/old-ext" }
 
 anyhow = "1.0"
 # BLAKE3, the hash of keys, records and the graph's cached answers.

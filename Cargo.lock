@@ -1804,17 +1804,62 @@ name = "urepo-cli"
 version = "202612.4.7"
 dependencies = [
  "anyhow",
- "clap",
- "serde",
- "serde_json",
- "tempfile",
  "urepo-core",
- "urepo-ext",
  "urepo-sys",
 ]
 
 [[package]]
 name = "urepo-core"
+version = "202612.4.7"
+dependencies = [
+ "urepo-api",
+ "urepo-sys",
+]
+
+[[package]]
+name = "urepo-deploy-pulumi"
+version = "202612.4.7"
+
+[[package]]
+name = "urepo-deploy-railway"
+version = "202612.4.7"
+
+[[package]]
+name = "urepo-deploy-wrangler"
+version = "202612.4.7"
+
+[[package]]
+name = "urepo-forge-github"
+version = "202612.4.7"
+
+[[package]]
+name = "urepo-lang-js-npm"
+version = "202612.4.7"
+
+[[package]]
+name = "urepo-lang-python-uv"
+version = "202612.4.7"
+
+[[package]]
+name = "urepo-lang-rust-cargo"
+version = "202612.4.7"
+
+[[package]]
+name = "urepo-old-cli"
+version = "202612.4.7"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "urepo-old-core",
+ "urepo-old-ext",
+ "urepo-sys",
+]
+
+[[package]]
+name = "urepo-old-core"
 version = "202612.4.7"
 dependencies = [
  "blake3",
@@ -1834,19 +1879,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "urepo-deploy-pulumi"
-version = "202612.4.7"
-
-[[package]]
-name = "urepo-deploy-railway"
-version = "202612.4.7"
-
-[[package]]
-name = "urepo-deploy-wrangler"
-version = "202612.4.7"
-
-[[package]]
-name = "urepo-ext"
+name = "urepo-old-ext"
 version = "202612.4.7"
 dependencies = [
  "futures",
@@ -1856,25 +1889,9 @@ dependencies = [
  "serde_json",
  "thiserror",
  "toml_edit",
- "urepo-core",
+ "urepo-old-core",
  "urepo-sys",
 ]
-
-[[package]]
-name = "urepo-forge-github"
-version = "202612.4.7"
-
-[[package]]
-name = "urepo-lang-js-npm"
-version = "202612.4.7"
-
-[[package]]
-name = "urepo-lang-python-uv"
-version = "202612.4.7"
-
-[[package]]
-name = "urepo-lang-rust-cargo"
-version = "202612.4.7"
 
 [[package]]
 name = "urepo-policies"

@@ -20,7 +20,7 @@ generality.
 
 | Code | Kind |
 | --- | --- |
-| `crates/sys`, `crates/core`, `crates/ext` | Library: other crates depend on them |
+| `crates/sys`, `crates/api`, `crates/core`, `crates/ext` | Library: other crates depend on them |
 | `crates/cli`, `crates/policies`, and every `tests/` folder | Application |
 
 Every other rule applies to all of it.
