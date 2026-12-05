@@ -1,10 +1,10 @@
 //! Enforces the manifest and lint-attribute rules of `AGENTS.md`:
 //! - No package but `urepo-sys` depends on a crate that reaches the world on its own: the
 //!   runtime, HTTP, randomness or process crates.
-//! - Only the commands (`urepo-cli`, and `urepo-old-cli` of the old design) depend on `anyhow`;
+//! - Only the command, `urepo-cli`, depends on `anyhow`;
 //!   libraries return `thiserror` errors.
 //! - The `sim` feature of `urepo-sys` is turned on only in dev-dependencies.
-//! - `urepo-api`, `urepo-core`, every extension, and the old libraries carry no `#[allow]` or
+//! - `urepo-api`, `urepo-core`, and every extension carry no `#[allow]` or
 //!   `#[expect]` for Clippy's `disallowed_*` seam lints or blanket suppressions, including inside
 //!   `cfg_attr`.
 //! - A command restricts `#[expect(clippy::disallowed_methods)]` to its stdio modules and carries
@@ -21,32 +21,21 @@ use urepo_policies::{Dependency, Metadata, Package, Tree};
 const SEAM_OR_TOOLING: [&str; 2] = ["urepo-sys", "urepo-policies"];
 
 /// The commands, which are applications and may use `anyhow`.
-const COMMANDS: [&str; 2] = ["urepo-cli", "urepo-old-cli"];
+const COMMANDS: [&str; 1] = ["urepo-cli"];
 
 /// Crates that run a runtime, open connections, draw random numbers or end process groups.
 const RUNTIME: [&str; 4] = ["tokio", "reqwest", "getrandom", "rustix"];
 
 /// Source folders that may never exempt themselves from Clippy's seam lints. Every extension
 /// is a folder of `crates/ext`.
-const UNEXEMPT_SOURCES: [&str; 5] = [
-    "crates/api/src",
-    "crates/core/src",
-    "crates/ext",
-    "crates/old-core/src",
-    "crates/old-ext/src",
-];
+const UNEXEMPT_SOURCES: [&str; 3] = ["crates/api/src", "crates/core/src", "crates/ext"];
 
 /// The source folders of the commands, whose exemptions are limited to [`STDIO_FILES`].
-const COMMAND_SOURCES: [&str; 2] = ["crates/cli/src", "crates/old-cli/src"];
+const COMMAND_SOURCES: [&str; 1] = ["crates/cli/src"];
 
 /// The only command files that may write standard streams via
 /// `#[expect(clippy::disallowed_methods)]`.
-const STDIO_FILES: [&str; 4] = [
-    "crates/cli/src/lib.rs",
-    "crates/old-cli/src/lib.rs",
-    "crates/old-cli/src/progress.rs",
-    "crates/old-cli/src/stack.rs",
-];
+const STDIO_FILES: [&str; 1] = ["crates/cli/src/lib.rs"];
 
 /// One seam-lint or blanket-lint exemption found on an attribute.
 #[derive(Clone, Debug, PartialEq, Eq)]

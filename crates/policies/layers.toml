@@ -36,22 +36,6 @@ name = "cli"
 paths = ["crates/cli"]
 may_use = ["sys", "api", "core", "extensions"]
 
-# The packages of the old design, which the new packages copy from. Nothing new uses them.
-[[group]]
-name = "old-core"
-paths = ["crates/old-core"]
-may_use = ["sys"]
-
-[[group]]
-name = "old-ext"
-paths = ["crates/old-ext"]
-may_use = ["sys", "old-core"]
-
-[[group]]
-name = "old-cli"
-paths = ["crates/old-cli"]
-may_use = ["sys", "old-core", "old-ext"]
-
 [[group]]
 name = "policies"
 paths = ["crates/policies"]

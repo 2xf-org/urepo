@@ -16,10 +16,9 @@ members = [
     "crates/ext/services-compose",
     "crates/sys",
     "crates/policies",
-    "crates/old-core",
-    "crates/old-ext",
-    "crates/old-cli",
 ]
+# The old design, kept as a source to copy from until the integration step deletes it.
+exclude = ["crates/old-core", "crates/old-ext", "crates/old-cli"]
 
 [workspace.package]
 version = "202612.4.7"
@@ -44,9 +43,6 @@ urepo-deploy-wrangler = { path = "crates/ext/deploy-wrangler", version = "=20261
 urepo-deploy-pulumi = { path = "crates/ext/deploy-pulumi", version = "=202612.4.7" }
 urepo-forge-github = { path = "crates/ext/forge-github", version = "=202612.4.7" }
 urepo-services-compose = { path = "crates/ext/services-compose", version = "=202612.4.7" }
-# The packages of the old design, which the new packages copy from.
-urepo-old-core = { path = "crates/old-core" }
-urepo-old-ext = { path = "crates/old-ext" }
 
 anyhow = "1.0"
 # BLAKE3, the hash of keys, records and the graph's cached answers.

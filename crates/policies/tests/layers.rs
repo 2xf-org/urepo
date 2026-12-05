@@ -77,27 +77,6 @@ fn the_shipped_layers_allow_the_intended_dependencies() {
             ],
             &[],
         ),
-        package(
-            &root,
-            "crates/old-core",
-            "urepo-old-core",
-            &["urepo-sys"],
-            &[],
-        ),
-        package(
-            &root,
-            "crates/old-ext",
-            "urepo-old-ext",
-            &["urepo-sys", "urepo-old-core"],
-            &[],
-        ),
-        package(
-            &root,
-            "crates/old-cli",
-            "urepo-old-cli",
-            &["urepo-sys", "urepo-old-core", "urepo-old-ext"],
-            &[],
-        ),
         package(&root, "crates/policies", "urepo-policies", &[], &[]),
     ];
     assert_eq!(shipped().violations(&root, &packages), Vec::<String>::new());
@@ -166,16 +145,6 @@ fn an_extension_that_depends_on_another_extension_is_rejected() {
             &[],
             &[],
         ),
-    ];
-    assert_eq!(shipped().violations(&root, &packages).len(), 1);
-}
-
-#[test]
-fn a_new_package_that_depends_on_an_old_one_is_rejected() {
-    let root = root();
-    let packages = [
-        package(&root, "crates/core", "urepo-core", &["urepo-old-core"], &[]),
-        package(&root, "crates/old-core", "urepo-old-core", &[], &[]),
     ];
     assert_eq!(shipped().violations(&root, &packages).len(), 1);
 }

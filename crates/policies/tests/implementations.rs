@@ -14,6 +14,9 @@ const SEARCHED: &str = "crates";
 /// The one crate that may implement seam traits.
 const SEAM: &str = "crates/sys";
 
+/// The folders not searched: build output, fixtures, and the packages of the old design.
+const SKIPPED: [&str; 5] = ["target", "fixtures", "old-core", "old-ext", "old-cli"];
+
 /// The seam traits whose implementations belong only in `urepo-sys`.
 const TRAITS: [&str; 2] = ["Sys", "Child"];
 
@@ -47,7 +50,7 @@ fn implementations(text: &str) -> Vec<String> {
 fn only_the_seam_implements_sys_and_child() {
     let root = Metadata::read().workspace_root;
     let mut outside = Vec::new();
-    for path in Tree::files(&root.join(SEARCHED), "rs", &["target", "fixtures"]) {
+    for path in Tree::files(&root.join(SEARCHED), "rs", &SKIPPED) {
         let relative = path.strip_prefix(&root).unwrap_or(&path);
         if relative.starts_with(Path::new(SEAM)) {
             continue;
