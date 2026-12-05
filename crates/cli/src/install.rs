@@ -12,6 +12,7 @@ use urepo_sys::{BoxFuture, Command as Process, Input, OperatingSystem, Output, S
 
 use crate::arguments::Arguments;
 use crate::command::{Command, Opt};
+use crate::extensions;
 use crate::failure::{self, Failure};
 use crate::render::report::{Outcome, Report};
 use crate::render::table::Table;
@@ -157,7 +158,7 @@ fn is_entry(sys: &dyn Sys, home: &Path, name: &str) -> bool {
 async fn pinned_urepo(sys: &dyn Sys, home: &Path) -> Option<Outcome> {
     let started = sys.current_folder().ok()?;
     let root = tool::name::root_of(sys, &started).ok()??;
-    let config = config::read(sys, &root).ok()?;
+    let config = config::read(sys, &root, &extensions::known(&root)).ok()?;
     let version = env!("CARGO_PKG_VERSION");
     match tool::urepo::pinned(sys, home, &config.urepo, version).await {
         Ok(None) => None,
@@ -184,7 +185,7 @@ async fn by_name(sys: &dyn Sys, home: &Path, name: &str) -> Outcome {
     let found = match tool::name::root_of(sys, &started)? {
         None => tool::name::find(sys, home, name, None).await?,
         Some(root) => {
-            let config = config::read(sys, &root)?;
+            let config = config::read(sys, &root, &extensions::known(&root))?;
             let project = project_pins(sys, &config, &started).await?;
             let here = tool::name::Here {
                 root: &root,

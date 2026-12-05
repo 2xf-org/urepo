@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use urepo_api::Extensions;
+use urepo_core::config::Known;
 use urepo_deploy_pulumi::Pulumi;
 use urepo_deploy_railway::Railway;
 use urepo_deploy_wrangler::Wrangler;
@@ -23,6 +24,12 @@ pub(crate) const TOOLS: [&str; 8] = [
     "railway",
     "cargo-nextest",
 ];
+
+/// The names that the file of the repository at `root` can use: those of
+/// the extensions that ship, and of [`TOOLS`].
+pub(crate) fn known(root: &Path) -> Known {
+    Known::new(&shipped(root), &TOOLS)
+}
 
 /// The extensions that ship with urepo, for the repository at `root`.
 pub(crate) fn shipped(root: &Path) -> Extensions {

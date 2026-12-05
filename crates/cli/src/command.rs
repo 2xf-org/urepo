@@ -4,7 +4,6 @@
 use urepo_sys::{BoxFuture, Sys};
 
 use crate::arguments::Arguments;
-use crate::failure::Failure;
 use crate::render::report::Outcome;
 
 /// One command of `urepo`.
@@ -48,11 +47,4 @@ impl Opt {
             takes_value: true,
         }
     }
-}
-
-/// What a command that is not built yet answers.
-pub(crate) fn not_built(name: &str) -> Outcome {
-    Err(Failure::failed(format!(
-        "urepo {name} is not built yet in this urepo\n  fix: use a urepo that has urepo {name}"
-    )))
 }
