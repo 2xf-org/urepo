@@ -50,6 +50,7 @@ pub(crate) fn tasks(
         together: Some(Together {
             run: vec![together.to_owned()],
             each: format!("-p {name}"),
+            failed: None,
         }),
     };
     Ok(TasksAnswer {

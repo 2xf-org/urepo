@@ -253,4 +253,10 @@ pub struct Together {
     /// The part of this project, such as `-p a`. urepo joins the parts of the
     /// projects with a space.
     pub each: String,
+    /// The start of a line of the output of the one command that says this
+    /// project failed, after leading spaces, such as `` `-p b `` for Cargo.
+    /// `None` when the language cannot tell: then a failed command fails
+    /// every project of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
 }
