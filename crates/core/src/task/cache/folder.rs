@@ -8,7 +8,7 @@
 //!   leave this machine, such as those of a task with `secrets`.
 //! - `last/<name>.json` holds the inputs of the last run of a task that
 //!   passed, `machine/written/<name>.json` the files that urepo last put in
-//!   the outputs of a task, and `machine/installs/<name>` what the
+//!   the outputs of a task in one clone, and `machine/installs/<name>` what the
 //!   dependencies of a workspace were installed from.
 //!
 //! Every name is a hash that urepo computes, so no name that a person wrote

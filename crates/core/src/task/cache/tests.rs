@@ -840,6 +840,60 @@ fn a_file_downloads_only_when_a_restore_writes_it() {
     assert_eq!(world.files().read("/repo/c/dist/a"), Some(&b"1"[..]));
 }
 
+/// A new clone at the path of an old one starts with no record: a file in
+/// its outputs blocks the restore, even with the content that urepo once
+/// put there in the old clone.
+#[test]
+fn a_new_clone_at_the_path_of_an_old_one_starts_with_no_record() {
+    let mut world = World::new(7);
+    world.files_mut().create_folder("/repo/.git");
+    world.files_mut().create_folder("/repo/c");
+    let task = TaskName::new("c", "build");
+    let outputs = dist();
+    let one = build(&task, "k1", &outputs);
+    let zero = build(&task, "k0", &outputs);
+    let restore = |world: &mut World| {
+        world
+            .run(async |sys| {
+                let cache = cache(sys);
+                ran(&cache, &one, || write(sys, "/repo/c/dist/a", b"1")).await;
+                ran(&cache, &zero, || write(sys, "/repo/c/dist/a", b"0")).await;
+                cache.restore(&one, /* write */ true).await
+            })
+            .finished()
+            .unwrap()
+    };
+    assert_eq!(restore(&mut world), Restore::Done);
+    assert_eq!(world.files().read("/repo/c/dist/a"), Some(&b"1"[..]));
+    let name = world
+        .files()
+        .read("/repo/.git/urepo-clone")
+        .map(<[u8]>::to_vec);
+    assert!(name.is_some(), "the clone has a name");
+    world.files_mut().remove("/repo");
+    world.files_mut().create_folder("/repo/.git");
+    world.files_mut().write("/repo/c/dist/a", b"1".to_vec());
+    let restored = world
+        .run(async |sys| cache(sys).restore(&zero, /* write */ true).await)
+        .finished()
+        .unwrap();
+    assert_eq!(
+        restored,
+        Restore::Blocked {
+            path: "dist/a".to_owned()
+        }
+    );
+    assert_eq!(world.files().read("/repo/c/dist/a"), Some(&b"1"[..]));
+    assert_ne!(
+        world
+            .files()
+            .read("/repo/.git/urepo-clone")
+            .map(<[u8]>::to_vec),
+        name,
+        "the new clone has its own name"
+    );
+}
+
 /// A bucket that, while it answers for a file, lets a person write
 /// `bytes` at `path`: the moment between the walk of a restore and its
 /// write.

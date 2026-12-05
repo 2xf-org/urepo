@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -19,6 +19,7 @@ use urepo_api::{Bucket, Listing, Restore, Results, TaskName, TaskResult};
 use urepo_sys::{BoxFuture, Put, Sys};
 
 use crate::output::{self, Against};
+use crate::task::cache::clone;
 use crate::task::cache::entry::{self, Entry, Piece, Pieces};
 use crate::task::cache::folder::{Folder, Side};
 use crate::task::cache::shared::Shared;
@@ -63,6 +64,8 @@ pub struct Cache<'cache> {
     root: PathBuf,
     shared: Option<Shared<'cache>>,
     warnings: Mutex<Vec<String>>,
+    /// The name of the clone, read on first use.
+    clone: OnceLock<urepo_sys::Result<Option<String>>>,
 }
 
 /// Why a save kept nothing.
@@ -90,6 +93,7 @@ impl<'cache> Cache<'cache> {
             root: root.to_path_buf(),
             shared: None,
             warnings: Mutex::new(Vec::new()),
+            clone: OnceLock::new(),
         }
     }
 
@@ -133,17 +137,32 @@ impl<'cache> Cache<'cache> {
             .collect()
     }
 
-    /// Where the record of `task` is, in the folder.
-    fn record_path(&self, task: &TaskName) -> PathBuf {
-        let name = entry::name(&[&self.root.to_string_lossy(), &task.project, &task.task]);
-        Path::new("machine/written").join(format!("{name}.json"))
+    /// Where the record of `task` is, in the folder: one for each path of
+    /// the root and each clone at that path.
+    ///
+    /// # Errors
+    ///
+    /// When the name of the clone cannot be read or written.
+    fn record_path(&self, task: &TaskName) -> urepo_sys::Result<PathBuf> {
+        let root = self.root.to_string_lossy();
+        let clone = self
+            .clone
+            .get_or_init(|| clone::name(self.sys, &self.root))
+            .clone()?;
+        let name = match &clone {
+            Some(clone) => entry::name(&[&root, clone, &task.project, &task.task]),
+            None => entry::name(&[&root, &task.project, &task.task]),
+        };
+        Ok(Path::new("machine/written").join(format!("{name}.json")))
     }
 
-    /// The record of `task`. A missing or damaged record, or the record of
-    /// another task, holds nothing.
+    /// The record of `task`. A missing or damaged record, the record of
+    /// another task, or one of a clone that urepo cannot name, holds
+    /// nothing.
     fn record(&self, task: &TaskName) -> Record {
-        self.folder
-            .read(&self.record_path(task))
+        self.record_path(task)
+            .ok()
+            .and_then(|path| self.folder.read(&path))
             .and_then(|bytes| serde_json::from_slice::<Record>(&bytes).ok())
             .filter(|record| record.task == task.to_string())
             .unwrap_or_default()
@@ -152,8 +171,9 @@ impl<'cache> Cache<'cache> {
     /// Writes `record` for `task`, in one step.
     fn set_record(&self, task: &TaskName, record: &Record) -> urepo_sys::Result<()> {
         let json = serde_json::to_vec(record).expect("a record is JSON");
+        let path = self.record_path(task)?;
         self.folder.open()?;
-        self.folder.write(&self.record_path(task), &json)
+        self.folder.write(&path, &json)
     }
 
     /// The files of the outputs of `result` before its task runs.

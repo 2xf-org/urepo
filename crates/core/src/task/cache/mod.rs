@@ -3,6 +3,7 @@
 //! of it, as [`Bucket`](urepo_api::Bucket).
 
 mod cache;
+mod clone;
 mod entry;
 mod folder;
 mod s3;
