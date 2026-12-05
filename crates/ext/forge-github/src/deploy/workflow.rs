@@ -25,7 +25,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use urepo_api::{Config, Environment, ForgeFile, Project};
+use urepo_api::{Config, Environment, ExtensionError, ForgeFile, Project};
 
 use crate::fill;
 
@@ -140,6 +140,7 @@ const JOB: &str = r#"
           GITHUB_TOKEN: ${{ github.token }}
 @SECRETS@        run: |
           status=0
+          : > deploys.jsonl
           if [ "$REQUESTED" = true ]; then
             urepo deploy "$PROJECT@@ENVIRONMENT@" ${COMMIT:+--commit "$COMMIT"} ${APPROVE:+--approve} ${FORCE:+--force "$FORCE"} --json >> deploys.jsonl || status=1
           else
@@ -147,10 +148,11 @@ const JOB: &str = r#"
               urepo deploy "$project@@ENVIRONMENT@" --commit "$commit" --json >> deploys.jsonl || status=1
             done < <(jq -r '.[] | "\(.project) \(.commit)"' <<< "${BEFORE:-[]}")
           fi
-          jq -s '{deploys: map(.deploys[]), held: map(.held[])}' deploys.jsonl > deploys.json
-          jq -r '.deploys[] | "\(.deploy) \(.action) \(.to)"' deploys.json
+          jq -s '{deploys: map(if has("deploys") then .deploys[] elif has("state") then . else empty end), held: map(.held[]?), errors: map(select(has("error")))}' deploys.jsonl > deploys.json
+          jq -r '.deploys[] | "\(.deploy) \(.state) \(.to)"' deploys.json
           jq -r '.held[] | "\(.deploy) \(.state): \(.reason)"' deploys.json >&2
-          echo "deployed=$(jq -c '[.deploys[] | select(.action == "deployed") | {project: (.deploy | split("@")[0]), commit: .to}]' deploys.json)" >> "$GITHUB_OUTPUT"
+          jq -r '.errors[] | "\(.error)\n  fix: \(.fix)"' deploys.json >&2
+          echo "deployed=$(jq -c '[.deploys[] | select(.state == "deployed") | {project: (.deploy | split("@")[0]), commit: .to}]' deploys.json)" >> "$GITHUB_OUTPUT"
           exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -259,6 +261,29 @@ pub(crate) fn file(config: &Config, projects: &[Project]) -> ForgeFile {
     ForgeFile {
         path: ".github/workflows/deploy.yml".to_owned(),
         text: fill(&text, config),
+    }
+}
+
+/// Refuses a secret of a deploy whose name starts with `GITHUB_`: GitHub
+/// keeps those names for itself, and a deploy never gets the token of the
+/// forge.
+///
+/// # Errors
+///
+/// When a deploy of `projects` names such a secret.
+pub(crate) fn check_secrets(config: &Config, projects: &[Project]) -> Result<(), ExtensionError> {
+    let deployed: Vec<&Project> = projects
+        .iter()
+        .filter(|project| project.deploy.is_some())
+        .collect();
+    match secrets(config, &deployed)
+        .into_iter()
+        .find(|name| name.to_ascii_uppercase().starts_with("GITHUB_"))
+    {
+        Some(name) => Err(ExtensionError::new(format!(
+            "a deploy names the secret {name}, and GitHub keeps each name that starts with GITHUB_ for itself\n  fix: give the secret a name that does not start with GITHUB_"
+        ))),
+        None => Ok(()),
     }
 }
 

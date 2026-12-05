@@ -19,7 +19,7 @@ use crate::GitHub;
 use crate::api::Api;
 
 pub(crate) use deployments::Runs;
-pub(crate) use workflow::file;
+pub(crate) use workflow::{check_secrets, file};
 
 /// The host of the registry of GitHub.
 const REGISTRY: &str = "ghcr.io";

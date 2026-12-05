@@ -976,3 +976,40 @@ fn a_requested_deploy_job_passes_on_the_approval_and_the_reason_of_the_request()
         assert!(!automatic.contains("FORCE"), "{automatic}");
     }
 }
+
+#[test]
+fn a_deploy_secret_with_the_name_of_a_secret_of_github_is_refused() {
+    let mut config = acme();
+    config.deploys.insert(
+        "fly".to_owned(),
+        urepo_api::DeployCommands {
+            run: vec!["fly deploy".to_owned()],
+            secrets: vec!["github_token".to_owned()],
+            ..urepo_api::DeployCommands::default()
+        },
+    );
+    let projects = [Project {
+        name: "b".to_owned(),
+        path: "b".to_owned(),
+        lang: "js".to_owned(),
+        workspace: Workspace::default(),
+        locked: None,
+        needs: Vec::new(),
+        deploy: Some(DeployConfig {
+            extension: Some("fly".to_owned()),
+            ..DeployConfig::default()
+        }),
+        tasks: Vec::new(),
+        services: None,
+        tools: Vec::new(),
+    }];
+    let forge = GitHub::new(Path::new("/work/acme"));
+    let error = World::new(5)
+        .run(async |sys| forge.checks(sys, &config, &projects))
+        .finished()
+        .unwrap()
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("github_token"), "{error}");
+    assert!(error.contains("\n  fix: "), "{error}");
+}

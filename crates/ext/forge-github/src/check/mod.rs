@@ -23,6 +23,7 @@ impl ForgeChecks for GitHub {
     ) -> Result<Vec<ForgeFile>, ExtensionError> {
         let mut files = vec![workflow::file(config, projects)];
         if !config.environments.is_empty() {
+            deploy::check_secrets(config, projects)?;
             files.push(deploy::file(config, projects));
         }
         Ok(files)
