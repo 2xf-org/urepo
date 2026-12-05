@@ -1636,6 +1636,8 @@ dependencies = [
 name = "urepo-deploy-pulumi"
 version = "202612.4.7"
 dependencies = [
+ "serde",
+ "serde_json",
  "urepo-api",
  "urepo-sys",
 ]

@@ -53,6 +53,11 @@ const MIGRATIONS: [&str; 3] = [
     "write deploy in [project.<name>] of each project that is deployed, and remove [release]",
 ];
 
+/// The strings of the new packages that hold a word of the old design
+/// because a host's program needs it: the migrations, and the command
+/// `pulumi stack`, whose state of each environment the design names.
+const ALLOWED: [&str; 4] = [MIGRATIONS[0], MIGRATIONS[1], MIGRATIONS[2], "stack"];
+
 /// The keys of `urepo.toml` that the design names with a word of a host,
 /// which the core reads as strings.
 const KEYS: [&str; 1] = ["compose"];
@@ -202,7 +207,7 @@ fn the_core_names_no_language_host_or_forge() {
 fn the_new_packages_use_no_word_of_the_old_design() {
     let mut found = Vec::new();
     for folder in NEW_SOURCES {
-        found.extend(uses(folder, &OLD_WORDS, &MIGRATIONS));
+        found.extend(uses(folder, &OLD_WORDS, &ALLOWED));
     }
     assert!(
         found.is_empty(),
