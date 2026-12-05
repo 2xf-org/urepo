@@ -221,17 +221,22 @@ impl Manifest {
     }
 
     /// Each dependency of every table and every platform, by its name in the
-    /// manifest.
-    pub(crate) fn dependencies(&self) -> Vec<(&str, &Dependency)> {
+    /// manifest, with whether it is of `[dev-dependencies]`, which only the
+    /// tests, examples, and benches use.
+    pub(crate) fn kinds(&self) -> Vec<(&str, &Dependency, bool)> {
         let mut all = Vec::new();
         let platforms = self.target.values();
         for tables in iter::once(&self.tables).chain(platforms) {
-            for table in [
-                &tables.dependencies,
-                &tables.dev_dependencies,
-                &tables.build_dependencies,
+            for (table, only_tests) in [
+                (&tables.dependencies, false),
+                (&tables.dev_dependencies, true),
+                (&tables.build_dependencies, false),
             ] {
-                all.extend(table.iter().map(|(name, entry)| (name.as_str(), entry)));
+                all.extend(
+                    table
+                        .iter()
+                        .map(|(name, entry)| (name.as_str(), entry, only_tests)),
+                );
             }
         }
         all
@@ -269,27 +274,23 @@ gen = { workspace = true }
 unix = { path = "../unix" }
 "#,
         );
-        let mut names: Vec<&str> = manifest
-            .dependencies()
-            .iter()
-            .map(|(name, _)| *name)
-            .collect();
+        let mut names: Vec<&str> = manifest.kinds().iter().map(|(name, _, _)| *name).collect();
         names.sort_unstable();
         assert_eq!(
             names,
             ["core", "gen", "renamed", "serde", "testkit", "unix"]
         );
         let paths: Vec<&str> = manifest
-            .dependencies()
+            .kinds()
             .iter()
-            .filter_map(|(_, dependency)| dependency.path())
+            .filter_map(|(_, dependency, _)| dependency.path())
             .collect();
         assert_eq!(paths, ["../core", "../util", "../testkit", "../unix"]);
         assert!(
             manifest
-                .dependencies()
+                .kinds()
                 .iter()
-                .any(|(name, dependency)| *name == "gen" && dependency.inherited())
+                .any(|(name, dependency, _)| *name == "gen" && dependency.inherited())
         );
     }
 

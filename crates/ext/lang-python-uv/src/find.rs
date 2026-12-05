@@ -289,7 +289,8 @@ impl Member {
 /// there, such as a folder that `ignore` hides, so the member still reads
 /// its files. A workspace requirement that names no member that can be read
 /// links to each member of the workspace whose manifest cannot be read,
-/// since one of them can be the one it names.
+/// since one of them can be the one it names. A link that only dependency
+/// groups give is only for tests.
 fn links(
     member: &Member,
     members: &[Member],
@@ -297,11 +298,13 @@ fn links(
     shared: &[String],
 ) -> Vec<FoundLink> {
     let from = folder::join(&member.folder, MANIFEST);
-    let mut targets: Vec<String> = Vec::new();
+    let main: Vec<String> = member.project.requirements();
+    let mut targets: BTreeMap<String, bool> = BTreeMap::new();
     for requirement in member.requirements() {
         let Some((written_in, source)) = member.sources.get(&requirement) else {
             continue;
         };
+        let mut found: Vec<String> = Vec::new();
         if source.is_workspace() {
             let named: Vec<String> = members
                 .iter()
@@ -312,42 +315,44 @@ fn links(
                 .map(|other| other.folder.clone())
                 .collect();
             if named.is_empty() {
-                targets.extend(
+                found.extend(
                     unreadable
                         .iter()
                         .filter(|each| each.workspace == member.workspace)
                         .map(|each| each.folder.clone()),
                 );
             }
-            targets.extend(named);
+            found.extend(named);
         }
-        targets.extend(
+        found.extend(
             source
                 .paths()
                 .into_iter()
                 .filter_map(|path| folder::resolve(written_in, path)),
         );
+        let only_tests = !main.contains(&requirement);
+        for target in found {
+            *targets.entry(target).or_insert(only_tests) &= only_tests;
+        }
     }
-    targets.extend(
-        member
-            .paths
-            .iter()
-            .filter_map(|(written_in, path)| folder::resolve(written_in, path))
-            .chain(shared.iter().cloned())
-            .filter(|path| !folder::inside(path, &member.folder)),
-    );
-    targets.sort();
-    targets.dedup();
-    let links: Vec<FoundLink> = targets
+    let named = member
+        .paths
+        .iter()
+        .filter_map(|(written_in, path)| folder::resolve(written_in, path))
+        .chain(shared.iter().cloned())
+        .filter(|path| !folder::inside(path, &member.folder));
+    for path in named {
+        targets.insert(path, false);
+    }
+    targets
         .into_iter()
-        .filter(|target| *target != member.folder)
-        .map(|path| FoundLink {
+        .filter(|(target, _)| *target != member.folder)
+        .map(|(path, only_tests)| FoundLink {
             path,
             from: from.clone(),
-            only_tests: false,
+            only_tests,
         })
-        .collect();
-    links
+        .collect()
 }
 
 /// The workspace at `path`, with the root files that it has. A workspace
@@ -960,5 +965,24 @@ mod tests {
             all.extend(names);
             assert_eq!(needs_of_a(&mut world, &all, &hidden), expected);
         });
+    }
+
+    #[test]
+    fn a_link_that_only_dependency_groups_give_is_only_for_tests() {
+        let mut world = World::new(1);
+        let files = world.files_mut();
+        files.write(
+            "/work/acme/a/pyproject.toml",
+            "[project]\nname = \"a\"\ndependencies = [\"b\"]\n\n[dependency-groups]\ndev = [\"b\", \"c\"]\n\n[tool.uv.sources]\nb = { path = \"../b\" }\nc = { path = \"../c\" }\n",
+        );
+        files.write("/work/acme/b/pyproject.toml", "[project]\nname = \"b\"\n");
+        files.write("/work/acme/c/pyproject.toml", "[project]\nname = \"c\"\n");
+        let answer = answer(&mut world, &[".", "a", "b", "c"]).unwrap();
+        let kinds: Vec<(&str, bool)> = answer.projects[0]
+            .needs
+            .iter()
+            .map(|link| (link.path.as_str(), link.only_tests))
+            .collect();
+        assert_eq!(kinds, [("b", false), ("c", true)]);
     }
 }

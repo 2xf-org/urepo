@@ -130,6 +130,7 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
                     needs.push(FoundLink {
                         path: patch.path.clone(),
                         from: patch.from.clone(),
+                        only_tests: false,
                     });
                 }
             }
@@ -325,21 +326,39 @@ fn path_dependencies(
     manifests: &BTreeMap<String, Manifest>,
     root: &str,
 ) -> Vec<String> {
+    path_kinds(crate_folder, manifest, manifests, root)
+        .into_keys()
+        .collect()
+}
+
+/// [`path_dependencies`], each with whether only `[dev-dependencies]` name
+/// it.
+fn path_kinds(
+    crate_folder: &str,
+    manifest: &Manifest,
+    manifests: &BTreeMap<String, Manifest>,
+    root: &str,
+) -> BTreeMap<String, bool> {
     let inherited = manifests
         .get(root)
         .and_then(|root_manifest| root_manifest.workspace.as_ref());
-    manifest
-        .dependencies()
-        .into_iter()
-        .filter_map(|(name, dependency)| {
-            if dependency.inherited() {
-                let path = inherited?.dependencies.get(name)?.path()?;
-                folder::resolve(root, path)
-            } else {
-                folder::resolve(crate_folder, dependency.path()?)
-            }
-        })
-        .collect()
+    let mut kinds: BTreeMap<String, bool> = BTreeMap::new();
+    for (name, dependency, only_tests) in manifest.kinds() {
+        let path = if dependency.inherited() {
+            inherited
+                .and_then(|table| table.dependencies.get(name))
+                .and_then(Dependency::path)
+                .and_then(|path| folder::resolve(root, path))
+        } else {
+            dependency
+                .path()
+                .and_then(|path| folder::resolve(crate_folder, path))
+        };
+        if let Some(path) = path {
+            *kinds.entry(path).or_insert(only_tests) &= only_tests;
+        }
+    }
+    kinds
 }
 
 /// The links of the crate in `crate_folder`: each folder that a dependency
@@ -358,9 +377,7 @@ fn links(
         .get(root)
         .and_then(|root_manifest| root_manifest.workspace.as_ref())
         .map(|workspace| &workspace.package);
-    let mut targets: BTreeSet<String> = path_dependencies(crate_folder, manifest, manifests, root)
-        .into_iter()
-        .collect();
+    let mut targets = path_kinds(crate_folder, manifest, manifests, root);
     let mut files: Vec<Option<String>> = manifest
         .target_paths()
         .map(|path| folder::resolve(crate_folder, path))
@@ -388,19 +405,20 @@ fn links(
             "LICENSE",
         ));
     }
-    targets.extend(
-        files
-            .into_iter()
-            .flatten()
-            .filter(|path| !folder::inside(path, crate_folder)),
-    );
+    for file in files
+        .into_iter()
+        .flatten()
+        .filter(|path| !folder::inside(path, crate_folder))
+    {
+        targets.insert(file, false);
+    }
     targets
         .into_iter()
-        .filter(|target| target != crate_folder)
-        .map(|path| FoundLink {
+        .filter(|(target, _)| target != crate_folder)
+        .map(|(path, only_tests)| FoundLink {
             path,
             from: from.clone(),
-            only_tests: false,
+            only_tests,
         })
         .collect()
 }
@@ -490,6 +508,7 @@ fn above(sys: &dyn Sys, question: &FindQuestion, root: &str) -> Vec<FoundLink> {
         .map(|path| FoundLink {
             from: path.clone(),
             path,
+            only_tests: false,
         })
         .collect()
 }

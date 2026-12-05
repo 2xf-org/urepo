@@ -769,3 +769,30 @@ fn a_link_is_kept_whatever_folder_it_names_and_dropped_only_outside_the_reposito
         assert_eq!(needs_with_hidden(&borrowed, &hidden, "a"), expected);
     });
 }
+
+#[test]
+fn a_link_that_only_dev_dependencies_give_is_only_for_tests() {
+    let answer = answer(&[
+        (
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\n\n[dependencies]\nb = { path = \"../b\" }\n\n[dev-dependencies]\nb = { path = \"../b\" }\nc = { path = \"../c\" }\n",
+        ),
+        (
+            "b/Cargo.toml",
+            "[package]\nname = \"b\"\n\n[dev-dependencies]\na = { path = \"../a\" }\n",
+        ),
+        ("c/Cargo.toml", "[package]\nname = \"c\"\n"),
+    ]);
+    let kinds = |path: &str| -> Vec<(String, bool)> {
+        project(&answer, path)
+            .needs
+            .iter()
+            .map(|link| (link.path.clone(), link.only_tests))
+            .collect()
+    };
+    assert_eq!(
+        kinds("a"),
+        [("b".to_owned(), false), ("c".to_owned(), true)]
+    );
+    assert_eq!(kinds("b"), [("a".to_owned(), true)]);
+}
