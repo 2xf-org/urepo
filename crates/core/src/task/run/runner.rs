@@ -187,7 +187,7 @@ impl<'runner> Runner<'runner> {
         let prepared = self.prepare(selected).await?;
         let mut planned = Vec::with_capacity(prepared.order.tasks.len());
         for task in &prepared.order.tasks {
-            let reason = match self.restore(&prepared, task, false).await? {
+            let reason = match self.restore(&prepared, task, /* write */ false).await? {
                 Restore::Done => None,
                 Restore::Blocked { path } => Some(Reason::File(path)),
                 Restore::Missing => Some(self.why(&prepared, task).await),
@@ -301,7 +301,7 @@ impl<'runner> Runner<'runner> {
                     done(&mut finished, &mut ready, result);
                     continue;
                 }
-                match self.restore(&prepared, &task, true).await? {
+                match self.restore(&prepared, &task, /* write */ true).await? {
                     Restore::Done => {
                         done(&mut finished, &mut ready, quiet(task, State::Cached));
                         continue;

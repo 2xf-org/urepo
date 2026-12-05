@@ -195,10 +195,22 @@ mod tests {
                 holds,
             })
         };
-        assert_eq!(check(&against, "c", "sub"), refused("c/sub", true));
-        assert_eq!(check(&against, "c", "SUB/dist"), refused("c/sub", false));
-        assert_eq!(check(&against, "c", "./sub/."), refused("c/sub", true));
-        assert_eq!(check(&against, ".", "c/dist"), refused("c", false));
+        assert_eq!(
+            check(&against, "c", "sub"),
+            refused("c/sub", /* holds */ true)
+        );
+        assert_eq!(
+            check(&against, "c", "SUB/dist"),
+            refused("c/sub", /* holds */ false)
+        );
+        assert_eq!(
+            check(&against, "c", "./sub/."),
+            refused("c/sub", /* holds */ true)
+        );
+        assert_eq!(
+            check(&against, ".", "c/dist"),
+            refused("c", /* holds */ false)
+        );
         assert_eq!(check(&against, ".", "."), Err(Refusal::NotInside));
         assert_eq!(check(&against, "c", "dist"), Ok("dist".to_owned()));
         assert_eq!(check(&against, "c/sub", "dist"), Ok("dist".to_owned()));

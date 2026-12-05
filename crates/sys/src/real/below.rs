@@ -131,7 +131,7 @@ mod calls {
 
     pub(super) fn look(base: &Path, path: &Path) -> Result<Option<Found>> {
         let full = base.join(path);
-        let Some(folder) = holder("read", base, path, false)? else {
+        let Some(folder) = holder("read", base, path, /* create */ false)? else {
             return Ok(None);
         };
         let name = last(path);
@@ -196,7 +196,7 @@ mod calls {
     pub(super) fn put(base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
         let full = base.join(path);
         let write = |errno| refused("write", &full, errno);
-        let folder = holder("write", base, path, true)?
+        let folder = holder("write", base, path, /* create */ true)?
             .ok_or_else(|| blocked("write", &full, "a folder on its way cannot be made"))?;
         let name = last(path);
         if kind(&folder, name).map_err(write)? == Some(FileType::Directory) {
@@ -235,7 +235,7 @@ mod calls {
 
     pub(super) fn remove(base: &Path, path: &Path) -> Result<()> {
         let full = base.join(path);
-        let Some(folder) = holder("remove", base, path, false)? else {
+        let Some(folder) = holder("remove", base, path, /* create */ false)? else {
             return Ok(());
         };
         let name = last(path);
@@ -308,7 +308,7 @@ mod calls {
     }
 
     pub(super) fn look(base: &Path, path: &Path) -> Result<Option<Found>> {
-        let Some(folder) = holder("read", base, path, false)? else {
+        let Some(folder) = holder("read", base, path, /* create */ false)? else {
             return Ok(None);
         };
         let at = folder.join(path.file_name().unwrap_or_default());
@@ -331,7 +331,7 @@ mod calls {
 
     pub(super) fn put(base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
         let full = base.join(path);
-        let folder = holder("write", base, path, true)?
+        let folder = holder("write", base, path, /* create */ true)?
             .ok_or_else(|| blocked("write", &full, "a folder on its way cannot be made"))?;
         let name = path.file_name().unwrap_or_default();
         let at = folder.join(name);
@@ -353,7 +353,7 @@ mod calls {
 
     pub(super) fn remove(base: &Path, path: &Path) -> Result<()> {
         let full = base.join(path);
-        let Some(folder) = holder("remove", base, path, false)? else {
+        let Some(folder) = holder("remove", base, path, /* create */ false)? else {
             return Ok(());
         };
         let at = folder.join(path.file_name().unwrap_or_default());
