@@ -290,11 +290,11 @@ The unit tests of `urepo-forge-github` have their own simulated GitHub in `crate
 
 ## Left to do: projects and list
 
-- Cargo extension: set `only_tests` on a link from `[dev-dependencies]` (languages).
 - Task order: `^build` and `^test` follow only links whose `only_tests` is false (tasks, `task/run/order.rs` `waits_of`).
 - uv extension: a root with `package = false` gives no tasks, so the core drops it (languages).
 - `urepo up` does not take the name of a folded row.
 - Dry run speed: `task/change/keys.rs` reads and hashes each file once for each task; keep one hash for each path (tasks).
+
 ## Left to do: deploys
 
 - DEPLOY2-8: the job of `all@env` refuses a commit newer than the request, but a deploy to the environment before that finished between the request and the job can still go; the request needs the commit of each project (forge payload).
@@ -305,6 +305,7 @@ The unit tests of `urepo-forge-github` have their own simulated GitHub in `crate
 - CODE2-36: names outside the design in `core/src/deploy` (`Live`, `Why`, `Using`, `By`, `Ready`, `Commits`).
 - WORDS2-22: `urepo deploy all` and `c@` get the general fix of an address.
 - Design and docs sentences: see the report of the deploy fixer (tutorial between `c@qa` and `c@prod`, `already runs ..., which dev runs.`, deploy programs see only `PATH`, `HOME`, and the named secrets, `after` of a deploy table, a gone build).
+
 ## Left to do: files, cache, tools, services
 
 - `crates/sys` dead items: `Overlay`, `Lines`, `Sys::terminal`, `Sys::read_line`, `join_paths`, `percent_decode`; `real/files.rs:70` errno 45 is macOS only.
@@ -316,3 +317,11 @@ The unit tests of `urepo-forge-github` have their own simulated GitHub in `crate
 - No test that the time of a task holds its save.
 - Words for the docs: `UREPO_TOOLS_URL` (mirror), `[tool.<name>].targets`, `{target}` in `url`, `urepo down` gives the ports back, two Compose files that name one service are refused.
 - Simplicity pass: `tool/` and `crates/sys` cuts that the coordinator asked for.
+
+## Left to do: languages
+
+- npm: links to `file:`/`link:` folders that are no project or that `ignore` hides (KEYS2-3), patch files and overrides (KEYS2-2, KEYS2-12), `{passed}` in scripts, `only_tests` for `devDependencies`, saphyr in place of `tree.rs`, linear lockfile walks. A draft is in the git stash `fixlangs-npm-wip` (05e8e89), plus its new file `named.rs` outside the tree; not reviewed against the cut of Yarn and Bun.
+- Remove Yarn and Bun from `lang-js-npm`; a `yarn.lock` or `bun.lock` gives one error with its fix.
+- Cargo and uv lockfile closures: compute once per lockfile (300 members, 2,000 packages under 1 s), with a timing test.
+- uv: a root with `package = false` is no project; `test` only when pytest is in the lock, `lint`/`format` only with ruff.
+- `urepo list` shows the place `{passed}` of Cargo commands; the core should hide it.
