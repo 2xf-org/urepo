@@ -8,6 +8,9 @@ use crate::failure::Failure;
 /// The options that every command takes.
 const GLOBAL: [&str; 3] = ["-h", "--help", "--version"];
 
+/// The options that do not go together, with the option to keep.
+const APART: [(&str, &str); 1] = [("--watch", "--dry-run")];
+
 /// The command and the options that a person typed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Arguments {
@@ -50,23 +53,42 @@ impl Arguments {
         self.has("--dry-run")
     }
 
-    /// Refuses each option that `command` does not take.
+    /// Refuses each option that `command` does not take, two options that
+    /// do not go together, and words for a command that takes none.
     ///
     /// # Errors
     ///
-    /// The first option that `command` does not take.
+    /// The first option that `command` does not take, the first pair of
+    /// options that do not go together, or the words.
     pub(crate) fn only(&self, command: &Command) -> Result<(), Failure> {
+        let name = command.name;
         let wrong = self.options.iter().find(|option| {
             !GLOBAL.contains(&option.as_str())
                 && !command.options.iter().any(|known| known.name == *option)
         });
-        match wrong {
-            Some(option) => Err(Failure::usage(format!(
-                "{option} is not an option of urepo {name}\n  fix: urepo {name} --help",
-                name = command.name
-            ))),
-            None => Ok(()),
+        if let Some(option) = wrong {
+            return Err(Failure::usage(format!(
+                "{option} is not an option of urepo {name}\n  fix: urepo {name} --help"
+            )));
         }
+        if let Some((first, second)) = APART
+            .iter()
+            .find(|(first, second)| self.has(first) && self.has(second))
+        {
+            return Err(Failure::usage(format!(
+                "{first} and {second} do not go together\n  fix: urepo {name} {second}"
+            )));
+        }
+        let takes_no_words = command
+            .help
+            .contains(&format!("Usage: urepo {name} [options]"));
+        if takes_no_words && !self.words.is_empty() {
+            return Err(Failure::usage(format!(
+                "urepo {name} takes no words, and {} is one\n  fix: urepo {name}",
+                self.words[0]
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -74,8 +96,9 @@ impl Arguments {
 ///
 /// # Errors
 ///
-/// When a word starts with `-` and is no option of any command, and when an
-/// option that takes a value has none.
+/// When a word starts with `-` and is no option of any command, when an
+/// option that takes a value has none, and when such an option is given
+/// two times.
 pub(crate) fn parse(words: &[String], commands: &[&Command]) -> Result<Arguments, Failure> {
     let option = |name: &str| {
         commands
@@ -84,7 +107,7 @@ pub(crate) fn parse(words: &[String], commands: &[&Command]) -> Result<Arguments
             .find(|option| option.name == name)
     };
     let mut arguments = Arguments::default();
-    let mut words = words.iter();
+    let mut words = words.iter().peekable();
     while let Some(word) = words.next() {
         if word == "--" {
             arguments.options.push(word.clone());
@@ -99,21 +122,33 @@ pub(crate) fn parse(words: &[String], commands: &[&Command]) -> Result<Arguments
             }
             continue;
         }
+        let command = arguments
+            .command
+            .as_deref()
+            .filter(|name| commands.iter().any(|command| command.name == *name));
         let Some(found) = option(word).filter(|_| !GLOBAL.contains(&word.as_str())) else {
             if GLOBAL.contains(&word.as_str()) {
                 arguments.options.push(word.clone());
                 continue;
             }
-            return Err(Failure::usage(format!(
-                "{word} is not an option\n  fix: urepo help"
-            )));
+            return Err(Failure::usage(match command {
+                Some(name) => {
+                    format!("{word} is not an option of urepo {name}\n  fix: urepo {name} --help")
+                }
+                None => format!("{word} is not an option\n  fix: urepo help"),
+            }));
         };
+        if found.takes_value && arguments.values.contains_key(word) {
+            return Err(Failure::usage(format!(
+                "{word} is given two times\n  fix: give {word} one time"
+            )));
+        }
         arguments.options.push(word.clone());
         if found.takes_value {
-            let Some(value) = words.next() else {
+            let Some(value) = words.next_if(|value| !value.starts_with('-')) else {
                 return Err(Failure::usage(format!(
                     "{word} needs a value\n  fix: urepo {} --help",
-                    arguments.command.as_deref().unwrap_or("help")
+                    command.unwrap_or("help")
                 )));
             };
             arguments.values.insert(word.clone(), value.clone());
@@ -173,10 +208,52 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_option_is_refused() {
+    fn an_unknown_option_is_refused_with_the_help_of_its_command() {
         assert_eq!(
             parsed(&["run", "--fast"]).unwrap_err().message,
+            "--fast is not an option of urepo run\n  fix: urepo run --help"
+        );
+        assert_eq!(
+            parsed(&["--fast"]).unwrap_err().message,
             "--fast is not an option\n  fix: urepo help"
+        );
+    }
+
+    #[test]
+    fn an_option_never_takes_the_next_option_as_its_value() {
+        assert_eq!(
+            parsed(&["deploy", "a@prod", "--force", "--approve"])
+                .unwrap_err()
+                .message,
+            "--force needs a value\n  fix: urepo deploy --help"
+        );
+        assert_eq!(
+            parsed(&[
+                "deploy", "a@prod", "--commit", "8d2c7f0", "--commit", "3e1f0c2"
+            ])
+            .unwrap_err()
+            .message,
+            "--commit is given two times\n  fix: give --commit one time"
+        );
+    }
+
+    #[test]
+    fn options_apart_and_words_of_a_command_that_takes_none_are_refused() {
+        let command = |name: &str| {
+            COMMANDS
+                .iter()
+                .find(|command| command.name == name)
+                .unwrap()
+        };
+        let arguments = parsed(&["run", "--watch", "--dry-run"]).unwrap();
+        assert_eq!(
+            arguments.only(command("run")).unwrap_err().message,
+            "--watch and --dry-run do not go together\n  fix: urepo run --dry-run"
+        );
+        let arguments = parsed(&["init", "x"]).unwrap();
+        assert_eq!(
+            arguments.only(command("init")).unwrap_err().message,
+            "urepo init takes no words, and x is one\n  fix: urepo init"
         );
     }
 }

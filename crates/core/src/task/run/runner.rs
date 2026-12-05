@@ -174,13 +174,18 @@ impl<'runner> Runner<'runner> {
     /// each task that it waits for, whether it is cached, or why it would
     /// run. A task with `shards` has one row for each shard. The rows that
     /// would run come first, in the order of the run, then the cached rows
-    /// by name.
+    /// by name. With `options.all`, a cached row would run, with the
+    /// reason `--all`.
     ///
     /// # Errors
     ///
     /// When the tasks cannot be ordered, or when a part of the core that the
     /// run asks does not answer.
-    pub async fn plan(&self, selected: &[TaskName]) -> Result<Vec<Planned>, TaskError> {
+    pub async fn plan(
+        &self,
+        selected: &[TaskName],
+        options: &Options,
+    ) -> Result<Vec<Planned>, TaskError> {
         let order = order::order(&self.projects, selected)?;
         let files = self.parts.history.files().await?;
         let mut keys: BTreeMap<Row, String> = BTreeMap::new();
@@ -201,6 +206,7 @@ impl<'runner> Runner<'runner> {
                     })
                     .await?;
                 let reason = match self.restore(&row, &key, false).await? {
+                    Restore::Done if options.all => Some(Reason::All),
                     Restore::Done => None,
                     Restore::Blocked { path } => Some(Reason::Foreign(path)),
                     Restore::Missing => Some(self.why(&row.task, &key).await),

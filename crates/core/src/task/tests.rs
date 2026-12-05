@@ -842,7 +842,10 @@ fn a_plan_runs_nothing_and_says_why() {
             .run(async |sys| {
                 with_runner(sys, &config, &projects, &files, &[], async |runner| {
                     runner
-                        .plan(&["a:test".parse().unwrap(), "c:dev".parse().unwrap()])
+                        .plan(
+                            &["a:test".parse().unwrap(), "c:dev".parse().unwrap()],
+                            &Options::default(),
+                        )
                         .await
                         .unwrap()
                 })
@@ -1682,7 +1685,10 @@ fn a_plan_shows_a_task_that_fails_before_it_runs_as_that_failure() {
         let planned = world
             .run(async |sys| {
                 with_runner(sys, &config, &projects, &files, &tracked, async |runner| {
-                    runner.plan(&["c:gen".parse().unwrap()]).await.unwrap()
+                    runner
+                        .plan(&["c:gen".parse().unwrap()], &Options::default())
+                        .await
+                        .unwrap()
                 })
                 .await
             })

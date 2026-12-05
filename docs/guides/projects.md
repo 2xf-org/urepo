@@ -87,9 +87,9 @@ web (6 packages)     js                                                      bui
 
 `urepo list engine` shows the projects of the workspace `engine`.
 
-## See where a link comes from
+## See the source of a link
 
-`urepo list a` shows each link and each task of `a`, and the file or the extension that each one comes from:
+`urepo list a` shows each link and each task of `a`, with its source: a file or an extension:
 
 ```text
 $ urepo list a

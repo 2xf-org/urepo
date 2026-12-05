@@ -39,7 +39,7 @@ verify = "sh tools/smoke.sh a {environment}"
 
 To use the same commands for many projects, write them one time as a deploy extension. See [Extensions](extensions.md#a-deploy-in-the-file).
 
-urepo fills in these values in each command:
+urepo puts these values in each command:
 
 | Value | What urepo puts there |
 | --- | --- |
@@ -55,7 +55,7 @@ urepo fills in these values in each command:
 
 - **A build knows nothing of an environment.** So one build runs in `dev`, `qa`, and `prod`. urepo gives the settings of an environment at `run`. When a `build` command names `{environment}`, urepo makes one build for each environment, and `urepo list` says so.
 - **urepo knows a build by its content.** It records the content of an image, or of the kept files. A tag that moves cannot change what an environment gets.
-- **A build lives where urepo can find it again.** An image lives in its registry. Kept files live in the bucket of `[cache]`. Do not put an expiry rule on that bucket.
+- **A build lives where urepo can find it again.** An image lives in its registry. Kept files live in the cache of the machine that made the build, and in the bucket of `[cache]` when the file has one. Do not put an expiry rule on that bucket. Without a bucket, a deploy on another machine makes the build again from its commit.
 - **urepo keeps two builds for each environment:** the build that it runs, and the build before it. urepo makes an older build again from its commit.
 - **The check and the deploy share the result of the `build` task.** On one machine, urepo makes the build one time, and restores its outputs.
 

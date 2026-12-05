@@ -6,7 +6,7 @@ urepo reads only the `urepo.toml` at the root. A `urepo.toml` in a folder below 
 
 ```toml
 name         = "acme"
-urepo        = "202701.1.0"
+urepo        = "202612.5.0"
 environments = ["dev", "qa", "prod"]
 
 [tools]
@@ -116,7 +116,7 @@ What you decide for one project. `<name>` must be a project. See [Projects](../g
 | `secrets` | list of strings | No secrets | Secrets of the forge that the deploy commands get. A deploy command never gets the token of the forge |
 | Other keys | string | None | Keys of the extension that `use` names, such as `service`, `image`, and `dockerfile` of [Railway](../guides/railway.md#keys) |
 
-In a command, urepo fills in `{project}`, `{commit}`, `{environment}`, `{from}`, and `{context}`. See [Builds](../guides/builds.md#build-with-your-own-commands).
+In a command, urepo puts `{project}`, `{commit}`, `{environment}`, `{from}`, and `{context}` in place. See [Builds](../guides/builds.md#build-with-your-own-commands).
 
 ### `[project.<name>.services]`
 

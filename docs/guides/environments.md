@@ -53,7 +53,11 @@ To deploy to a later environment, name the project and the environment:
 ```text
 $ urepo deploy c@qa
 c@qa goes from 8d2c7f0 to 3e1f0c2, which dev runs. Requested.
+```
 
+The Deploy workflow runs the request. After the deploy job of `qa` runs, deploy `c` to `prod`:
+
+```text
 $ urepo deploy c@prod
 c@prod goes from 8d2c7f0 to 3e1f0c2, which qa runs. Requested.
 ```
@@ -135,16 +139,16 @@ ann cannot approve a deploy to prod
   fix: ask mara to run urepo deploy c@prod --approve
 ```
 
-## Roll back
+## Rollback
 
-A roll back is a deploy of an older commit. Give the commit with `--commit`:
+A rollback is a deploy of an older commit. Give the commit with `--commit`:
 
 ```text
 $ urepo deploy c@prod --commit 8d2c7f0
 c@prod goes from 3e1f0c2 to 8d2c7f0, which qa ran. Requested.
 ```
 
-urepo keeps the build before the one that runs, so only `run` happens. urepo makes an older build again from its commit. A roll back does not undo a database migration.
+urepo keeps the build before the one that runs, so only `run` happens. urepo makes an older build again from its commit. A rollback does not undo a database migration.
 
 ## The two rules
 
@@ -243,7 +247,7 @@ qa accepts deploys from branches other than main
   fix: on GitHub, let qa accept only main, in Settings, Environments, qa, Deployment branches
 ```
 
-It also refuses a commit that is not on `main`:
+The Deploy workflow refuses a run from a branch other than `main`:
 
 ```text
 $ urepo deploy c@qa --commit 3e1f0c2

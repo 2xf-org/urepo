@@ -186,16 +186,17 @@ fn a_failure_of_each_command_prints_as_json() {
         let printed: Value = serde_json::from_str(&run.out).unwrap_or_else(|error| {
             panic!("urepo {words:?} prints no JSON ({error}): {}", run.out)
         });
-        assert!(printed["error"].is_string(), "urepo {words:?}: {printed}");
+        let first = &printed["problems"][0];
+        assert!(first["problem"].is_string(), "urepo {words:?}: {printed}");
         assert!(
-            !printed["fix"].as_str().unwrap_or_default().is_empty(),
+            !first["fix"].as_str().unwrap_or_default().is_empty(),
             "urepo {words:?} names no fix: {printed}"
         );
     }
     let run = repo.urepo(&["list", "--json"]);
     let printed: Value = serde_json::from_str(&run.out).expect("JSON");
-    assert_eq!(printed["file"], "urepo.toml");
-    assert!(printed["line"].is_u64(), "{printed}");
+    assert_eq!(printed["problems"][0]["file"], "urepo.toml");
+    assert!(printed["problems"][0]["line"].is_u64(), "{printed}");
 }
 
 /// `--all` runs a cached task, and says so.

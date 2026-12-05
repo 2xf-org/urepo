@@ -97,12 +97,27 @@ pub(crate) fn print(stream: urepo_sys::Stream, bytes: &[u8]) {
 async fn command(sys: &dyn Sys) -> Outcome {
     let arguments = arguments::parse(&sys.arguments(), &COMMANDS)?;
     if arguments.has("--version") {
+        if let Some(name) = &arguments.command {
+            return Err(Failure::usage(format!(
+                "urepo --version takes no command, and {name} is one\n  fix: urepo --version"
+            )));
+        }
         return Ok(Report::of(format!("urepo {}\n", env!("CARGO_PKG_VERSION"))));
     }
     let Some(name) = arguments.command.as_deref() else {
+        if arguments.json() {
+            return Err(Failure::usage(
+                "--json needs a command\n  fix: urepo help".to_owned(),
+            ));
+        }
         return Ok(Report::of(help::top(&COMMANDS)));
     };
     if name == "help" {
+        if let [first, _, ..] = arguments.words.as_slice() {
+            return Err(Failure::usage(format!(
+                "urepo help takes one command at most\n  fix: urepo help {first}"
+            )));
+        }
         return help_of(arguments.words.first().map(String::as_str));
     }
     let command = find(name)?;

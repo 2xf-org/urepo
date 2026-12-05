@@ -39,16 +39,16 @@ infra@qa can go from 8d2c7f0 to 3e1f0c2, which dev runs.
       2 unchanged
 ```
 
-## A roll back has no build to restore
+## A rollback has no build to restore
 
-To roll back, deploy an older commit, as for any other project:
+For a rollback, deploy an older commit, as for any other project:
 
 ```sh
 urepo deploy infra@prod --commit 8d2c7f0
 ```
 
-Other deploy extensions restore the build that the environment ran before. Pulumi has no build. So a roll back runs the Pulumi program of the older commit against the infrastructure of today. Pulumi decides what that changes. The result can differ from the infrastructure that the older commit made.
+Other deploy extensions restore the build that the environment ran before. Pulumi has no build. So a rollback runs the Pulumi program of the older commit against the infrastructure of today. Pulumi decides what that changes. The result can differ from the infrastructure that the older commit made.
 
-Before a roll back, run it with `--dry-run`, and read the preview.
+Before a rollback, run it with `--dry-run`, and read the preview.
 
 `deploy = "pulumi"` has no keys of its own.

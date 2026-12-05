@@ -9,14 +9,14 @@ deploy = "wrangler"
 
 ## Build
 
-urepo runs the `build` task of the project, or restores its cached outputs. It keeps the folder that `assets.directory` names in the wrangler config. That folder must be an output of the `build` task:
+urepo runs the `build` task of the project, or restores its cached outputs. It keeps the folder that `assets.directory` names in the wrangler config. The `build` script of npm writes `dist`. When your build writes another folder, name it in `outputs`:
 
 ```toml
 [project.c.task.build]
-outputs = ["dist"]
+outputs = ["public"]
 ```
 
-The kept files live in the bucket of [`[cache]`](ci.md#share-the-cache-with-a-bucket). Do not put an expiry rule on that bucket.
+[Builds](builds.md) says where the kept files live.
 
 ## Run
 

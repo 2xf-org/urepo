@@ -106,7 +106,8 @@ async fn listed(sys: &dyn Sys, version: &str, url: &str) -> Result<String, ToolE
     vendor::listed(&text, file).ok_or_else(|| not_published(version, &sums))
 }
 
-/// The text of `SHA256SUMS` at `sums`.
+/// The text of `SHA256SUMS` at `sums`. When it is not there, no urepo of
+/// `version` is published.
 async fn sums_text(sys: &dyn Sys, version: &str, sums: &str) -> Result<String, ToolError> {
     vendor::text(sys, named(version), sums)
         .await?

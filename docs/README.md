@@ -11,7 +11,7 @@ Start with the tutorial. Then read the guide for each part that you use.
 - [Projects](guides/projects.md): how urepo finds projects and the links between them.
 - [Tasks](guides/tasks.md): the tasks of a project, and when a task runs again.
 - [Builds](guides/builds.md): what a deploy runs, and how to make a build with your own commands.
-- [Environments](guides/environments.md): deploy through `dev`, `qa`, and `prod`, approve, roll back, and force.
+- [Environments](guides/environments.md): deploy through `dev`, `qa`, and `prod`, approve, make a rollback, and force.
 - [Services](guides/services.md): start a database or a queue on your machine.
 - [Tools](guides/tools.md): pin the versions of Node, Python, uv, and other programs.
 - [CI](guides/ci.md): the check of a pull request, shards, and the cache.

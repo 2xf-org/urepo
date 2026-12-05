@@ -164,7 +164,7 @@ async fn run(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     repository
         .run_with(sys, async |runner| {
             if dry_run {
-                let planned = runner.plan(&selected).await?;
+                let planned = runner.plan(&selected, &options).await?;
                 let view = plan_view(&planned);
                 return Ok(if json {
                     Report::json(&view)

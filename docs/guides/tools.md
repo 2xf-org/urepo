@@ -99,7 +99,7 @@ programs = ["hello"]
 The `urepo` key pins urepo itself:
 
 ```toml
-urepo = "202701.1.0"
+urepo = "202612.5.0"
 ```
 
 When the installed urepo has a different version, it downloads the pinned version and runs it.

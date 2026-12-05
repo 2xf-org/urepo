@@ -110,10 +110,10 @@ jobs:
               urepo deploy "$project@dev" --commit "$commit" --json >> deploys.jsonl || status=1
             done < <(jq -r '.[] | "\(.project) \(.commit)"' <<< "${BEFORE:-[]}")
           fi
-          jq -s '{deploys: map(if has("deploys") then .deploys[] elif has("state") then . else empty end), held: map(.held[]?), errors: map(select(has("error")))}' deploys.jsonl > deploys.json
+          jq -s '{deploys: map(if has("deploys") then .deploys[] elif has("state") then . else empty end), held: map(.held[]?), errors: map(.problems[]?)}' deploys.jsonl > deploys.json
           jq -r '.deploys[] | "\(.deploy) \(.state) \(.to)"' deploys.json
           jq -r '.held[] | "\(.deploy) \(.state): \(.reason)"' deploys.json >&2
-          jq -r '.errors[] | "\(.error)\n  fix: \(.fix)"' deploys.json >&2
+          jq -r '.errors[] | "\(.problem)\n  fix: \(.fix)"' deploys.json >&2
           echo "deployed=$(jq -c '[.deploys[] | select(.state == "deployed") | {project: (.deploy | split("@")[0]), commit: .to}]' deploys.json)" >> "$GITHUB_OUTPUT"
           exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -186,10 +186,10 @@ jobs:
               urepo deploy "$project@qa" --commit "$commit" --json >> deploys.jsonl || status=1
             done < <(jq -r '.[] | "\(.project) \(.commit)"' <<< "${BEFORE:-[]}")
           fi
-          jq -s '{deploys: map(if has("deploys") then .deploys[] elif has("state") then . else empty end), held: map(.held[]?), errors: map(select(has("error")))}' deploys.jsonl > deploys.json
+          jq -s '{deploys: map(if has("deploys") then .deploys[] elif has("state") then . else empty end), held: map(.held[]?), errors: map(.problems[]?)}' deploys.jsonl > deploys.json
           jq -r '.deploys[] | "\(.deploy) \(.state) \(.to)"' deploys.json
           jq -r '.held[] | "\(.deploy) \(.state): \(.reason)"' deploys.json >&2
-          jq -r '.errors[] | "\(.error)\n  fix: \(.fix)"' deploys.json >&2
+          jq -r '.errors[] | "\(.problem)\n  fix: \(.fix)"' deploys.json >&2
           echo "deployed=$(jq -c '[.deploys[] | select(.state == "deployed") | {project: (.deploy | split("@")[0]), commit: .to}]' deploys.json)" >> "$GITHUB_OUTPUT"
           exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -262,10 +262,10 @@ jobs:
               urepo deploy "$project@prod" --commit "$commit" --json >> deploys.jsonl || status=1
             done < <(jq -r '.[] | "\(.project) \(.commit)"' <<< "${BEFORE:-[]}")
           fi
-          jq -s '{deploys: map(if has("deploys") then .deploys[] elif has("state") then . else empty end), held: map(.held[]?), errors: map(select(has("error")))}' deploys.jsonl > deploys.json
+          jq -s '{deploys: map(if has("deploys") then .deploys[] elif has("state") then . else empty end), held: map(.held[]?), errors: map(.problems[]?)}' deploys.jsonl > deploys.json
           jq -r '.deploys[] | "\(.deploy) \(.state) \(.to)"' deploys.json
           jq -r '.held[] | "\(.deploy) \(.state): \(.reason)"' deploys.json >&2
-          jq -r '.errors[] | "\(.error)\n  fix: \(.fix)"' deploys.json >&2
+          jq -r '.errors[] | "\(.problem)\n  fix: \(.fix)"' deploys.json >&2
           echo "deployed=$(jq -c '[.deploys[] | select(.state == "deployed") | {project: (.deploy | split("@")[0]), commit: .to}]' deploys.json)" >> "$GITHUB_OUTPUT"
           exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

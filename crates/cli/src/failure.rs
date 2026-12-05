@@ -39,42 +39,80 @@ impl Failure {
     }
 }
 
-/// A failure as `--json` prints it.
+/// A failure as `--json` prints it: its problems, in the shape of
+/// `urepo check --json`.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 struct FailureView<'a> {
-    error: &'a str,
-    fix: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    file: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    line: Option<usize>,
+    problems: Vec<ProblemView<'a>>,
 }
 
-impl Failure {
-    /// The failure as JSON, `{"error": ..., "fix": ...}`, with `file` and
-    /// `line` when the message starts with them, such as `urepo.toml:3: `.
-    pub(crate) fn json(&self) -> String {
-        let (error, fix) = self
-            .message
-            .split_once("\n  fix: ")
-            .unwrap_or((&self.message, ""));
-        let mut view = FailureView {
-            error,
-            fix,
+/// One problem of a failure.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+struct ProblemView<'a> {
+    /// The file that has the problem, such as `urepo.toml`, or `None`.
+    file: Option<&'a str>,
+    /// Its line, from 1, or `None`.
+    line: Option<usize>,
+    /// What is wrong.
+    problem: String,
+    /// What corrects it, or an empty string.
+    fix: &'a str,
+}
+
+impl<'a> ProblemView<'a> {
+    /// The problem that `first`, the first line of it, starts, with the
+    /// file and the line when it starts with them, such as `urepo.toml:3: `.
+    fn starting(first: &'a str) -> Self {
+        let mut view = Self {
             file: None,
             line: None,
+            problem: first.to_owned(),
+            fix: "",
         };
-        if let Some((file, rest)) = error.split_once(':')
-            && let Some((line, rest)) = rest.split_once(": ")
+        let Some((file, rest)) = first.split_once(':') else {
+            return view;
+        };
+        let names_a_file =
+            !file.is_empty() && file.contains('.') && !file.contains([' ', '@', '\t']);
+        if !names_a_file {
+            return view;
+        }
+        if let Some((line, rest)) = rest.split_once(": ")
             && let Ok(line) = line.parse()
-            && !file.is_empty()
-            && !file.contains(char::is_whitespace)
         {
             view.file = Some(file);
             view.line = Some(line);
-            view.error = rest;
+            view.problem = rest.to_owned();
+        } else if let Some(rest) = rest.strip_prefix(' ') {
+            view.file = Some(file);
+            view.problem = rest.to_owned();
         }
-        let mut text = serde_json::to_string_pretty(&view).expect("a failure is JSON");
+        view
+    }
+}
+
+impl Failure {
+    /// The failure as JSON, `{"problems": [...]}`. A problem ends with its
+    /// `fix:` line, so a message of several problems gives several.
+    pub(crate) fn json(&self) -> String {
+        let mut problems: Vec<ProblemView<'_>> = Vec::new();
+        let mut open = false;
+        for line in self.message.trim_end().lines() {
+            if let Some(fix) = line.strip_prefix("  fix: ")
+                && let Some(last) = problems.last_mut()
+            {
+                last.fix = fix;
+                open = false;
+            } else if let Some(last) = problems.last_mut().filter(|_| open) {
+                last.problem.push('\n');
+                last.problem.push_str(line);
+            } else {
+                problems.push(ProblemView::starting(line));
+                open = true;
+            }
+        }
+        let mut text =
+            serde_json::to_string_pretty(&FailureView { problems }).expect("a failure is JSON");
         text.push('\n');
         text
     }
@@ -97,28 +135,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_failure_as_json_has_its_error_its_fix_and_its_place() {
+    fn a_failure_as_json_is_a_list_of_problems_each_with_its_place_and_fix() {
         let json = |message: &str| -> serde_json::Value {
             serde_json::from_str(&Failure::usage(message).json()).unwrap()
         };
         assert_eq!(
             json("build is not a command\n  fix: urepo help"),
-            serde_json::json!({"error": "build is not a command", "fix": "urepo help"})
+            serde_json::json!({"problems": [
+                {"file": null, "line": null, "problem": "build is not a command", "fix": "urepo help"}
+            ]})
         );
         assert_eq!(
             json(
-                "urepo.toml:3: tools.node is \"24\", which is not an exact version\n  fix: write tools.node = \"24.18.0\""
+                "urepo.toml:3: environments names \"q a\", which is not a name that you can type\n  fix: write each environment with letters, digits, _, and -\nurepo.toml:4: environments names \"x@y\", which is not a name that you can type\n  fix: write each environment with letters, digits, _, and -\n"
             ),
-            serde_json::json!({
-                "error": "tools.node is \"24\", which is not an exact version",
-                "fix": "write tools.node = \"24.18.0\"",
-                "file": "urepo.toml",
-                "line": 3
-            })
+            serde_json::json!({"problems": [
+                {"file": "urepo.toml", "line": 3, "problem": "environments names \"q a\", which is not a name that you can type", "fix": "write each environment with letters, digits, _, and -"},
+                {"file": "urepo.toml", "line": 4, "problem": "environments names \"x@y\", which is not a name that you can type", "fix": "write each environment with letters, digits, _, and -"}
+            ]})
         );
         assert_eq!(
-            json("c@prod cannot take 3e1f0c2: qa never ran it"),
-            serde_json::json!({"error": "c@prod cannot take 3e1f0c2: qa never ran it", "fix": ""})
+            json(
+                "a/urepo.toml: urepo reads only the urepo.toml at the root\n  fix: remove a/urepo.toml"
+            ),
+            serde_json::json!({"problems": [
+                {"file": "a/urepo.toml", "line": null, "problem": "urepo reads only the urepo.toml at the root", "fix": "remove a/urepo.toml"}
+            ]})
+        );
+        assert_eq!(
+            json("c@qa failed:\n  [ERROR] no token\nc@qa still runs 8d2c7f0"),
+            serde_json::json!({"problems": [
+                {"file": null, "line": null, "problem": "c@qa failed:\n  [ERROR] no token\nc@qa still runs 8d2c7f0", "fix": ""}
+            ]})
         );
     }
 }

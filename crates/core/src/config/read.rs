@@ -916,7 +916,10 @@ mod more_tests {
         }
         assert_eq!(
             problems("name = \"acme\"\nurepo = \"latest\"\n"),
-            "urepo.toml:2: urepo is \"latest\", which is not an exact version\n  fix: write the exact version of urepo, such as urepo = \"202701.1.0\""
+            format!(
+                "urepo.toml:2: urepo is \"latest\", which is not an exact version\n  fix: write the exact version of urepo, such as urepo = \"{}\"",
+                env!("CARGO_PKG_VERSION")
+            )
         );
         assert_eq!(
             problems("name = \"acme\"\nurepo = \"1.0.0\"\nenvironments = [\"q a\"]\n"),

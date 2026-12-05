@@ -15,7 +15,7 @@ use crate::repository::Repository;
 use urepo_core::config::ConfigError;
 use urepo_core::deploy;
 use urepo_core::project::{self, ProjectError};
-use urepo_core::task::run::Planned;
+use urepo_core::task::run::{Options, Planned};
 
 /// `urepo list`.
 pub(crate) const COMMAND: Command = Command {
@@ -487,7 +487,9 @@ async fn one_view(
         .map(|task| TaskName::new(&project.name, &task.name))
         .collect();
     let planned = repository
-        .run_with(sys, async |runner| runner.plan(&names).await)
+        .run_with(sys, async |runner| {
+            runner.plan(&names, &Options::default()).await
+        })
         .await?;
     let tasks = project
         .tasks

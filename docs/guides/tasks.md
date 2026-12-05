@@ -20,14 +20,13 @@ When a word is the name of a project and of a task, urepo does not guess:
 
 ```text
 $ urepo run docs
-docs is a project and a task. Which one?
-  urepo run docs:   every check task of the project docs
-  urepo run :docs   the task docs in every project
+docs is a project and a task
+  fix: urepo run docs: for every check task of the project docs, or urepo run :docs for the task docs in every project
 ```
 
 A word before the colon is a project. A word after the colon is a task.
 
-## Where tasks come from
+## The tasks of a language
 
 Each language gives its projects their tasks:
 
@@ -89,16 +88,19 @@ A task reads its command, its files, the files of the projects that it needs, an
 | What changed | The reason |
 | --- | --- |
 | A file that the task reads | `prices.py changed` |
-| The result of a task in a project that it needs | `needs d` |
-| The result of a task that it waits for in its own project | `needs c:build` |
+| A file of a project that it needs, or the result of a task there | `needs d` |
+| The result of a task that it waits for in its own project | `after c:build` |
 | The command of the task | `command changed` |
 | Another key of the task, such as `outputs` | `outputs changed` |
 | The version of a tool | `node 24.18.0 is new` |
 | A tool that is no longer pinned | `tools changed` |
-| A variable in `env` | `CI changed` |
+| A variable in `env` | `DATABASE_URL changed` |
+| The program of a pinned tool, at the same version | `python changed` |
+| The operating system or the processor | `linux-x86_64 is new` |
+| Nothing, but you asked for `--all` | `--all` |
 | Nothing, but the task never ran | `first run` |
 | Nothing, but its result is not in the cache | `no cached result` |
-| Nothing, but an output holds a file that urepo did not put there | `dist/notes.txt changed` |
+| Nothing, but an output holds a file that urepo did not put there | `dist/notes.txt is not from this task` |
 | Nothing, and urepo does not cache the task | `runs each time` |
 
 When urepo cannot tell what a task reads, it runs the task.
@@ -122,7 +124,7 @@ c:test   cached
 tasks = ["build", "test", "lint"]
 ```
 
-`urepo run` with no task runs all of them. So one command on your machine does what the check does. Other tasks, such as `dev` or `migrate`, never run in CI.
+`urepo run` with no task runs all of them. So one command on your machine does what the check does. Other tasks, such as `dev` or `migrate`, run in CI only when a check task waits for them.
 
 urepo caches a task when:
 

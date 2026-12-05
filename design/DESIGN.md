@@ -531,7 +531,7 @@ The same few rules hold for the help, the output, and the errors of every comman
 - **One row for each thing.** A table shows one project, one task, or one environment in each row, and no row repeats the row above it.
 - **Three spaces between columns.** Every table of every output puts three spaces between two columns.
 - **A name that urepo prints is a name that you can type.** `a:test` in a failed run is what you give to `urepo run`. `c@qa` in the sentence of a deploy is what you give to `urepo deploy`. [Names](#names) has the rule.
-- **An error names the fix.** It says what is wrong, where, and the command or the line that corrects it.
+- **An error names the fix.** It says what is wrong, where, and the command or the line that corrects it. With `--json`, an error prints as a list of problems, each with `file`, `line`, `problem`, and `fix`, as `urepo check --json` prints them.
 - **No inside words.** The output speaks of projects, tasks, builds, environments, services, and tools. It never speaks of how the cache works: hashes, blobs, digests, cache keys, stores, or stale results. `key` is a word of the file, for a key of `urepo.toml`.
 
 ### `urepo list`

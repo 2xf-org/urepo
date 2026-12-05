@@ -91,9 +91,9 @@ This is its answer:
 | `projects[].workspace` | The workspace of the project |
 | `projects[].needs` | The folder of each project that the project needs, and the manifest that says so |
 | `projects[].locked` | A value for the locked packages that the project uses |
-| `read` | The files that the answer comes from. urepo asks again only when one of them changes |
+| `read` | The files that the answer read. urepo asks again only when one of them changes |
 
-The answer to `tasks` gives each task with its command, its `after`, its `outputs`, where it comes from, and the tools that it reads:
+The answer to `tasks` gives each task with its command, its `after`, its `outputs`, its source, and the tools that it reads:
 
 ```json
 {"name": "test", "run": ["uv run --locked pytest"], "after": ["^test"], "outputs": [], "from": "python", "tools": ["python", "uv"]}

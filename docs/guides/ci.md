@@ -117,4 +117,4 @@ d:test   cached
 s3://acme-cache does not answer, so urepo uses only the cache of this machine
 ```
 
-The bucket also holds the kept files of each build. Do not put an expiry rule on it.
+The bucket also holds the kept files of each build. See [Builds](builds.md).

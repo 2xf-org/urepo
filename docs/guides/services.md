@@ -26,6 +26,10 @@ urepo gives each name in `ports` a port on your machine. It passes the port to t
 ```yaml
 # a/compose.yaml
 services:
+  a:
+    build: .
+    ports:
+      - "${UREPO_PORT_A_A}:8000"
   db:
     image: postgres:18
     ports:
@@ -36,7 +40,7 @@ A test task of `a` reads the same `UREPO_PORT_A_DB`, so it uses the database of 
 
 ## Start and stop the services
 
-`urepo up a` starts the services of `a`, and waits until they are ready. Then it shows their logs:
+`urepo up a` starts the services of `a`, and waits until they are ready. It shows the address of each service, and then follows their logs:
 
 ```text
 $ urepo up a

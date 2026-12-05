@@ -91,6 +91,9 @@ async fn install(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
         }
     } else {
         let repository = Repository::open(sys).await?;
+        let had_lock = sys
+            .metadata(&repository.root.join(tool::lock::LOCK))?
+            .is_some();
         let done = tool::install(&repository.checkout(sys)).await?;
         InstallView {
             tools: done
@@ -105,7 +108,7 @@ async fn install(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
             files: if done.lock_written {
                 vec![FileRow {
                     file: tool::lock::LOCK,
-                    state: "updated",
+                    state: if had_lock { "updated" } else { "wrote" },
                 }]
             } else {
                 Vec::new()

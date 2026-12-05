@@ -116,7 +116,10 @@ fn values(config: &Config) -> Vec<Problem> {
         problems.push(Problem {
             line: config.line("urepo"),
             message: format!("urepo is {:?}, which is not an exact version", config.urepo),
-            fix: "write the exact version of urepo, such as urepo = \"202701.1.0\"".to_owned(),
+            fix: format!(
+                "write the exact version of urepo, such as urepo = \"{}\"",
+                env!("CARGO_PKG_VERSION")
+            ),
         });
     }
     for environment in &config.environments {

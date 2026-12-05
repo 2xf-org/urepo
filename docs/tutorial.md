@@ -5,7 +5,8 @@ In this tutorial, you add urepo to the repository `acme`. Then you follow three 
 You need:
 
 - urepo. The [README](../README.md#install) shows how to install it.
-- A copy of [`examples/acme`](../examples/acme) in a GitHub repository, and a login of `gh`.
+- A GitHub repository with the folders `a`, `b`, `c`, and `d` of [`examples/acme`](../examples/acme), and its `.gitignore`. Do not copy its `urepo.toml`: `urepo init` writes one.
+- A login of `gh`.
 - The secrets of Railway and Cloudflare in the GitHub environments `dev`, `qa`, and `prod`. See [Railway](guides/railway.md) and [Cloudflare Workers](guides/wrangler.md).
 
 ## The repository
@@ -14,6 +15,7 @@ You need:
 
 ```text
 acme/
+├── .gitignore
 ├── a/
 │   ├── pyproject.toml
 │   └── app.py
@@ -29,7 +31,7 @@ acme/
     └── prices.py
 ```
 
-`a` and `b` are Python services. `c` is a website. `d` is a Python package. `a` and `b` use `d`, and each one says so in its manifest:
+`a` and `b` are Python web apps. `c` is a website. `d` is a Python package. A manifest, such as `pyproject.toml`, says what a project uses. `a` and `b` use `d`, and each one says so in its manifest:
 
 ```toml
 # a/pyproject.toml
@@ -59,12 +61,12 @@ wrote .github/workflows/check.yml
 
 urepo finds the projects and their links in the manifests. You do not write them down.
 
-Open `urepo.toml`, and make it say what you decide. Pin the tools, name the tasks that a pull request must pass, and say how each service is deployed:
+Open `urepo.toml`. Keep the lines that `urepo init` wrote: `name`, `urepo`, and the tasks that a pull request must pass. Add the environments, the tools, and how each project is deployed. The file is then:
 
 ```toml
 # urepo.toml
 name         = "acme"
-urepo        = "202701.1.0"
+urepo        = "202612.5.0"
 environments = ["dev", "qa", "prod"]
 
 [tools]
@@ -85,15 +87,29 @@ deploy = "railway"
 deploy = "wrangler"
 ```
 
-Run `urepo init` again. It writes the deploy workflow, and it says which two rules to set on GitHub. [Only main deploys](guides/environments.md#only-main-deploys) tells you why.
+Run `urepo init` again. It writes the deploy workflow, and names the two rules to set on GitHub:
 
-Install the pinned tools:
+```text
+$ urepo init
+updated .github/workflows/check.yml
+wrote .github/workflows/deploy.yml
+
+Only main deploys when GitHub holds two rules:
+  dev, qa, and prod accept only main   Settings, Environments, Deployment branches
+  main is protected                    Settings, Branches
+```
+
+Set the two rules. [Only main deploys](guides/environments.md#only-main-deploys) tells you why.
+
+Install the tools that `[tools]` pins. urepo writes their checksums in `urepo.lock`:
 
 ```text
 $ urepo install
 node     24.18.0   installed
-python   3.11.14   ready
-uv       0.10.9    ready
+python   3.11.14   installed
+uv       0.10.9    installed
+
+wrote urepo.lock
 ```
 
 See what urepo found:
@@ -109,7 +125,7 @@ d         python                          test lint
 
 `d` has no deploy. It is part of the builds of `a` and `b`.
 
-Commit the files, and push them to `main`. The rest of this tutorial starts when `dev`, `qa`, and `prod` run commit `8d2c7f0` of each project.
+Commit the files, and push them to `main`. When the check of `main` passes, the Deploy workflow deploys each project to `dev`. Deploy them to `qa` with `urepo deploy all@qa`. After that deploy job runs, deploy them to `prod` with `urepo deploy all@prod`. This page calls that commit `8d2c7f0`.
 
 ## 2. Change c
 
@@ -123,9 +139,9 @@ b:test   cached
 d:test   cached
 ```
 
-Only the tests of `c` run. The other results come from the cache.
+Only the tests of `c` run. The other tasks are cached.
 
-Open a pull request. Its check runs the same tasks, for `c` only. Merge it. The merge is commit `3e1f0c2`. urepo builds `c` one time, and deploys it to `dev`:
+Open a pull request. Its check, the workflow `check.yml`, runs the same tasks, for `c` only. Merge it. The merge is commit `3e1f0c2`. urepo builds `c` one time, and deploys it to `dev`:
 
 ```text
 $ urepo deploy
@@ -135,14 +151,20 @@ b         8d2c7f0   8d2c7f0              8d2c7f0
 c         3e1f0c2   8d2c7f0   1 behind   8d2c7f0   1 behind
 ```
 
+`1 behind` says that one commit on `main` changes `c` since the commit that the environment runs.
+
 ## 3. Deploy c to qa and prod
 
-Deploy `c` to `qa`, and then to `prod`:
+Deploy `c` to `qa`:
 
 ```text
 $ urepo deploy c@qa
 c@qa goes from 8d2c7f0 to 3e1f0c2, which dev runs. Requested.
+```
 
+The Deploy workflow runs the request. After the deploy job of `qa` runs, deploy `c` to `prod`:
+
+```text
 $ urepo deploy c@prod
 c@prod goes from 8d2c7f0 to 3e1f0c2, which qa runs. Requested.
 ```
@@ -175,15 +197,23 @@ c         3e1f0c2   3e1f0c2              3e1f0c2
 
 ## 5. Deploy a only
 
-Deploy `a` to `qa` and `prod`, and see the result:
+Deploy `a` to `qa`:
 
 ```text
 $ urepo deploy a@qa
 a@qa goes from 8d2c7f0 to 7b9d4a5, which dev runs. Requested.
+```
 
+After the deploy job of `qa` runs, deploy `a` to `prod`:
+
+```text
 $ urepo deploy a@prod
 a@prod goes from 8d2c7f0 to 7b9d4a5, which qa runs. Requested.
+```
 
+After the deploy job of `prod` runs, see the result:
+
+```text
 $ urepo deploy
 project   dev       qa                   prod
 a         7b9d4a5   7b9d4a5              7b9d4a5
@@ -226,6 +256,6 @@ b@qa goes from 8d2c7f0 to a4c2e88, which dev runs. Requested.
 
 ## Next steps
 
-- [Environments](guides/environments.md): approve a deploy, roll back, and force a hotfix.
+- [Environments](guides/environments.md): approve a deploy, make a rollback, and force a hotfix.
 - [Tasks](guides/tasks.md): add a task, and learn why a task runs again.
 - [CI](guides/ci.md): split slow tests over several jobs, and share the cache with every laptop.

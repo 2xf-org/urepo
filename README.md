@@ -18,12 +18,12 @@ irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex
 
 ## Example
 
-The repository `acme` has four projects. `a` and `b` are Python services, `c` is a website, and `d` is a Python package that `a` and `b` use. One file at the root says what you decide:
+The repository `acme` has four projects. `a` and `b` are Python web apps, `c` is a website, and `d` is a Python package that `a` and `b` use. One file at the root says what you decide:
 
 ```toml
 # urepo.toml
 name         = "acme"
-urepo        = "202701.1.0"
+urepo        = "202612.5.0"
 environments = ["dev", "qa", "prod"]
 
 [tools]
