@@ -16,7 +16,7 @@ use crate::error::{Error, Result};
 use crate::file::{Created, Entry, Found, Metadata, Put};
 use crate::host::{Architecture, OperatingSystem, Platform};
 use crate::http::{Request, Response};
-use crate::process::{Child, Command};
+use crate::process::{Child, Command, Exit};
 use crate::real::signals::{self, Received};
 use crate::real::{below, child, files, network};
 use crate::signal::Signal;
@@ -169,6 +169,14 @@ impl Sys for Real {
     fn spawn(&self, command: Command) -> Result<Box<dyn Child>> {
         let _context = self.runtime.enter();
         Ok(Box::new(child::spawn(command)?))
+    }
+
+    fn exec(&self, command: Command) -> BoxFuture<'_, Result<Exit>> {
+        Box::pin(async move { child::exec(&command) })
+    }
+
+    fn hard_link(&self, target: &Path, path: &Path) -> Result<()> {
+        std::fs::hard_link(target, path).map_err(|error| files::failure("link", path, &error))
     }
 
     fn http(&self, request: Request) -> BoxFuture<'_, Result<Response>> {

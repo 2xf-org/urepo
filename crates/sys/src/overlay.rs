@@ -9,7 +9,7 @@ use crate::error::Result;
 use crate::file::{Created, Entry, Found, Metadata, Put};
 use crate::host::Platform;
 use crate::http::{Request, Response};
-use crate::process::{Child, Command};
+use crate::process::{Child, Command, Exit};
 use crate::signal::Signal;
 use crate::sys::{BoxFuture, Sys};
 
@@ -124,6 +124,14 @@ impl Sys for Overlay<'_> {
 
     fn spawn(&self, command: Command) -> Result<Box<dyn Child>> {
         self.sys.spawn(command)
+    }
+
+    fn exec(&self, command: Command) -> BoxFuture<'_, Result<Exit>> {
+        self.sys.exec(command)
+    }
+
+    fn hard_link(&self, target: &Path, path: &Path) -> Result<()> {
+        self.sys.hard_link(target, path)
     }
 
     fn http(&self, request: Request) -> BoxFuture<'_, Result<Response>> {

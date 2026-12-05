@@ -70,6 +70,43 @@ pub(crate) fn spawn(command: Command) -> Result<RealChild> {
     })
 }
 
+/// Runs `command` in place of this process, with its input and output.
+/// The program replaces the process, so this returns only its failure.
+#[cfg(unix)]
+pub(crate) fn exec(command: &Command) -> Result<Exit> {
+    use std::os::unix::process::CommandExt as _;
+    let error = std::process::Command::new(&command.program)
+        .args(&command.arguments)
+        .current_dir(&command.folder)
+        .env_clear()
+        .envs(&command.variables)
+        .exec();
+    Err(Error::Process {
+        program: command.program.clone(),
+        reason: error.to_string(),
+    })
+}
+
+/// Runs `command` as a child with the input and output of this process,
+/// and waits for it. The signals that [`run`](crate::real::run) follows
+/// already make this process ignore the first Ctrl-C, so the child takes it.
+#[cfg(windows)]
+pub(crate) fn exec(command: &Command) -> Result<Exit> {
+    let status = std::process::Command::new(&command.program)
+        .args(&command.arguments)
+        .current_dir(&command.folder)
+        .env_clear()
+        .envs(&command.variables)
+        .status()
+        .map_err(|error| Error::Process {
+            program: command.program.clone(),
+            reason: error.to_string(),
+        })?;
+    Ok(Exit {
+        status: status.code(),
+    })
+}
+
 /// The program to run: `command.program` itself when it is a path, or the
 /// first executable of that name on the `PATH` of the command's variables,
 /// never on the caller's.

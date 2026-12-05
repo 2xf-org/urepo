@@ -12,7 +12,7 @@ use crate::error::Result;
 use crate::file::{Created, Entry, Found, Metadata, Put};
 use crate::host::Platform;
 use crate::http::{Request, Response};
-use crate::process::{Child, Command};
+use crate::process::{Child, Command, Exit};
 use crate::signal::Signal;
 
 /// A future that a [`Sys`] returns, boxed so that the trait stays object safe.
@@ -164,6 +164,29 @@ pub trait Sys: Send + Sync {
     ///
     /// [`Error::Process`] when the program cannot start.
     fn spawn(&self, command: Command) -> Result<Box<dyn Child>>;
+
+    /// Runs `command` in place of `urepo`, with the input and the output of
+    /// `urepo`, and returns how it ended. On Unix the program replaces the
+    /// process, so this returns only when the program cannot start. On
+    /// Windows the program is a child, and `urepo` ignores Ctrl-C while it
+    /// waits for it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Process`] when the program cannot start.
+    fn exec(&self, command: Command) -> BoxFuture<'_, Result<Exit>> {
+        Box::pin(async move { self.spawn(command)?.wait().await })
+    }
+
+    /// Makes `path` a second name of the file `target`, or a copy of it where
+    /// the world has no such names.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when the system refuses the call.
+    fn hard_link(&self, target: &Path, path: &Path) -> Result<()> {
+        self.copy(target, path)
+    }
 
     /// Sends one HTTP request and reads the whole response.
     ///
