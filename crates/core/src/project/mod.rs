@@ -9,4 +9,4 @@ mod rings;
 mod tasks;
 
 pub use error::ProjectError;
-pub use find::find;
+pub use find::{close_names, find};

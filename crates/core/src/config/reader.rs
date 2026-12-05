@@ -60,14 +60,22 @@ impl Section<'_> {
 /// Walks one file and collects its problems.
 pub(crate) struct Reader<'source> {
     source: &'source str,
+    /// The offset of each line break of `source`, in order.
+    breaks: Vec<usize>,
     problems: Vec<Problem>,
 }
 
 impl<'source> Reader<'source> {
     /// A reader of `source`.
-    pub(crate) const fn new(source: &'source str) -> Self {
+    pub(crate) fn new(source: &'source str) -> Self {
         Self {
             source,
+            breaks: source
+                .bytes()
+                .enumerate()
+                .filter(|(_, byte)| *byte == b'\n')
+                .map(|(offset, _)| offset)
+                .collect(),
             problems: Vec::new(),
         }
     }
@@ -141,7 +149,7 @@ impl<'source> Reader<'source> {
     /// The line of the start of `span`.
     pub(crate) fn line(&self, span: Option<Range<usize>>) -> Option<usize> {
         let start = span?.start.min(self.source.len());
-        Some(self.source[..start].matches('\n').count() + 1)
+        Some(self.breaks.partition_point(|offset| *offset < start) + 1)
     }
 
     /// The line of `key` in `section`, or of the section when the key has

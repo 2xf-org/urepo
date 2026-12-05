@@ -7,7 +7,10 @@ use urepo_api::ExtensionError;
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum ProjectError {
     /// A language extension did not answer.
-    #[error("the language {lang} cannot find its projects: {source}")]
+    #[error(
+        "the language {lang} cannot find its projects: {source}{}",
+        if source.to_string().contains("\n  fix: ") { "" } else { "\n  fix: correct the manifest that it names, and run the command again" }
+    )]
     Language {
         /// The name of the language.
         lang: String,
@@ -76,4 +79,25 @@ pub enum ProjectError {
         /// Its output.
         second_output: String,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_language_that_gives_no_fix_gets_one() {
+        let failed = |message: &str| ProjectError::Language {
+            lang: "python".to_owned(),
+            source: ExtensionError::new(message),
+        };
+        assert_eq!(
+            failed("cannot read a/pyproject.toml: Permission denied").to_string(),
+            "the language python cannot find its projects: cannot read a/pyproject.toml: Permission denied\n  fix: correct the manifest that it names, and run the command again"
+        );
+        assert_eq!(
+            failed("a/pyproject.toml is not TOML\n  fix: correct a/pyproject.toml").to_string(),
+            "the language python cannot find its projects: a/pyproject.toml is not TOML\n  fix: correct a/pyproject.toml"
+        );
+    }
 }

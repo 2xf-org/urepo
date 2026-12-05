@@ -38,31 +38,42 @@ fn unknown_key_in_project_deploy() {
 }
 
 #[test]
-#[ignore = "P3: the slice names no close project"]
 fn needs_unknown_project() {
     case_at("needs-unknown-project", "urepo.toml");
 }
 
 #[test]
-#[ignore = "P3: the slice does not check without"]
 fn without_not_a_link() {
     case_at("without-not-a-link", "urepo.toml");
 }
 
 #[test]
-#[ignore = "P3: the slice does not name the two links of a cycle"]
 fn needs_cycle() {
     case_at("needs-cycle", "urepo.toml");
 }
 
 #[test]
-#[ignore = "P3: the slice does not check that a table of a project matches a project"]
 fn project_matches_no_project() {
     case_at("project-matches-no-project", "urepo.toml");
 }
 
 #[test]
-#[ignore = "P3: the slice refuses a project's own urepo.toml as not built yet"]
 fn urepo_toml_below_root() {
     case_at("urepo-toml-below-root", "a/urepo.toml");
+}
+
+/// `urepo check` names a problem of the file with its line and its fix, and
+/// exits with 1, where every other command refuses the file with 2.
+#[test]
+fn check_names_a_problem_of_the_file_and_exits_with_one() {
+    let mut repo = Repo::acme();
+    repo.write("urepo.toml", &input("needs-unknown-project"));
+    repo.commit("needs");
+    let run = repo.urepo(&["check"]);
+    assert_eq!(run.out, error("needs-unknown-project"), "{}", run.both());
+    assert_eq!(run.status, 1);
+    let run = repo.urepo(&["check", "--json"]);
+    let printed: serde_json::Value = serde_json::from_str(&run.out).expect("urepo prints JSON");
+    assert_eq!(printed["problems"][0]["line"], 15);
+    assert_eq!(printed["problems"][0]["file"], "urepo.toml");
 }

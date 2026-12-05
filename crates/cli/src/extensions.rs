@@ -12,6 +12,18 @@ use urepo_lang_python_uv::Uv;
 use urepo_lang_rust_cargo::Cargo;
 use urepo_services_compose::Compose;
 
+/// The tools that urepo knows where to get, as `[tools]` names them.
+pub(crate) const TOOLS: [&str; 8] = [
+    "python",
+    "node",
+    "uv",
+    "pnpm",
+    "bun",
+    "pulumi",
+    "railway",
+    "cargo-nextest",
+];
+
 /// The extensions that ship with urepo, for the repository at `root`.
 pub(crate) fn shipped(root: &Path) -> Extensions {
     Extensions {

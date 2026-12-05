@@ -5,7 +5,7 @@ use super::*;
 /// A lockfile has a form that the extension does not know: urepo counts the
 /// whole lockfile as an input of each project that it covers.
 #[test]
-#[ignore = "P3: needs the three languages for the sites fixture"]
+#[ignore = "integration: needs P1, P2, P3"]
 fn a_lockfile_of_an_unknown_form_reruns_every_project_of_it() {
     let mut repo = Repo::fixture("sites");
     passes(&repo.urepo(&["run", "test"]));
@@ -44,7 +44,7 @@ fn a_lockfile_of_an_unknown_form_reruns_every_project_of_it() {
 /// A change to the root lockfile reruns only the projects that use the
 /// changed package.
 #[test]
-#[ignore = "P3: needs the three languages for the sites fixture"]
+#[ignore = "integration: needs P1, P2, P3"]
 fn a_change_to_the_root_lockfile_reruns_only_the_projects_that_use_the_package() {
     let mut repo = Repo::fixture("sites");
     passes(&repo.urepo(&["run", "test"]));
@@ -126,7 +126,7 @@ fn a_deleted_project_reruns_what_needs_it() {
 }
 
 #[test]
-#[ignore = "P3: needs the three languages for the sites fixture"]
+#[ignore = "integration: needs P1, P2, P3"]
 fn the_sites_fixture_has_four_crates_five_sites_and_two_packages() {
     let repo = Repo::fixture("sites");
     let mut names = listed(&repo, &["list"]);
@@ -147,7 +147,7 @@ fn the_sites_fixture_has_four_crates_five_sites_and_two_packages() {
 }
 
 #[test]
-#[ignore = "P3: needs the three languages for the large fixture"]
+#[ignore = "integration: needs P1, P2, P3"]
 fn the_large_fixture_names_two_folders_of_one_name_by_their_paths() {
     let repo = Repo::fixture("large");
     let engine = listed(&repo, &["list", "engine"]);

@@ -1,12 +1,20 @@
-//! `urepo check`: check that the file, the lock, and the workflows agree.
-//!
-//! It is not built yet: its help prints, and the command refuses to run.
+//! `urepo check`: check that the file, the projects, and the workflows of
+//! the forge agree. It reads only the repository: it runs no task, asks no
+//! host, and writes nothing.
 
+use serde::Serialize;
+use urepo_api::{ExtensionError, FILE};
+use urepo_core::config::{self, ConfigError, Known};
+use urepo_core::project::{self, ProjectError};
+use urepo_core::{extension, git};
 use urepo_sys::{BoxFuture, Sys};
 
 use crate::arguments::Arguments;
-use crate::command::{self, Command, Opt};
-use crate::render::report::Outcome;
+use crate::command::{Command, Opt};
+use crate::extensions;
+use crate::failure::{FAILED, Failure};
+use crate::render::report::{Outcome, Report};
+use crate::repository;
 
 /// `urepo check`.
 pub(crate) const COMMAND: Command = Command {
@@ -28,6 +36,173 @@ const HELP: &str = concat!(
     "  -h, --help   Show help\n",
 );
 
-fn run<'a>(_sys: &'a dyn Sys, _arguments: &'a Arguments) -> BoxFuture<'a, Outcome> {
-    Box::pin(async { command::not_built("check") })
+/// What `urepo check` shows: each problem, with its fix.
+#[derive(Serialize)]
+struct CheckView {
+    problems: Vec<ProblemRow>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+struct ProblemRow {
+    /// The file that has the problem, from the root.
+    file: String,
+    /// Its line, from 1, or `None` when the problem has no line.
+    line: Option<usize>,
+    /// What is wrong.
+    problem: String,
+    /// What corrects it.
+    fix: String,
+}
+
+fn run<'a>(sys: &'a dyn Sys, arguments: &'a Arguments) -> BoxFuture<'a, Outcome> {
+    Box::pin(check(sys, arguments))
+}
+
+/// Runs `urepo check`.
+async fn check(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
+    let view = CheckView {
+        problems: problems(sys).await?,
+    };
+    let mut report = if arguments.json() {
+        Report::json(&view)
+    } else {
+        Report::of(text(&view))
+    };
+    if !view.problems.is_empty() {
+        report.status = FAILED;
+    }
+    Ok(report)
+}
+
+/// The problems of the repository that holds the folder of the command.
+async fn problems(sys: &dyn Sys) -> Result<Vec<ProblemRow>, Failure> {
+    let started = sys.current_folder()?;
+    let top = git::Repository::top(sys, &started)
+        .await
+        .map_err(|_| Failure::usage("this folder is not in a git repository\n  fix: git init"))?;
+    let root = repository::root(sys, &started, &top)?;
+    let shipped = extensions::shipped(&root);
+    let config = match config::read(sys, &root, &Known::new(&shipped, &extensions::TOOLS)) {
+        Ok(config) => config,
+        Err(ConfigError::Problems { problems }) => {
+            return Ok(problems
+                .into_iter()
+                .map(|problem| ProblemRow {
+                    file: FILE.to_owned(),
+                    line: problem.line,
+                    problem: problem.message,
+                    fix: problem.fix,
+                })
+                .collect());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let files = git::Repository::new(sys, root.clone()).files().await?;
+    let extensions = match extension::load(sys, &root, &files, &config, shipped) {
+        Ok(extensions) => extensions,
+        Err(error) => return Ok(vec![said(FILE, None, &error.to_string())]),
+    };
+    let projects = match project::find(sys, &root, &config, &extensions.languages, &files).await {
+        Ok(projects) => projects,
+        Err(ProjectError::File { line, message, fix }) => {
+            return Ok(vec![ProblemRow {
+                file: FILE.to_owned(),
+                line,
+                problem: message,
+                fix,
+            }]);
+        }
+        Err(error) => return Ok(vec![said(FILE, None, &error.to_string())]),
+    };
+    if let Err(error) = config::check_files(&files, &projects) {
+        let path = match &error {
+            ConfigError::Nested { path, .. } => path.clone(),
+            _ => FILE.to_owned(),
+        };
+        return Ok(vec![said(&path, None, &error.to_string())]);
+    }
+    let written = extensions
+        .forge
+        .checks(sys, &config, &projects)
+        .map_err(|error: ExtensionError| Failure::failed(error.to_string()))?;
+    let mut problems = Vec::new();
+    for file in written {
+        let now = sys.read(&root.join(&file.path)).ok();
+        if now.as_deref() != Some(file.text.as_bytes()) {
+            let problem = if now.is_some() {
+                format!("{} is behind {FILE}", file.path)
+            } else {
+                format!("{} is missing", file.path)
+            };
+            problems.push(ProblemRow {
+                file: file.path,
+                line: None,
+                problem,
+                fix: "urepo init".to_owned(),
+            });
+        }
+    }
+    Ok(problems)
+}
+
+/// A problem of `file` from an error that says what is wrong, and its fix
+/// on a `fix:` line.
+fn said(file: &str, line: Option<usize>, error: &str) -> ProblemRow {
+    let (problem, fix) = error.split_once("\n  fix: ").unwrap_or((error, ""));
+    ProblemRow {
+        file: file.to_owned(),
+        line,
+        problem: problem.to_owned(),
+        fix: fix.to_owned(),
+    }
+}
+
+/// Each problem with its fix below it, or `ok`.
+fn text(view: &CheckView) -> String {
+    if view.problems.is_empty() {
+        return "ok\n".to_owned();
+    }
+    let mut text = String::new();
+    for row in &view.problems {
+        match row.line {
+            Some(line) => text.push_str(&format!("{}:{line}: {}\n", row.file, row.problem)),
+            None => text.push_str(&format!("{}\n", row.problem)),
+        }
+        text.push_str(&format!("  fix: {}\n", row.fix));
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_problem_shows_its_line_and_its_fix() {
+        let view = CheckView {
+            problems: vec![
+                ProblemRow {
+                    file: FILE.to_owned(),
+                    line: Some(15),
+                    problem: "project.a.needs names e, which is not a project".to_owned(),
+                    fix: "remove \"e\" from project.a.needs".to_owned(),
+                },
+                said(
+                    ".github/workflows/deploy.yml",
+                    None,
+                    ".github/workflows/deploy.yml is behind urepo.toml\n  fix: urepo init",
+                ),
+            ],
+        };
+        assert_eq!(
+            text(&view),
+            "urepo.toml:15: project.a.needs names e, which is not a project\n  fix: remove \"e\" from project.a.needs\n.github/workflows/deploy.yml is behind urepo.toml\n  fix: urepo init\n"
+        );
+        assert_eq!(
+            text(&CheckView {
+                problems: Vec::new()
+            }),
+            "ok\n"
+        );
+    }
 }

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use urepo_api::{Config, Extensions, FILE, Project};
 use urepo_core::checkout::Checkout;
-use urepo_core::config::{self, ConfigError};
+use urepo_core::config::{self, ConfigError, Known};
 use urepo_core::task::run::Runner;
 use urepo_core::{extension, git, project, service, task, tool};
 use urepo_sys::Sys;
@@ -47,14 +47,15 @@ impl Repository {
             Failure::usage("this folder is not in a git repository\n  fix: git init")
         })?;
         let root = root(sys, &started, &top)?;
-        let config = config::read(sys, &root)?;
+        let shipped = extensions::shipped(&root);
+        let config = config::read(sys, &root, &Known::new(&shipped, &extensions::TOOLS))?;
         let git = git::Repository::new(sys, root.clone());
         let files = git.files().await?;
         let tracked = git.tracked().await?;
-        config::check_files(&files)?;
-        let extensions = extension::load(sys, &root, &files, &config, extensions::shipped(&root))
+        let extensions = extension::load(sys, &root, &files, &config, shipped)
             .map_err(|error| Failure::usage(error.to_string()))?;
         let projects = project::find(sys, &root, &config, &extensions.languages, &files).await?;
+        config::check_files(&files, &projects)?;
         let folder = started
             .strip_prefix(&root)
             .ok()
@@ -103,7 +104,7 @@ impl Repository {
 }
 
 /// The highest folder from `started` up to `top` that holds `urepo.toml`.
-fn root(sys: &dyn Sys, started: &Path, top: &Path) -> Result<PathBuf, Failure> {
+pub(crate) fn root(sys: &dyn Sys, started: &Path, top: &Path) -> Result<PathBuf, Failure> {
     let mut found = None;
     for folder in started.ancestors() {
         if sys.metadata(&folder.join(FILE))?.is_some() {

@@ -135,6 +135,13 @@ pub async fn find(
     Ok(projects)
 }
 
+/// The names of `names` nearest in spelling to `name`, within two edits,
+/// for a fix that names the project that a person meant.
+#[must_use]
+pub fn close_names<'names>(name: &str, names: &[&'names str]) -> Vec<&'names str> {
+    words::nearest_close(name, names)
+}
+
 /// The name of the project in each folder of `paths`: the last name of its
 /// folder, or more of its path when another folder ends the same way. The
 /// project at the root takes `repository`, the name of the repository.
