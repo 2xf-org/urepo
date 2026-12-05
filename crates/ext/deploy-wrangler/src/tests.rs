@@ -388,7 +388,10 @@ fn verify_fails_when_a_host_does_not_answer() {
         .unwrap()
         .unwrap_err();
     assert_eq!(*asked.lock().unwrap(), 1);
-    assert!(error.to_string().starts_with("qa does not answer"), "{error}");
+    assert!(
+        error.to_string().starts_with("qa does not answer"),
+        "{error}"
+    );
 }
 
 #[test]

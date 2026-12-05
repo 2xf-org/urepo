@@ -73,9 +73,6 @@ async fn ask(sys: &dyn Sys, host: &str) -> Result<(), String> {
         Either::Left((Ok(response), _)) if (200..300).contains(&response.status) => Ok(()),
         Either::Left((Ok(response), _)) => Err(format!("status {}", response.status)),
         Either::Left((Err(error), _)) => Err(error.to_string()),
-        Either::Right(((), _)) => Err(format!(
-            "no answer in {} seconds",
-            REQUEST_TIME.as_secs()
-        )),
+        Either::Right(((), _)) => Err(format!("no answer in {} seconds", REQUEST_TIME.as_secs())),
     }
 }

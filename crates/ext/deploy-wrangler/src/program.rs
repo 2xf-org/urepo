@@ -63,7 +63,10 @@ pub(crate) async fn deploy(
     arguments.extend_from_slice(extra);
     let command = Command {
         program: program.to_string_lossy().into_owned(),
-        arguments: arguments.iter().map(|&argument| argument.to_owned()).collect(),
+        arguments: arguments
+            .iter()
+            .map(|&argument| argument.to_owned())
+            .collect(),
         folder,
         variables: variables(sys).into(),
         input: Input::Closed,
