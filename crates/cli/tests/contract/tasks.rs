@@ -215,8 +215,17 @@ fn run_reason_variable_changed() {
         "\n[project.c.task.test]\nrun = \"npm run test\"\nenv = [\"DATABASE_URL\"]\n",
     );
     repo.commit("env");
-    assert_eq!(repo.urepo_with(&["run"], &[("DATABASE_URL", "postgres://one")]).status, 0);
-    expect_with(&repo, "run-reason-variable-changed", 0, &[("DATABASE_URL", "postgres://two")]);
+    assert_eq!(
+        repo.urepo_with(&["run"], &[("DATABASE_URL", "postgres://one")])
+            .status,
+        0
+    );
+    expect_with(
+        &repo,
+        "run-reason-variable-changed",
+        0,
+        &[("DATABASE_URL", "postgres://two")],
+    );
 }
 
 #[test]
