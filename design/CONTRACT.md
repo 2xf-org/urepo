@@ -23,11 +23,11 @@ A question that no extension answers yet has a default method that returns `Exte
 | `language.rs` | P | `Language` (`name`, `find`, `tasks`), `FindQuestion`, `FindAnswer`, `Workspace` (with `install` and `made`, the folders that the install makes), `FoundProject`, `FoundLink`, `TasksQuestion`, `TasksAnswer`, `FoundTask`, and `Together` |
 | `config.rs` | P | `FILE`, `Config`, `ToolSource`, `CacheConfig`, `LanguageConfig`, `ProjectConfig`, `DeployConfig`, `DeployCommands`, `ServicesConfig`, and `TaskConfig` |
 | `task/` | T | `Task`, `TaskName`, `TaskNameError`; `Tasks` (`run`, `install`), `TaskOutcome`, `TasksError`; `Keys` (`keys`, `reason`), `Key`, `Waits`, `Reason`; `Results` (`restore` and `save` of a `TaskResult`, with a `Restore`; `last`, `set_last`, `installed`, `set_installed`); `Bucket` (`get`, `put`), which `deploy/` uses for the kept files of builds; `History` (`checkout`, `main`, `changes`, `on_main`, `read`), `Change`, and `HistoryError` |
-| `deploy/` | D | `Build`, `Builds` (`make`, `files`, `context`), `Environment`, `Deploy` (`name`, `settings`, `build`, `run`, `verify`), `ProjectPlace`, `BuildQuestion`, `BuildAnswer`, `RunQuestion`, and `RunAnswer` |
+| `deploy/` | D | `Build`, `Builds` (`make`, `files`, `context`), `Environment`, `Deploy` (`name`, `settings`, `build`, `run`, `verify`, and `preview`, which answers "not built yet" until an extension has one), `ProjectPlace`, `BuildQuestion`, `BuildAnswer`, `RunQuestion`, and `RunAnswer` |
 | `forge/deploy.rs` | D | `ForgeDeploys` (`record`, `add_record`, `set_state`, `request`, `only_main`, `registry`, `job`), `Job` (`Laptop`, or `Ci` with its branch and whether it is a job of the deploy workflow of `main`), `DeployRecord`, `DeployState`, and `Request` |
 | `forge/check.rs` | C | `ForgeChecks` (`checks`, `marks`), `ForgeFile`, `Marks`, and `Mark` |
 | `forge/mod.rs` | Integrator | `Forge`: `ForgeChecks + ForgeDeploys` with `name`. One type implements both sides |
-| `tool.rs` | L | `Tool`, `Tools` (`programs`), `Programs`, and `Pinned` |
+| `tool.rs` | L | `Tool`, `Tools` (`programs`), `Programs` (the folders for `PATH`, each `Pinned` tool, and `shell`, what stands for the other programs), and `Pinned`. The key of a task asks only `Tools` for the programs that it reads |
 | `service.rs` | S | `Services` (`name`), `Ports` (`ports`), and `Port` |
 | `extension/` | X | `Extensions` (`languages`, `deploys`, `forge`, `services`, `deploy`), and `question`: `Question`, `Asked`, `Answered`, `VERSION = 1`, and `QuestionError`, the JSON of the questions of Language and Deploy for an extension that is a program |
 
@@ -64,9 +64,9 @@ The policy test `folders.rs` holds the seams: a folder of the core uses only its
 | --- | --- |
 | P | `crates/ext/lang-rust-cargo` (P1), `crates/ext/lang-python-uv` and `crates/ext/lang-js-npm` (P2, one each), `crates/core/src/project`, `crates/core/src/config`, `crates/cli/src/list.rs`, `crates/cli/src/check.rs`, `crates/core/tests/file_errors`, `crates/cli/tests/fixtures`, `crates/api/src/{project,language,config}.rs`, `crates/cli/tests/contract/{projects,file}.rs`, `crates/cli/tests/failures/projects.rs`, `crates/cli/tests/support/stand_ins/projects.rs` |
 | T | `crates/core/src/task`, `crates/core/src/git`, `crates/cli/src/run.rs`, `crates/api/src/task/`, `crates/cli/tests/contract/tasks.rs`, `crates/cli/tests/failures/tasks.rs`, `crates/cli/tests/support/stand_ins/tasks.rs` |
-| D | `crates/core/src/deploy`, `crates/ext/forge-github/src/deploy`, `crates/ext/forge-github/tests/golden/deploy.yml`, `crates/ext/deploy-railway`, `crates/ext/deploy-wrangler`, `crates/ext/deploy-pulumi` (D3, one each), `crates/cli/src/deploy.rs`, `crates/api/src/deploy/`, `crates/api/src/forge/deploy.rs`, `crates/cli/tests/contract/deploys.rs`, `crates/cli/tests/failures/deploys.rs`, `crates/cli/tests/support/forge/deploy.rs`, `crates/cli/tests/support/stand_ins/deploys.rs` |
+| D | `crates/core/src/deploy`, `crates/ext/forge-github/src/deploy`, `crates/ext/forge-github/tests/golden/deploy.yml`, `crates/ext/deploy-railway` with `crates/cli/tests/support/stand_ins/railway.rs` (E4), `crates/ext/deploy-wrangler` with `crates/cli/tests/support/stand_ins/wrangler.rs` (E5), `crates/ext/deploy-pulumi` with `crates/cli/tests/support/stand_ins/pulumi.rs` (E6), `crates/cli/src/deploy.rs`, `crates/api/src/deploy/`, `crates/api/src/forge/deploy.rs`, `crates/cli/tests/contract/deploys.rs`, `crates/cli/tests/failures/deploys.rs`, `crates/cli/tests/support/forge/deploy.rs`, `crates/cli/tests/support/stand_ins/deploys.rs` (`gh`) |
 | C | `crates/ext/forge-github/src/check`, `crates/ext/forge-github/tests/golden/check.yml`, `crates/cli/src/init.rs`, `crates/api/src/forge/check.rs`, `crates/cli/tests/contract/checks.rs`, `crates/cli/tests/failures/checks.rs`, `crates/cli/tests/support/forge/check.rs` |
-| L | `crates/core/src/tool`, `crates/cli/src/install.rs`, `install.sh`, `install.ps1` (L2), `crates/api/src/tool.rs`, `crates/cli/tests/contract/tools.rs`, `crates/cli/tests/support/stand_ins/tools.rs` |
+| L | `crates/core/src/tool`, `crates/cli/src/install.rs` (with `as_tool`, which the binary asks first), `install.sh`, `install.ps1` (L2), `crates/api/src/tool.rs`, `crates/cli/tests/contract/tools.rs`, `crates/cli/tests/support/stand_ins/tools.rs` (with `install_in`, how a test installs the tools) |
 | S | `crates/core/src/service`, `crates/ext/services-compose`, `crates/cli/src/up.rs`, `crates/cli/src/down.rs`, `crates/api/src/service.rs`, `crates/cli/tests/contract/services.rs`, `crates/cli/tests/failures/services.rs`, `crates/cli/tests/support/stand_ins/services.rs` |
 | X | `crates/core/src/extension`, `crates/api/src/extension/`, `crates/api/tests` |
 
@@ -114,13 +114,57 @@ Each row says what the step reads, the files it owns, the traits it implements, 
 | T1 | DESIGN "Tasks", "When a task runs again", "Check tasks and other tasks", "Variables", `urepo run`; `design/facts/languages.md` | `crates/core/src/task/{change,run}`, `crates/core/src/git`, `crates/cli/src/run.rs` | `Keys` for `Change`, `Tasks` for `Runner`, `History` for `git::Repository` | `Tools` (L), `Ports` (S) | `contract` 3 (`T1`): `check_summary_with_shards`, `run_passed_on_a_retry`, `run_failed_json`. `failures` 2 (`T1`): `a_shallow_clone_runs_every_check_task_and_says_why`, `two_runs_at_the_same_time_run_each_task_one_time` | `check-summary-with-shards`, `run-passed-on-a-retry`, `run-failed-json` | None |
 | T2 | DESIGN "The cache"; `design/facts/github.md` | `crates/core/src/task/cache` | `Results` for `Cache`, `Bucket` | `ForgeDeploys::job` (D), so only a job on `main` writes | `contract` 1 (`T2`): `run_cache_does_not_answer`. `failures` 1 (`T2`): `a_bucket_that_does_not_answer_runs_the_tasks_and_warns_one_time` | `run-cache-does-not-answer` | None |
 | D1 | DESIGN "Deploy", "Where the record lives"; `design/facts/github.md` | `crates/ext/forge-github/src/deploy`, `crates/ext/forge-github/tests/golden/deploy.yml`, `crates/cli/tests/support/forge/deploy.rs` | `ForgeDeploys` for `GitHub`, with the login of a person and the registry | None | None. Its own unit tests. It adds the approval of a deploy to `support/forge/deploy.rs` | `crates/ext/forge-github/tests/golden/deploy.yml` | None |
-| D2 | DESIGN "Deploys", `urepo deploy` | `crates/core/src/deploy`, `crates/cli/src/deploy.rs` | `Builds` for `Local`, and `Deployer` | `Tasks`, `Bucket`, `History` (T), `ForgeChecks::marks` (C), `ForgeDeploys` (D1), `Deploy` (D3) | `contract` 9 (`D2`): `deploy_refused_verify_failed`, `deploy_waits_for_approval`, `deploy_approve`, `deploy_approve_refused`, `deploy_force`, `deploy_rollback`, `deploy_run_failed`, `deploy_json`, `deploy_request_json`. `failures` 2 (`D2`): `a_failed_verify_closes_the_next_environment`, `an_approval_from_a_person_who_is_not_named_is_refused` | `deploy-refused-verify-failed`, `deploy-waits-for-approval`, `deploy-approve`, `deploy-approve-refused`, `deploy-force`, `deploy-rollback`, `deploy-run-failed`, `deploy-json`, `deploy-request-json` | None |
-| D3 | DESIGN "Say how a project is deployed"; `design/facts/railway.md`, `design/facts/cloudflare-builds-pulumi.md` | `crates/ext/deploy-railway` (E4), `crates/ext/deploy-wrangler` (E5), `crates/ext/deploy-pulumi` (E6) | `Deploy` for `Railway`, `Wrangler`, and `Pulumi` | `Tasks` (T) for the `build` task | `acceptance` 1 (`D3/E4`): `a_and_b_go_from_a_change_to_a_deploy`. `contract` 3 (`D3/E4`): `deploy_after_change_to_a_and_d`, `deploy_a_to_qa_and_prod`, `deploy_b_to_qa`. E5 and E6: their own unit tests | `deploy-after-change-to-a-and-d`, `deploy-a-to-qa-and-prod`, `deploy-b-to-qa` | None |
-| C1 | DESIGN "Checks", `urepo init`; `design/facts/github.md` | `crates/ext/forge-github/src/check`, `crates/ext/forge-github/tests/golden/check.yml`, `crates/cli/src/init.rs`, `crates/cli/tests/support/forge/check.rs` | `ForgeChecks` for `GitHub` | `project::find` (P), `config::read` (P) | `contract` 4 (`C1`): `init_new_repository`, `init_update`, `init_writes_the_deploy_workflow`, `init_json`. `failures` 2 (`C1`): `a_job_that_is_cancelled_or_never_starts_fails_the_required_check`, `a_pull_request_from_a_fork_gets_no_secret_and_writes_nothing` | `init-new-repository`, `init-update`, `init-writes-the-deploy-workflow`, `init-json`, and `crates/ext/forge-github/tests/golden/check.yml` | None |
-| L1 | DESIGN "Tools", `urepo install`; `design/facts/tools-path.md` | `crates/core/src/tool`, `crates/cli/src/install.rs` | `Tools` for `Shell` | None | `contract` 5 (`L1`): `install`, `install_new_pin`, `install_lock_behind_in_ci`, `tool_not_in_the_lock`, `install_json` | `install`, `install-new-pin`, `install-lock-behind-in-ci`, `tool-not-in-the-lock`, `install-json` | None |
+| D2 | DESIGN "Deploys", `urepo deploy`, "In the file" of "Write an extension" | `crates/core/src/deploy`, `crates/cli/src/deploy.rs` | `Builds` for `Local`, `Deployer`, and `Deploy` for the commands of `[project.<name>.deploy]` and `[deploy.<name>]` | `Tasks`, `Bucket`, `History` (T), `ForgeChecks::marks` (C), `ForgeDeploys` (D1), `Deploy` with `preview` (D3) | `contract` 9 (`D2`): `deploy_refused_verify_failed`, `deploy_waits_for_approval`, `deploy_approve`, `deploy_approve_refused`, `deploy_force`, `deploy_rollback`, `deploy_run_failed`, `deploy_json`, `deploy_request_json`. `failures` 2 (`D2`): `a_failed_verify_closes_the_next_environment`, `an_approval_from_a_person_who_is_not_named_is_refused` | `deploy-refused-verify-failed`, `deploy-waits-for-approval`, `deploy-approve`, `deploy-approve-refused`, `deploy-force`, `deploy-rollback`, `deploy-run-failed`, `deploy-json`, `deploy-request-json` | None |
+| D3 | DESIGN "Say how a project is deployed"; `design/facts/railway.md`, `design/facts/cloudflare-builds-pulumi.md` | `crates/ext/deploy-railway` (E4), `crates/ext/deploy-wrangler` (E5), `crates/ext/deploy-pulumi` (E6) | `Deploy` for `Railway`, `Wrangler`, and `Pulumi` | `Tasks` (T) for the `build` task | `contract` 3 (`D3/E4`): `deploy_after_change_to_a_and_d`, `deploy_a_to_qa_and_prod`, `deploy_b_to_qa`. E5 and E6: their own unit tests | `deploy-after-change-to-a-and-d`, `deploy-a-to-qa-and-prod`, `deploy-b-to-qa` | None |
+| C1 | DESIGN "Checks", `urepo init`; `design/facts/github.md` | `crates/ext/forge-github/src/check`, `crates/ext/forge-github/tests/golden/check.yml`, `crates/cli/src/init.rs`, `crates/cli/tests/support/forge/check.rs` | `ForgeChecks` for `GitHub` | `project::find` (P), `config::read` (P), and the JSON of `urepo run --dry-run` and `urepo list`, with `workspace` and `shard` (T, P) | `contract` 4 (`C1`): `init_new_repository`, `init_update`, `init_writes_the_deploy_workflow`, `init_json`. `failures` 2 (`C1`): `a_job_that_is_cancelled_or_never_starts_fails_the_required_check`, `a_pull_request_from_a_fork_gets_no_secret_and_writes_nothing` | `init-new-repository`, `init-update`, `init-writes-the-deploy-workflow`, `init-json`, and `crates/ext/forge-github/tests/golden/check.yml` | None |
+| L1 | DESIGN "Tools", `urepo install`; `design/facts/tools-path.md` | `crates/core/src/tool`, `crates/cli/src/install.rs`, `crates/cli/tests/support/stand_ins/tools.rs` | `Tools` for `Shell`, and `install::as_tool` | None | `contract` 5 (`L1`): `install`, `install_new_pin`, `install_lock_behind_in_ci`, `tool_not_in_the_lock`, `install_json` | `install`, `install-new-pin`, `install-lock-behind-in-ci`, `tool-not-in-the-lock`, `install-json` | None |
 | L2 | DESIGN "Tools"; `design/facts/tools-path.md` | `install.sh`, `install.ps1` | None | None | None. Its own tests | None | None |
 | S1 | DESIGN "Local services", `urepo up` and `urepo down` | `crates/core/src/service`, `crates/ext/services-compose`, `crates/cli/src/up.rs`, `crates/cli/src/down.rs` | `Ports`, `Services` for `Compose` | None | `contract` 5 (`S1`): `up_a`, `up_two_worktrees`, `down`, `up_json`, `down_json`. `failures` 1 (`S1`): `two_worktrees_that_start_at_one_moment_get_their_own_ports` | `up-a`, `up-two-worktrees`, `down`, `up-json`, `down-json` | None |
-| X1 | DESIGN "Write an extension" | `crates/core/src/extension`, `crates/api/src/extension`, `crates/api/tests` | `Language` and `Deploy` for the extensions of the file and for programs | `Language` and `Deploy` of the extensions that ship | None yet. Its tests ask a program in JSON | `crates/api/tests/golden` | None |
+| X1 | DESIGN "Write an extension" | `crates/core/src/extension`, `crates/api/src/extension`, `crates/api/tests` | `Language` for `[lang.<name>]`, and `Language` and `Deploy` for programs | `Language` and `Deploy` of the extensions that ship | None yet. Its tests ask a program in JSON | `crates/api/tests/golden` | The call of `extension::load` in `crates/cli/src/repository.rs`, to give it `sys` and `root` for programs. No other first step edits that file |
+
+### Notes for each step
+
+The brief of a step carries its notes. Each one comes from the fourth review of Phase 0.
+
+| Step | Notes |
+| --- | --- |
+| P1 | Set no `together` on a task: the integration step does that, after T1 runs it. The `test` task reads `UREPO_SHARD`. Its "Done when" has no test of the command line, so its unit tests hold each part |
+| P2 | Only E2 edits `crates/api/src/language.rs`, for "cannot split". E3 edits no shared file. The stand-ins of pnpm, Yarn, and Bun belong to P3, in `stand_ins/projects.rs`. Yarn and Bun need their own unit tests, and "cannot split" needs one outside `run_shards_cannot_split` |
+| P3 | The `failures` tests on `sites` run cargo tasks with no `together`, so they pass after P1 and P2. "A project that is renamed or deleted leaves nothing behind" and "an answer is kept until a file changes" need their own tests. The tests of `urepo check` are integration tests. Ask the lead for the words and the golden file of "one build for each environment" in `urepo list` |
+| T1 | Build `inputs`. A row that fails before it runs shows no reason, and `--dry-run` shows it as `would fail` with exit status 1. Write tests for the merge queue, `--watch`, `--all`, the words after `--`, and the kept logs |
+| T2 | Give `task/cache` an opener of the bucket that D2 can call. D2 adds to `Bucket` only by the rule of the contract, after T2 merges. Write tests for a cache that trims itself, for a download only when a file is needed, and for "only `main` writes" |
+| D1 | Put `person` and the registry in `crates/api/src/forge/deploy.rs`. Test the `finish` job and the time limit on the parsed YAML |
+| D2 | Run `verify` of `[project.<name>.deploy]` in `deploy/step.rs`. Build against `Bucket` with a stand-in until T2 merges. Test the digest, the build one back, the kept files in the bucket, `{context}` as its own folder, a deploy that is never cancelled halfway, and one build for each environment. Wire `Deploy::preview` into `--dry-run` |
+| D3 | E6 alone answers `Deploy::preview`, in its own extension. E4, E5, and E6 each edit only their own extension and their own file of `stand_ins/`. E4 tests that it waits until Railway reports the deploy healthy, and `service` of the file. E5 tests a build that names the environment. E6 has no unit test yet: write them from zero |
+| C1 | The plan job restores the results of `main` before `urepo run --dry-run`, because `check.yml` restores none today. The plan step exits with 1 when a task would fail, so the plan job fails and the check fails |
+| L1 | Test that a name of `~/.urepo/bin` steps aside outside a repository. Say in the report what holds on Windows. Serve the archives of the tests from a local file through `install_in`. Test that a tool installs the first time a task needs it |
+| L2 | No test exists. Write them |
+| S1 | Write tests for `with`, for `up` that follows the logs, and for `status` |
+| X1 | Test a program that answers in JSON. The deploy commands of the file are D2's, so X1 has no end to end deploy test |
+
+### The files of the first steps
+
+The first step of each track starts at the same time as the others: P1, T1, D1, C1, L1, S1, and X1. This table lists each file that the "Done when" of each one makes it edit, read from the code at the end of Phase 0. No file is in two rows. Outside the table stay the additive rule of section 1, and the three kinds of file that go through the integrator: the `Cargo.toml` files and `Cargo.lock`, `crates/sys`, and `crates/core/src/files.rs` with `crates/core/src/output.rs`.
+
+| Step | The files that it edits |
+| --- | --- |
+| P1 | `crates/ext/lang-rust-cargo/src/*`, `crates/api/src/language.rs` when it adds a field, and the `cargo` and `cargo-nextest` lines of `crates/cli/tests/support/stand_ins/projects.rs` |
+| T1 | `crates/core/src/task/change/*`, `crates/core/src/task/run/*`, `crates/core/src/task/{mod,tests}.rs`, `crates/core/src/git/*`, `crates/api/src/task/*`, `crates/cli/src/run.rs`, `crates/cli/tests/contract/tasks.rs`, `crates/cli/tests/failures/tasks.rs`, `crates/cli/tests/support/stand_ins/tasks.rs` |
+| D1 | `crates/ext/forge-github/src/deploy/*`, `crates/ext/forge-github/tests/golden/deploy.yml`, `crates/api/src/forge/deploy.rs`, `crates/cli/tests/support/forge/deploy.rs` |
+| C1 | `crates/ext/forge-github/src/check/*`, `crates/ext/forge-github/tests/golden/check.yml`, `crates/api/src/forge/check.rs`, `crates/cli/src/init.rs`, `crates/cli/tests/contract/checks.rs`, `crates/cli/tests/failures/checks.rs`, `crates/cli/tests/support/forge/check.rs` |
+| L1 | `crates/core/src/tool/*`, `crates/api/src/tool.rs`, `crates/cli/src/install.rs`, `crates/cli/tests/contract/tools.rs`, `crates/cli/tests/support/stand_ins/tools.rs` |
+| S1 | `crates/core/src/service/*`, `crates/ext/services-compose/src/*`, `crates/api/src/service.rs`, `crates/cli/src/up.rs`, `crates/cli/src/down.rs`, `crates/cli/tests/contract/services.rs`, `crates/cli/tests/failures/services.rs`, `crates/cli/tests/support/stand_ins/services.rs` |
+| X1 | `crates/core/src/extension/*`, `crates/api/src/extension/*`, `crates/api/tests/*`, and the one call of `extension::load` in `crates/cli/src/repository.rs` |
+
+How each seam keeps a step in its own files:
+
+- T1 and L1: the key of a task asks `Tools::programs` for every program that the task reads, with `Programs::shell` for the programs of the shell. `task/change/keys.rs` asks nothing else, so L1 changes `tool/` alone.
+- L1 and the integrator: `crates/cli/src/lib.rs` asks `install::as_tool` before it reads the command line, so L1 fills its own `install.rs`. `install_in` lives in `stand_ins/tools.rs`.
+- P1 and T1: P1 sets no `together`, and T1 runs it. The integration step makes the Cargo extension set it.
+- C1, T1, and P3: the JSON of `urepo run --dry-run` and of `urepo list` has `workspace` and `shard` now, with their golden files.
+- D1 and C1: each side implements its trait in its own `mod.rs`, and `crates/ext/forge-github/src/lib.rs` does not change. C1 calls `deploy::file` and does not edit it.
+- S1 and T1: the runner asks `Ports`. A task with `services = true` is an integration step.
+- X1 and D2: the deploy commands of the file are D2's, in `deploy/step.rs`. X1 runs programs only.
 
 ### The tests of the integration step
 
@@ -129,12 +173,14 @@ Each row says what the step reads, the files it owns, the traits it implements, 
 | `contract` | 6 | `check_ok`, `check_workflow_behind`, `check_problems`, `check_json` | P3, C1, and L1 |
 |  |  | `run_shards_cannot_split` | T1 and P2 |
 |  |  | `deploy_build_is_gone` | D2 and T1 |
-| `failures` | 2 | `a_manifest_that_cannot_be_read_fails_only_its_project` | P3 and T1 |
+| `failures` | 3 | `a_manifest_that_cannot_be_read_fails_only_its_project` | P3 and T1 |
 |  |  | `a_build_that_is_gone_is_made_again_from_its_commit` | D2 and T1 |
+|  |  | `the_crates_of_a_workspace_run_their_tests_with_one_command` | P1 and T1 |
+| `acceptance` | 1 | `a_and_b_go_from_a_change_to_a_deploy` | D3/E4 |
 
 Their golden files: `check-ok`, `check-workflow-behind`, `check-problems`, `check-json`, `run-shards-cannot-split`, and `deploy-build-is-gone`.
 
-The counts of ignored tests by tag: P3 28, T1 5, T2 2, D2 11, D3/E4 4, C1 6, L1 5, S1 6, integration 8. That is 75.
+The counts of ignored tests by tag: P3 28, T1 5, T2 2, D2 11, D3/E4 3, C1 6, L1 5, S1 6, integration 10. That is 76.
 
 ## 4. How the tests run
 
@@ -205,3 +251,4 @@ The unit tests of `urepo-forge-github` have their own simulated GitHub in `crate
 - A cell of `urepo deploy` that the forge cannot answer shows `unknown`. Its error goes to standard error, and the command exits with 1.
 - A GitHub deployment that GitHub makes `inactive` ran, so it counts for rule 2.
 - Each command refuses an option that its help does not list. Each `--json` prints the view that the text prints, with every column of the text.
+- The JSON of `urepo run --dry-run` and of `urepo list` also gives, for each task or project, the `workspace` of its project, and for each task its `shard`, such as `"1/2"`, or `null`. C1 plans the jobs of the check workflow from that JSON: one job for each workspace that has work, and one more for each shard.
