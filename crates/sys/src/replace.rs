@@ -51,7 +51,7 @@ pub fn replace(sys: &dyn Sys, path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Populates a temporary folder beside `path` with `populate` and renames it
+/// Populates a new private temporary folder beside `path` with `populate`, and renames it
 /// into place so that `path` appears whole or not at all. If populating fails,
 /// the temporary folder is removed without hiding the error. If another writer
 /// places `path` first, the temporary folder is removed and
@@ -72,7 +72,7 @@ where
     let temporary = loop {
         let candidate = partial(path, sys.random());
         if sys.metadata(&candidate)?.is_none() {
-            sys.create_folder(&candidate)?;
+            sys.create_private_folder(&candidate)?;
             break candidate;
         }
     };

@@ -173,8 +173,9 @@ pub trait Sys: Send + Sync {
     ) -> Result<Option<u32>>;
 
     /// Makes the folder `path`, and its missing parents, so that only its
-    /// owner can open it. It does nothing more on a platform without
-    /// permission bits.
+    /// owner can open it. A folder, or a link to one, that is already at
+    /// `path` keeps its permission bits. It does nothing more on a platform
+    /// without permission bits.
     ///
     /// # Errors
     ///

@@ -292,6 +292,9 @@ mod calls {
     }
 
     pub(super) fn create_private_folder(path: &Path) -> Result<()> {
+        if std::fs::symlink_metadata(path).is_ok() {
+            return std::fs::create_dir_all(path).map_err(|error| failure("create", path, &error));
+        }
         std::fs::create_dir_all(path).map_err(|error| failure("create", path, &error))?;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
             .map_err(|error| failure("create", path, &error))

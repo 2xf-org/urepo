@@ -446,7 +446,11 @@ impl Files {
             let rest = key
                 .strip_prefix(&source)
                 .expect("the subtree lists keys under its root");
-            self.nodes.insert(absolute(&destination, rest), node);
+            let moved = absolute(&destination, rest);
+            if self.private.remove(&key) {
+                self.private.insert(moved.clone());
+            }
+            self.nodes.insert(moved, node);
         }
         Ok(())
     }
@@ -699,9 +703,12 @@ impl Files {
     /// Makes the folder `path` and its parents, and only its owner can
     /// open it.
     pub(crate) fn make_private_folder(&mut self, path: &Path) -> Result<()> {
+        let existed = self.kind(&self.resolve(path, Last::Keep)).is_some();
         self.make_folder(path)?;
-        let path = self.resolve(path, Last::Follow);
-        self.private.insert(path);
+        if !existed {
+            let path = self.resolve(path, Last::Follow);
+            self.private.insert(path);
+        }
         Ok(())
     }
 
