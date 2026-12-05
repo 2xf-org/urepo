@@ -1,6 +1,7 @@
 //! The golden files of the outputs that need two tracks. They belong to the integrator.
 
 use super::*;
+use crate::support::stand_ins::tools::entry;
 
 #[test]
 fn check_workflow_behind() {
@@ -101,32 +102,29 @@ fn deploy_build_is_gone() {
     );
 }
 
-/// The golden file names `node`, a tool that urepo knows. Only a real
-/// download or a local archive of node puts its entry in `~/.urepo/bin`,
-/// and a `[tool.<name>]` tool would print another name.
+/// A pin whose version the lock does not have: `node`, called by its name
+/// through `~/.urepo/bin` inside the repository, fails with the fix and
+/// never writes the lock.
 #[test]
-#[ignore = "integration: needs L1, and a local archive of node from the lead"]
 fn tool_not_in_the_lock() {
     let repo = Repo::acme();
+    let home = repo.outside().join("home");
+    install_in(&repo, &home);
+    let lock = repo.read("urepo.lock");
     repo.replace("urepo.toml", "node   = \"24.18.0\"", "node   = \"24.19.0\"");
     let expected = support::read_golden(GOLDEN, "tool-not-in-the-lock.txt").remove(0);
-    let bin = repo.outside().join("home/.urepo/bin");
-    let output = std::process::Command::new(bin.join(&expected.program))
-        .args(&expected.arguments)
-        .current_dir(repo.root())
-        .env_clear()
-        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
-        .env("HOME", repo.outside().join("home"))
-        .output()
-        .expect("the entry of node starts");
-    let printed = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
+    let (status, printed) = entry(
+        &repo,
+        &home,
+        &repo.root(),
+        &expected.program,
+        &expected.arguments,
     );
     assert_eq!(printed, expected.output);
-    assert!(
-        !repo.root().join("urepo.lock").exists(),
+    assert_eq!(status, 1);
+    assert_eq!(
+        repo.read("urepo.lock"),
+        lock,
         "a name never changes the lock"
     );
 }

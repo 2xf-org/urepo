@@ -39,32 +39,6 @@ fn install_lock_behind_in_ci() {
     );
 }
 
-/// The golden file of `integration::tool_not_in_the_lock`, with `node` from
-/// the made-up archive of the tests.
-#[test]
-fn a_name_whose_pin_is_not_in_the_lock_fails_and_never_writes_it() {
-    let repo = Repo::acme();
-    let home = repo.outside().join("home");
-    install_in(&repo, &home);
-    let lock = repo.read("urepo.lock");
-    repo.replace("urepo.toml", "node   = \"24.18.0\"", "node   = \"24.19.0\"");
-    let expected = support::read_golden(GOLDEN, "tool-not-in-the-lock.txt").remove(0);
-    let (status, printed) = entry(
-        &repo,
-        &home,
-        &repo.root(),
-        &expected.program,
-        &expected.arguments,
-    );
-    assert_eq!(printed, expected.output);
-    assert_eq!(status, 1);
-    assert_eq!(
-        repo.read("urepo.lock"),
-        lock,
-        "a name never changes the lock"
-    );
-}
-
 #[test]
 fn install_json() {
     let mut repo = Repo::acme();

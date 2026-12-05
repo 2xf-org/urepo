@@ -123,8 +123,9 @@ fn a_deleted_project_reruns_what_needs_it() {
     assert!(!run.out.contains("d:test"), "{}", run.out);
 }
 
+/// The members of the npm workspace at the root that are not deployed,
+/// `content` and `ui`, fold into one row named for the repository.
 #[test]
-#[ignore = "integration: needs P1, P2, P3"]
 fn the_sites_fixture_has_four_crates_five_sites_and_two_packages() {
     let repo = Repo::fixture("sites");
     let mut names = listed(&repo, &["list"]);
@@ -134,11 +135,10 @@ fn the_sites_fixture_has_four_crates_five_sites_and_two_packages() {
         [
             "axle (4 crates)",
             "central.design",
-            "content",
             "east.dev",
             "north.org",
+            "sites (2 packages)",
             "south.org",
-            "ui",
             "west.fund",
         ]
     );
