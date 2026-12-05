@@ -32,7 +32,7 @@ fn task(project: &str) -> String {
 
 /// The deploys of `project` to `environment`, newest first.
 ///
-/// A deployment whose payload has no `build` is the record of another tool
+/// A deployment whose payload has no `build` is the deploy of another tool
 /// with the same task, such as an older urepo, and is left out. Leaving one
 /// out can only make a rule refuse more.
 pub(crate) async fn list(
@@ -69,7 +69,7 @@ pub(crate) async fn list(
         })?;
         let malformed = || {
             ExtensionError::new(format!(
-                "the deploy record {} of {project} to {environment} names no build, so urepo trusts no deploy of it\n  fix: remove that deployment on GitHub",
+                "the GitHub deployment {} of {project} to {environment} names no build, so urepo trusts no deploy of it\n  fix: remove that deployment on GitHub",
                 deployment.id
             ))
         };

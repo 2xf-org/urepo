@@ -199,7 +199,7 @@ fn a_deploy_record_without_a_build_is_refused() {
         assert!(
             error
                 .message
-                .starts_with("the deploy record 2 of c to qa names no build"),
+                .starts_with("the GitHub deployment 2 of c to qa names no build"),
             "{payload}: {error}"
         );
     }

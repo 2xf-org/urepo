@@ -63,8 +63,8 @@ The seams between the folders of the core:
 | `service/`, `tool/`, `extension/` | Nothing yet. `[tools]` is read, and its versions are part of each key. Tasks use the programs of `PATH` | K7, K8, K10 |
 | `urepo-lang-python-uv` | Lockfiles, and which groups the `test` task needs | E2 |
 | `urepo-lang-js-npm` | pnpm, Yarn, and Bun, and lockfiles | E3 |
-| `urepo-deploy-wrangler` | The check of each route after `wrangler deploy`, and a Worker with a `main` script | E5 |
-| `urepo-forge-github` | The statuses `urepo/<project>`, the `finish` job, approvals, the check of branch rules, pages of more than 100 items, the CI cache of the languages, and artifact names for scoped npm names. No real call was made | E7, E8 |
+| `urepo-deploy-wrangler` | A route with a `*`, which names no one host to wait for, and a Worker with a `main` script | E5 |
+| `urepo-forge-github` | The statuses `urepo/<project>`, the `finish` job, approvals, the check of branch rules, pages of more than 100 items, the CI cache of the languages, and a cache that the plan job reads | E7, E8 |
 | `urepo-cli` | `up`, `down`, `init`, `install`, and `check`. The JSON of each output is the slice's own | S1 |
 | `urepo-deploy-railway`, `urepo-deploy-pulumi`, `urepo-lang-rust-cargo`, `urepo-services-compose` | Empty packages. Steps 3 to 5 of the example deploy `a` and `b` with Railway, so that test is ignored | E1, E4, E6, E9 |
 
@@ -75,13 +75,13 @@ The seams between the folders of the core:
 3. **The word `workspace`.** The brief of the slice bans it, and the design's answer to `find` names `workspaces` and `workspace`. The slice keeps it only where the design's JSON names it, and the policy test `names.rs` allows it.
 4. **The files of `acme`** ("An example"). The tree shows no wrangler config, but `wrangler` reads `assets.directory` from it and names the Worker of each environment. The slice adds `c/wrangler.jsonc`, and `.gitignore` for `dist/`. The design does not show `b/pyproject.toml`, `d/pyproject.toml`, `a/app.py`, `b/app.py`, `c/package.json`, or `c/index.html`, so the slice writes them.
 5. **When a task waits.** The table of task keys says that `after` is declared. The failure example shows `a:test skipped, d:test failed` with no `after` in the file. The slice gives every task the default `after = ["^<its own name>"]`.
-6. **How wrangler is called.** The design says `wrangler deploy --env <environment>`. The facts say `npx --yes wrangler@4.170.0`. The slice runs `wrangler` from `PATH`, with `--assets <kept files>` and `--message "urepo deploys <commit>"`.
+6. **How wrangler is called.** The design says `wrangler deploy --env <environment>`. The facts say `npx --yes wrangler@4.170.0`. The slice runs the `wrangler` that npm installed for the project, with `--assets <kept files>` and `--message "urepo deploys <commit>"`. See "What the real run changed".
 
 ## Where the design is silent, and what the slice chose
 
 - `c@qa already runs 3e1f0c2.` when the environment runs that build. The deploy job prints the sentence of the request with `Deployed.` in place of `Requested.`. `--dry-run` prints `c@qa can go from 8d2c7f0 to 3e1f0c2, which dev runs.`, or the rule that holds it, as an error.
-- The first environment takes the newest commit of `main` that changes the project or a project that it needs, built from the checkout of `main`. Its sentence has no `which <environment> runs`.
-- The deploy workflow runs `urepo deploy all@<first environment>` after each check of `main` that passed. The deploy job is the process where `GITHUB_ACTIONS` is `true`, `GITHUB_REF` is `refs/heads/main`, and `GITHUB_WORKFLOW_REF` names `.github/workflows/deploy.yml`.
+- The first environment takes the newest commit of `main` when a commit since the one that it runs changes the project or a project that it needs. The build is made from a checkout of that commit, and its marks are read. Its sentence has no `which <environment> runs`.
+- The deploy workflow runs `urepo deploy all@<first environment>` after each check of `main` that passed. The deploy job is the process where `GITHUB_ACTIONS` is `true`, `GITHUB_REF` is `refs/heads/main`, `GITHUB_WORKFLOW_REF` ends with `@refs/heads/main`, and `GITHUB_EVENT_NAME` is an event of the deploy workflow.
 - In the table of `urepo deploy`, an environment that runs no build of a project shows `none`, and a failed newer deploy adds `failed` after the commit.
 - When several files of a task change, the reason names the first one, in the order of their paths.
 - `from` of a task: the language for its default tasks (`python`), the manifest for scripts (`c/package.json`), and `urepo.toml` for a task that the file changes.
@@ -94,3 +94,40 @@ The seams between the folders of the core:
 - uv: a dependency group makes no link. npm: a root `package.json` with `workspaces` is no project.
 - A GitHub deployment that GitHub makes `inactive` ran, so it counts for rule 2.
 - `[lang.<name>.task]` gives its tasks to every project of that language.
+
+## What the real run changed
+
+The slice took `2xf.org` of the private repository 2xf to `dev` on 2026-12-05, with the real GitHub and Cloudflare. Each change below has a test.
+
+| What the slice assumed | What the real world does | What urepo does now |
+| --- | --- | --- |
+| An npm project has the `name` of its `package.json` | 2xf names `apps/2xf.org` `2xf`, and its packages `@2xf-org/design`. The `@` and `/` of a scope cannot be in `design@qa` or in an artifact name | An npm project has the name of its folder. A link still matches the package name |
+| The first environment takes the newest commit that changes the project | A check writes marks only for the commit that it ran on. The newest change to `2xf.org` had no marks, and the deploy job builds `main` | The first environment takes the newest commit of `main`, and the build, the marks, and the record are of that one commit. A checkout of another commit is refused |
+| The marks come from a run of `check.yml` for a push | A workflow file can have another name. A run that a person starts on `main` also runs the files of `main` | The marks come from any run on `main` for a `push` or a `workflow_dispatch` of the commit |
+| The deploy job is a run of `deploy.yml` | The same | The deploy job is a run on `main` of a workflow file of `main`, for a deploy event |
+| Every deployment with the task `urepo:<project>` is a record of urepo | The old urepo writes deployments with the same task and the payload `{"request": null}` | A deployment without `build` in its payload is left out. One with a bad `build` or `keep` is refused |
+| `wrangler` is on `PATH` | A runner has no `wrangler`. 2xf pins it as a dev dependency of the site | `run` uses `node_modules/.bin/wrangler` of the project folder or a folder above it, or else `PATH` |
+| `run` ends when `wrangler deploy` ends | The design says that `run` waits until the host is healthy | `run` sends `GET https://<host>/` for each route of the environment until a success, for at most 90 seconds |
+| The workflows run on `ubuntu-latest` | 2xf runs on `boat-large` | `runner` of `[check]` is read, and every job runs on it |
+| The jobs install nothing | `npm run build` needs `node_modules`, and the tests of `design` need Chromium | Each job that runs tasks runs `.urepo/steps.yml` first, as the design says. The jobs install the pinned urepo |
+| The deploy job has the secrets of its environment | A job of a GitHub environment gets its secrets only in expressions | The deploy step exports each secret of `toJSON(secrets)`, but `github_token`, to `urepo deploy` alone |
+
+Open questions that the slice resolved:
+
+- **The secrets of a deploy.** Each secret of the job goes to the deploy step, so the deploy command gets them. A task gets none, because a task starts with an empty environment. Repository secrets come too, because GitHub does not tell them apart.
+- **How `wrangler` is found.** As above. It is the version that the lockfile of the project pins.
+- **How a job installs dependencies.** The steps of `.urepo/steps.yml`. In 2xf that file still belongs to the old urepo, so the slice wrote its two steps (`npm ci` in three folders, and `npx playwright install chromium`) in the input of the generator.
+- **Requests from the command line.** `POST /dispatches` with `event_type: urepo-deploy` runs the deploy workflow of `main` (run 47499279171, event `repository_dispatch`). A request now names its commit, and the job runs `urepo deploy <p>@<env> --commit <commit>`, which deploys that commit or refuses.
+- **An `auto` environment.** The job of an environment sends a request for the next one. It does not deploy it with its own secrets.
+- **One deploy at a time.** The deploy job holds the group `deploy-<environment>`. `urepo deploy` refuses while a deploy of the project to the environment runs.
+- **A cache between check runs.** The second run of the check on one commit showed each task `cached` (run 47499048951). The plan job reads no cache, so it starts a job for each project that has a check task, and each job then finds its tasks `cached`.
+
+What the slice did by hand in 2xf, because the old urepo still runs there: the file is `.github/urepo-slice.toml`, and each job copies it to `urepo.toml` and removes the `urepo.toml` files of the old urepo in the project folders. The check starts on `workflow_dispatch`, and its concurrency group has its own name. The jobs build urepo from the branch `redesign`.
+
+## Design needs a decision
+
+- **The name of a project.** Neither a manifest name nor a folder name is unique in 2xf: `2xf` names an npm and a uv project, and `site`, `python`, and `railway` name several folders.
+- **A project's own `urepo.toml` while the old urepo runs.** The old per-project files make the new urepo refuse each project. The slice removes them in its jobs.
+- **Dependencies of a job.** npm has no `uv run` that installs on use. Each repository now writes `npm ci` in `.urepo/steps.yml`, or a language gives a setup step.
+- **The plan and the cache.** The plan job needs the results of the jobs of `main` to start only the jobs with work.
+- **A deploy that a job leaves `in_progress`.** urepo refuses every later deploy of that project to that environment until the `finish` job of the design marks it.
