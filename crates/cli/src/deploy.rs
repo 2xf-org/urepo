@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 use urepo_core::deploy::build::Local;
-use urepo_core::deploy::{Action, Cell, Deployer, Deploys, Options, Row, Step, Why};
+use urepo_core::deploy::{Action, Cell, Deployer, Deploys, Options, Row, Source, Step, Why};
 use urepo_core::{config, git};
 use urepo_sys::{BoxFuture, Sys};
 
@@ -58,14 +58,13 @@ fn start<'a>(sys: &'a dyn Sys, arguments: &'a Arguments) -> BoxFuture<'a, Outcom
 /// environment.
 #[derive(Serialize)]
 struct StatusView {
-    environments: Vec<String>,
     projects: Vec<StatusRow>,
 }
 
 #[derive(Serialize)]
 struct StatusRow {
     project: String,
-    cells: Vec<CellView>,
+    environments: Vec<CellView>,
 }
 
 #[derive(Serialize)]
@@ -80,23 +79,37 @@ struct CellView {
     unknown: Option<String>,
 }
 
-/// What a deploy shows: one sentence for each deploy that went, with the
-/// commits that it carries, and each project that did not go.
+/// What `urepo deploy all@<environment>` shows: one sentence for each deploy
+/// that went or failed, and each project that did not go.
 #[derive(Serialize)]
 struct DeploysView {
     deploys: Vec<StepView>,
     held: Vec<HeldView>,
 }
 
+/// One deploy, as one sentence with the commits that it carries.
 #[derive(Serialize)]
 struct StepView {
     deploy: String,
-    action: &'static str,
     from: Option<String>,
     to: String,
-    source: Option<String>,
+    before: Option<String>,
+    /// How the environment before stands to the build, when it does not run
+    /// it now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<&'static str>,
+    state: &'static str,
+    commits: Vec<CarriedView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     by: Vec<String>,
-    carried: Vec<CarriedView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    force: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    remade: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failure: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -140,13 +153,7 @@ async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     let json = arguments.json();
     repository
         .run_with(sys, async |runner| {
-            let builds = Local::new(
-                sys,
-                &repository.root,
-                &repository.home.join("cache"),
-                runner,
-                repository.extensions.forge.as_ref(),
-            );
+            let builds = Local::new(&repository.checkout(sys), runner, None);
             let deployer = Deployer {
                 sys,
                 root: repository.root.clone(),
@@ -160,11 +167,11 @@ async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
             };
             match arguments.words.as_slice() {
                 [] => {
-                    let view = status_view(&repository, &deployer.status().await?);
+                    let view = status_view(&deployer.status().await?);
                     let mut unknown: Vec<&str> = view
                         .projects
                         .iter()
-                        .flat_map(|row| row.cells.iter())
+                        .flat_map(|row| row.environments.iter())
                         .filter_map(|cell| cell.unknown.as_deref())
                         .collect();
                     unknown.sort_unstable();
@@ -172,7 +179,7 @@ async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
                     let mut report = if json {
                         Report::json(&view)
                     } else {
-                        let mut report = Report::of(status_text(&view));
+                        let mut report = Report::of(status_text(&repository, &view));
                         report.err = unknown.iter().map(|error| format!("{error}\n")).collect();
                         report
                     };
@@ -184,9 +191,7 @@ async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
                 [address] => {
                     let deploys = deployer.deploy(address, &options).await?;
                     let view = deploys_view(&deploys);
-                    let mut report = if json {
-                        Report::json(&view)
-                    } else {
+                    let mut report = if !json {
                         let mut out: String = view.deploys.iter().map(sentence).collect();
                         if let Some(environment) = address.strip_prefix("all@")
                             && view.deploys.is_empty()
@@ -195,10 +200,15 @@ async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
                             out = format!("No project is behind in {environment}.\n");
                         }
                         let mut report = Report::of(out);
-                        report.err = view.held.iter().map(held).collect();
+                        report.err = view.deploys.iter().filter_map(failure).collect();
+                        report.err.extend(view.held.iter().map(held));
                         report
+                    } else if address.starts_with("all@") {
+                        Report::json(&view)
+                    } else {
+                        Report::json(&view.deploys[0])
                     };
-                    if view.held.iter().any(|held| held.state == "failed") {
+                    if deploys.failed() {
                         report.status = FAILED;
                     }
                     Ok(report)
@@ -211,19 +221,13 @@ async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
         .await
 }
 
-fn status_view(repository: &Repository, rows: &[Row]) -> StatusView {
+fn status_view(rows: &[Row]) -> StatusView {
     StatusView {
-        environments: repository
-            .config
-            .environments
-            .iter()
-            .map(|environment| environment.name.clone())
-            .collect(),
         projects: rows
             .iter()
             .map(|row| StatusRow {
                 project: row.project.clone(),
-                cells: row.cells.iter().map(cell_view).collect(),
+                environments: row.cells.iter().map(cell_view).collect(),
             })
             .collect(),
     }
@@ -243,13 +247,19 @@ fn cell_view(cell: &Cell) -> CellView {
 /// One row for each project, and one column for each environment: its
 /// commit, and `failed` when the newest deploy failed, or else how far it
 /// is behind.
-fn status_text(view: &StatusView) -> String {
+fn status_text(repository: &Repository, view: &StatusView) -> String {
     let mut header = vec!["project"];
-    header.extend(view.environments.iter().map(String::as_str));
+    header.extend(
+        repository
+            .config
+            .environments
+            .iter()
+            .map(|environment| environment.name.as_str()),
+    );
     let mut table = Table::new(header);
     for row in &view.projects {
         let mut cells = vec![row.project.clone()];
-        cells.extend(row.cells.iter().map(|cell| {
+        cells.extend(row.environments.iter().map(|cell| {
             let commit = cell.commit.as_deref().unwrap_or("none");
             if cell.unknown.is_some() {
                 "unknown".to_owned()
@@ -299,19 +309,24 @@ fn deploys_view(deploys: &Deploys) -> DeploysView {
 fn step_view(step: &Step) -> StepView {
     StepView {
         deploy: format!("{}@{}", step.project, step.environment),
-        action: match step.action {
-            Action::Runs => "already runs",
-            Action::Allowed => "can go",
+        from: step.from.as_ref().map(|from| from.short().to_owned()),
+        to: step.to.short().to_owned(),
+        before: step.before.clone(),
+        source: match step.source {
+            Source::Runs => None,
+            Source::Ran => Some("ran"),
+            Source::Never => Some("never_ran"),
+        },
+        state: match step.action {
+            Action::Runs => "already_runs",
+            Action::Allowed => "can_go",
             Action::Requested => "requested",
             Action::Deployed => "deployed",
             Action::Waiting => "waiting",
             Action::Approved => "approved",
+            Action::Failed => "failed",
         },
-        from: step.from.as_ref().map(|from| from.short().to_owned()),
-        to: step.to.short().to_owned(),
-        source: step.source.clone(),
-        by: step.by.clone(),
-        carried: step
+        commits: step
             .carried
             .iter()
             .map(|commits| CarriedView {
@@ -319,15 +334,21 @@ fn step_view(step: &Step) -> StepView {
                 changes: commits.changes.clone(),
             })
             .collect(),
+        by: step.by.clone(),
+        force: step.force.clone(),
+        remade: step.remade,
+        preview: step.preview.clone(),
+        failure: step.failure.clone(),
     }
 }
 
-/// A deploy as one sentence, with the commits that it carries below it.
+/// A deploy as one sentence, with the commits that it carries below it when
+/// there are two or more, and the preview of `--dry-run`.
 fn sentence(step: &StepView) -> String {
-    if step.action == "already runs" {
+    if step.state == "already_runs" {
         return format!("{} already runs {}.\n", step.deploy, step.to);
     }
-    let verb = if step.action == "can go" {
+    let verb = if step.state == "can_go" {
         "can go"
     } else {
         "goes"
@@ -338,30 +359,67 @@ fn sentence(step: &StepView) -> String {
         .map(|from| format!(" from {from}"))
         .unwrap_or_default();
     let source = step
-        .source
+        .before
         .as_ref()
-        .map(|source| format!(", which {source} runs"))
+        .map(|before| match step.source {
+            Some("ran") => format!(", which {before} ran"),
+            Some(_) => format!(", which {before} never ran"),
+            None => format!(", which {before} runs"),
+        })
         .unwrap_or_default();
-    let done = match step.action {
+    let mut done = String::new();
+    if let Some(reason) = &step.force {
+        match step.by.first() {
+            Some(person) => done.push_str(&format!(" Forced by {person}: {reason}.")),
+            None => done.push_str(&format!(" Forced: {reason}.")),
+        }
+    }
+    if step.remade {
+        done.push_str(&format!(
+            " The build of {} is gone, so urepo makes it again.",
+            step.to
+        ));
+    }
+    done.push_str(&match step.state {
         "requested" => " Requested.".to_owned(),
         "waiting" => format!(" Waiting for approval from {}.", step.by.join(" or ")),
         "approved" => format!(" Approved by {}.", step.by.join(" ")),
         "deployed" => " Deployed.".to_owned(),
+        "failed" => " Failed.".to_owned(),
         _ => String::new(),
-    };
+    });
     let mut text = format!(
         "{} {verb}{from} to {}{source}.{done}\n",
         step.deploy, step.to
     );
-    let mut carried = Table::default();
-    for commits in &step.carried {
-        carried.push([
-            format!("  {}", commits.commit),
-            format!("changes {}", commits.changes.join(" ")),
-        ]);
+    if step.commits.len() > 1 {
+        let mut carried = Table::default();
+        for commits in &step.commits {
+            carried.push([
+                format!("  {}", commits.commit),
+                format!("changes {}", commits.changes.join(" ")),
+            ]);
+        }
+        text.push_str(&carried.render());
     }
-    text.push_str(&carried.render());
+    for line in step.preview.iter().flat_map(|preview| preview.lines()) {
+        if !line.is_empty() {
+            text.push_str("  ");
+        }
+        text.push_str(line);
+        text.push('\n');
+    }
     text
+}
+
+/// The end of what a deploy that failed printed, for standard error.
+fn failure(step: &StepView) -> Option<String> {
+    let output = step.failure.as_ref()?;
+    Some(format!(
+        "\n{deploy} failed:\n{output}\n  fix: correct what the output names, then urepo deploy {deploy} --commit {to}\n",
+        deploy = step.deploy,
+        to = step.to
+    ))
 }
 
 /// A project that did not go, for standard error.
@@ -388,10 +446,11 @@ impl From<DeployError> for Failure {
             | DeployError::BuildCommit { .. }
             | DeployError::Busy { .. }
             | DeployError::Lost { .. }
-            | DeployError::Run { .. }
+            | DeployError::Approver { .. }
+            | DeployError::NoApproval { .. }
+            | DeployError::WholeCommit { .. }
             | DeployError::Part(_)
-            | DeployError::History(_)
-            | DeployError::NotBuilt { .. } => Self::failed(error.to_string()),
+            | DeployError::History(_) => Self::failed(error.to_string()),
         }
     }
 }

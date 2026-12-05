@@ -33,7 +33,6 @@ fn a_run_that_fails_halfway_shows_failed_and_tries_again() {
 /// `verify` fails: the same, and the next environment stays closed for
 /// that commit.
 #[test]
-#[ignore = "D2: verify is not built yet"]
 fn a_failed_verify_closes_the_next_environment() {
     let mut repo = started();
     repo.replace(
@@ -124,7 +123,7 @@ fn a_request_from_a_branch_is_refused() {
 /// An approval comes from a person who is not named: urepo refuses it,
 /// with the reason.
 #[test]
-#[ignore = "D2: approvals are not built yet"]
+#[ignore = "integration: needs D1 for the login of a person, and D2"]
 fn an_approval_from_a_person_who_is_not_named_is_refused() {
     let mut repo = c_in_dev();
     repo.append("urepo.toml", "\n[environment.qa]\napprove = [\"mara\"]\n");

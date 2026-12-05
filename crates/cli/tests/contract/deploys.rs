@@ -156,7 +156,6 @@ fn deploy_refused_check_of_a_needed_project_failed() {
 }
 
 #[test]
-#[ignore = "D2: verify is not built yet"]
 fn deploy_refused_verify_failed() {
     let mut repo = started();
     repo.replace(
@@ -215,7 +214,7 @@ fn deploy_refused_request_from_a_branch() {
 }
 
 #[test]
-#[ignore = "D2: approvals are not built yet"]
+#[ignore = "integration: needs D1 for the login of a person, and D2"]
 fn deploy_waits_for_approval() {
     let repo = approve_in_prod();
     repo.login("ann");
@@ -246,17 +245,22 @@ fn deploy_waits_for_approval() {
 }
 
 #[test]
-#[ignore = "D2: approvals are not built yet"]
+#[ignore = "integration: needs D1 for the login of a person, and D2"]
 fn deploy_approve() {
     let repo = approve_in_prod();
     repo.login("ann");
     assert_eq!(repo.urepo(&["deploy", "c@prod"]).status, 0);
-    repo.login("mara");
-    expect(&repo, "deploy-approve", 0);
+    let golden = support::read_golden(GOLDEN, "deploy-approve.txt");
+    for (expected, (login, status)) in golden.iter().zip([("ann", 1), ("mara", 0)]) {
+        repo.login(login);
+        let run = repo.urepo(&expected.words());
+        assert_eq!(run.both(), repo.shown(&expected.output), "{login}");
+        assert_eq!(run.status, status, "{login}");
+    }
 }
 
 #[test]
-#[ignore = "D2: approvals are not built yet"]
+#[ignore = "integration: needs D1 for the login of a person, and D2"]
 fn deploy_approve_refused() {
     let repo = approve_in_prod();
     repo.login("ann");
@@ -265,7 +269,7 @@ fn deploy_approve_refused() {
 }
 
 #[test]
-#[ignore = "D2: --force is not built yet"]
+#[ignore = "integration: needs D1 for the login of a person, and D2"]
 fn deploy_force() {
     let repo = after_change_to_c();
     expect(&repo, "deploy-force", 0);
@@ -318,7 +322,6 @@ fn deploy_status_none() {
 }
 
 #[test]
-#[ignore = "D2: a rollback is not built yet"]
 fn deploy_rollback() {
     let repo = c_in_qa();
     request_and_play(&repo, "c@prod");
@@ -326,7 +329,6 @@ fn deploy_rollback() {
 }
 
 #[test]
-#[ignore = "D2: a failed run is not shown yet"]
 fn deploy_run_failed() {
     let repo = after_change_to_c();
     let run = repo.urepo(&["deploy", "c@qa"]);
@@ -336,13 +338,11 @@ fn deploy_run_failed() {
 }
 
 #[test]
-#[ignore = "D2: urepo deploy --json is not built yet"]
 fn deploy_json() {
     expect_json(&live(), "deploy-json");
 }
 
 #[test]
-#[ignore = "D2: urepo deploy --json is not built yet"]
 fn deploy_request_json() {
     expect_json(&after_change_to_c(), "deploy-request-json");
 }
