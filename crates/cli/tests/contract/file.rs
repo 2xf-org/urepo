@@ -58,6 +58,16 @@ fn project_matches_no_project() {
 }
 
 #[test]
+fn folder_holds_no_project() {
+    case_at("folder-holds-no-project", "urepo.toml");
+}
+
+#[test]
+fn task_removed_not_there() {
+    case_at("task-removed-not-there", "urepo.toml");
+}
+
+#[test]
 fn urepo_toml_below_root() {
     case_at("urepo-toml-below-root", "a/urepo.toml");
 }

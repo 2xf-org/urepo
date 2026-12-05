@@ -1,0 +1,2 @@
+urepo.toml:24: project.d.task.format = false removes format, and d has no task format
+  fix: remove format = false from [project.d.task]

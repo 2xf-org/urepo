@@ -265,6 +265,7 @@ fn links(member: &Member, members: &[Member], unreadable: &[Unreadable]) -> Vec<
         .map(|path| FoundLink {
             path,
             from: from.clone(),
+            only_tests: false,
         })
         .collect();
     links

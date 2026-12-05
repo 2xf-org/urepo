@@ -275,6 +275,7 @@ fn push(links: &mut Vec<FoundLink>, path: &str, from: &str) {
         links.push(FoundLink {
             path: path.to_owned(),
             from: from.to_owned(),
+            only_tests: false,
         });
     }
 }

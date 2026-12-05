@@ -40,6 +40,7 @@ fn project_a() -> FoundProject {
         needs: vec![FoundLink {
             path: "d".to_owned(),
             from: "a/pyproject.toml".to_owned(),
+            only_tests: false,
         }],
         locked: None,
         failure: None,

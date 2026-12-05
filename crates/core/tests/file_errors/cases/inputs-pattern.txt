@@ -1,0 +1,2 @@
+urepo.toml:7: project.a.task.test.inputs names "fixtures/**", and an input is a path from the folder of the project, with no *, ?, or [
+  fix: write each of project.a.task.test.inputs as a file or a folder, such as "fixtures"

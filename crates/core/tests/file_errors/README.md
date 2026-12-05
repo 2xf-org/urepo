@@ -45,8 +45,10 @@
 | `[project.<name>.deploy].<key>` | string: a key of the deploy extension that `use` names, such as `service`, `image`, and `dockerfile` of `railway`. urepo checks it against that extension, so its error has no line | Say how a project is deployed, Deploys |
 | `[project.<name>].needs` | list of strings: projects | The file |
 | `[project.<name>].without` | list of strings: projects that urepo found as links | The file |
+| `[project.<name>].folder` | string: the folder of a project, from the root. The project takes the name `<name>`. A folder with no project, a folder of two tables, and a name that another project has are errors | The file |
 | `[project.<name>].lang` | string: `rust`, `python`, `js`, or a `[lang.<name>]` | The file |
 | `[project.<name>.task]` | table of tasks | Tasks |
+| `[project.<name>.task].<task> = false` | boolean `false`: the project does not have the task `<task>` that its language or `[lang.<name>.task]` gives. A task that the project does not have is an error | Tasks |
 | `[project.<name>.services]` | table | Local services |
 | `[project.<name>.services].compose` | string: a file of the project | Local services |
 | `[project.<name>.services].ports` | list of strings | Local services |
@@ -59,10 +61,10 @@ A task is a string, a list of strings, or a table with these keys:
 | --- | --- |
 | `run` | string or list of strings, required in a table that adds a task |
 | `after` | list of strings: `build`, `^build`, or `d:build` |
-| `inputs` | list of strings: paths, and paths with a leading `!` |
+| `inputs` | list of strings: paths from the folder of the project, and paths with a leading `!`. No `*`, `?`, or `[`, and no path that starts with `/` |
 | `outputs` | list of strings |
 | `env` | list of strings: names of variables |
-| `secrets` | list of strings: names of variables |
+| `secrets` | list of strings: names of variables, none of them in `env` |
 | `services` | boolean |
 | `shards` | whole number, 1 or more |
 | `retries` | whole number, 0 or more |
@@ -75,7 +77,7 @@ A task is a string, a list of strings, or a table with these keys:
 | An unknown key, one in each table | `unknown-top-level-key`, `unknown-key-in-check`, `unknown-key-in-cache`, `unknown-key-in-environment`, `unknown-key-in-project`, `unknown-key-in-project-services`, `unknown-key-in-task`, `unknown-key-in-lang`, `unknown-key-in-deploy`, `unknown-key-in-tool`, `unknown-tool` |
 | A value of the wrong type, one for each kind | `wrong-type-string`, `wrong-type-list-of-strings`, `wrong-type-boolean`, `wrong-type-table`, `wrong-type-command`, `wrong-type-task`, `wrong-type-whole-number`, `wrong-type-deploy`, `wrong-type-tool-version`, `wrong-type-variable` |
 | A key of the old design, with a fix that names the new way | `old-workspace`, `old-release`, `old-store`, `old-depends`, `old-apply`, `old-cache-false`, `old-local`, `old-pass`, `old-ambient` |
-| A rule of the file | `missing-name`, `environment-not-listed`, `environment-twice`, `check-task-twice`, `after-cycle`, `deploy-extension-unknown`, `lang-unknown` |
-| A rule that needs the projects or the extensions | `unknown-key-in-project-deploy`, `needs-unknown-project`, `without-not-a-link`, `needs-cycle`, `project-matches-no-project`, `urepo-toml-below-root` |
+| A rule of the file | `missing-name`, `environment-not-listed`, `environment-twice`, `check-task-twice`, `after-cycle`, `deploy-extension-unknown`, `lang-unknown`, `task-true`, `folder-outside`, `inputs-pattern`, `env-and-secret` |
+| A rule that needs the projects or the extensions | `unknown-key-in-project-deploy`, `needs-unknown-project`, `without-not-a-link`, `needs-cycle`, `project-matches-no-project`, `urepo-toml-below-root`, `folder-holds-no-project`, `task-removed-not-there` |
 
 An unknown key far from every known key has the fix `remove it`. A key one or two letters from a known key has the fix `write <the known key>`. Two folders with one name are not an error: each project takes the shortest end of its path that is unique, such as `crates/config` and `packages/config`.

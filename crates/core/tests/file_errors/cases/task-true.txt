@@ -1,0 +1,2 @@
+urepo.toml:6: project.a.task.lint = true is not a task
+  fix: write lint = false to remove the task, or give project.a.task.lint a command

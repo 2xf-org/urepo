@@ -751,6 +751,7 @@ impl<'runner> Runner<'runner> {
                         Some(FoundLink {
                             path: needed.path.clone(),
                             from: link.from.clone(),
+                            only_tests: link.only_tests,
                         })
                     })
                     .collect(),

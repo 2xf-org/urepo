@@ -308,11 +308,17 @@ fn names(config: &Config, known: &Known) -> Vec<Problem> {
 }
 
 /// Whether `lang` names a language: one that ships, one of `[lang.<name>]`,
-/// or a program of `[tools]`.
+/// or a program of `[tools]`, whose language is the first word after
+/// `urepo-lang-`, so `urepo-lang-go-mod` gives `go`.
 fn is_language(config: &Config, known: &Known, lang: &str) -> bool {
     known.languages.iter().any(|known| known == lang)
         || config.languages.contains_key(lang)
-        || pins(config, &format!("urepo-lang-{lang}"))
+        || config.tools.iter().any(|tool| {
+            tool.name
+                .strip_prefix("urepo-lang-")
+                .and_then(|rest| rest.split('-').next())
+                == Some(lang)
+        })
 }
 
 /// The problem of the deploy of the project `name`, when it names a deploy
@@ -627,6 +633,12 @@ mod tests {
     #[test]
     fn a_name_that_the_file_or_a_pinned_program_gives_is_known() {
         let text = "name = \"acme\"\nurepo = \"1.0.0\"\nenvironments = [\"dev\"]\n[tools]\nurepo-lang-go = \"1.0.0\"\nurepo-deploy-fly = \"1.0.0\"\nhello = \"1.0.0\"\n[tool.hello]\nurl = \"https://example.com/hello\"\nprograms = [\"hello\"]\n[project.a]\nlang = \"go\"\ndeploy = \"fly\"\n[project.b.deploy]\nuse = \"railway\"\n";
+        assert!(parse_known(text, &known()).is_ok());
+    }
+
+    #[test]
+    fn a_program_with_more_words_after_its_language_gives_that_language() {
+        let text = "name = \"acme\"\nurepo = \"1.0.0\"\n[tools]\nurepo-lang-go-mod = \"1.0.0\"\n[project.a]\nlang = \"go\"\n";
         assert!(parse_known(text, &known()).is_ok());
     }
 

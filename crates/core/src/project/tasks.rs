@@ -44,10 +44,27 @@ pub(crate) fn tasks(
         for (task_name, written) in layer.into_iter().flatten() {
             let key = format!("{key}.{task_name}");
             let task = match tasks.remove(task_name) {
-                Some(task) => change(config, task, written),
-                None => new_task(config, task_name, written, &key)?,
+                Some(task) => change(config, name, task, written),
+                None => new_task(config, name, task_name, written, &key)?,
             };
             tasks.insert(task_name.clone(), task);
+        }
+    }
+    for removed in config
+        .projects
+        .get(name)
+        .map(|project| project.removed.as_slice())
+        .unwrap_or_default()
+    {
+        if tasks.remove(removed).is_none() {
+            let table = format!("project.{name}.task");
+            return Err(ProjectError::File {
+                line: config.line(&format!("{table}.{removed}")),
+                message: format!(
+                    "{table}.{removed} = false removes {removed}, and {name} has no task {removed}"
+                ),
+                fix: format!("remove {removed} = false from [{table}]"),
+            });
         }
     }
     let mut ordered: Vec<Task> = Vec::with_capacity(tasks.len());
@@ -149,14 +166,24 @@ fn overlapping(name: &str, tasks: &[Task]) -> Result<(), ProjectError> {
     Ok(())
 }
 
-/// `task`, with each key that `written` sets. A task that the file changes
-/// comes from the file, and one whose command it gives reads every pinned
-/// tool.
-fn change(config: &Config, mut task: Task, written: &TaskConfig) -> Task {
+/// `task` of the project `name`, with each key that `written` sets. A task
+/// that the file changes comes from the file, and one whose command it gives
+/// reads every tool that `[tools]` and the project pin.
+fn change(config: &Config, name: &str, mut task: Task, written: &TaskConfig) -> Task {
     task.from = FILE.to_owned();
     if let Some(run) = &written.run {
         task.run.clone_from(run);
+        let own = config
+            .projects
+            .get(name)
+            .map(|project| project.tools.as_slice())
+            .unwrap_or_default();
         task.tools = config.tools.iter().map(|tool| tool.name.clone()).collect();
+        for tool in own {
+            if !task.tools.contains(&tool.name) {
+                task.tools.push(tool.name.clone());
+            }
+        }
     }
     if let Some(after) = &written.after {
         task.after.clone_from(after);
@@ -191,6 +218,7 @@ fn change(config: &Config, mut task: Task, written: &TaskConfig) -> Task {
 /// A task that only the file gives.
 fn new_task(
     config: &Config,
+    project: &str,
     name: &str,
     written: &TaskConfig,
     key: &str,
@@ -203,7 +231,7 @@ fn new_task(
         });
     };
     let task = Task::new(name, run.clone(), FILE);
-    Ok(change(config, task, written))
+    Ok(change(config, project, task, written))
 }
 
 #[cfg(test)]
@@ -403,6 +431,57 @@ mod tests {
                 )
             );
         }
+    }
+
+    #[test]
+    fn a_task_set_to_false_is_removed_and_must_exist() {
+        let mut config = config();
+        let project = ProjectConfig {
+            removed: vec!["lint".to_owned()],
+            ..ProjectConfig::default()
+        };
+        config.projects.insert("a".to_owned(), project);
+        let kept = tasks(
+            &config,
+            "a",
+            "python",
+            vec![found("test", "t"), found("lint", "l")],
+        )
+        .unwrap();
+        let names: Vec<&str> = kept.iter().map(|task| task.name.as_str()).collect();
+        assert_eq!(names, ["test"]);
+        assert_eq!(
+            tasks(&config, "a", "python", vec![found("test", "t")])
+                .unwrap_err()
+                .to_string(),
+            "project.a.task.lint = false removes lint, and a has no task lint\n  fix: remove lint = false from [project.a.task]"
+        );
+    }
+
+    #[test]
+    fn a_command_of_the_file_reads_the_tools_that_its_project_pins() {
+        let mut config = config();
+        config.tools = vec![urepo_api::Tool {
+            name: "uv".to_owned(),
+            version: "0.10.9".to_owned(),
+        }];
+        let mut project = ProjectConfig {
+            tools: vec![urepo_api::Tool {
+                name: "node".to_owned(),
+                version: "24.0.0".to_owned(),
+            }],
+            ..ProjectConfig::default()
+        };
+        project.tasks.insert(
+            "t".to_owned(),
+            TaskConfig {
+                run: Some(vec!["uv version".to_owned()]),
+                ..TaskConfig::default()
+            },
+        );
+        config.projects.insert("a".to_owned(), project);
+        let found = tasks(&config, "a", "python", Vec::new()).unwrap();
+        assert_eq!(found[0].tools, ["uv", "node"]);
     }
 
     #[test]

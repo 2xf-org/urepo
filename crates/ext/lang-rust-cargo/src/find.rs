@@ -316,6 +316,7 @@ fn links(
         .map(|path| FoundLink {
             path,
             from: from.clone(),
+            only_tests: false,
         })
         .collect()
 }

@@ -19,7 +19,9 @@ use urepo_core::config::{Known, parse_known};
 
 /// The cases that need the projects of `acme`, and run in the tests of the
 /// command.
-const WITH_PROJECTS: [&str; 6] = [
+const WITH_PROJECTS: [&str; 8] = [
+    "folder-holds-no-project",
+    "task-removed-not-there",
     "unknown-key-in-project-deploy",
     "needs-unknown-project",
     "without-not-a-link",
@@ -97,6 +99,8 @@ fn a_file_with_every_key_of_the_design_loads() {
         ),
         (Some(2), Some(1), Some(true), Some("ubuntu-24.04-arm"))
     );
+    assert_eq!(a.removed, ["lint"]);
+    assert_eq!(config.projects["c"].folder.as_deref(), Some("apps/site"));
     let b = config.projects["b"].deploy.as_ref().unwrap();
     assert_eq!(b.settings["service"], "acme-api");
 }
@@ -304,4 +308,24 @@ fn wrong_type_variable() {
 #[test]
 fn wrong_type_whole_number() {
     case("wrong-type-whole-number");
+}
+
+#[test]
+fn env_and_secret() {
+    case("env-and-secret");
+}
+
+#[test]
+fn folder_outside() {
+    case("folder-outside");
+}
+
+#[test]
+fn inputs_pattern() {
+    case("inputs-pattern");
+}
+
+#[test]
+fn task_true() {
+    case("task-true");
 }

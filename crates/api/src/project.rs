@@ -61,6 +61,12 @@ pub struct Link {
     /// The file that states the link, such as `a/pyproject.toml`, or
     /// `urepo.toml` for `needs`.
     pub from: String,
+    /// Whether the project needs the other only to run its tests, and not to
+    /// build. Such a link can close a ring, and `^build` and `^test` do not
+    /// follow it. The files of the other project are still part of what each
+    /// task of the project reads.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub only_tests: bool,
 }
 
 /// Whether `name` can name a task, a tool, a language, or a deploy

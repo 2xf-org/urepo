@@ -77,6 +77,7 @@ mod tests {
                 .map(|needed| Link {
                     project: (*needed).to_owned(),
                     from: "urepo.toml".to_owned(),
+                    only_tests: false,
                 })
                 .collect(),
             deploy: None,

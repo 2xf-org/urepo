@@ -6,12 +6,13 @@ use std::path::Path;
 use urepo_api::path::inside;
 use urepo_api::{
     Config, ExtensionError, FILE, FindQuestion, FoundProject, FoundTask, Language, Link, Project,
-    TasksQuestion, Workspace, is_project_name,
+    TasksQuestion, Workspace,
 };
 use urepo_sys::Sys;
 
 use crate::project::error::ProjectError;
 use crate::project::folders;
+use crate::project::names;
 use crate::project::rings;
 use crate::project::tasks;
 use crate::words;
@@ -27,7 +28,8 @@ struct Found<'language> {
 ///
 /// Each language extension answers `find` one time for the whole repository,
 /// in the folders that hold one of `files`, and `tasks` for each of its
-/// projects. A project has the name of its folder. When two folders have
+/// projects. A project has the name of its folder, or the name of the
+/// `[project.<name>]` table whose `folder` names it. When two folders have
 /// one name, each project takes the shortest end of its path that no other
 /// project shares. The file then adds and removes links, and changes tasks.
 /// What the file writes wins over what an extension finds.
@@ -45,70 +47,32 @@ pub async fn find(
     languages: &[Box<dyn Language>],
     files: &[String],
 ) -> Result<Vec<Project>, ProjectError> {
-    let question = FindQuestion {
-        root: root.to_path_buf(),
-        folders: folders::folders(files, &config.ignore),
-    };
-    let mut found: BTreeMap<String, Vec<Found<'_>>> = BTreeMap::new();
-    for language in languages {
-        let failed = |source: ExtensionError| ProjectError::Language {
-            lang: language.name().to_owned(),
-            source,
-        };
-        let answer = language.find(sys, &question).await.map_err(failed)?;
-        for project in answer.projects {
-            if config
-                .ignore
-                .iter()
-                .any(|ignored| inside(&project.path, ignored))
-            {
-                continue;
-            }
-            let workspace = answer
-                .workspaces
-                .iter()
-                .find(|workspace| workspace.path == project.workspace)
-                .cloned()
-                .ok_or_else(|| {
-                    failed(ExtensionError::new(format!(
-                        "{} is in the workspace {}, and the answer has no such workspace\n  fix: report it to the makers of the extension of this language",
-                        project.path, project.workspace
-                    )))
-                })?;
-            found.entry(project.path.clone()).or_default().push(Found {
-                project,
-                workspace,
-                language: language.as_ref(),
-            });
+    let found = found(sys, root, config, languages, files).await?;
+    let written = names::written(
+        config,
+        &found.keys().map(String::as_str).collect::<BTreeSet<&str>>(),
+    )?;
+    let first = names::names(&config.name, found.keys().map(String::as_str), &written);
+    let members = members(&found);
+    let mut kept: Vec<(String, Found<'_>, Vec<FoundTask>)> = Vec::with_capacity(found.len());
+    for (path, candidates) in found {
+        let chosen = choose(config, &first[&path], candidates)?;
+        let tasks = found_tasks(sys, root, config, &chosen).await?;
+        if !is_bare_root(config, &first[&path], &chosen, &tasks, &members) {
+            kept.push((path, chosen, tasks));
         }
     }
-    let names = names(&config.name, found.keys().map(String::as_str));
-    check_typed(&names)?;
+    let names = names::names(
+        &config.name,
+        kept.iter().map(|(path, ..)| path.as_str()),
+        &written,
+    );
+    names::check(config, &names, &written)?;
     check_names(config, &names)?;
-    let mut projects = Vec::with_capacity(found.len());
-    for (path, candidates) in found {
+    let mut projects = Vec::with_capacity(kept.len());
+    for (path, chosen, found_tasks) in kept {
         let name = &names[&path];
-        let chosen = choose(config, name, candidates)?;
         let lang = chosen.language.name();
-        let found_tasks = if chosen.project.failure.is_some() {
-            failed_tasks(config, lang)
-        } else {
-            chosen
-                .language
-                .tasks(
-                    sys,
-                    &TasksQuestion {
-                        root: root.to_path_buf(),
-                        project: chosen.project.clone(),
-                    },
-                )
-                .await
-                .map_err(|source| ProjectError::Language {
-                    lang: lang.to_owned(),
-                    source,
-                })?
-                .tasks
-        };
         let tasks = tasks::tasks(config, name, lang, found_tasks)?;
         if path == "." && tasks.is_empty() {
             continue;
@@ -138,6 +102,125 @@ pub async fn find(
     Ok(projects)
 }
 
+/// The projects that the languages find, by folder, with each language that
+/// finds one in that folder. A project in a folder that `ignore` names is
+/// left out.
+async fn found<'language>(
+    sys: &dyn Sys,
+    root: &Path,
+    config: &Config,
+    languages: &'language [Box<dyn Language>],
+    files: &[String],
+) -> Result<BTreeMap<String, Vec<Found<'language>>>, ProjectError> {
+    let question = FindQuestion {
+        root: root.to_path_buf(),
+        folders: folders::folders(files, &config.ignore),
+    };
+    let mut found: BTreeMap<String, Vec<Found<'_>>> = BTreeMap::new();
+    for language in languages {
+        let failed = |source: ExtensionError| ProjectError::Language {
+            lang: language.name().to_owned(),
+            source,
+        };
+        let answer = language.find(sys, &question).await.map_err(failed)?;
+        let workspaces: BTreeMap<&str, &Workspace> = answer
+            .workspaces
+            .iter()
+            .map(|workspace| (workspace.path.as_str(), workspace))
+            .collect();
+        for project in answer.projects {
+            if config
+                .ignore
+                .iter()
+                .any(|ignored| inside(&project.path, ignored))
+            {
+                continue;
+            }
+            let workspace = workspaces
+                .get(project.workspace.as_str())
+                .map(|workspace| (*workspace).clone())
+                .ok_or_else(|| {
+                    failed(ExtensionError::new(format!(
+                        "{} is in the workspace {}, and the answer has no such workspace\n  fix: report it to the makers of the extension of this language",
+                        project.path, project.workspace
+                    )))
+                })?;
+            found.entry(project.path.clone()).or_default().push(Found {
+                project,
+                workspace,
+                language: language.as_ref(),
+            });
+        }
+    }
+    Ok(found)
+}
+
+/// How many projects each language finds in each workspace, by language and
+/// folder of the workspace.
+fn members(found: &BTreeMap<String, Vec<Found<'_>>>) -> BTreeMap<(String, String), usize> {
+    let mut members = BTreeMap::new();
+    for candidate in found.values().flatten() {
+        let key = (
+            candidate.language.name().to_owned(),
+            candidate.workspace.path.clone(),
+        );
+        *members.entry(key).or_default() += 1;
+    }
+    members
+}
+
+/// The tasks that the language of `chosen` gives it, or the check tasks with
+/// no command when its manifest cannot be read.
+async fn found_tasks(
+    sys: &dyn Sys,
+    root: &Path,
+    config: &Config,
+    chosen: &Found<'_>,
+) -> Result<Vec<FoundTask>, ProjectError> {
+    let lang = chosen.language.name();
+    if chosen.project.failure.is_some() {
+        return Ok(failed_tasks(config, lang));
+    }
+    let question = TasksQuestion {
+        root: root.to_path_buf(),
+        project: chosen.project.clone(),
+    };
+    Ok(chosen
+        .language
+        .tasks(sys, &question)
+        .await
+        .map_err(|source| ProjectError::Language {
+            lang: lang.to_owned(),
+            source,
+        })?
+        .tasks)
+}
+
+/// Whether `chosen`, named `name`, is the root of a workspace that holds
+/// other projects, with no task from its language and none of its own in the
+/// file, such as a root that only holds the workspace. Such a folder is
+/// no project.
+fn is_bare_root(
+    config: &Config,
+    name: &str,
+    chosen: &Found<'_>,
+    tasks: &[FoundTask],
+    members: &BTreeMap<(String, String), usize>,
+) -> bool {
+    let path = chosen.project.path.as_str();
+    path != "."
+        && path == chosen.workspace.path
+        && chosen.project.failure.is_none()
+        && tasks.is_empty()
+        && members
+            .get(&(chosen.language.name().to_owned(), path.to_owned()))
+            .is_some_and(|count| *count > 1)
+        && config
+            .projects
+            .get(name)
+            .is_none_or(|written| written.tasks.is_empty())
+}
+
 /// The tasks of a project whose manifest cannot be read: the check tasks,
 /// with no command, so that urepo can fail each one.
 fn failed_tasks(config: &Config, lang: &str) -> Vec<FoundTask> {
@@ -161,65 +244,6 @@ fn failed_tasks(config: &Config, lang: &str) -> Vec<FoundTask> {
 #[must_use]
 pub fn close_names<'names>(name: &str, names: &[&'names str]) -> Vec<&'names str> {
     words::nearest_close(name, names)
-}
-
-/// The name of the project in each folder of `paths`: the last name of its
-/// folder, or more of its path when another folder ends the same way. The
-/// project at the root takes `repository`, the name of the repository.
-fn names<'path>(
-    repository: &str,
-    paths: impl Iterator<Item = &'path str>,
-) -> BTreeMap<String, String> {
-    let paths: Vec<Vec<&str>> = paths
-        .map(|path| path.split('/').collect::<Vec<&str>>())
-        .collect();
-    let ending = |parts: &[&'path str], length: usize| -> Option<String> {
-        (length <= parts.len()).then(|| parts[parts.len() - length..].join("/"))
-    };
-    let mut endings: BTreeMap<String, usize> = BTreeMap::new();
-    let longest = paths.iter().map(Vec::len).max().unwrap_or(0);
-    for length in 1..=longest {
-        for parts in &paths {
-            if let Some(ending) = ending(parts, length) {
-                *endings.entry(ending).or_default() += 1;
-            }
-        }
-    }
-    let mut names = BTreeMap::new();
-    for parts in &paths {
-        let path = parts.join("/");
-        let name = if path == "." {
-            if repository.is_empty() {
-                ".".to_owned()
-            } else {
-                repository.to_owned()
-            }
-        } else {
-            (1..=parts.len())
-                .filter_map(|length| ending(parts, length))
-                .find(|ending| endings[ending] == 1)
-                .unwrap_or_else(|| path.clone())
-        };
-        names.insert(path, name);
-    }
-    names
-}
-
-/// Checks that the name of each folder project can be typed back.
-fn check_typed(names: &BTreeMap<String, String>) -> Result<(), ProjectError> {
-    match names
-        .iter()
-        .find(|(path, name)| *path != "." && !is_project_name(name))
-    {
-        Some((path, name)) => Err(ProjectError::File {
-            line: None,
-            message: format!(
-                "the folder {path} holds a project named {name}, which cannot be typed back: a name holds letters, digits, ., _, and -, and is not all"
-            ),
-            fix: format!("rename the folder {path}, or add \"{path}\" to ignore in urepo.toml"),
-        }),
-        None => Ok(()),
-    }
 }
 
 /// Checks that no folder project has the name of the repository when the
@@ -433,11 +457,16 @@ fn needs(
             .get(&link.path)
             .cloned()
             .unwrap_or_else(|| format!("{}/", link.path));
-        if needed != name && !found.iter().any(|known| known.project == needed) {
-            found.push(Link {
+        if needed == name {
+            continue;
+        }
+        match found.iter_mut().find(|known| known.project == needed) {
+            Some(known) => known.only_tests &= link.only_tests,
+            None => found.push(Link {
                 project: needed,
                 from: link.from.clone(),
-            });
+                only_tests: link.only_tests,
+            }),
         }
     }
     if let Some(unwanted) = without
@@ -463,6 +492,7 @@ fn needs(
             links.push(Link {
                 project: needed.clone(),
                 from: FILE.to_owned(),
+                only_tests: false,
             });
         }
     }
@@ -501,6 +531,7 @@ mod tests {
                         .map(|needed| FoundLink {
                             path: (*needed).to_owned(),
                             from: format!("{path}/package.json"),
+                            only_tests: false,
                         })
                         .collect(),
                     locked: None,
@@ -671,19 +702,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_folder_whose_name_cannot_be_typed_back_is_refused() {
-        for folder in ["x:y", "p@q", "my app", "all"] {
-            let names = BTreeMap::from([(folder.to_owned(), folder.to_owned())]);
-            assert_eq!(
-                check_typed(&names).unwrap_err().to_string(),
-                format!(
-                    "the folder {folder} holds a project named {folder}, which cannot be typed back: a name holds letters, digits, ., _, and -, and is not all\n  fix: rename the folder {folder}, or add \"{folder}\" to ignore in urepo.toml"
-                )
-            );
-        }
-    }
-
     /// A language that finds a project at the root, with tasks or not, and
     /// one in the folder `acme`.
     struct Rooted {
@@ -769,31 +787,6 @@ mod tests {
         );
     }
 
-    fn named(paths: &[&str]) -> Vec<String> {
-        let names = names("acme", paths.iter().copied());
-        paths.iter().map(|path| names[*path].clone()).collect()
-    }
-
-    #[test]
-    fn a_project_has_the_name_of_its_folder() {
-        assert_eq!(
-            named(&["a", "apps/site.org", "."]),
-            ["a", "site.org", "acme"]
-        );
-    }
-
-    #[test]
-    fn two_folders_with_one_name_take_the_shortest_end_that_is_unique() {
-        assert_eq!(
-            named(&["service/web", "console/web", "lib"]),
-            ["service/web", "console/web", "lib"]
-        );
-        assert_eq!(
-            named(&["web", "a/web", "x/a/web"]),
-            ["web", "a/web", "x/a/web"]
-        );
-    }
-
     /// A language that finds one project, whose manifest cannot be read.
     struct Broken;
 
@@ -866,5 +859,145 @@ mod tests {
             .map(|task| (task.name.as_str(), task.run.len()))
             .collect();
         assert_eq!(tasks, [("build", 0), ("test", 0)]);
+    }
+
+    /// A language that finds a workspace `ml` whose root holds only the
+    /// workspace and has no task, and its members `ml/a` and `ml/b`. `a`
+    /// needs `b` to build, and to test. `b` needs `a` only to test.
+    struct Workspaced;
+
+    impl Language for Workspaced {
+        fn name(&self) -> &str {
+            "python"
+        }
+
+        fn find<'a>(
+            &'a self,
+            _: &'a dyn Sys,
+            _: &'a FindQuestion,
+        ) -> BoxFuture<'a, Result<FindAnswer, ExtensionError>> {
+            Box::pin(async {
+                let link = |path: &str, only_tests: bool| FoundLink {
+                    path: path.to_owned(),
+                    from: "ml/pyproject.toml".to_owned(),
+                    only_tests,
+                };
+                let project = |path: &str, needs: Vec<FoundLink>| FoundProject {
+                    path: path.to_owned(),
+                    workspace: "ml".to_owned(),
+                    needs,
+                    locked: None,
+                    failure: None,
+                };
+                Ok(FindAnswer {
+                    workspaces: vec![Workspace {
+                        path: "ml".to_owned(),
+                        ..Workspace::default()
+                    }],
+                    projects: vec![
+                        project("ml", Vec::new()),
+                        project("ml/a", vec![link("ml/b", true), link("ml/b", false)]),
+                        project("ml/b", vec![link("ml/a", true)]),
+                    ],
+                    read: Vec::new(),
+                })
+            })
+        }
+
+        fn tasks<'a>(
+            &'a self,
+            _: &'a dyn Sys,
+            question: &'a TasksQuestion,
+        ) -> BoxFuture<'a, Result<TasksAnswer, ExtensionError>> {
+            Box::pin(async move {
+                if question.project.path == "ml" {
+                    return Ok(TasksAnswer::default());
+                }
+                Ok(TasksAnswer {
+                    tasks: vec![FoundTask {
+                        name: "test".to_owned(),
+                        run: vec!["pytest".to_owned()],
+                        after: Vec::new(),
+                        outputs: Vec::new(),
+                        from: "python".to_owned(),
+                        tools: Vec::new(),
+                        together: None,
+                    }],
+                })
+            })
+        }
+    }
+
+    fn workspaced(config: &Config) -> Result<Vec<Project>, ProjectError> {
+        let languages: Vec<Box<dyn Language>> = vec![Box::new(Workspaced)];
+        World::new(1)
+            .run(async |sys| find(sys, Path::new("/repo"), config, &languages, &[]).await)
+            .finished()
+            .unwrap()
+    }
+
+    /// Each link with its kind, by the name of the project that states it.
+    fn links(projects: &[Project]) -> Vec<(&str, &str, bool)> {
+        projects
+            .iter()
+            .flat_map(|project| {
+                project.needs.iter().map(|link| {
+                    (
+                        project.name.as_str(),
+                        link.project.as_str(),
+                        link.only_tests,
+                    )
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_ring_through_a_link_of_the_tests_is_legal_and_a_build_link_wins() {
+        let projects = workspaced(&Config::default()).unwrap();
+        assert_eq!(links(&projects), [("a", "b", false), ("b", "a", true)]);
+    }
+
+    #[test]
+    fn the_root_of_a_workspace_with_no_task_is_a_project_only_with_tasks_of_the_file() {
+        let names = |projects: Vec<Project>| -> Vec<String> {
+            projects.into_iter().map(|project| project.name).collect()
+        };
+        assert_eq!(names(workspaced(&Config::default()).unwrap()), ["a", "b"]);
+        let mut config = Config::default();
+        let mut ml = ProjectConfig::default();
+        ml.tasks.insert(
+            "sync".to_owned(),
+            urepo_api::TaskConfig {
+                run: Some(vec!["sync".to_owned()]),
+                ..urepo_api::TaskConfig::default()
+            },
+        );
+        config.projects.insert("ml".to_owned(), ml);
+        assert_eq!(names(workspaced(&config).unwrap()), ["a", "b", "ml"]);
+    }
+
+    #[test]
+    fn folder_names_a_project_and_every_key_of_its_table_follows_it() {
+        let mut config = Config::default();
+        let lib = ProjectConfig {
+            folder: Some("libs/lib".to_owned()),
+            needs: vec!["service/web".to_owned()],
+            ..ProjectConfig::default()
+        };
+        config.projects.insert("core-lib".to_owned(), lib);
+        let error = found(&config).unwrap_err().to_string();
+        assert!(
+            error.contains("core-lib and service/web need each other"),
+            "{error}"
+        );
+        config.projects.get_mut("core-lib").unwrap().needs.clear();
+        let projects = found(&config).unwrap();
+        let names: Vec<&str> = projects
+            .iter()
+            .map(|project| project.name.as_str())
+            .collect();
+        assert_eq!(names, ["console/web", "core-lib", "service/web"]);
+        assert_eq!(links(&projects)[0], ("console/web", "core-lib", false));
     }
 }

@@ -64,11 +64,12 @@ keep   = ["a/dist"]
 
 [project.a.task]
 migrate = "uv run alembic upgrade head"
+lint    = false
 
 [project.a.task.test]
 run      = "uv run --locked pytest"
 after    = ["build", "^build", "d:build"]
-inputs   = ["fixtures/**", "!fixtures/big/**"]
+inputs   = ["fixtures", "!fixtures/big"]
 outputs  = ["report.xml"]
 env      = ["DATABASE_URL"]
 secrets  = ["PAYMENTS_TOKEN"]
@@ -90,6 +91,7 @@ service = "acme-api"
 
 [project.c]
 deploy = "wrangler"
+folder = "apps/site"
 
 [project.c.services]
 with = ["a"]

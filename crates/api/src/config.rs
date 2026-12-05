@@ -1,9 +1,7 @@
 //! What `urepo.toml` decides: the seam between `config/` and the rest of
 //! the core.
 //!
-//! Every key of the design has a typed field here. A part that this urepo
-//! does not run yet is read all the same, and the command that needs it
-//! refuses it when it uses it.
+//! Every key of the design has a typed field here.
 
 use std::collections::BTreeMap;
 
@@ -122,6 +120,15 @@ pub struct ProjectConfig {
     /// The tool versions that only this project has, from
     /// `[project.<name>.tools]`.
     pub tools: Vec<Tool>,
+    /// The folder of the project, from the root, when its name is not the
+    /// name of its folder, from `folder`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// The tasks that the project does not have, though its language or
+    /// `[lang.<name>.task]` gives them, from `<task> = false` in
+    /// `[project.<name>.task]`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<String>,
 }
 
 /// How a project is deployed: `deploy = "<extension>"`, or the table

@@ -99,8 +99,8 @@ const CACHE: [&str; 2] = ["bucket", "endpoint"];
 const TOOL: [&str; 2] = ["url", "programs"];
 
 /// The keys of `[project.<name>]`.
-const PROJECT: [&str; 7] = [
-    "deploy", "needs", "without", "lang", "task", "services", "tools",
+const PROJECT: [&str; 8] = [
+    "deploy", "needs", "without", "lang", "task", "services", "tools", "folder",
 ];
 
 /// The keys of `[project.<name>.services]`.
@@ -354,7 +354,7 @@ fn languages(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, Lan
         reader.known_keys(&table, &LANGUAGE, &[]);
         let language = LanguageConfig {
             detect: reader.string(&table, "detect"),
-            tasks: tasks(reader, &table),
+            tasks: tasks(reader, &table, None),
         };
         languages.insert(name.to_owned(), language);
     }
@@ -412,18 +412,49 @@ fn projects(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, Proj
     let mut projects = BTreeMap::new();
     for (name, table) in reader.sections(top, "project") {
         reader.known_keys(&table, &PROJECT, &PROJECT_OLD);
+        let mut removed = Vec::new();
         let project = ProjectConfig {
             deploy: project_deploy(reader, &table),
             needs: reader.strings(&table, "needs").unwrap_or_default(),
             without: reader.strings(&table, "without").unwrap_or_default(),
             lang: reader.string(&table, "lang"),
-            tasks: tasks(reader, &table),
+            tasks: tasks(reader, &table, Some(&mut removed)),
             services: services(reader, &table),
             tools: tools(reader, &table),
+            folder: folder(reader, &table),
+            removed,
         };
         projects.insert(name.to_owned(), project);
     }
     projects
+}
+
+/// `folder` of a project: a folder below the root of the repository, with
+/// no `./` before it and no `/` after it.
+fn folder(reader: &mut Reader<'_>, project: &Section<'_>) -> Option<String> {
+    let written = reader.string(project, "folder")?;
+    let folder = written.trim_start_matches("./").trim_end_matches('/');
+    let below = !folder.is_empty()
+        && !folder.starts_with('/')
+        && !folder.contains('\\')
+        && folder
+            .split('/')
+            .all(|name| !matches!(name, "" | "." | ".."));
+    if below {
+        return Some(folder.to_owned());
+    }
+    reader.report(
+        reader.key_line(project, "folder"),
+        format!(
+            "{} names {written:?}, which is not a folder below the root of the repository",
+            project.key("folder")
+        ),
+        format!(
+            "write {} as a path from the root of the repository, such as \"apps/site\"",
+            project.key("folder")
+        ),
+    );
+    None
 }
 
 /// `[project.<name>.services]`.
@@ -487,13 +518,34 @@ fn project_deploy(reader: &mut Reader<'_>, project: &Section<'_>) -> Option<Depl
     })
 }
 
-/// The tasks of `[<section>.task]`: each is a command or a table.
-fn tasks(reader: &mut Reader<'_>, section: &Section<'_>) -> BTreeMap<String, TaskConfig> {
+/// The tasks of `[<section>.task]`: each is a command or a table. Where
+/// `removed` is given, `<task> = false` removes a task, and its name goes
+/// there.
+fn tasks(
+    reader: &mut Reader<'_>,
+    section: &Section<'_>,
+    mut removed: Option<&mut Vec<String>>,
+) -> BTreeMap<String, TaskConfig> {
     let mut tasks = BTreeMap::new();
     let Some(table) = reader.section(section, "task") else {
         return tasks;
     };
     for (name, item) in table.table.iter() {
+        if let (Some(removed), Some(value)) = (removed.as_mut(), item.as_bool()) {
+            if value {
+                reader.report(
+                    reader.key_line(&table, name),
+                    format!("{} = true is not a task", table.key(name)),
+                    format!(
+                        "write {name} = false to remove the task, or give {} a command",
+                        table.key(name)
+                    ),
+                );
+            } else {
+                removed.push(name.to_owned());
+            }
+            continue;
+        }
         if let Some(task) = task(reader, &table, name, item) {
             tasks.insert(name.to_owned(), task);
         }
@@ -521,10 +573,48 @@ fn task(
     let table = reader.as_section(tasks, name, item)?;
     reader.known_keys(&table, &TASK, &TASK_OLD);
     let outputs = reader.strings(&table, "outputs");
-    for output in outputs.iter().flatten() {
+    let inputs = reader.strings(&table, "inputs");
+    let env = reader.strings(&table, "env");
+    let secrets = reader.strings(&table, "secrets");
+    check_paths(
+        reader,
+        &table,
+        outputs.as_deref().unwrap_or_default(),
+        inputs.as_deref().unwrap_or_default(),
+    );
+    check_secrets(
+        reader,
+        &table,
+        env.as_deref().unwrap_or_default(),
+        secrets.as_deref().unwrap_or_default(),
+    );
+    Some(TaskConfig {
+        run: reader.run(&table, "run"),
+        after: reader.strings(&table, "after"),
+        inputs,
+        outputs,
+        env,
+        secrets,
+        services: reader.boolean(&table, "services"),
+        shards: reader.whole(&table, "shards", 1),
+        retries: reader.whole(&table, "retries", 0),
+        runner: reader.string(&table, "runner"),
+    })
+}
+
+/// Notes each output of a task that is not below the folder of its project,
+/// and each input that is no path in the repository: one that starts at `/`,
+/// or a pattern with `*`, `?`, or `[`.
+fn check_paths(
+    reader: &mut Reader<'_>,
+    table: &Section<'_>,
+    outputs: &[String],
+    inputs: &[String],
+) {
+    for output in outputs {
         if output::check(&Against::default(), ".", output) == Err(Refusal::NotInside) {
             reader.report(
-                reader.key_line(&table, "outputs"),
+                reader.key_line(table, "outputs"),
                 format!(
                     "{} names {output:?}, which is not below the folder of the project",
                     table.key("outputs")
@@ -536,18 +626,42 @@ fn task(
             );
         }
     }
-    Some(TaskConfig {
-        run: reader.run(&table, "run"),
-        after: reader.strings(&table, "after"),
-        inputs: reader.strings(&table, "inputs"),
-        outputs,
-        env: reader.strings(&table, "env"),
-        secrets: reader.strings(&table, "secrets"),
-        services: reader.boolean(&table, "services"),
-        shards: reader.whole(&table, "shards", 1),
-        retries: reader.whole(&table, "retries", 0),
-        runner: reader.string(&table, "runner"),
-    })
+    for input in inputs {
+        let path = input.strip_prefix('!').unwrap_or(input);
+        if path.starts_with('/') || path.contains(['*', '?', '[']) {
+            reader.report(
+                reader.key_line(table, "inputs"),
+                format!(
+                    "{} names {input:?}, and an input is a path from the folder of the project, with no *, ?, or [",
+                    table.key("inputs")
+                ),
+                format!(
+                    "write each of {} as a file or a folder, such as \"fixtures\"",
+                    table.key("inputs")
+                ),
+            );
+        }
+    }
+}
+
+/// Notes a variable that both `env` and `secrets` of a task name: a secret
+/// is not part of what the task reads, and `env` is.
+fn check_secrets(reader: &mut Reader<'_>, table: &Section<'_>, env: &[String], secrets: &[String]) {
+    if let Some(both) = secrets.iter().find(|secret| env.contains(secret)) {
+        reader.report(
+            reader.key_line(table, "secrets"),
+            format!(
+                "{} names {both}, which {} names too",
+                table.key("secrets"),
+                table.key("env")
+            ),
+            format!(
+                "remove \"{both}\" from {} or from {}",
+                table.key("env"),
+                table.key("secrets")
+            ),
+        );
+    }
 }
 
 #[cfg(test)]
@@ -653,7 +767,7 @@ mod tests {
     }
 
     #[test]
-    fn keys_that_this_urepo_does_not_run_yet_are_read_into_their_fields() {
+    fn keys_of_deploys_services_and_shards_are_read_into_their_fields() {
         let text = "name = \"acme\"\nurepo = \"1.0.0\"\nenvironments = [\"dev\", \"qa\"]\n\n[environment.qa]\nauto = true\napprove = [\"mara\"]\n\n[cache]\nbucket = \"s3://b\"\n\n[project.a.deploy]\nuse = \"railway\"\nservice = \"acme-api\"\n\n[project.a.task.test]\nrun = \"pytest\"\nshards = 2\nretries = 1\nservices = true\n";
         let config = parse(text).unwrap();
         assert!(config.environments[1].auto);

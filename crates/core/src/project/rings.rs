@@ -7,7 +7,8 @@ use urepo_api::{Config, FILE, Link, Project};
 use crate::links;
 use crate::project::error::ProjectError;
 
-/// Checks that no project needs itself through its links.
+/// Checks that no project needs itself to build, through its links. A ring
+/// that holds a link that only the tests need is legal.
 ///
 /// # Errors
 ///
@@ -74,7 +75,7 @@ fn ring<'projects>(
     by_name: &links::ByName<'projects>,
 ) -> Option<Vec<(&'projects str, &'projects Link)>> {
     let mut path: Vec<(&str, &Link)> = Vec::new();
-    let mut choices: Vec<Vec<&Link>> = vec![start.needs.iter().rev().collect()];
+    let mut choices: Vec<Vec<&Link>> = vec![builds(start)];
     let mut done: BTreeSet<&str> = BTreeSet::new();
     while let Some(next) = choices.last_mut() {
         let Some(link) = next.pop() else {
@@ -94,7 +95,7 @@ fn ring<'projects>(
         let seen = |name: &str| path[..path.len() - 1].iter().any(|(from, _)| *from == name);
         match by_name.get(link.project.as_str()) {
             Some(needed) if !seen(&needed.name) && !done.contains(needed.name.as_str()) => {
-                choices.push(needed.needs.iter().rev().collect());
+                choices.push(builds(needed));
             }
             _ => {
                 path.pop();
@@ -102,6 +103,16 @@ fn ring<'projects>(
         }
     }
     None
+}
+
+/// The links that `project` needs to build, last first.
+fn builds(project: &Project) -> Vec<&Link> {
+    project
+        .needs
+        .iter()
+        .rev()
+        .filter(|link| !link.only_tests)
+        .collect()
 }
 
 /// `said` joined with commas and a last `and`, such as `x, and y`.
@@ -130,6 +141,7 @@ mod tests {
                 .map(|(project, from)| Link {
                     project: (*project).to_owned(),
                     from: (*from).to_owned(),
+                    only_tests: false,
                 })
                 .collect(),
             deploy: None,
@@ -169,6 +181,18 @@ mod tests {
             checked(&projects).unwrap_err(),
             "a, b, and c need each other: a needs b in a/pyproject.toml, b needs c in b/pyproject.toml, and c needs a in c/pyproject.toml\n  fix: add \"b\" to project.a.without"
         );
+    }
+
+    #[test]
+    fn a_ring_through_a_link_of_the_tests_is_legal() {
+        let mut projects = [
+            project("a", &[("b", "a/Cargo.toml")]),
+            project("b", &[("c", "b/Cargo.toml")]),
+            project("c", &[("a", "c/Cargo.toml")]),
+        ];
+        assert!(checked(&projects).is_err());
+        projects[2].needs[0].only_tests = true;
+        assert_eq!(checked(&projects), Ok(()));
     }
 
     #[test]

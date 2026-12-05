@@ -4,6 +4,7 @@
 mod error;
 mod find;
 mod folders;
+mod names;
 mod rings;
 mod tasks;
 

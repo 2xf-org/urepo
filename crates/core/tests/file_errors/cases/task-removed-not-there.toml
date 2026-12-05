@@ -1,0 +1,24 @@
+# urepo.toml
+name         = "acme"
+urepo        = "202701.1.0"
+environments = ["dev", "qa", "prod"]
+
+[tools]
+node   = "24.18.0"
+python = "3.11.14"
+uv     = "0.10.9"
+
+[check]
+tasks = ["build", "test", "lint"]
+
+[project.a]
+deploy = "railway"
+
+[project.b]
+deploy = "railway"
+
+[project.c]
+deploy = "wrangler"
+
+[project.d.task]
+format = false

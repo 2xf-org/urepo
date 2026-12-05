@@ -232,6 +232,7 @@ mod tests {
                 .map(|needed| Link {
                     project: (*needed).to_owned(),
                     from: format!("{name}/pyproject.toml"),
+                    only_tests: false,
                 })
                 .collect(),
             deploy: None,

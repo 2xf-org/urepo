@@ -192,6 +192,11 @@ pub struct FoundLink {
     pub path: String,
     /// The manifest that states it, from the root of the repository.
     pub from: String,
+    /// Whether the project needs it only to run its tests, such as a Cargo
+    /// dev-dependency, and not to build. A ring of links is legal when one
+    /// of its links is such a link.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub only_tests: bool,
 }
 
 /// The question `tasks`.

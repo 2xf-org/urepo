@@ -214,6 +214,7 @@ fn project(name: &str, needs: &[&str], tasks: Vec<Task>) -> Project {
             .map(|needed| Link {
                 project: (*needed).to_owned(),
                 from: format!("{name}/pyproject.toml"),
+                only_tests: false,
             })
             .collect(),
         deploy: None,
@@ -2563,6 +2564,7 @@ fn a_link_to_a_folder_that_is_no_project_reads_its_files() {
         a.needs.push(Link {
             project: "e/".to_owned(),
             from: "a/pyproject.toml".to_owned(),
+            only_tests: false,
         });
         let setup = Setup::of(vec![a]);
         setup.go(world, &["a:test"]);

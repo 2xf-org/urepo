@@ -1,0 +1,2 @@
+urepo.toml:24: project.site.folder names c/src, and no language finds a project there
+  fix: write the folder of a project in project.site.folder, from the root of the repository, or remove it

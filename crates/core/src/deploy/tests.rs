@@ -530,6 +530,7 @@ fn project(name: &str, needs: &[&str], deployed: bool) -> Project {
             .map(|needed| Link {
                 project: (*needed).to_owned(),
                 from: "urepo.toml".to_owned(),
+                only_tests: false,
             })
             .collect(),
         deploy: deployed.then(|| DeployConfig {

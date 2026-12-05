@@ -1,0 +1,2 @@
+urepo.toml:6: project.a.folder names "../a", which is not a folder below the root of the repository
+  fix: write project.a.folder as a path from the root of the repository, such as "apps/site"
