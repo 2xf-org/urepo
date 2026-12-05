@@ -51,12 +51,6 @@ pub trait Results: Send + Sync {
 
     /// Keeps that the dependencies of `workspace` were installed from `key`.
     fn set_installed<'a>(&'a self, workspace: &'a str, key: &'a str) -> BoxFuture<'a, ()>;
-
-    /// What a person should know after the run, each one time, such as a
-    /// bucket that does not answer. A run never fails for one.
-    fn warnings(&self) -> Vec<String> {
-        Vec::new()
-    }
 }
 
 /// The result of one task, in the folder of its project.

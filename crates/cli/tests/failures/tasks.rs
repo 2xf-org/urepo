@@ -35,7 +35,6 @@ fn a_stop_ends_every_task_and_its_children_and_records_nothing() {
 
 /// The bucket does not answer: urepo runs the task, and warns one time.
 #[test]
-#[ignore = "T1: print Results::warnings after the table"]
 fn a_bucket_that_does_not_answer_runs_the_tasks_and_warns_one_time() {
     let mut repo = Repo::acme();
     repo.append(

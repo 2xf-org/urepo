@@ -215,7 +215,6 @@ fn run_passed_on_a_retry() {
 }
 
 #[test]
-#[ignore = "T1: print Results::warnings after the table"]
 fn run_cache_does_not_answer() {
     let repo = started();
     repo.append(
