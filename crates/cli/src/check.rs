@@ -5,7 +5,7 @@
 use serde::Serialize;
 use std::path::Path;
 
-use urepo_api::{Config, ExtensionError, FILE};
+use urepo_api::{Config, ExtensionError, Extensions, FILE, Project};
 use urepo_core::config::{self, ConfigError};
 use urepo_core::project::{self, ProjectError};
 use urepo_core::tool::Lock;
@@ -138,10 +138,30 @@ async fn problems(sys: &dyn Sys) -> Result<Vec<ProblemRow>, Failure> {
         problems.insert(0, said(&path, None, &error.to_string()));
         return Ok(problems);
     }
-    let projects = extensions::with_deploy_secrets(&projects, &extensions);
+    problems.extend(workflows_behind(
+        sys,
+        &root,
+        &config,
+        &projects,
+        &extensions,
+    )?);
+    Ok(problems)
+}
+
+/// A problem for each workflow that `urepo init` would write in another
+/// way.
+fn workflows_behind(
+    sys: &dyn Sys,
+    root: &Path,
+    config: &Config,
+    projects: &[Project],
+    extensions: &Extensions,
+) -> Result<Vec<ProblemRow>, Failure> {
+    let projects = extensions::with_deploy_secrets(projects, extensions);
+    let mut problems = Vec::new();
     let written = extensions
         .forge
-        .checks(sys, &config, &projects)
+        .checks(sys, config, &projects)
         .map_err(|error: ExtensionError| Failure::failed(error.to_string()))?;
     for file in written {
         let now = sys.read(&root.join(&file.path)).ok();

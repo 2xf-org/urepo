@@ -186,3 +186,20 @@ fn the_fixtures_are_what_the_script_writes() {
         );
     }
 }
+
+/// Each name that `urepo list` prints can be typed back: the row of a
+/// workspace stands for each of its projects.
+#[test]
+fn the_row_of_a_workspace_runs_each_of_its_projects() {
+    let repo = Repo::fixture("large");
+    let run = repo.urepo(&["run", "ml:lint", "--dry-run"]);
+    passes(&run);
+    for package in ["common", "datasets", "eval", "features", "train"] {
+        assert!(
+            run.out.contains(&format!("{package}:lint")),
+            "{package}\n{}",
+            run.out
+        );
+    }
+    assert!(!run.out.contains("serve:lint"), "{}", run.out);
+}

@@ -1,6 +1,6 @@
 //! `urepo list`: the projects, and the links and tasks of one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use urepo_api::{Project, TaskName};
@@ -10,7 +10,7 @@ use crate::arguments::Arguments;
 use crate::command::{Command, Opt};
 use crate::failure::Failure;
 use crate::render::report::{Outcome, Report};
-use crate::render::table::Table;
+use crate::render::table::{self, Table};
 use crate::repository::Repository;
 use urepo_core::config::ConfigError;
 use urepo_core::deploy;
@@ -70,6 +70,10 @@ struct ProjectRow {
     /// project.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     projects: Vec<String>,
+    /// The tasks that only some of the projects of a folded row have. The
+    /// tasks that all of them have are in `tasks`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    other_tasks: Vec<String>,
     /// Why the manifest of the project cannot be read, with its fix, or
     /// none when it can. The text prints it on standard error.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -131,19 +135,12 @@ async fn list(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
         ))),
         [name] => {
             let view = list_view(&repository.config.name, &repository.projects);
-            if let Some(folded) = view
-                .projects
-                .iter()
-                .find(|row| &row.project == name && !row.projects.is_empty())
+            if let Some(fold) = folds(&repository.config.name, &repository.projects)
+                .into_iter()
+                .find(|fold| &fold.name == name)
             {
-                let members: Vec<Project> = repository
-                    .projects
-                    .iter()
-                    .filter(|project| folded.projects.contains(&project.name))
-                    .cloned()
-                    .collect();
                 return Ok(report(&ListView {
-                    projects: members.iter().map(row).collect(),
+                    projects: fold.projects.into_iter().map(row).collect(),
                 }));
             }
             let Some(project) = repository
@@ -200,53 +197,152 @@ fn row(project: &Project) -> ProjectRow {
         deploy: project.deploy_extension().map(str::to_owned),
         tasks: project.tasks.iter().map(|task| task.name.clone()).collect(),
         projects: Vec::new(),
+        other_tasks: Vec::new(),
         failure: project.failure.as_ref().map(ToString::to_string),
     }
 }
 
-/// One row for each project, where the projects of a workspace that are
-/// not deployed, and whose manifest can be read, fold into one row when
-/// there are two or more of them. The
-/// row has the name of the folder of the workspace, or `repository` for
-/// the root.
-fn list_view(repository: &str, projects: &[Project]) -> ListView {
-    let mut members: BTreeMap<&str, Vec<&Project>> = BTreeMap::new();
-    let folds = |project: &&Project| project.deploy.is_none() && project.failure.is_none();
-    for project in projects.iter().filter(folds) {
+/// The projects of one workspace and one language that fold into one row of
+/// `urepo list`, and the name of that row.
+pub(crate) struct Fold<'projects> {
+    /// The name of the row: the last name of the folder of the workspace,
+    /// or `repository` for the root. The name ends with `-<lang>` when two
+    /// languages have a workspace in that folder, and it is the whole path
+    /// when a project has the shorter name.
+    pub(crate) name: String,
+    /// The folder of the workspace.
+    pub(crate) workspace: &'projects str,
+    /// The language of its projects.
+    pub(crate) lang: &'projects str,
+    /// Its projects, by name.
+    pub(crate) projects: Vec<&'projects Project>,
+}
+
+/// The folds of `projects`: two or more projects of one workspace and one
+/// language, that are not deployed and whose manifests can be read.
+pub(crate) fn folds<'projects>(
+    repository: &str,
+    projects: &'projects [Project],
+) -> Vec<Fold<'projects>> {
+    let mut members: BTreeMap<(&str, &str), Vec<&Project>> = BTreeMap::new();
+    for project in projects.iter().filter(|project| folds_in(project)) {
         members
-            .entry(project.workspace.path.as_str())
+            .entry((project.workspace.path.as_str(), project.lang.as_str()))
             .or_default()
             .push(project);
     }
     members.retain(|_, members| members.len() >= 2);
+    let mut languages: BTreeMap<&str, usize> = BTreeMap::new();
+    for (workspace, _) in members.keys() {
+        *languages.entry(workspace).or_default() += 1;
+    }
+    members
+        .into_iter()
+        .map(|((workspace, lang), folded)| {
+            let last = match workspace.rsplit('/').next().unwrap_or(workspace) {
+                "." => repository,
+                last => last,
+            };
+            let shared = languages[workspace] > 1;
+            let mut name = if shared {
+                format!("{last}-{lang}")
+            } else {
+                last.to_owned()
+            };
+            if projects.iter().any(|project| project.name == name) {
+                name = if shared {
+                    format!("{workspace}-{lang}")
+                } else {
+                    workspace.to_owned()
+                };
+            }
+            Fold {
+                name,
+                workspace,
+                lang,
+                projects: folded,
+            }
+        })
+        .collect()
+}
+
+/// Whether `project` can fold into the row of its workspace.
+fn folds_in(project: &Project) -> bool {
+    project.deploy.is_none() && project.failure.is_none()
+}
+
+/// `words` of a command, where each word that names a folded row, such as
+/// `engine` or `engine:test`, stands for each of its projects, such as
+/// `core:` and `io:`, or `core:test` and `io:test`. A row name with a task
+/// stands for the projects that have that task, or for each of its projects
+/// when none has it, so that the error names the task.
+pub(crate) fn expand(repository: &str, projects: &[Project], words: &[String]) -> Vec<String> {
+    let folds = folds(repository, projects);
+    let mut expanded = Vec::with_capacity(words.len());
+    for word in words {
+        let (target, task) = word.split_once(':').unwrap_or((word, ""));
+        let Some(fold) = folds.iter().find(|fold| fold.name == target) else {
+            expanded.push(word.clone());
+            continue;
+        };
+        let having: Vec<&&Project> = fold
+            .projects
+            .iter()
+            .filter(|project| task.is_empty() || project.task(task).is_some())
+            .collect();
+        let members: Vec<&&Project> = if having.is_empty() {
+            fold.projects.iter().collect()
+        } else {
+            having
+        };
+        expanded.extend(
+            members
+                .into_iter()
+                .map(|project| format!("{}:{task}", project.name)),
+        );
+    }
+    expanded
+}
+
+/// One row for each project, where the projects of a fold share one row.
+fn list_view(repository: &str, projects: &[Project]) -> ListView {
+    let folds = folds(repository, projects);
+    let folded: BTreeSet<&str> = folds
+        .iter()
+        .flat_map(|fold| fold.projects.iter().map(|project| project.name.as_str()))
+        .collect();
     let mut rows: Vec<ProjectRow> = projects
         .iter()
-        .filter(|project| !folds(project) || !members.contains_key(project.workspace.path.as_str()))
+        .filter(|project| !folded.contains(project.name.as_str()))
         .map(row)
         .collect();
-    for (path, folded) in members {
-        let last = path.rsplit('/').next().unwrap_or(path);
-        let name = match last {
-            "." => repository,
-            _ if projects.iter().any(|project| project.name == last) => path,
-            _ => last,
-        };
-        let mut tasks: Vec<String> = Vec::new();
-        for project in &folded {
+    for fold in &folds {
+        let mut every: Vec<String> = Vec::new();
+        for project in &fold.projects {
             for task in &project.tasks {
-                if !tasks.contains(&task.name) {
-                    tasks.push(task.name.clone());
+                if !every.contains(&task.name) {
+                    every.push(task.name.clone());
                 }
             }
         }
+        let (tasks, other_tasks) = every.into_iter().partition(|task| {
+            fold.projects
+                .iter()
+                .all(|project| project.task(task).is_some())
+        });
         rows.push(ProjectRow {
-            project: name.to_owned(),
-            workspace: path.to_owned(),
-            lang: folded[0].lang.clone(),
+            project: fold.name.clone(),
+            workspace: fold.workspace.to_owned(),
+            lang: fold.lang.to_owned(),
             needs: Vec::new(),
             deploy: None,
             tasks,
-            projects: folded.iter().map(|project| project.name.clone()).collect(),
+            projects: fold
+                .projects
+                .iter()
+                .map(|project| project.name.clone())
+                .collect(),
+            other_tasks,
             failure: None,
         });
     }
@@ -260,28 +356,122 @@ fn members_word(lang: &str) -> &'static str {
     if lang == "rust" { "crates" } else { "packages" }
 }
 
+/// The widest line of `urepo list`, in characters.
+const WIDTH: usize = 100;
+
 fn list_text(view: &ListView) -> String {
+    let names: Vec<String> = view
+        .projects
+        .iter()
+        .map(|row| {
+            if row.projects.is_empty() {
+                row.project.clone()
+            } else {
+                format!(
+                    "{} ({} {})",
+                    row.project,
+                    row.projects.len(),
+                    members_word(&row.lang)
+                )
+            }
+        })
+        .collect();
+    let widest = |header: &str, cells: &mut dyn Iterator<Item = usize>| {
+        cells.fold(header.chars().count(), usize::max)
+    };
+    let fixed = widest(
+        "project",
+        &mut names.iter().map(|name| name.chars().count()),
+    ) + widest("lang", &mut view.projects.iter().map(|row| row.lang.len()))
+        + widest(
+            "deploys with",
+            &mut view
+                .projects
+                .iter()
+                .map(|row| row.deploy.as_deref().map_or(0, str::len)),
+        )
+        + 4 * table::GAP;
+    let natural = |cells: &mut dyn Iterator<Item = (&[String], usize)>, header: &str| {
+        widest(
+            header,
+            &mut cells.map(|(words, more)| fit(words, more, usize::MAX).chars().count()),
+        )
+    };
+    let needs = natural(
+        &mut view.projects.iter().map(|row| (row.needs.as_slice(), 0)),
+        "needs",
+    );
+    let tasks = natural(
+        &mut view
+            .projects
+            .iter()
+            .map(|row| (row.tasks.as_slice(), row.other_tasks.len())),
+        "tasks",
+    );
+    let (needs_room, tasks_room) = share(WIDTH.saturating_sub(fixed), needs, tasks);
     let mut table = Table::new(["project", "lang", "needs", "deploys with", "tasks"]);
-    for row in &view.projects {
-        let name = if row.projects.is_empty() {
-            row.project.clone()
-        } else {
-            format!(
-                "{} ({} {})",
-                row.project,
-                row.projects.len(),
-                members_word(&row.lang)
-            )
-        };
+    for (row, name) in view.projects.iter().zip(names) {
         table.push([
             name,
             row.lang.clone(),
-            row.needs.join(" "),
+            fit(&row.needs, 0, needs_room),
             row.deploy.clone().unwrap_or_default(),
-            row.tasks.join(" "),
+            fit(&row.tasks, row.other_tasks.len(), tasks_room),
         ]);
     }
     table.render()
+}
+
+/// How `room` characters split between the column of the links and the
+/// column of the tasks, whose cells take `needs` and `tasks` characters when
+/// they show every name. A column that fits in half of the room keeps what
+/// it takes, and the other column gets the rest.
+fn share(room: usize, needs: usize, tasks: usize) -> (usize, usize) {
+    let half = room / 2;
+    if needs + tasks <= room {
+        (needs, tasks)
+    } else if needs <= half {
+        (needs, room - needs)
+    } else if tasks <= half {
+        (room - tasks, tasks)
+    } else {
+        (room - half, half)
+    }
+}
+
+/// `words` in at most `room` characters, in their order, with ` +N` at the
+/// end for the `N` names that do not fit and for `more`. The shortest names
+/// are the ones that it shows.
+fn fit(words: &[String], more: usize, room: usize) -> String {
+    let mut by_length: Vec<usize> = (0..words.len()).collect();
+    by_length.sort_by_key(|index| words[*index].chars().count());
+    let width = |shown: usize, length: usize| {
+        let hidden = words.len() - shown + more;
+        let suffix = match (hidden, shown) {
+            (0, _) => 0,
+            (_, 0) => format!("+{hidden}").len(),
+            _ => format!(" +{hidden}").len(),
+        };
+        length + suffix
+    };
+    let mut shown = 0;
+    let mut length = 0;
+    for index in &by_length {
+        let next = length + usize::from(shown > 0) + words[*index].chars().count();
+        if width(shown + 1, next) > room {
+            break;
+        }
+        shown += 1;
+        length = next;
+    }
+    let mut kept: Vec<usize> = by_length[..shown].to_vec();
+    kept.sort_unstable();
+    let mut text: Vec<String> = kept.into_iter().map(|index| words[index].clone()).collect();
+    let hidden = words.len() - shown + more;
+    if hidden > 0 {
+        text.push(format!("+{hidden}"));
+    }
+    text.join(" ")
 }
 
 /// Each link and each task of `project`, with where each comes from, and the
@@ -463,6 +653,7 @@ mod tests {
                         deploy: None,
                         tasks: vec!["test".to_owned()],
                         projects: vec!["core".to_owned(), "io".to_owned()],
+                        other_tasks: Vec::new(),
                         failure: None,
                     },
                     row(&projects[3]),
@@ -478,5 +669,73 @@ mod tests {
             unknown("zzzzzz", &view).message,
             "zzzzzz is not a project\n  fix: urepo list"
         );
+    }
+
+    #[test]
+    fn two_languages_in_one_folder_are_two_rows_each_with_its_language() {
+        let mut projects = vec![
+            project("core", "engine", false),
+            project("io", "engine", false),
+            project("bind", "engine", false),
+            project("stats", "engine", false),
+        ];
+        for python in &mut projects[2..] {
+            python.lang = "python".to_owned();
+        }
+        let text = list_text(&list_view("acme", &projects));
+        assert!(
+            text.contains("engine-python (2 packages)   python"),
+            "{text}"
+        );
+        assert!(text.contains("engine-rust (2 crates)       rust"), "{text}");
+        let words = |text: &str| -> Vec<String> { text.split(' ').map(str::to_owned).collect() };
+        assert_eq!(
+            expand(
+                "acme",
+                &projects,
+                &words("engine-rust engine-python:test a:test")
+            ),
+            words("core: io: bind:test stats:test a:test")
+        );
+    }
+
+    #[test]
+    fn a_cell_shows_the_shortest_names_that_fit_in_their_order_and_counts_the_rest() {
+        let words: Vec<String> = ["build", "test", "lint", "format", "e2e-chromium", "dev"]
+            .map(str::to_owned)
+            .to_vec();
+        assert_eq!(
+            fit(&words, 0, 100),
+            "build test lint format e2e-chromium dev"
+        );
+        assert_eq!(fit(&words, 0, 20), "test lint dev +3");
+        assert_eq!(fit(&words, 2, 20), "test lint dev +5");
+        assert_eq!(fit(&words, 0, 2), "+6");
+        assert_eq!(fit(&[], 0, 10), "");
+    }
+
+    #[test]
+    fn no_line_of_the_list_is_wider_than_the_terminal() {
+        let mut projects: Vec<Project> = (0..40)
+            .map(|index| project(&format!("crate-{index}"), &format!("w{index}"), true))
+            .collect();
+        for project in &mut projects {
+            for index in 0..30 {
+                project.tasks.push(urepo_api::Task::new(
+                    format!("task-number-{index}"),
+                    vec!["t".to_owned()],
+                    "rust",
+                ));
+                project.needs.push(urepo_api::Link {
+                    project: format!("needed-project-{index}"),
+                    from: "urepo.toml".to_owned(),
+                    only_tests: false,
+                });
+            }
+        }
+        let text = list_text(&list_view("acme", &projects));
+        let widest = text.lines().map(|line| line.chars().count()).max();
+        assert!(widest <= Some(WIDTH), "{text}");
+        assert!(text.contains(" +"), "{text}");
     }
 }

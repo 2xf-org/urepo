@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 /// The space between two columns.
-const GAP: usize = 3;
+pub(crate) const GAP: usize = 3;
 
 /// Rows of cells, printed in columns as wide as their widest cell, with no
 /// space at the end of a line.

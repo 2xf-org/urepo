@@ -82,7 +82,7 @@ dashboard            js       api-client charts ui utils      wrangler       bui
 engine (20 crates)   rust                                                    build test lint format
 ml (5 packages)      python                                                  test lint
 serve                python   common features                 railway        test lint
-web (6 packages)     js                                                      build test lint dev
+web (6 packages)     js                                                      build test lint +1
 ```
 
 `urepo list engine` shows the projects of the workspace `engine`.

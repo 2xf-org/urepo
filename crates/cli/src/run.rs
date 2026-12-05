@@ -9,6 +9,7 @@ use urepo_sys::{BoxFuture, Sys};
 use crate::arguments::Arguments;
 use crate::command::{Command, Opt};
 use crate::failure::{FAILED, Failure};
+use crate::list;
 use crate::render::report::{self, Outcome, Report};
 use crate::render::table::Table;
 use crate::repository::Repository;
@@ -142,10 +143,15 @@ impl RunState {
 /// Runs `urepo run`.
 async fn run(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     let repository = Repository::open(sys).await?;
+    let words = list::expand(
+        &repository.config.name,
+        &repository.projects,
+        &arguments.words,
+    );
     let selected = run::select(
         &repository.config,
         &repository.projects,
-        &arguments.words,
+        &words,
         &repository.folder,
     )?;
     let options = Options {
