@@ -166,3 +166,93 @@ fn a_run_that_fails_shows_what_wrangler_said() {
         "wrangler deploy --env qa exited with status 1:\nAuthentication error"
     );
 }
+
+/// A world whose config gives `qa` the host `qa.example.org`, and whose
+/// `wrangler` succeeds.
+fn world_with_a_host() -> World {
+    let mut world = World::new(3);
+    world.files_mut().write(
+        "/work/acme/c/wrangler.jsonc",
+        r#"{"assets": {"directory": "./dist"}, "env": {"qa": {"routes": [{"pattern": "qa.example.org", "custom_domain": true}]}}}"#,
+    );
+    world.process(|_| Some(Behaviour::exit(0)));
+    world
+}
+
+/// A simulated host that fails its first `failures` requests, and counts
+/// them all.
+fn serve(world: &mut World, failures: usize) -> Arc<Mutex<usize>> {
+    let asked: Arc<Mutex<usize>> = Arc::default();
+    let counted = Arc::clone(&asked);
+    world.serve(
+        "https://qa.example.org",
+        move |_: &Request, _: urepo_sys::Timestamp| {
+            let mut asked = counted.lock().unwrap();
+            *asked += 1;
+            urepo_sys::Response {
+                status: if *asked > failures { 200 } else { 503 },
+                headers: Vec::new(),
+                body: Vec::new(),
+            }
+        },
+    );
+    asked
+}
+
+#[test]
+fn a_run_waits_until_the_host_of_the_environment_answers() {
+    let mut world = world_with_a_host();
+    let asked = serve(&mut world, 2);
+    let question = run_question();
+    world
+        .run(async |sys| Wrangler.run(sys, &question).await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(*asked.lock().unwrap(), 3);
+}
+
+#[test]
+fn a_run_fails_when_the_host_never_answers() {
+    let mut world = world_with_a_host();
+    serve(&mut world, usize::MAX);
+    let question = run_question();
+    let error = world
+        .run(async |sys| Wrangler.run(sys, &question).await)
+        .finished()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        error.message,
+        "qa does not answer at https://qa.example.org/ after the deploy: status 503"
+    );
+}
+
+#[test]
+fn a_run_uses_the_wrangler_that_npm_installed() {
+    let mut world = world();
+    world
+        .files_mut()
+        .write("/work/acme/node_modules/.bin/wrangler", "#!/bin/sh\n");
+    let seen: Started = Arc::default();
+    let kept = Arc::clone(&seen);
+    world.process(move |invocation| {
+        let command = invocation.command;
+        kept.lock().unwrap().push((
+            command.program.clone(),
+            command.arguments.clone(),
+            command.folder.clone(),
+        ));
+        Some(Behaviour::exit(0))
+    });
+    let question = run_question();
+    world
+        .run(async |sys| Wrangler.run(sys, &question).await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        seen.lock().unwrap()[0].0,
+        "/work/acme/node_modules/.bin/wrangler"
+    );
+}

@@ -11,11 +11,12 @@ permissions:
 jobs:
   plan:
     if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
-    runs-on: ubuntu-latest
+    runs-on: @RUNNER@
     timeout-minutes: 5
     outputs:
       project: ${{ steps.plan.outputs.project }}
       environment: ${{ steps.plan.outputs.environment }}
+      commit: ${{ steps.plan.outputs.commit }}
     steps:
       - id: plan
         name: Read the request

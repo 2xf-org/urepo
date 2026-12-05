@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: @RUNNER@
     timeout-minutes: 10
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
@@ -27,7 +27,7 @@ jobs:
           persist-credentials: false
       - name: Install urepo
         run: |
-          curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
+          curl -fsSL https://github.com/2xf-org/urepo/releases/download/v@VERSION@/install.sh | UREPO_VERSION=@VERSION@ sh
           echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
       - id: plan
         name: Find the projects with work
@@ -44,7 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.jobs) }}
-    runs-on: ubuntu-latest
+    runs-on: @RUNNER@
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
@@ -53,14 +53,14 @@ jobs:
           persist-credentials: false
       - name: Install urepo
         run: |
-          curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
+          curl -fsSL https://github.com/2xf-org/urepo/releases/download/v@VERSION@/install.sh | UREPO_VERSION=@VERSION@ sh
           echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
       - uses: actions/cache/restore@v4
         with:
           path: ~/.urepo/cache
           key: urepo-${{ runner.os }}-${{ matrix.project }}-${{ github.sha }}
           restore-keys: urepo-${{ runner.os }}-${{ matrix.project }}-
-      - name: Run the check tasks
+@STEPS@      - name: Run the check tasks
         env:
           PROJECT: ${{ matrix.project }}
         run: urepo run "$PROJECT:"
@@ -86,7 +86,7 @@ jobs:
   result:
     needs: [plan, run]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: @RUNNER@
     timeout-minutes: 10
     steps:
       - name: Check that every job passed
@@ -96,13 +96,13 @@ jobs:
           JOBS: ${{ needs.plan.outputs.jobs }}
         run: '[ "$PLAN" = success ] && { [ "$RUN" = success ] || { [ "$RUN" = skipped ] && [ "$JOBS" = "[]" ]; }; }'
       - uses: actions/download-artifact@v5
-        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.result == 'success'
+        if: always() && github.ref == 'refs/heads/main' && needs.plan.result == 'success'
         with:
           pattern: urepo-result-*
           path: urepo-result
           merge-multiple: true
       - name: Mark each project
-        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.result == 'success'
+        if: always() && github.ref == 'refs/heads/main' && needs.plan.result == 'success'
         env:
           PROJECTS: ${{ needs.plan.outputs.projects }}
           JOBS: ${{ needs.plan.outputs.jobs }}
@@ -114,7 +114,7 @@ jobs:
             > defaults.json
           jq -s 'add' defaults.json urepo-result/*.json > urepo-marks/marks.json
       - uses: actions/upload-artifact@v4
-        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.result == 'success'
+        if: always() && github.ref == 'refs/heads/main' && needs.plan.result == 'success'
         with:
           name: urepo-marks
           path: urepo-marks/marks.json

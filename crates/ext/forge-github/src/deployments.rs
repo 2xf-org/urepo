@@ -60,22 +60,27 @@ pub(crate) async fn list(
                 deployment.sha
             ))
         })?;
+        let malformed = || {
+            ExtensionError::new(format!(
+                "the deploy record {} of {project} to {environment} names no build, so urepo trusts no deploy of it\n  fix: remove that deployment on GitHub",
+                deployment.id
+            ))
+        };
         let build = deployment
             .payload
             .get("build")
             .and_then(Value::as_str)
-            .unwrap_or_default();
+            .filter(|build| !build.is_empty())
+            .ok_or_else(malformed)?;
         let keep = deployment
             .payload
             .get("keep")
             .and_then(Value::as_array)
-            .map(|keep| {
-                keep.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
+            .filter(|keep| !keep.is_empty())
+            .ok_or_else(malformed)?
+            .iter()
+            .map(|kept| kept.as_str().map(str::to_owned).ok_or_else(malformed))
+            .collect::<Result<Vec<String>, ExtensionError>>()?;
         deployments.push(Deployment {
             project: project.to_owned(),
             environment: environment.to_owned(),

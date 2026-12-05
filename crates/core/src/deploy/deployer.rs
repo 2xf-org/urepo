@@ -38,6 +38,8 @@ pub(crate) struct Live {
     pub(crate) deployment: Option<Deployment>,
     /// Whether a newer deploy failed.
     pub(crate) failed: bool,
+    /// Whether a newer deploy runs now.
+    pub(crate) running: bool,
 }
 
 impl Live {
@@ -117,7 +119,8 @@ impl Deployer<'_> {
                     break;
                 }
                 DeployState::Failed => live.failed = true,
-                DeployState::Waiting | DeployState::Running => {}
+                DeployState::Running => live.running = true,
+                DeployState::Waiting => {}
             }
         }
         Ok(live)

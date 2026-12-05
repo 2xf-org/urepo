@@ -50,8 +50,8 @@ impl Forge for TestForge {
         "test"
     }
 
-    fn checks(&self, _config: &Config) -> Vec<ForgeFile> {
-        Vec::new()
+    fn checks(&self, _: &dyn Sys, _config: &Config) -> Result<Vec<ForgeFile>, ExtensionError> {
+        Ok(Vec::new())
     }
 
     fn marks<'a>(
@@ -114,9 +114,12 @@ impl Forge for TestForge {
         request: &'a Request,
     ) -> BoxFuture<'a, Result<(), ExtensionError>> {
         Box::pin(async move {
-            self.held()
-                .requests
-                .push(format!("{}@{}", request.project, request.environment));
+            self.held().requests.push(format!(
+                "{}@{} {}",
+                request.project,
+                request.environment,
+                request.commit.short()
+            ));
             Ok(())
         })
     }
@@ -331,8 +334,8 @@ fn forge(here: bool, passed: &[&str]) -> TestForge {
     }
 }
 
-/// Deploys `addresses` one after another, and returns the extensions with
-/// what they were asked, and each result.
+/// Deploys `addresses` one after another, and returns each result. An
+/// address can name a commit after a space, as `--commit` does.
 fn deploy(
     world: &mut World,
     config: &Config,
@@ -357,7 +360,15 @@ fn deploy(
             };
             let mut results = Vec::new();
             for address in addresses {
-                results.push(deployer.deploy(address, /* dry_run */ false).await);
+                let (address, named) = match address.split_once(' ') {
+                    Some((address, named)) => (address, Some(commit(named))),
+                    None => (*address, None),
+                };
+                results.push(
+                    deployer
+                        .deploy(address, named.as_ref(), /* dry_run */ false)
+                        .await,
+                );
             }
             results
         })
@@ -394,7 +405,7 @@ fn shown(steps: &[Step]) -> Vec<String> {
 }
 
 #[test]
-fn the_first_environment_takes_the_newest_change_of_each_project_and_builds_it_once() {
+fn the_first_environment_takes_main_for_each_changed_project_and_builds_it_once() {
     sim::check(|world| {
         let extensions = extensions(forge(true, &["a", "c", "d"]), None);
         let tasks = TestTasks::default();
@@ -408,14 +419,14 @@ fn the_first_environment_takes_the_newest_change_of_each_project_and_builds_it_o
         assert_eq!(
             shown(results[0].as_ref().unwrap()),
             [
-                "c@dev 8d2c7f0 to 3e1f0c2 Deployed",
+                "c@dev 8d2c7f0 to 7b9d4a5 Deployed",
                 "a@dev 8d2c7f0 to 7b9d4a5 Deployed"
             ]
         );
         assert_eq!(
             shown(results[1].as_ref().unwrap()),
             [
-                "c@qa 8d2c7f0 to 3e1f0c2 Deployed",
+                "c@qa 8d2c7f0 to 7b9d4a5 Deployed",
                 "a@qa 8d2c7f0 to 7b9d4a5 Deployed"
             ]
         );
@@ -440,9 +451,9 @@ fn a_laptop_requests_and_deploys_nothing() {
         let results = deploy(world, &config(false), &extensions, &tasks, &["c@dev"]);
         assert_eq!(
             shown(results[0].as_ref().unwrap()),
-            ["c@dev 8d2c7f0 to 3e1f0c2 Requested"]
+            ["c@dev 8d2c7f0 to 7b9d4a5 Requested"]
         );
-        assert_eq!(held.lock().unwrap().requests, ["c@dev"]);
+        assert_eq!(held.lock().unwrap().requests, ["c@dev 7b9d4a5"]);
         assert!(tasks.ran.lock().unwrap().is_empty());
     });
 }
@@ -520,19 +531,148 @@ fn a_later_environment_takes_the_build_that_the_one_before_runs() {
 }
 
 #[test]
-fn an_automatic_environment_takes_each_build_that_the_one_before_runs() {
+fn an_automatic_environment_gets_a_request_for_the_build_that_the_one_before_runs() {
     sim::check(|world| {
-        let extensions = extensions(forge(true, &["a", "c", "d"]), None);
+        let forge = forge(true, &["a", "c", "d"]);
+        let held = Arc::clone(&forge.held);
+        let extensions = extensions(forge, None);
         let tasks = TestTasks::default();
         let results = deploy(world, &config(true), &extensions, &tasks, &["c@dev"]);
         assert_eq!(
             shown(results[0].as_ref().unwrap()),
             [
-                "c@dev 8d2c7f0 to 3e1f0c2 Deployed",
-                "c@qa 8d2c7f0 to 3e1f0c2 Deployed"
+                "c@dev 8d2c7f0 to 7b9d4a5 Deployed",
+                "c@qa 8d2c7f0 to 7b9d4a5 Requested"
             ]
         );
+        assert_eq!(held.lock().unwrap().requests, ["c@qa 7b9d4a5"]);
         assert_eq!(tasks.ran.lock().unwrap().len(), 1);
+    });
+}
+
+#[test]
+fn the_build_the_marks_and_the_record_are_of_the_commit_of_the_checkout() {
+    sim::check(|world| {
+        let forge = forge(true, &["a", "c", "d"]);
+        let held = Arc::clone(&forge.held);
+        held.lock()
+            .unwrap()
+            .marks
+            .get_mut(&commit(CHANGE_D))
+            .unwrap()
+            .projects
+            .insert("c".to_owned(), Mark::Failed);
+        let extensions = extensions(forge, None);
+        let tasks = TestTasks::default();
+        let results = deploy(world, &config(false), &extensions, &tasks, &["c@dev"]);
+        assert_eq!(
+            results[0].as_ref().unwrap_err().to_string(),
+            "c@dev cannot take 7b9d4a5: the checks of c did not pass at 7b9d4a5\n  fix: correct c on main, and deploy the commit that passes"
+        );
+        assert!(tasks.ran.lock().unwrap().is_empty());
+        held.lock()
+            .unwrap()
+            .marks
+            .get_mut(&commit(CHANGE_D))
+            .unwrap()
+            .projects
+            .insert("c".to_owned(), Mark::Passed);
+        deploy(world, &config(false), &extensions, &tasks, &["c@dev"])[0]
+            .as_ref()
+            .unwrap();
+        let held = held.lock().unwrap();
+        let record = held.deployments.last().unwrap();
+        assert_eq!(
+            (record.environment.as_str(), record.commit.short()),
+            ("dev", CHANGE_D)
+        );
+    });
+}
+
+#[test]
+fn a_request_deploys_the_commit_that_it_names_or_is_refused() {
+    sim::check(|world| {
+        let extensions = extensions(forge(true, &["a", "c", "d"]), None);
+        let tasks = TestTasks::default();
+        let results = deploy(
+            world,
+            &config(false),
+            &extensions,
+            &tasks,
+            &[
+                "c@dev 3e1f0c2",
+                "c@dev 7b9d4a5",
+                "c@qa 3e1f0c2",
+                "c@qa 7b9d4a5",
+            ],
+        );
+        assert_eq!(
+            results[0].as_ref().unwrap_err().to_string(),
+            "c@dev cannot take 3e1f0c2: dev takes 7b9d4a5 now\n  fix: urepo deploy c@dev"
+        );
+        assert_eq!(
+            shown(results[1].as_ref().unwrap()),
+            ["c@dev 8d2c7f0 to 7b9d4a5 Deployed"]
+        );
+        assert_eq!(
+            results[2].as_ref().unwrap_err().to_string(),
+            "c@qa cannot take 3e1f0c2: dev never ran it\n  fix: urepo deploy c@dev"
+        );
+        assert_eq!(
+            shown(results[3].as_ref().unwrap()),
+            ["c@qa 8d2c7f0 to 7b9d4a5 Deployed"]
+        );
+    });
+}
+
+#[test]
+fn a_deploy_waits_for_none_and_refuses_while_one_runs() {
+    sim::check(|world| {
+        let forge = forge(true, &["a", "c", "d"]);
+        forge.held().deployments.push(Deployment {
+            project: "c".to_owned(),
+            environment: "dev".to_owned(),
+            commit: commit(CHANGE_C),
+            build: "5b0e".to_owned(),
+            keep: vec!["c/dist".to_owned()],
+            state: DeployState::Running,
+        });
+        let extensions = extensions(forge, None);
+        let tasks = TestTasks::default();
+        let results = deploy(world, &config(false), &extensions, &tasks, &["c@dev"]);
+        assert_eq!(
+            results[0].as_ref().unwrap_err().to_string(),
+            "c@dev cannot take 7b9d4a5: a deploy of c to dev runs now\n  fix: wait until it ends, then urepo deploy c@dev"
+        );
+        assert!(tasks.ran.lock().unwrap().is_empty());
+    });
+}
+
+#[test]
+fn kept_files_that_are_not_those_of_the_build_are_refused() {
+    sim::check(|world| {
+        let extensions = extensions(forge(true, &["a", "c", "d"]), None);
+        let tasks = TestTasks::default();
+        deploy(world, &config(false), &extensions, &tasks, &["c@dev"])[0]
+            .as_ref()
+            .unwrap();
+        let kept: Vec<PathBuf> = world
+            .files()
+            .paths()
+            .filter(|path| path.starts_with("/cache/builds") && path.ends_with("index.html"))
+            .map(Path::to_path_buf)
+            .collect();
+        for path in kept {
+            world.files_mut().write(&path, "changed");
+        }
+        let results = deploy(world, &config(false), &extensions, &tasks, &["c@qa"]);
+        let error = results[0].as_ref().unwrap_err().to_string();
+        assert!(
+            error.starts_with(
+                "the kept files of the build of c at 7b9d4a5 are not the files of that build"
+            ),
+            "{error}"
+        );
     });
 }
 

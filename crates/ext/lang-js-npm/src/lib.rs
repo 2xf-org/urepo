@@ -1,6 +1,6 @@
 //! The language extension of urepo for JavaScript with npm: `lang = "js"`.
 //!
-//! A folder with a `package.json` is a project, named by its `name`. The
+//! A folder with a `package.json` is a project, with the name of the folder. The
 //! `workspaces` of a root `package.json` make the folders that its globs name
 //! members of one workspace, and the root itself is no project. A link is a
 //! dependency of any kind on another member, or a `file:` dependency on a

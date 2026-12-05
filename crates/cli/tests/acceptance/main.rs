@@ -154,7 +154,17 @@ fn c_goes_from_a_change_to_a_deploy() {
             acme.github.requests().last().map(String::as_str),
             Some(address)
         );
-        let deployed = play_deploy(&acme, address);
+        let commit = acme
+            .github
+            .requested_commit()
+            .expect("a request names its commit");
+        let run = acme.deploy_job(&["deploy", address, "--commit", &commit]);
+        assert_eq!(
+            run.status, 0,
+            "the deploy job of {address} failed:\n{}",
+            run.err
+        );
+        let deployed = run.out;
         assert!(deployed.ends_with("Deployed.\n"), "{deployed}");
         let wrangler = calls(&acme, "wrangler deploy");
         assert!(

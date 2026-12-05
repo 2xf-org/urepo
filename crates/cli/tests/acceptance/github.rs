@@ -85,9 +85,18 @@ impl GitHub {
             sha: sha.to_owned(),
             task: format!("urepo:{project}"),
             environment: environment.to_owned(),
-            payload: json!({"build": format!("before-{project}"), "keep": []}),
+            payload: json!({"build": "0b5e", "keep": [format!("{project}/dist")]}),
             states: vec!["success".to_owned()],
         });
+    }
+
+    /// The commit of the newest request, as urepo sent it.
+    pub(crate) fn requested_commit(&self) -> Option<String> {
+        self.state().dispatches.last().and_then(|dispatch| {
+            dispatch["client_payload"]["commit"]
+                .as_str()
+                .map(str::to_owned)
+        })
     }
 
     /// The requests that urepo sent, as `project@environment`, in order.
@@ -181,7 +190,7 @@ fn answer(
     };
     let segments: Vec<&str> = rest.trim_start_matches('/').split('/').collect();
     match (method, segments.as_slice()) {
-        ("GET", ["actions", "workflows", "check.yml", "runs"]) => {
+        ("GET", ["actions", "runs"]) => {
             let sha = query.get("head_sha").copied().unwrap_or_default();
             let mut runs: Vec<Value> = state
                 .marks

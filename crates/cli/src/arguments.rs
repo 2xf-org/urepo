@@ -21,6 +21,8 @@ pub(crate) struct Arguments {
     pub(crate) watch: bool,
     /// `--all`.
     pub(crate) all: bool,
+    /// The word after `--commit`.
+    pub(crate) commit: Option<String>,
     /// The words after `--`, for the command of a task.
     pub(crate) passed: Vec<String>,
 }
@@ -41,6 +43,14 @@ pub(crate) fn parse(words: &[String]) -> Result<Arguments, Failure> {
             "--version" => arguments.version = true,
             "--watch" => arguments.watch = true,
             "--all" => arguments.all = true,
+            "--commit" => {
+                let Some(commit) = words.next() else {
+                    return Err(Failure::usage(
+                        "--commit needs a commit\n  fix: urepo deploy a@prod --commit 8d2c7f0",
+                    ));
+                };
+                arguments.commit = Some(commit.clone());
+            }
             "--" => {
                 arguments.passed = words.by_ref().cloned().collect();
             }
@@ -76,6 +86,14 @@ mod tests {
         assert_eq!(arguments.words, ["test", "a:test"]);
         assert!(arguments.dry_run);
         assert_eq!(arguments.passed, ["-k", "tax"]);
+    }
+
+    #[test]
+    fn commit_takes_the_next_word() {
+        let arguments = parsed(&["deploy", "a@prod", "--commit", "8d2c7f0"]).unwrap();
+        assert_eq!(arguments.words, ["a@prod"]);
+        assert_eq!(arguments.commit.as_deref(), Some("8d2c7f0"));
+        assert!(parsed(&["deploy", "a@prod", "--commit"]).is_err());
     }
 
     #[test]

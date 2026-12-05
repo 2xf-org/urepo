@@ -17,7 +17,11 @@ pub trait Forge: Send + Sync {
 
     /// `checks`: the files that run the checks on the forge, and the deploys
     /// that follow them.
-    fn checks(&self, config: &Config) -> Vec<ForgeFile>;
+    ///
+    /// # Errors
+    ///
+    /// When a file of the repository that the workflows copy cannot be read.
+    fn checks(&self, sys: &dyn Sys, config: &Config) -> Result<Vec<ForgeFile>, ExtensionError>;
 
     /// The marks of the check of `commit` on `main`, or `None` when no check
     /// of it on `main` left marks.
@@ -127,4 +131,7 @@ pub struct Request {
     pub project: String,
     /// The environment.
     pub environment: String,
+    /// The commit that the person was shown. The deploy job deploys it, or
+    /// refuses.
+    pub commit: Commit,
 }

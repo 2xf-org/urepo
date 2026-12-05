@@ -54,10 +54,7 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
         .into_iter()
         .filter(|(folder, _)| !roots.contains(folder))
         .map(|(folder, package)| Member {
-            name: package
-                .name
-                .clone()
-                .unwrap_or_else(|| folder.rsplit('/').next().unwrap_or(&folder).to_owned()),
+            name: name_of(&folder, &package),
             workspace: workspace_of
                 .get(&folder)
                 .cloned()
@@ -99,6 +96,17 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
     })
 }
 
+/// The name of the project in `folder`: the name of the folder. The name of
+/// a package can hold a scope, as in `@acme/ui`, and its `@` and `/` cannot
+/// be part of a name such as `ui@qa`. The root folder takes the name of its
+/// package.
+fn name_of(folder: &str, package: &Package) -> String {
+    if folder == "." {
+        return package.name.clone().unwrap_or_else(|| folder.to_owned());
+    }
+    folder.rsplit('/').next().unwrap_or(folder).to_owned()
+}
+
 /// The links of `member`: a dependency on another member of its workspace,
 /// or a `file:` dependency on a project.
 fn links(member: &Member, members: &[Member]) -> Vec<FoundLink> {
@@ -109,7 +117,7 @@ fn links(member: &Member, members: &[Member]) -> Vec<FoundLink> {
             Some(path) => folder::resolve(&member.folder, path)
                 .and_then(|target| members.iter().find(|other| other.folder == target)),
             None => members.iter().find(|other| {
-                &other.name == name
+                other.package.name.as_ref() == Some(name)
                     && other.workspace == member.workspace
                     && member.workspace != member.folder
             }),
@@ -242,13 +250,44 @@ mod tests {
             .iter()
             .map(|project| project.name.as_str())
             .collect();
-        assert_eq!(names, ["@acme/web", "@acme/ui"]);
-        assert_eq!(answer.projects[0].needs[0].name, "@acme/ui");
+        assert_eq!(names, ["web", "ui"]);
+        assert_eq!(answer.projects[0].needs[0].name, "ui");
         assert_eq!(answer.projects[0].workspace, ".");
         assert_eq!(
             answer.workspaces[0].files,
             ["package.json", "package-lock.json"]
         );
         assert_eq!(answer.workspaces[0].stub, ["package.json"]);
+    }
+
+    #[test]
+    fn a_project_has_the_name_of_its_folder_and_links_by_file() {
+        let mut world = World::new(1);
+        let files = world.files_mut();
+        files.write(
+            "/work/acme/apps/site.org/package.json",
+            r#"{"name": "site", "dependencies": {"@acme/design": "file:../../libs/design"}}"#,
+        );
+        files.write(
+            "/work/acme/libs/design/package.json",
+            r#"{"name": "@acme/design"}"#,
+        );
+        let answer = world
+            .run(async |sys| {
+                find(
+                    sys,
+                    &question(&[".", "apps", "apps/site.org", "libs", "libs/design"]),
+                )
+            })
+            .finished()
+            .unwrap()
+            .unwrap();
+        let names: Vec<&str> = answer
+            .projects
+            .iter()
+            .map(|project| project.name.as_str())
+            .collect();
+        assert_eq!(names, ["site.org", "design"]);
+        assert_eq!(answer.projects[0].needs[0].name, "design");
     }
 }

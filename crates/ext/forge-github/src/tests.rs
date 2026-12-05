@@ -65,25 +65,36 @@ fn marks_archive(marks: &str) -> Vec<u8> {
 
 fn runs_call() -> String {
     format!(
-        "GET /repos/acme/acme/actions/workflows/check.yml/runs?head_sha={}&branch=main&event=push&status=completed&per_page=100",
+        "GET /repos/acme/acme/actions/runs?head_sha={}&branch=main&status=completed&per_page=100",
         commit()
     )
 }
 
-fn run(branch: &str) -> Value {
+fn run(branch: &str, event: &str) -> Value {
     json!({"workflow_runs": [{
         "id": 7,
-        "path": ".github/workflows/check.yml",
         "head_sha": commit().as_str(),
         "head_branch": branch,
-        "event": "push",
+        "event": event,
     }]})
 }
 
 #[test]
 fn the_marks_of_a_commit_come_from_its_check_on_main() {
+    for event in ["push", "workflow_dispatch"] {
+        assert_eq!(
+            marks_of(&run("main", event)).unwrap().projects["c"],
+            Mark::Failed,
+            "{event}"
+        );
+    }
+}
+
+/// The marks that the forge reads when the runs of the commit are `runs`,
+/// and run 7 left the artifact.
+fn marks_of(runs: &Value) -> Option<Marks> {
     let answers = BTreeMap::from([
-        json_answer(&runs_call(), &run("main")),
+        json_answer(&runs_call(), runs),
         json_answer(
             "GET /repos/acme/acme/actions/runs/7/artifacts?name=urepo-marks",
             &json!({"artifacts": [{"name": "urepo-marks", "expired": false, "archive_download_url": "https://api.github.com/artifacts/9/zip"}]}),
@@ -95,27 +106,22 @@ fn the_marks_of_a_commit_come_from_its_check_on_main() {
     ]);
     let (mut world, _) = world(answers);
     let forge = GitHub::new(Path::new("/work/acme"));
-    let marks = world
+    world
         .run(async |sys| forge.marks(sys, &commit()).await)
         .finished()
         .unwrap()
         .unwrap()
-        .unwrap();
-    assert_eq!(marks.projects["a"], Mark::Passed);
-    assert_eq!(marks.projects["c"], Mark::Failed);
 }
 
 #[test]
-fn a_run_from_another_branch_leaves_no_marks() {
-    let (mut world, seen) = world(BTreeMap::from([json_answer(&runs_call(), &run("feature"))]));
-    let forge = GitHub::new(Path::new("/work/acme"));
-    let marks = world
-        .run(async |sys| forge.marks(sys, &commit()).await)
-        .finished()
-        .unwrap()
-        .unwrap();
-    assert_eq!(marks, None);
-    assert_eq!(seen.lock().unwrap().len(), 1);
+fn a_run_from_another_branch_or_event_leaves_no_marks() {
+    for (branch, event) in [
+        ("feature", "push"),
+        ("main", "pull_request"),
+        ("main", "workflow_run"),
+    ] {
+        assert_eq!(marks_of(&run(branch, event)), None, "{branch} {event}");
+    }
 }
 
 #[test]
@@ -162,6 +168,41 @@ fn deployments_read_with_their_newest_state_and_build() {
         ]
     );
     assert_eq!(deployments[0].keep, ["c/dist"]);
+}
+
+#[test]
+fn a_deploy_record_without_a_build_is_refused() {
+    for payload in [
+        json!({}),
+        json!({"build": "", "keep": ["c/dist"]}),
+        json!({"build": "b2"}),
+        json!({"build": "b2", "keep": []}),
+        json!({"build": "b2", "keep": [3]}),
+    ] {
+        let answers = BTreeMap::from([
+            json_answer(
+                "GET /repos/acme/acme/deployments?task=urepo:c&environment=qa&per_page=100",
+                &json!([{"id": 2, "sha": "3e1f0c2", "payload": payload}]),
+            ),
+            json_answer(
+                "GET /repos/acme/acme/deployments/2/statuses?per_page=1",
+                &json!([{"state": "success"}]),
+            ),
+        ]);
+        let (mut world, _) = world(answers);
+        let forge = GitHub::new(Path::new("/work/acme"));
+        let error = world
+            .run(async |sys| forge.deployments(sys, "c", "qa").await)
+            .finished()
+            .unwrap()
+            .unwrap_err();
+        assert!(
+            error
+                .message
+                .starts_with("the deploy record 2 of c to qa names no build"),
+            "{payload}: {error}"
+        );
+    }
 }
 
 #[test]
@@ -219,6 +260,7 @@ fn a_request_is_a_dispatch_to_the_deploy_workflow() {
     let request = Request {
         project: "c".to_owned(),
         environment: "qa".to_owned(),
+        commit: commit(),
     };
     world
         .run(async |sys| forge.request(sys, &request).await)
@@ -227,7 +269,7 @@ fn a_request_is_a_dispatch_to_the_deploy_workflow() {
         .unwrap();
     assert_eq!(
         seen.lock().unwrap()[0].1,
-        json!({"event_type": "urepo-deploy", "client_payload": {"project": "c", "environment": "qa"}})
+        json!({"event_type": "urepo-deploy", "client_payload": {"project": "c", "environment": "qa", "commit": commit().as_str()}})
     );
 }
 
@@ -242,6 +284,7 @@ fn a_refused_token_names_the_fix() {
     let request = Request {
         project: "c".to_owned(),
         environment: "qa".to_owned(),
+        commit: commit(),
     };
     let error = world
         .run(async |sys| forge.request(sys, &request).await)
@@ -283,6 +326,7 @@ fn without_a_variable_the_token_comes_from_gh_and_the_repository_from_origin() {
     let request = Request {
         project: "c".to_owned(),
         environment: "qa".to_owned(),
+        commit: commit(),
     };
     world
         .run(async |sys| forge.request(sys, &request).await)
@@ -296,7 +340,7 @@ fn without_a_variable_the_token_comes_from_gh_and_the_repository_from_origin() {
 }
 
 #[test]
-fn only_the_deploy_workflow_on_main_deploys_here() {
+fn only_a_deploy_event_on_main_deploys_here() {
     let forge = GitHub::new(Path::new("/work/acme"));
     let here = |variables: &[(&str, &str)]| {
         let mut world = World::new(5);
@@ -315,24 +359,69 @@ fn only_the_deploy_workflow_on_main_deploys_here() {
             "GITHUB_WORKFLOW_REF",
             "acme/acme/.github/workflows/deploy.yml@refs/heads/main",
         ),
+        ("GITHUB_EVENT_NAME", "workflow_run"),
     ];
     assert!(here(&deploy_job));
-    assert!(!here(&deploy_job[..2]));
+    assert!(!here(&deploy_job[..3]));
     let mut branch = deploy_job;
     branch[1] = ("GITHUB_REF", "refs/heads/feature");
     assert!(!here(&branch));
-    let mut check = deploy_job;
-    check[2] = (
+    let mut file_of_a_branch = deploy_job;
+    file_of_a_branch[2] = (
         "GITHUB_WORKFLOW_REF",
-        "acme/acme/.github/workflows/check.yml@refs/heads/main",
+        "acme/acme/.github/workflows/deploy.yml@refs/heads/feature",
     );
+    assert!(!here(&file_of_a_branch));
+    let mut check = deploy_job;
+    check[3] = ("GITHUB_EVENT_NAME", "push");
     assert!(!here(&check));
     assert!(!here(&[]));
+}
+
+/// The workflows of the repository at `/work/acme` in `world`.
+fn checks(world: &mut World, config: &Config) -> Vec<ForgeFile> {
+    let forge = GitHub::new(Path::new("/work/acme"));
+    world
+        .run(async |sys| forge.checks(sys, config))
+        .finished()
+        .unwrap()
+        .unwrap()
+}
+
+#[test]
+fn each_job_that_runs_tasks_runs_the_steps_of_the_repository_and_the_pinned_urepo() {
+    let mut world = World::new(5);
+    world.files_mut().write(
+        "/work/acme/.urepo/steps.yml",
+        "- name: Install the dependencies\n  run: npm ci\n",
+    );
+    let config = Config {
+        urepo: "202701.1.0".to_owned(),
+        ..Config::default()
+    };
+    let files = checks(&mut world, &config);
+    for (file, jobs) in files.iter().zip([1, 1]) {
+        assert_eq!(
+            file.text
+                .matches("      - name: Install the dependencies\n        run: npm ci\n")
+                .count(),
+            jobs,
+            "{}",
+            file.path
+        );
+        assert!(
+            file.text
+                .contains("releases/download/v202701.1.0/install.sh | UREPO_VERSION=202701.1.0 sh"),
+            "{}",
+            file.path
+        );
+    }
 }
 
 #[test]
 fn the_workflows_of_acme_are_their_golden_files() {
     let config = Config {
+        urepo: "202701.1.0".to_owned(),
         environments: ["dev", "qa", "prod"]
             .iter()
             .map(|name| Environment {
@@ -342,9 +431,27 @@ fn the_workflows_of_acme_are_their_golden_files() {
             .collect(),
         ..Config::default()
     };
-    let files = GitHub::new(Path::new("/work/acme")).checks(&config);
+    let files = checks(&mut World::new(5), &config);
     assert_eq!(files[0].path, ".github/workflows/check.yml");
     assert_eq!(files[0].text, include_str!("../tests/golden/check.yml"));
     assert_eq!(files[1].path, ".github/workflows/deploy.yml");
     assert_eq!(files[1].text, include_str!("../tests/golden/deploy.yml"));
+}
+
+#[test]
+fn every_job_runs_on_the_runner_of_the_check() {
+    let config = Config {
+        runner: Some("large".to_owned()),
+        ..Config::default()
+    };
+    for file in checks(&mut World::new(5), &config) {
+        let jobs = file.text.matches("runs-on:").count();
+        assert!(jobs > 0, "{}", file.path);
+        assert_eq!(
+            file.text.matches("runs-on: large\n").count(),
+            jobs,
+            "{}",
+            file.path
+        );
+    }
 }

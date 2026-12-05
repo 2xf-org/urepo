@@ -1,5 +1,10 @@
-//! The marks of a commit: the artifact `urepo-marks` of the run of the check
-//! workflow for a push of the commit to `main`.
+//! The marks of a commit: the artifact `urepo-marks` of a run on `main` for
+//! that commit.
+//!
+//! Only `main` and the workflows on it can make such a run: a push to `main`
+//! starts the workflows of `main`, and a dispatch on `main` starts the
+//! workflow file that `main` holds. A branch can start neither with its own
+//! files, and no API uploads an artifact to a run from outside it.
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
@@ -10,8 +15,8 @@ use urepo_sys::Method;
 
 use crate::api::Api;
 
-/// The path of the check workflow, as GitHub names it in a run.
-const CHECK_WORKFLOW: &str = ".github/workflows/check.yml";
+/// The events whose runs on `main` run the workflow files of `main`.
+const EVENTS: [&str; 2] = ["push", "workflow_dispatch"];
 
 /// The name of the artifact that holds the marks.
 const ARTIFACT: &str = "urepo-marks";
@@ -27,7 +32,6 @@ struct Runs {
 #[derive(Deserialize)]
 struct Run {
     id: u64,
-    path: String,
     head_sha: String,
     head_branch: Option<String>,
     event: String,
@@ -46,20 +50,19 @@ struct Artifact {
     archive_download_url: String,
 }
 
-/// The marks of `commit`, from the newest run of the check workflow for a
-/// push of it to `main` that left them, or `None` when no run did.
+/// The marks of `commit`, from the newest run on `main` for it that left
+/// them, or `None` when no run did.
 pub(crate) async fn read(api: &Api<'_>, commit: &Commit) -> Result<Option<Marks>, ExtensionError> {
     let runs: Runs = api
         .get(&format!(
-            "{}?head_sha={commit}&branch=main&event=push&status=completed&per_page=100",
-            api.repository("/actions/workflows/check.yml/runs")
+            "{}?head_sha={commit}&branch=main&status=completed&per_page=100",
+            api.repository("/actions/runs")
         ))
         .await?;
     for run in runs.workflow_runs {
-        let from_main = run.path == CHECK_WORKFLOW
+        let from_main = EVENTS.contains(&run.event.as_str())
             && run.head_sha == commit.as_str()
-            && run.head_branch.as_deref() == Some("main")
-            && run.event == "push";
+            && run.head_branch.as_deref() == Some("main");
         if !from_main {
             continue;
         }

@@ -21,6 +21,9 @@ pub struct Config {
     pub tools: Vec<Tool>,
     /// The tasks that a pull request must pass, from `[check]`.
     pub check: Vec<String>,
+    /// The CI runner of every job, from `runner` in `[check]`, or `None`
+    /// for the default runner of the forge.
+    pub runner: Option<String>,
     /// Folders where urepo does not look for projects.
     pub ignore: Vec<String>,
     /// The variables that every task gets, from `[env]`.

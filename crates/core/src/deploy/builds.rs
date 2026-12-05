@@ -41,7 +41,7 @@ impl Deployer<'_> {
                 project.name
             )));
         }
-        let digest = self.digest(&answer.keep)?;
+        let digest = self.digest(&self.root, &answer.keep)?;
         let sys = self.sys;
         let root = &self.root;
         place_folder(sys, &self.build_folder(&digest), |folder| {
@@ -55,11 +55,12 @@ impl Deployer<'_> {
         })
     }
 
-    /// The digest of the files at or below `keep`, from the root.
-    fn digest(&self, keep: &[String]) -> Result<String, DeployError> {
+    /// The digest of the files at or below `keep`, from `base`: the root of
+    /// the repository, or the folder of a kept build.
+    pub(crate) fn digest(&self, base: &Path, keep: &[String]) -> Result<String, DeployError> {
         let mut entries: Vec<(String, String)> = Vec::new();
         for kept in keep {
-            let path = self.root.join(kept);
+            let path = base.join(kept);
             for file in files::below(self.sys, &path)? {
                 let full = if file.as_os_str().is_empty() {
                     path.clone()

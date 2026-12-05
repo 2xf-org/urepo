@@ -72,6 +72,7 @@ pub(crate) const DEPLOY: &str = concat!(
     "          Nothing, to show what each environment runs\n",
     "\n",
     "Options:\n",
+    "  --commit     Deploy this commit, such as an older one to roll back\n",
     "  --dry-run    Show what a deploy would do, and which rule holds it\n",
     "  --json       Print the result as JSON\n",
     "  -h, --help   Show help\n",

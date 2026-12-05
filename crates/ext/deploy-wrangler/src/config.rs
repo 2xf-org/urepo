@@ -1,6 +1,7 @@
 //! The wrangler config of a project: `wrangler.jsonc`, `wrangler.json`, or
 //! `wrangler.toml`.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde_json::Value;
@@ -16,6 +17,10 @@ pub(crate) struct WranglerConfig {
     /// `assets.directory`, from the folder of the project, without a leading
     /// `./`.
     pub(crate) assets: String,
+    /// The hosts of the routes of each environment, from `env.<name>.routes`
+    /// and `env.<name>.route`. A pattern with a `*` names no one host, and is
+    /// left out.
+    pub(crate) hosts: BTreeMap<String, Vec<String>>,
 }
 
 impl WranglerConfig {
@@ -71,10 +76,40 @@ impl WranglerConfig {
                 "{shown} has assets.directory {directory}, outside the folder of the project"
             )));
         }
+        let hosts = value
+            .get("env")
+            .and_then(Value::as_object)
+            .map(|environments| {
+                environments
+                    .iter()
+                    .map(|(name, environment)| (name.clone(), hosts(environment)))
+                    .collect()
+            })
+            .unwrap_or_default();
         Ok(Self {
             assets: assets.to_owned(),
+            hosts,
         })
     }
+}
+
+/// The hosts of the routes of one environment of a wrangler config.
+fn hosts(environment: &Value) -> Vec<String> {
+    let routes = environment
+        .get("routes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .chain(environment.get("route"));
+    let mut hosts: Vec<String> = routes
+        .filter_map(|route| route.as_str().or_else(|| route.get("pattern")?.as_str()))
+        .filter_map(|pattern| {
+            let host = pattern.split('/').next().unwrap_or(pattern).trim();
+            (!host.is_empty() && !host.contains('*')).then(|| host.to_owned())
+        })
+        .collect();
+    hosts.dedup();
+    hosts
 }
 
 /// `text` without its `//` and `/* */` comments, and without a comma before a
@@ -174,6 +209,24 @@ mod tests {
                 .assets,
             "dist"
         );
+    }
+
+    #[test]
+    fn the_hosts_of_each_environment_come_from_its_routes() {
+        let value: Value = serde_json::from_str(
+            r#"{"assets": {"directory": "build"}, "env": {
+                "dev": {"routes": [{"pattern": "dev.example.org", "custom_domain": true}]},
+                "qa": {"route": "qa.example.org/*"},
+                "prod": {"routes": ["*.example.org/*", "example.org/*"]}
+            }}"#,
+        )
+        .unwrap();
+        let hosts = WranglerConfig::from_value(&value, "c/wrangler.json")
+            .unwrap()
+            .hosts;
+        assert_eq!(hosts["dev"], ["dev.example.org"]);
+        assert_eq!(hosts["qa"], ["qa.example.org"]);
+        assert_eq!(hosts["prod"], ["example.org"]);
     }
 
     #[test]

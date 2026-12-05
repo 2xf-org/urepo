@@ -126,11 +126,12 @@ fn top_level(reader: &mut Reader<'_>, top: &Section<'_>) -> Config {
     }
     let check = reader.section(top, "check").map(|check| {
         reader.known_keys(&check, &CHECK);
-        if check.table.contains_key("runner") {
-            unsupported.push("check.runner".to_owned());
-        }
-        reader.strings(&check, "tasks").unwrap_or_default()
+        (
+            reader.strings(&check, "tasks").unwrap_or_default(),
+            reader.string(&check, "runner"),
+        )
     });
+    let (check, runner) = check.unwrap_or_default();
     for (_, table) in reader.sections(top, "deploy") {
         reader.known_keys(&table, &DEPLOY);
     }
@@ -140,7 +141,8 @@ fn top_level(reader: &mut Reader<'_>, top: &Section<'_>) -> Config {
         urepo: urepo.unwrap_or_default(),
         environments,
         tools: tools(reader, top),
-        check: check.unwrap_or_default(),
+        check,
+        runner,
         ignore: reader.strings(top, "ignore").unwrap_or_default(),
         env: string_table(reader, top, "env"),
         passthrough: reader.strings(top, "passthrough").unwrap_or_default(),
@@ -361,6 +363,15 @@ mod tests {
         assert_eq!(config.tools.len(), 3);
         assert_eq!(config.projects["c"].deploy.as_deref(), Some("wrangler"));
         assert!(config.unsupported.is_empty());
+    }
+
+    #[test]
+    fn the_runner_of_the_check_is_read() {
+        let text = "name = \"acme\"\nurepo = \"1.0.0\"\n\n[check]\ntasks = [\"test\"]\nrunner = \"large\"\n";
+        let config = parse(text).unwrap();
+        assert_eq!(config.runner.as_deref(), Some("large"));
+        assert!(config.unsupported.is_empty());
+        assert_eq!(parse(ACME).unwrap().runner, None);
     }
 
     #[test]

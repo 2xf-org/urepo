@@ -1,17 +1,19 @@
+          COMMIT: ${{ github.event.client_payload.commit }}
         run: |
           echo "project=$PROJECT" >> "$GITHUB_OUTPUT"
           echo "environment=$ENVIRONMENT" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
 
   deploy:
     needs: plan
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: @RUNNER@
     timeout-minutes: 60
     environment:
       name: ${{ needs.plan.outputs.environment }}
       deployment: false
     concurrency:
-      group: deploy-${{ needs.plan.outputs.project }}-${{ needs.plan.outputs.environment }}
+      group: deploy-${{ needs.plan.outputs.environment }}
       cancel-in-progress: false
       queue: max
     permissions:
@@ -26,11 +28,18 @@
           persist-credentials: false
       - name: Install urepo
         run: |
-          curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
+          curl -fsSL https://github.com/2xf-org/urepo/releases/download/v@VERSION@/install.sh | UREPO_VERSION=@VERSION@ sh
           echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
-      - name: Deploy
+@STEPS@      - name: Deploy
         env:
           PROJECT: ${{ needs.plan.outputs.project }}
           ENVIRONMENT: ${{ needs.plan.outputs.environment }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: urepo deploy "$PROJECT@$ENVIRONMENT"
+          SECRETS: ${{ toJSON(secrets) }}
+        run: |
+          while IFS= read -r -d '' name && IFS= read -r -d '' value; do
+            export "$name=$value"
+          done < <(jq -j 'to_entries[] | select(.key != "github_token") | .key, "\u0000", .value, "\u0000"' <<< "$SECRETS")
+          unset SECRETS
+          urepo deploy "$PROJECT@$ENVIRONMENT" ${COMMIT:+--commit "$COMMIT"}

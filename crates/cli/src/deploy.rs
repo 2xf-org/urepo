@@ -57,7 +57,15 @@ pub(crate) async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
             })
         }
         [address] => {
-            let steps = deployer.deploy(address, arguments.dry_run).await?;
+            let commit = arguments
+                .commit
+                .as_deref()
+                .map(str::parse)
+                .transpose()
+                .map_err(|error: urepo_api::CommitError| Failure::usage(error.to_string()))?;
+            let steps = deployer
+                .deploy(address, commit.as_ref(), arguments.dry_run)
+                .await?;
             Ok(if arguments.json {
                 Report::json(&StepsView { deploys: &steps })
             } else {
