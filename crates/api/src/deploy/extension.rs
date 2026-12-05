@@ -161,7 +161,10 @@ pub struct BuildAnswer {
 pub struct RunQuestion {
     /// The root of the repository.
     pub root: PathBuf,
-    /// `{context}`, as in [`BuildQuestion::context`].
+    /// `{context}` at the commit of the build, with the kept files of the
+    /// build, each at its path from the root of the repository. It holds the
+    /// project and its configuration as they were when the build was made,
+    /// which `run` reads in place of the checkout.
     pub context: PathBuf,
     /// The project to deploy.
     pub project: ProjectPlace,

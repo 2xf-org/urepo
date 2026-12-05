@@ -1,57 +1,73 @@
-//! Builds, and the kept files of each in the cache of this machine.
+//! Builds, the kept files of each in the cache of this machine and in the
+//! bucket of `[cache]`, and `{context}`.
 //!
-//! The kept files of a build live in `builds/<digest>/` of the cache, at
-//! their paths from the root of the repository. The folder appears whole or
-//! not at all.
+//! A build lives in `builds/<name>/` of the cache: its kept files and its
+//! `{context}` at its commit, each at its path from the root of the
+//! repository, so `run` reads the project as it was when it was built. The
+//! name comes from the whole build. `{context}` of a project for `build`
+//! lives in `contexts/<digest>/`. Each folder appears whole or not at all.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use urepo_api::path::{below, inside, join};
 use urepo_api::{
-    Build, BuildQuestion, Builds, Commit, Deploy, ExtensionError, Forge, Project, ProjectPlace,
-    Tasks,
+    Bucket, Build, BuildQuestion, Builds, Commit, Deploy, ExtensionError, Forge, Project,
+    ProjectPlace, Tasks,
 };
-use urepo_sys::{BoxFuture, Sys, place_folder};
+use urepo_sys::{BoxFuture, Found, Sys, place_folder};
 
+use crate::checkout::Checkout;
+use crate::deploy::build::bucket;
 use crate::files;
 use crate::hash;
+use crate::links;
+use crate::output::{self, Against, Refusal};
 
-/// The builds of one repository, kept in the cache of this machine.
+/// The builds of one repository, kept in the cache of this machine, and in
+/// the bucket of `[cache]` when the file names one.
 pub struct Local<'local> {
     sys: &'local dyn Sys,
     root: PathBuf,
     cache: PathBuf,
+    tracked: &'local [String],
+    projects: &'local [Project],
     tasks: &'local dyn Tasks,
     forge: &'local dyn Forge,
+    bucket: Option<&'local dyn Bucket>,
 }
 
 impl<'local> Local<'local> {
-    /// The builds of the repository at `root`, kept in `builds/` of `cache`,
-    /// made with the tasks of `tasks`, with images in the registry of
-    /// `forge`.
+    /// The builds of the repository of `checkout`, kept in `cache/builds/`
+    /// of its `~/.urepo` and in `bucket`, made with the tasks of `tasks`,
+    /// with images in the registry of its forge.
     #[must_use]
     pub fn new(
-        sys: &'local dyn Sys,
-        root: &Path,
-        cache: &Path,
+        checkout: &Checkout<'local>,
         tasks: &'local dyn Tasks,
-        forge: &'local dyn Forge,
+        bucket: Option<&'local dyn Bucket>,
     ) -> Self {
         Self {
-            sys,
-            root: root.to_path_buf(),
-            cache: cache.to_path_buf(),
+            sys: checkout.sys,
+            root: checkout.root.to_path_buf(),
+            cache: checkout.home.join("cache"),
+            tracked: checkout.tracked,
+            projects: checkout.projects,
             tasks,
-            forge,
+            forge: checkout.extensions.forge.as_ref(),
+            bucket,
         }
     }
 
-    /// The folder of the kept files of the build with `digest`.
-    fn folder(&self, digest: &str) -> PathBuf {
-        self.cache.join("builds").join(digest)
+    /// The folder of `build` in the cache. Its name comes from the whole
+    /// build, with its project and its commit, so a build that urepo did not
+    /// make names no folder.
+    fn folder(&self, build: &Build) -> PathBuf {
+        self.cache.join("builds").join(key(build))
     }
 
     /// Where the images of `project` go, or `None` when the forge has no
-    /// registry yet.
+    /// registry.
     async fn registry(&self, project: &str) -> Result<Option<String>, ExtensionError> {
         match self.forge.registry(self.sys, project).await {
             Ok(registry) => Ok(Some(registry)),
@@ -67,9 +83,10 @@ impl<'local> Local<'local> {
         commit: &Commit,
         environment: Option<&str>,
     ) -> Result<Build, ExtensionError> {
+        let (context, context_digest) = self.place_context(project)?;
         let question = BuildQuestion {
             root: self.root.clone(),
-            context: self.root.clone(),
+            context,
             project: ProjectPlace::of(project),
             commit: commit.clone(),
             environment: environment.map(str::to_owned),
@@ -82,44 +99,96 @@ impl<'local> Local<'local> {
             .map_err(|source| {
                 ExtensionError::new(format!("the build of {} failed: {source}", project.name))
             })?;
-        let empty = || {
+        let empty = |what: &str| {
             ExtensionError::new(format!(
-                "the {deploy} build of {project} keeps no files and pushed no image\n  fix: make the build task of {project} write the files that {deploy} deploys",
+                "the {deploy} build of {project} {what}\n  fix: make the build of {project} write the files that {deploy} deploys",
                 deploy = deploy.name(),
                 project = project.name,
             ))
         };
-        if let Some(image) = answer.image {
-            let digest = image
-                .rsplit_once('@')
-                .map(|(_, digest)| digest.to_owned())
-                .filter(|digest| !digest.is_empty() && answer.keep.is_empty())
-                .ok_or_else(empty)?;
-            return Ok(Build {
+        let keep = self.check_keep(project, &answer.keep)?;
+        let build = match answer.image {
+            Some(image) => Build {
                 project: project.name.clone(),
                 commit: commit.clone(),
-                digest,
+                digest: image
+                    .rsplit_once('@')
+                    .map(|(_, digest)| digest.to_owned())
+                    .filter(|digest| !digest.is_empty() && answer.keep.is_empty())
+                    .ok_or_else(|| empty("pushed an image with no digest"))?,
                 keep: Vec::new(),
                 image: Some(image),
-            });
-        }
-        if answer.keep.is_empty() {
-            return Err(empty());
-        }
-        let digest = self.digest(&self.root, &answer.keep)?.ok_or_else(empty)?;
+            },
+            None if answer.keep.is_empty() => Build {
+                project: project.name.clone(),
+                commit: commit.clone(),
+                digest: hash::json(&(context_digest, environment)),
+                keep: Vec::new(),
+                image: None,
+            },
+            None => Build {
+                project: project.name.clone(),
+                commit: commit.clone(),
+                digest: self
+                    .digest(&self.root, &keep)?
+                    .ok_or_else(|| empty("keeps no files"))?,
+                keep,
+                image: None,
+            },
+        };
         let sys = self.sys;
         let root = &self.root;
-        place_folder(sys, &self.folder(&digest), |folder| {
-            files::copy(sys, root, folder, &answer.keep).map(|_| ())
+        let folder = self.folder(&build);
+        if sys.metadata(&folder).map_err(machine)?.is_some() && !self.holds(&build)? {
+            sys.remove(&folder).map_err(machine)?;
+        }
+        let context_files = self.context_files(project);
+        place_folder(sys, &folder, |folder| {
+            files::copy(sys, root, folder, &context_files)?;
+            files::copy(sys, root, folder, &build.keep).map(|_| ())
         })
         .map_err(machine)?;
-        Ok(Build {
-            project: project.name.clone(),
-            commit: commit.clone(),
-            digest,
-            keep: answer.keep,
-            image: None,
-        })
+        if let Some(bucket) = self.bucket {
+            bucket::put(sys, bucket, &folder, &key(&build), &build).await?;
+        }
+        Ok(build)
+    }
+
+    /// The paths of `keep`, from the root, each held to the rule of the
+    /// outputs of a task of `project`: inside its folder, with no `..`, no
+    /// folder of another project, no file that git tracks, and no symbolic
+    /// link on the way.
+    fn check_keep(
+        &self,
+        project: &Project,
+        keep: &[String],
+    ) -> Result<Vec<String>, ExtensionError> {
+        let folders: Vec<&str> = self
+            .projects
+            .iter()
+            .map(|project| project.path.as_str())
+            .collect();
+        let against = Against {
+            folders: &folders,
+            tracked: self.tracked,
+            disk: Some((self.sys, &self.root)),
+        };
+        let build = format!("the build of {}", project.name);
+        keep.iter()
+            .map(|kept| {
+                let inside = if project.path == "." {
+                    Some(kept.as_str())
+                } else {
+                    below(kept, &project.path)
+                };
+                let checked = inside
+                    .ok_or(Refusal::NotInside)
+                    .and_then(|inside| output::check(&against, &project.path, inside));
+                checked
+                    .map(|normal| join(&project.path, &normal))
+                    .map_err(|refusal| ExtensionError::new(refusal.explain(&build, kept)))
+            })
+            .collect()
     }
 
     /// The digest of the files at or below `keep`, from `base`: the root of
@@ -128,19 +197,16 @@ impl<'local> Local<'local> {
     fn digest(&self, base: &Path, keep: &[String]) -> Result<Option<String>, ExtensionError> {
         let mut entries: Vec<(String, String)> = Vec::new();
         for kept in keep {
-            let path = base.join(kept);
-            for file in files::below(self.sys, &path).map_err(machine)? {
-                let full = if file.as_os_str().is_empty() {
-                    path.clone()
-                } else {
-                    path.join(&file)
-                };
+            for file in files::below(self.sys, &base.join(kept)).map_err(machine)? {
                 let relative = Path::new(kept)
                     .join(file)
                     .to_string_lossy()
                     .replace('\\', "/");
-                let bytes = self.sys.read(&full).map_err(machine)?;
-                entries.push((relative, hash::bytes(&bytes)));
+                let found = self
+                    .sys
+                    .look_below(base, Path::new(&relative))
+                    .map_err(machine)?;
+                entries.push((relative, content(found)));
             }
         }
         if entries.is_empty() {
@@ -150,29 +216,94 @@ impl<'local> Local<'local> {
         Ok(Some(hash::json(&entries)))
     }
 
-    /// The folder of the kept files of `build`, when they are on this
-    /// machine and are the files of that build. A build that is an image
-    /// keeps no files.
-    fn find(&self, build: &Build) -> Result<PathBuf, ExtensionError> {
-        let folder = self.folder(&build.digest);
-        if build.image.is_some() && build.keep.is_empty() {
-            return Ok(folder);
+    /// Whether the folder of `build` is there and holds its kept files. The
+    /// folder of a build that keeps no files only says that urepo made it.
+    fn holds(&self, build: &Build) -> Result<bool, ExtensionError> {
+        let folder = self.folder(build);
+        if self.sys.metadata(&folder).map_err(machine)?.is_none() {
+            return Ok(false);
         }
-        let missing = || {
-            ExtensionError::new(format!(
-                "the files of the build of {} at {} are not on this machine, or are not the files of that build: urepo keeps the files of a build only on the machine that made it\n  fix: run each deploy job on one machine that keeps ~/.urepo/cache, with runner in [check] of urepo.toml",
-                build.project,
-                build.commit.short()
-            ))
+        if build.keep.is_empty() {
+            return Ok(true);
+        }
+        Ok(self.digest(&folder, &build.keep)?.as_deref() == Some(build.digest.as_str()))
+    }
+
+    /// The folder of the kept files of `build`, from this machine or from
+    /// the bucket, or `None` when urepo made no such build, or its files are
+    /// in neither place.
+    async fn find(&self, build: &Build) -> Result<Option<PathBuf>, ExtensionError> {
+        let folder = self.folder(build);
+        if self.holds(build)? {
+            return Ok(Some(folder));
+        }
+        let Some(bucket) = self.bucket else {
+            return Ok(None);
         };
-        let named = !build.digest.is_empty() && build.digest.chars().all(|c| c.is_ascii_hexdigit());
-        if !named || build.keep.is_empty() {
-            return Err(missing());
+        if !bucket::get(self.sys, bucket, &folder, &key(build)).await? {
+            return Ok(None);
         }
-        if self.digest(&folder, &build.keep)?.as_deref() != Some(build.digest.as_str()) {
-            return Err(missing());
+        Ok(self.holds(build)?.then_some(folder))
+    }
+
+    /// The files of `{context}` of `project`, from the root: the files that
+    /// git tracks in the project and in each project that it needs, the
+    /// root files of their workspaces, and the stub files of each other
+    /// member of those workspaces.
+    fn context_files(&self, project: &Project) -> Vec<String> {
+        let by_name = links::by_name(self.projects);
+        let mut held: Vec<&Project> = links::needed(&by_name, project);
+        held.push(project);
+        let tracked: BTreeSet<&str> = self.tracked.iter().map(String::as_str).collect();
+        let mut chosen: BTreeSet<String> = self
+            .tracked
+            .iter()
+            .filter(|file| held.iter().any(|held| inside(file, &held.path)))
+            .cloned()
+            .collect();
+        for workspace in held.iter().map(|held| &held.workspace) {
+            for file in &workspace.files {
+                chosen.insert(join(&workspace.path, file));
+            }
+            let members = self.projects.iter().filter(|member| {
+                member.workspace.path == workspace.path
+                    && !held.iter().any(|held| held.name == member.name)
+            });
+            for member in members {
+                for stub in &workspace.stub {
+                    chosen.insert(join(&member.path, stub));
+                }
+            }
         }
-        Ok(folder)
+        chosen
+            .into_iter()
+            .filter(|file| tracked.contains(file.as_str()))
+            .collect()
+    }
+
+    /// Places `{context}` of `project` in the cache, and returns its folder
+    /// and its digest. Two projects with the same files share one folder.
+    fn place_context(&self, project: &Project) -> Result<(PathBuf, String), ExtensionError> {
+        let chosen = self.context_files(project);
+        let mut entries: Vec<(String, String)> = Vec::new();
+        for file in &chosen {
+            let found = self
+                .sys
+                .look_below(&self.root, Path::new(file))
+                .map_err(machine)?;
+            entries.push((file.clone(), content(found)));
+        }
+        let digest = hash::json(&entries);
+        let folder = self.cache.join("contexts").join(&digest);
+        if self.sys.metadata(&folder).map_err(machine)?.is_none() {
+            let sys = self.sys;
+            let root = &self.root;
+            place_folder(sys, &folder, |folder| {
+                files::copy(sys, root, folder, &chosen).map(|_| ())
+            })
+            .map_err(machine)?;
+        }
+        Ok((folder, digest))
     }
 }
 
@@ -187,20 +318,34 @@ impl Builds for Local<'_> {
         Box::pin(self.make_build(project, deploy, commit, environment))
     }
 
-    fn files<'a>(&'a self, build: &'a Build) -> BoxFuture<'a, Result<PathBuf, ExtensionError>> {
-        Box::pin(async move { self.find(build) })
-    }
-
-    fn context<'a>(
+    fn files<'a>(
         &'a self,
-        _project: &'a Project,
-    ) -> BoxFuture<'a, Result<PathBuf, ExtensionError>> {
-        Box::pin(async move { Ok(self.root.clone()) })
+        build: &'a Build,
+    ) -> BoxFuture<'a, Result<Option<PathBuf>, ExtensionError>> {
+        Box::pin(self.find(build))
     }
 }
 
+/// What a digest reads of a file: the hash of its bytes and its executable
+/// bit, or the target of a link, which is never followed.
+fn content(found: Option<Found>) -> String {
+    match found {
+        Some(Found::File { bytes, executable }) => {
+            format!("file {} {executable}", hash::bytes(&bytes))
+        }
+        Some(Found::Link { target }) => format!("link {}", target.display()),
+        Some(Found::Folder { .. }) | None => "none".to_owned(),
+    }
+}
+
+/// The name of `build` in the cache and in the bucket: the hash of the whole
+/// build.
+fn key(build: &Build) -> String {
+    hash::json(build)
+}
+
 /// A file of the cache that cannot be read or written.
-fn machine(error: urepo_sys::Error) -> ExtensionError {
+pub(crate) fn machine(error: urepo_sys::Error) -> ExtensionError {
     ExtensionError::new(format!(
         "{error}\n  fix: give urepo the right to write ~/.urepo/cache"
     ))

@@ -40,14 +40,13 @@ pub trait Builds: Send + Sync {
         environment: Option<&'a str>,
     ) -> BoxFuture<'a, Result<Build, ExtensionError>>;
 
-    /// The folder that holds the kept files of `build`, at their paths from
-    /// the root of the repository, checked to be the files of that build.
-    fn files<'a>(&'a self, build: &'a Build) -> BoxFuture<'a, Result<PathBuf, ExtensionError>>;
-
-    /// `{context}` of `project`: a folder that holds the project, the
-    /// projects that it needs, and the root files of their workspace.
-    fn context<'a>(
+    /// The folder that holds the kept files of `build`, and `{context}` at
+    /// the commit of the build, at their paths from the root of the
+    /// repository, checked to be the files of that build,
+    /// or `None` when the build is gone: its files are on no machine and in
+    /// no bucket that urepo can reach.
+    fn files<'a>(
         &'a self,
-        project: &'a Project,
-    ) -> BoxFuture<'a, Result<PathBuf, ExtensionError>>;
+        build: &'a Build,
+    ) -> BoxFuture<'a, Result<Option<PathBuf>, ExtensionError>>;
 }
