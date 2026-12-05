@@ -105,3 +105,33 @@ fn deploy_build_is_gone() {
         repo.calls()
     );
 }
+
+/// The golden file names `node`, a tool that urepo knows. Only a real
+/// download or a local archive of node puts its entry in `~/.urepo/bin`,
+/// and a `[tool.<name>]` tool would print another name.
+#[test]
+#[ignore = "integration: needs L1, and a local archive of node from the lead"]
+fn tool_not_in_the_lock() {
+    let repo = Repo::acme();
+    repo.replace("urepo.toml", "node   = \"24.18.0\"", "node   = \"24.19.0\"");
+    let expected = support::read_golden(GOLDEN, "tool-not-in-the-lock.txt").remove(0);
+    let bin = repo.outside().join("home/.urepo/bin");
+    let output = std::process::Command::new(bin.join(&expected.program))
+        .args(&expected.arguments)
+        .current_dir(repo.root())
+        .env_clear()
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env("HOME", repo.outside().join("home"))
+        .output()
+        .expect("the entry of node starts");
+    let printed = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(printed, expected.output);
+    assert!(
+        !repo.root().join("urepo.lock").exists(),
+        "a name never changes the lock"
+    );
+}

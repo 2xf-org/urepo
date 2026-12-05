@@ -44,33 +44,6 @@ fn install_lock_behind_in_ci() {
     );
 }
 
-#[test]
-#[ignore = "L1: the lock is not built yet"]
-fn tool_not_in_the_lock() {
-    let repo = Repo::acme();
-    repo.replace("urepo.toml", "node   = \"24.18.0\"", "node   = \"24.19.0\"");
-    let expected = support::read_golden(GOLDEN, "tool-not-in-the-lock.txt").remove(0);
-    let bin = repo.outside().join("home/.urepo/bin");
-    let output = std::process::Command::new(bin.join(&expected.program))
-        .args(&expected.arguments)
-        .current_dir(repo.root())
-        .env_clear()
-        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
-        .env("HOME", repo.outside().join("home"))
-        .output()
-        .expect("the entry of node starts");
-    let printed = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(printed, expected.output);
-    assert!(
-        !repo.root().join("urepo.lock").exists(),
-        "a name never changes the lock"
-    );
-}
-
 /// This test downloads the real tools.
 #[test]
 #[ignore = "L1: urepo install is not built yet"]

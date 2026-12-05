@@ -254,6 +254,7 @@ mod calls {
 #[cfg(not(unix))]
 mod calls {
     // The standard library has no call relative to an open folder here, so each folder on the way is checked without following links, then a temporary file in it is renamed into place.
+    // The check and the call that uses the path are two steps here, so the check is not atomic: a link swapped in between them is followed.
     use std::fs;
     use std::io::ErrorKind;
     use std::path::{Path, PathBuf};

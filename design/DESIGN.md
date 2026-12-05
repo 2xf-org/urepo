@@ -338,11 +338,11 @@ A task is a command, or a table with these keys:
 | `retries` | Run the task again when it fails, this many times. The summary marks a task that passed on a retry |
 | `runner` | The CI runner of the task |
 
-An output is a path inside the folder of its project, such as `dist`. It is not the folder itself, it holds no folder of another project, and it lies in no folder of another project. A path that breaks this rule is an error of every command.
+An output is a path inside the folder of its project, such as `dist`. It is not the folder itself, it holds no folder of another project, and it lies in no folder of another project. It lies in no `.git` folder, no submodule, and no other git repository. It holds no file that urepo or a language reads, such as `urepo.toml` or a lockfile. A path that breaks this rule is an error of every command.
 
-urepo never deletes and never overwrites a file that it did not write. When urepo keeps a result, it records each file of the outputs and its content. A restore writes a file only where nothing is, or where the file is exactly what urepo last put there for that task. It removes a file only when urepo put it there and the result does not have it.
+A file in an output is urepo's only when a run of the task made or changed it, or when urepo put it back. urepo never changes and never removes any other file. It puts a result back only when each file in the outputs is urepo's and has the content that urepo gave it. When one file is not, urepo runs the task, and the reason names that file.
 
-An output can hold a file that urepo cannot explain, such as a file that you changed. Then urepo does not restore the result. It runs the task, and the reason names the file. An output that holds a file that git tracks, or that has a symbolic link on its way, fails the task before it runs, and the error names the fix. urepo compares an output with tracked files and project folders with no regard to case. So `Src` is `src` on every disk. A task of the same project reads the outputs of a task only when it names that task in `after`.
+An output that holds a file that git tracks, or that has a symbolic link on its way, fails the task before it runs, and the error names the fix. urepo compares an output with tracked files, project folders, and other outputs with no regard to case or Unicode form. So `Src` is `src`, and `café` is one name, on every disk. A task of the same project reads the outputs of a task only when it names that task in `after`.
 
 In a JavaScript project, every script in `package.json` is also a task. `urepo run c:dev` runs the `dev` script of `c`.
 
@@ -366,7 +366,7 @@ urepo runs a task again only when one of these changed. The reason shows beside 
 | A variable in `env` | `CI changed` |
 | Nothing, but it never ran | `first run` |
 | Nothing, but its result is no longer in the cache | `no cached result` |
-| Nothing, but an output holds a file that urepo did not put there | `dist/notes.txt changed` |
+| Nothing, but an output holds a file that urepo did not put there | `dist/notes.txt is not from this task` |
 | Nothing, and urepo does not cache it | `runs each time` |
 
 What a task reads is everything that can change its result:
