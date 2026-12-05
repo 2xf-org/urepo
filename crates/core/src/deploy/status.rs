@@ -1,7 +1,8 @@
 //! What each environment runs.
 
+use futures::future;
 use serde::Serialize;
-use urepo_api::Commit;
+use urepo_api::{Commit, Environment, Project};
 
 use crate::deploy::deployer::Deployer;
 use crate::deploy::error::DeployError;
@@ -9,7 +10,7 @@ use crate::deploy::error::DeployError;
 /// What each environment runs of one project.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Row {
-    /// The project.
+    /// The name of the project.
     pub project: String,
     /// One cell for each environment, in their order.
     pub cells: Vec<Cell>,
@@ -18,7 +19,7 @@ pub struct Row {
 /// What one environment runs of one project.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Cell {
-    /// The environment.
+    /// The name of the environment.
     pub environment: String,
     /// The commit of the build that it runs, or `None` when it runs no build
     /// of the project.
@@ -32,7 +33,7 @@ pub struct Cell {
 
 impl Deployer<'_> {
     /// What each environment runs of each project that is deployed, by
-    /// name.
+    /// name. The cells are read together.
     ///
     /// # Errors
     ///
@@ -41,27 +42,37 @@ impl Deployer<'_> {
         let main = self.history.main().await?;
         let mut projects = self.deployed();
         projects.sort_by(|left, right| left.name.cmp(&right.name));
-        let mut rows = Vec::with_capacity(projects.len());
-        for project in projects {
-            let mut cells = Vec::with_capacity(self.config.environments.len());
-            for environment in &self.config.environments {
-                let live = self.live(&project.name, &environment.name).await?;
-                let behind = match live.commit() {
-                    Some(commit) => self.changes(project, Some(commit), &main).await?.len(),
-                    None => 0,
-                };
-                cells.push(Cell {
-                    environment: environment.name.clone(),
-                    commit: live.commit().cloned(),
-                    behind,
-                    failed: live.failed,
-                });
-            }
-            rows.push(Row {
+        let rows = projects.into_iter().map(|project| async {
+            let cells = self
+                .config
+                .environments
+                .iter()
+                .map(|environment| self.cell(project, environment, &main));
+            Ok::<Row, DeployError>(Row {
                 project: project.name.clone(),
-                cells,
-            });
-        }
-        Ok(rows)
+                cells: future::try_join_all(cells).await?,
+            })
+        });
+        future::try_join_all(rows).await
+    }
+
+    /// What `environment` runs of `project`, and how far behind `main` it is.
+    async fn cell(
+        &self,
+        project: &Project,
+        environment: &Environment,
+        main: &Commit,
+    ) -> Result<Cell, DeployError> {
+        let live = self.live(&project.name, &environment.name).await?;
+        let behind = match live.commit() {
+            Some(commit) => self.changes(project, Some(commit), main).await?.len(),
+            None => 0,
+        };
+        Ok(Cell {
+            environment: environment.name.clone(),
+            commit: live.commit().cloned(),
+            behind,
+            failed: live.failed,
+        })
     }
 }

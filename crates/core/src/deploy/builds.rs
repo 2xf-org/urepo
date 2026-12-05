@@ -21,7 +21,8 @@ impl Deployer<'_> {
     }
 
     /// Makes a build of `project` at `commit` with `deploy`, from the folder
-    /// of the repository, and keeps its files.
+    /// of the repository, and keeps its files. A build is known by the
+    /// digest of its image, or of its kept files.
     pub(crate) async fn make_build(
         &self,
         project: &Project,
@@ -30,18 +31,39 @@ impl Deployer<'_> {
     ) -> Result<Build, DeployError> {
         let question = BuildQuestion {
             root: self.root.clone(),
+            context: self.root.clone(),
             project: place(project),
             commit: commit.clone(),
         };
-        let answer = deploy.build(self.sys, &question, self.tasks).await?;
-        if answer.keep.is_empty() {
-            return Err(DeployError::Failed(format!(
-                "the {} build of {} keeps no files",
-                deploy.name(),
-                project.name
-            )));
+        let answer = deploy
+            .build(self.sys, &question, self.tasks)
+            .await
+            .map_err(|source| DeployError::Build {
+                project: project.name.clone(),
+                source,
+            })?;
+        let empty = || DeployError::EmptyBuild {
+            project: project.name.clone(),
+            deploy: deploy.name().to_owned(),
+        };
+        if let Some(image) = answer.image {
+            let digest = image
+                .rsplit_once('@')
+                .map(|(_, digest)| digest.to_owned())
+                .filter(|digest| !digest.is_empty() && answer.keep.is_empty())
+                .ok_or_else(empty)?;
+            return Ok(Build {
+                project: project.name.clone(),
+                commit: commit.clone(),
+                digest,
+                keep: Vec::new(),
+                image: Some(image),
+            });
         }
-        let digest = self.digest(&self.root, &answer.keep)?;
+        if answer.keep.is_empty() {
+            return Err(empty());
+        }
+        let digest = self.digest(&self.root, &answer.keep)?.ok_or_else(empty)?;
         let sys = self.sys;
         let root = &self.root;
         place_folder(sys, &self.build_folder(&digest), |folder| {
@@ -52,12 +74,18 @@ impl Deployer<'_> {
             commit: commit.clone(),
             digest,
             keep: answer.keep,
+            image: None,
         })
     }
 
     /// The digest of the files at or below `keep`, from `base`: the root of
-    /// the repository, or the folder of a kept build.
-    pub(crate) fn digest(&self, base: &Path, keep: &[String]) -> Result<String, DeployError> {
+    /// the repository, or the folder of a kept build. It is `None` when no
+    /// file is there.
+    pub(crate) fn digest(
+        &self,
+        base: &Path,
+        keep: &[String],
+    ) -> Result<Option<String>, DeployError> {
         let mut entries: Vec<(String, String)> = Vec::new();
         for kept in keep {
             let path = base.join(kept);
@@ -75,13 +103,10 @@ impl Deployer<'_> {
             }
         }
         if entries.is_empty() {
-            return Err(DeployError::Failed(format!(
-                "the build wrote no file in {}",
-                keep.join(", ")
-            )));
+            return Ok(None);
         }
         entries.sort();
-        Ok(hash::json(&entries))
+        Ok(Some(hash::json(&entries)))
     }
 }
 

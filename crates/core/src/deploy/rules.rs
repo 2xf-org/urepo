@@ -42,8 +42,9 @@ impl Deployer<'_> {
                 format!("run the check of {} on main again", commit.short()),
             ));
         };
+        let by_name = links::by_name(self.projects);
         let mut checked = vec![project];
-        checked.extend(links::needed(self.projects, project));
+        checked.extend(links::needed(&by_name, project));
         for checked in checked {
             if marks.projects.get(&checked.name) != Some(&Mark::Passed) {
                 return Err(refused(
@@ -66,11 +67,11 @@ impl Deployer<'_> {
         let ran = self
             .extensions
             .forge
-            .deployments(self.sys, &project.name, before)
+            .record(self.sys, &project.name, before)
             .await?
             .iter()
             .any(|deployment| {
-                &deployment.commit == commit && deployment.state == DeployState::Succeeded
+                &deployment.build.commit == commit && deployment.state == DeployState::Succeeded
             });
         if ran {
             Ok(())
