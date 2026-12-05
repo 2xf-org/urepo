@@ -15,7 +15,7 @@ The same situation always uses the same words, in every file and in every messag
 | `Waiting for approval from mara.` | The end of the sentence when the request waits. The table of `urepo deploy` shows `waiting for approval` |
 | `Approved by mara.`, `Forced by mara: <reason>.` | Who approved or forced a deploy, before `Requested.` or `Deployed.` |
 | `c@qa can go from 8d2c7f0 to 3e1f0c2, which dev runs.` | `--dry-run` of a deploy that a rule does not hold |
-| `c@qa already runs 3e1f0c2.` | A deploy of the build that the environment runs |
+| `c@qa already runs 3e1f0c2, which dev runs.` | A deploy of the build that the environment runs |
 | `No project is behind in qa.` | `urepo deploy all@qa` when no project is behind in `qa` |
 | `c@prod cannot take 3e1f0c2: <rule>` | Every refusal of a deploy, with the rule that holds it |
 | `the check of c failed at 3e1f0c2` | The first rule, with `fix: correct c, and merge the fix` |

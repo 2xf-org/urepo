@@ -844,7 +844,7 @@ The core deploys a commit to an environment only when both of these are true:
 - When `run` fails, urepo does not claim to know what the environment runs, because a command can stop halfway. `urepo deploy` shows `failed` beside the last commit that was live, and a new request tries again.
 - A rollback is a deploy of an older commit: `urepo deploy a@prod --commit 8d2c7f0`. urepo keeps the build before the one that runs, so only `run` happens. A build that is older than that is made again from its commit.
 - `--dry-run` shows what a deploy would do, and which rule holds it.
-- When the environment already runs the build, `urepo deploy c@qa` prints `c@qa already runs 3e1f0c2.` and does nothing.
+- When the environment already runs the build, `urepo deploy c@qa` prints `c@qa already runs 3e1f0c2, which dev runs.` and does nothing.
 
 ### What is live
 
