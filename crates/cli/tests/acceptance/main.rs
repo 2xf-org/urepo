@@ -152,8 +152,7 @@ fn c_goes_from_a_change_to_a_deploy() {
     // 2. Deploy c: a request from a laptop, then the deploy job.
     let mut expected = ["deploy-c-to-qa.txt", "deploy-c-to-prod.txt"]
         .into_iter()
-        .flat_map(|name| support::read_golden(GOLDEN, name))
-        .into_iter();
+        .flat_map(|name| support::read_golden(GOLDEN, name));
     for (address, environment) in [("c@qa", "qa"), ("c@prod", "prod")] {
         let expected = expected.next().expect("the golden file has the command");
         assert_eq!(expected.arguments, ["deploy", address]);
