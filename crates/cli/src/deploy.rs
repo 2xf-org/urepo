@@ -502,9 +502,9 @@ impl Builder<'_> {
             .await
             .map_err(|failure| {
                 ExtensionError::new(format!(
-                    "urepo cannot read the repository at {}: {}",
-                    commit.short(),
-                    failure.message
+                    "urepo cannot read the repository at {commit}: {reason}\n  fix: deploy a newer commit of {project}",
+                    commit = commit.short(),
+                    reason = failure.message.lines().next().unwrap_or_default(),
                 ))
             })?;
         let found = old
