@@ -127,7 +127,9 @@ async fn pinned(
     let mut program = None;
     let mut folders = Vec::new();
     for pin in &pins {
-        let source = known::source(here.config, &pin.name)?;
+        let Ok(source) = known::source(here.config, &pin.name) else {
+            continue;
+        };
         let Some(locked) = lock.archive(&pin.name, &pin.version, platform) else {
             if program.is_none() && source.programs.iter().any(|known| known == name) {
                 if lock.holds(&pin.name, &pin.version) {

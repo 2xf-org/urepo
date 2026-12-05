@@ -112,14 +112,16 @@ impl Lock {
     }
 }
 
-/// Each pin of `config`: `[tools]`, and the `tools` of each project, sorted
-/// by name and version, one time each.
+/// Each pin of `config` that is a tool with an archive: `[tools]`, and the
+/// `tools` of each project, sorted by name and version, one time each. A pin
+/// of an extension program, such as `urepo-lang-zig`, has no archive here.
 #[must_use]
 pub fn pins(config: &Config) -> Vec<Tool> {
     let mut pins: Vec<Tool> = config
         .tools
         .iter()
         .chain(config.projects.values().flat_map(|project| &project.tools))
+        .filter(|pin| known::source(config, &pin.name).is_ok())
         .cloned()
         .collect();
     pins.sort();

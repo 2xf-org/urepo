@@ -163,6 +163,7 @@ impl Shell<'_> {
         let pins: Vec<Tool> = pins_of(config, project)
             .into_iter()
             .filter(|pin| task.tools.contains(&pin.name))
+            .filter(|pin| known::source(config, &pin.name).is_ok())
             .collect();
         if pins.is_empty() {
             return Ok(Programs {
