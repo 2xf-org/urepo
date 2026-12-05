@@ -1,0 +1,12 @@
+// The Worker of each environment is admin-dev, admin-qa, and admin-prod.
+{
+  "name": "admin",
+  "assets": {
+    "directory": "./dist"
+  },
+  "env": {
+    "dev": {},
+    "qa": {},
+    "prod": {}
+  }
+}

@@ -1,0 +1,3 @@
+$ urepo deploy c@qa --commit 3e1f0c2
+c@qa cannot be deployed from the branch feature: only main deploys
+  fix: merge feature into main, and run urepo deploy c@qa

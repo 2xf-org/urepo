@@ -1,0 +1,25 @@
+name         = "sites"
+urepo        = "202701.1.0"
+environments = ["dev", "prod"]
+
+[tools]
+cargo-nextest = "0.9.100"
+node          = "24.18.0"
+
+[check]
+tasks = ["build", "test", "lint"]
+
+[project."north.org"]
+deploy = "wrangler"
+
+[project."south.org"]
+deploy = "wrangler"
+
+[project."east.dev"]
+deploy = "wrangler"
+
+[project."west.fund"]
+deploy = "wrangler"
+
+[project."central.design"]
+deploy = "wrangler"

@@ -1,0 +1,6 @@
+name         = "acme"
+urepo        = "202701.1.0"
+environments = ["dev", "qa", "prod"]
+
+[project.c]
+lang = "go"

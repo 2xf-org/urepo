@@ -1,0 +1,2 @@
+urepo.toml:6: project.c.deploy names fly, which is not a deploy extension
+  fix: write railway, wrangler, or pulumi, or add a [deploy.fly] table

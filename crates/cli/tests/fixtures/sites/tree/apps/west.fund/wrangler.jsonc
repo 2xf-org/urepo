@@ -1,0 +1,12 @@
+// The Worker of each environment is west-fund-dev, west-fund-qa, and west-fund-prod.
+{
+  "name": "west-fund",
+  "assets": {
+    "directory": "./dist"
+  },
+  "env": {
+    "dev": {},
+    "qa": {},
+    "prod": {}
+  }
+}

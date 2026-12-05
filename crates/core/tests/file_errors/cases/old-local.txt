@@ -1,0 +1,2 @@
+urepo.toml:7: project.c.task.dev.local is not a key of urepo.toml
+  fix: remove it. A task that is not in [check] never runs in CI

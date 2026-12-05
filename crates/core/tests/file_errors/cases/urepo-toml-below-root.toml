@@ -1,0 +1,2 @@
+[task.test]
+run = "uv run --locked pytest -q"

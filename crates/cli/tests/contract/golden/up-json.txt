@@ -1,0 +1,5 @@
+$ urepo up a --json
+{"services": [
+  {"service": "a", "address": "http://localhost:20417", "state": "ready"},
+  {"service": "db", "address": "localhost:20418", "state": "ready"}
+]}

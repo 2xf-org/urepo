@@ -1,0 +1,13 @@
+$ urepo list --help
+Show projects and tasks.
+
+Usage: urepo list [project] [options]
+
+Arguments:
+  project   A project, such as a, with each of its links and tasks
+            A workspace, such as engine, with each of its projects
+            Nothing, for one row for each project
+
+Options:
+  --json       Print the result as JSON
+  -h, --help   Show help

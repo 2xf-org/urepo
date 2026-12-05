@@ -1,0 +1,3 @@
+$ urepo run a:tets
+a has no task tets
+  fix: urepo run a:test

@@ -1,0 +1,2 @@
+$ urepo deploy c@prod --commit 3e1f0c2 --force "hotfix for the login page"
+c@prod goes from 8d2c7f0 to 3e1f0c2, which qa never ran. Forced by mara: hotfix for the login page. Requested.

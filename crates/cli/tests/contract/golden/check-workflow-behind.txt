@@ -1,0 +1,3 @@
+$ urepo check
+.github/workflows/deploy.yml is behind urepo.toml
+  fix: urepo init

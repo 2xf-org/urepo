@@ -1,0 +1,2 @@
+$ urepo deploy all@qa
+c@qa goes from 8d2c7f0 to 3e1f0c2, which dev runs. Requested.

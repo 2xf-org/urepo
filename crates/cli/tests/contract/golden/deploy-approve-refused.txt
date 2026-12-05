@@ -1,0 +1,3 @@
+$ urepo deploy c@prod --approve
+ann cannot approve a deploy to prod
+  fix: ask mara to run urepo deploy c@prod --approve

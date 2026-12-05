@@ -1,0 +1,10 @@
+{
+  "name": "@web/utils",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run",
+    "lint": "eslint ."
+  }
+}

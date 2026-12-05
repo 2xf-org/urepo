@@ -1,0 +1,6 @@
+$ urepo install
+node     24.19.0   installed
+python   3.11.14   ready
+uv       0.10.9    ready
+
+updated urepo.lock

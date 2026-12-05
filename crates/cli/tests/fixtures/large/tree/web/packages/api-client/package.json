@@ -1,0 +1,14 @@
+{
+  "name": "@web/api-client",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@web/config": "workspace:*",
+    "fetchy": "^6.3.0"
+  }
+}

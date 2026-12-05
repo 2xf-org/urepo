@@ -1,0 +1,2 @@
+urepo.toml:15: project.a.needs names dd, which is not a project
+  fix: remove "dd" from project.a.needs, or write d

@@ -1,0 +1,2 @@
+urepo.toml:5: check is not a table
+  fix: give check a table

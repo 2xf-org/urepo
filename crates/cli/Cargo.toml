@@ -18,6 +18,14 @@ doc = false
 name = "acceptance"
 path = "tests/acceptance/main.rs"
 
+[[test]]
+name = "contract"
+path = "tests/contract/main.rs"
+
+[[test]]
+name = "failures"
+path = "tests/failures/main.rs"
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true

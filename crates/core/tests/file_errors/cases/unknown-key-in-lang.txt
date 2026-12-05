@@ -1,0 +1,2 @@
+urepo.toml:7: lang.go.command is not a key of urepo.toml
+  fix: remove it

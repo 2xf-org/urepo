@@ -1,0 +1,2 @@
+urepo.toml:15: project.a.without names c, which a does not need
+  fix: remove "c" from project.a.without

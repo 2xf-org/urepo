@@ -1,0 +1,8 @@
+$ urepo check --help
+Check the configuration.
+
+Usage: urepo check [options]
+
+Options:
+  --json       Print the result as JSON
+  -h, --help   Show help

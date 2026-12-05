@@ -1,0 +1,2 @@
+urepo.toml:7: deploy.fly.verfy is not a key of urepo.toml
+  fix: write deploy.fly.verify

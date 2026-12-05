@@ -1,0 +1,9 @@
+[package]
+name = "exec"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+plan = { path = "../plan" }
+storage = { path = "../storage" }
+cache = { path = "../cache" }

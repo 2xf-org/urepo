@@ -1,0 +1,4 @@
+$ urepo check --json
+{"problems": [
+  {"file": ".github/workflows/deploy.yml", "line": null, "problem": ".github/workflows/deploy.yml is behind urepo.toml", "fix": "urepo init"}
+]}

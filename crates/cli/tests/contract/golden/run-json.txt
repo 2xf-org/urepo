@@ -1,0 +1,9 @@
+$ urepo run test --json
+{
+  "tasks": [
+    {"task": "c:test", "state": "ran", "seconds": 3, "reason": "index.html changed"},
+    {"task": "a:test", "state": "cached", "seconds": null, "reason": null},
+    {"task": "b:test", "state": "cached", "seconds": null, "reason": null},
+    {"task": "d:test", "state": "cached", "seconds": null, "reason": null}
+  ]
+}

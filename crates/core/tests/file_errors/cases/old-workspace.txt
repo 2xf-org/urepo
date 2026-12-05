@@ -1,0 +1,2 @@
+urepo.toml:5: workspace is not a key of urepo.toml
+  fix: write name and urepo at the top of urepo.toml, and remove [workspace]

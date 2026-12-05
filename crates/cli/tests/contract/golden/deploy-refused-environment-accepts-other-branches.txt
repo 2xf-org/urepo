@@ -1,0 +1,3 @@
+$ urepo deploy c@qa
+qa accepts deploys from branches other than main
+  fix: on GitHub, let qa accept only main, in Settings, Environments, qa, Deployment branches

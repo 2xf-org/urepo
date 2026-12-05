@@ -1,0 +1,2 @@
+urepo.toml:6: project.c.deploy is not a string or a table
+  fix: give project.c.deploy a string or a table

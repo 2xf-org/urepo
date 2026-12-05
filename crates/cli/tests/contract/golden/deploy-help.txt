@@ -1,0 +1,17 @@
+$ urepo deploy --help
+Deploy a project to an environment.
+
+Usage: urepo deploy [what] [options]
+
+Arguments:
+  what   A project and an environment, such as a@qa
+         all and an environment, such as all@qa, for each project that is behind
+         Nothing, to show what each environment runs
+
+Options:
+  --commit <commit>   Deploy this commit, such as 8d2c7f0 to roll back
+  --approve           Approve a deploy that waits for approval
+  --force <reason>    Deploy a commit that the environment before never ran, and record why
+  --dry-run           Show what a deploy would do, and which rule holds it
+  --json              Print the result as JSON
+  -h, --help          Show help

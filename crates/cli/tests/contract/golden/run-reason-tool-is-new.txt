@@ -1,0 +1,5 @@
+$ urepo run test
+c:test   ran      3s   node 24.19.0 is new
+a:test   cached
+b:test   cached
+d:test   cached

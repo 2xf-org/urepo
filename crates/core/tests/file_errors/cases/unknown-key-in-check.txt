@@ -1,0 +1,2 @@
+urepo.toml:7: check.task is not a key of urepo.toml
+  fix: write check.tasks

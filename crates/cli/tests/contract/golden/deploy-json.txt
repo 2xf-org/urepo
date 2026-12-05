@@ -1,0 +1,20 @@
+$ urepo deploy --json
+{
+  "projects": [
+    {"project": "a", "environments": [
+      {"environment": "dev", "commit": "7b9d4a5", "behind": 0, "failed": false, "waiting": false},
+      {"environment": "qa", "commit": "7b9d4a5", "behind": 0, "failed": false, "waiting": false},
+      {"environment": "prod", "commit": "7b9d4a5", "behind": 0, "failed": false, "waiting": false}
+    ]},
+    {"project": "b", "environments": [
+      {"environment": "dev", "commit": "a4c2e88", "behind": 0, "failed": false, "waiting": false},
+      {"environment": "qa", "commit": "8d2c7f0", "behind": 2, "failed": false, "waiting": false},
+      {"environment": "prod", "commit": "8d2c7f0", "behind": 2, "failed": false, "waiting": false}
+    ]},
+    {"project": "c", "environments": [
+      {"environment": "dev", "commit": "3e1f0c2", "behind": 0, "failed": false, "waiting": false},
+      {"environment": "qa", "commit": "3e1f0c2", "behind": 0, "failed": false, "waiting": false},
+      {"environment": "prod", "commit": "3e1f0c2", "behind": 0, "failed": false, "waiting": false}
+    ]}
+  ]
+}

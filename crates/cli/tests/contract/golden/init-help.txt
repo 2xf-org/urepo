@@ -1,0 +1,8 @@
+$ urepo init --help
+Set up urepo in a repository.
+
+Usage: urepo init [options]
+
+Options:
+  --json       Print the result as JSON
+  -h, --help   Show help

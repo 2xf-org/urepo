@@ -1,0 +1,3 @@
+$ urepo run cc:test
+cc is not a project
+  fix: urepo run c:test

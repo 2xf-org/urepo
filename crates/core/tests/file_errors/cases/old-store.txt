@@ -1,0 +1,2 @@
+urepo.toml:5: store is not a key of urepo.toml
+  fix: write [cache]

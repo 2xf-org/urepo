@@ -1,0 +1,11 @@
+[package]
+name = "axle-check"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+
+[dev-dependencies]
+axle-core = { path = "../axle-core" }
+axle-io = { path = "../axle-io" }
+axle-cli = { path = "../axle-cli" }

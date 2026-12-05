@@ -1,0 +1,9 @@
+$ urepo init
+found 4 projects
+  a   python   needs d   (a/pyproject.toml)
+  b   python   needs d   (b/pyproject.toml)
+  c   js
+  d   python
+
+wrote urepo.toml
+wrote .github/workflows/check.yml

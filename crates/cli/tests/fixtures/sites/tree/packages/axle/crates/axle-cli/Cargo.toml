@@ -1,0 +1,9 @@
+[package]
+name = "axle-cli"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+axle-core = { path = "../axle-core" }
+axle-io = { path = "../axle-io" }
+argot = "4.1.0"

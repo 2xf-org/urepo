@@ -1,0 +1,22 @@
+$ urepo help
+Test and deploy the projects of a repository.
+
+Usage: urepo <command> [options]
+
+Commands:
+  run       Run tasks, and skip what did not change
+  list      Show projects and tasks
+  up        Start local services
+  down      Stop local services
+  deploy    Deploy a project to an environment
+  init      Set up urepo in a repository
+  install   Install the pinned tools
+  check     Check the configuration
+
+Options:
+  --json       Print the result as JSON
+  --dry-run    Show what would happen
+  -h, --help   Show help
+  --version    Show the version
+
+Run 'urepo <command> --help' for one command.

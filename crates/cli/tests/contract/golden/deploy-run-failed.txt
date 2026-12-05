@@ -1,0 +1,5 @@
+$ urepo deploy c@qa --commit 3e1f0c2
+c@qa goes from 8d2c7f0 to 3e1f0c2, which dev runs. Failed.
+
+c@qa failed:
+  FAILED tests/test_prices.py::test_total - assert 3 == 4
