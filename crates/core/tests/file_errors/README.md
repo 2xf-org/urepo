@@ -43,7 +43,7 @@
 | `[project.<name>.deploy].run` | string or list of strings | Say how a project is deployed |
 | `[project.<name>.deploy].verify` | string or list of strings | Say how a project is deployed |
 | `[project.<name>.deploy].keep` | list of strings | Say how a project is deployed |
-| `[project.<name>.deploy].<key>` | string: a key of the deploy extension that `use` names, such as `service`, `image`, and `dockerfile` of `railway`. urepo checks it against that extension, so its error has no line | Say how a project is deployed, Deploys |
+| `[project.<name>.deploy].<key>` | string: a key of the deploy extension that `use` names, such as `service`, `image`, and `dockerfile` of `railway`. urepo checks it against that extension | Say how a project is deployed, Deploys |
 | `[project.<name>].needs` | list of strings: projects | The file |
 | `[project.<name>].without` | list of strings: projects that urepo found as links | The file |
 | `[project.<name>].folder` | string: the folder of a project, from the root. The project takes the name `<name>`. A folder with no project, a folder of two tables, and a name that another project has are errors | The file |
@@ -81,4 +81,4 @@ A task is a string, a list of strings, or a table with these keys:
 | A rule of the file | `missing-name`, `environment-not-listed`, `environment-twice`, `check-task-twice`, `after-cycle`, `deploy-extension-unknown`, `lang-unknown`, `task-true`, `folder-outside`, `inputs-pattern`, `env-and-secret` |
 | A rule that needs the projects or the extensions | `unknown-key-in-project-deploy`, `needs-unknown-project`, `without-not-a-link`, `needs-cycle`, `project-matches-no-project`, `urepo-toml-below-root`, `folder-holds-no-project`, `task-removed-not-there` |
 
-An unknown key far from every known key has the fix `remove it`. A key one or two letters from a known key has the fix `write <the known key>`. Two folders with one name are not an error: each project takes the shortest end of its path that is unique, such as `crates/config` and `packages/config`.
+An unknown key far from every known key has the fix `remove it`. A key one or two letters from a known key has the fix `write <the known key>`, or, when the table has that key, `add what <key> holds to <the known key>, and remove <key>`. A value of the wrong type has the fix `write <key> = <a value of that type>`. Two folders with one name are not an error: each project takes the shortest end of its path that is unique, such as `crates/config` and `packages/config`.
