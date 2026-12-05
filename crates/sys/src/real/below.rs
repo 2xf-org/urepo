@@ -52,7 +52,7 @@ mod calls {
     use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
     use std::path::Path;
 
-    use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags};
+    use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, RenameFlags};
     use rustix::io::Errno;
 
     use super::{PIECE, names, temporary};
@@ -297,7 +297,7 @@ mod calls {
             .map_err(|error| failure("create", path, &error))
     }
 
-    pub(super) fn put(base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
+    pub(super) fn put(base: &Path, path: &Path, put: Put<'_>, replace: bool) -> Result<()> {
         let full = base.join(path);
         let write = |errno| refused("write", &full, errno);
         let folder = holder("write", base, path, /* create */ true)?
@@ -328,8 +328,14 @@ mod calls {
                 rustix::fs::symlinkat(target, &folder, &partial).map_err(io::Error::from)
             }
         };
+        let flags = if replace {
+            RenameFlags::empty()
+        } else {
+            RenameFlags::NOREPLACE
+        };
         let placed = made.and_then(|()| {
-            rustix::fs::renameat(&folder, &partial, &folder, name).map_err(io::Error::from)
+            rustix::fs::renameat_with(&folder, &partial, &folder, name, flags)
+                .map_err(io::Error::from)
         });
         if let Err(error) = placed {
             let _ = rustix::fs::unlinkat(&folder, &partial, AtFlags::empty());
@@ -367,7 +373,7 @@ mod calls {
 #[cfg(not(unix))]
 mod calls {
     // The standard library has no call relative to an open folder here, so each folder on the way is checked without following links, then a temporary file in it is renamed into place.
-    // The check and the call that uses the path are two steps here, so the check is not atomic: a link swapped in between them is followed.
+    // The check and the call that uses the path are two steps here, so the check is not atomic: a link swapped in between them is followed, and an entry made in between is replaced by a write that must not replace.
     use std::fs;
     use std::io::{ErrorKind, Read as _, Write as _};
     use std::path::{Path, PathBuf};
@@ -526,14 +532,18 @@ mod calls {
         fs::create_dir_all(path).map_err(|error| failure("create", path, &error))
     }
 
-    pub(super) fn put(base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
+    pub(super) fn put(base: &Path, path: &Path, put: Put<'_>, replace: bool) -> Result<()> {
         let full = base.join(path);
         let folder = holder("write", base, path, /* create */ true)?
             .ok_or_else(|| blocked("write", &full, "a folder on its way cannot be made"))?;
         let name = path.file_name().unwrap_or_default();
         let at = folder.join(name);
-        if files::metadata(&at)?.is_some_and(|metadata| metadata.kind == Kind::Folder) {
-            return Err(blocked("write", &full, "it is a folder"));
+        match files::metadata(&at)? {
+            Some(metadata) if metadata.kind == Kind::Folder => {
+                return Err(blocked("write", &full, "it is a folder"));
+            }
+            Some(_) if !replace => return Err(blocked("write", &full, "an entry is there")),
+            _ => {}
         }
         let partial = folder.join(temporary(name));
         let made = match put {
@@ -589,9 +599,10 @@ pub(crate) fn create_private_folder(path: &Path) -> Result<()> {
     calls::create_private_folder(path)
 }
 
-/// Puts `put` at `path` below `base`, with no link followed.
-pub(crate) fn put(base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
-    calls::put(base, path, put)
+/// Puts `put` at `path` below `base`, with no link followed. Without
+/// `replace`, an entry at `path` is kept, and the call fails.
+pub(crate) fn put(base: &Path, path: &Path, put: Put<'_>, replace: bool) -> Result<()> {
+    calls::put(base, path, put, replace)
 }
 
 /// Removes the file or the link at `path` below `base`, with no link

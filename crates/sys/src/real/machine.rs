@@ -182,7 +182,11 @@ impl Sys for Real {
     }
 
     fn put_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
-        below::put(base, path, put)
+        below::put(base, path, put, /* replace */ true)
+    }
+
+    fn create_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
+        below::put(base, path, put, /* replace */ false)
     }
 
     fn remove_below(&self, base: &Path, path: &Path) -> Result<()> {

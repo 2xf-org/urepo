@@ -75,6 +75,34 @@ pub(crate) fn walk(
     Ok(walked)
 }
 
+/// The file or the link at `path`, a path from the folder of the project
+/// `project` below `root`, as it is now, or `None` when nothing is there.
+///
+/// # Errors
+///
+/// When something else is there, or it cannot be read.
+pub(crate) fn piece(
+    sys: &dyn Sys,
+    root: &Path,
+    project: &str,
+    path: &str,
+) -> Result<Option<Piece>, Stopped> {
+    let stopped = || Stopped {
+        path: path.to_owned(),
+    };
+    let at = PathBuf::from(join(project, path));
+    match sys.look_below(root, &at).map_err(|_| stopped())? {
+        None => Ok(None),
+        Some(Found::Link { target }) => Ok(Some(Piece::Link {
+            target: target.to_str().ok_or_else(stopped)?.to_owned(),
+        })),
+        Some(Found::File { .. }) => Ok(look(sys, root, &at)
+            .map_err(|_| stopped())?
+            .map(|(hash, mode)| Piece::File { hash, mode })),
+        Some(Found::Folder { .. } | Found::Other) => Err(stopped()),
+    }
+}
+
 /// The hash and the permission bits of the regular file at `path` below
 /// `root`, read in pieces, or `None` when nothing is there.
 fn look(sys: &dyn Sys, root: &Path, path: &Path) -> urepo_sys::Result<Option<(String, u32)>> {

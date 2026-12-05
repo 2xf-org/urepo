@@ -634,13 +634,23 @@ impl Files {
         })
     }
 
-    pub(crate) fn put_below(&mut self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
+    /// Puts `put` at `path` below `base`. Without `replace`, an entry at
+    /// `path` is kept, and the call fails.
+    pub(crate) fn put_below(
+        &mut self,
+        base: &Path,
+        path: &Path,
+        put: Put<'_>,
+        replace: bool,
+    ) -> Result<()> {
         let full = base.join(path);
         let at = self
             .below("write", base, path, Way::Make)?
             .ok_or_else(|| failure("write", &full, "a folder on its way cannot be made"))?;
-        if self.kind(&at) == Some(Kind::Folder) {
-            return Err(failure("write", &full, "it is a folder"));
+        match self.kind(&at) {
+            Some(Kind::Folder) => return Err(failure("write", &full, "it is a folder")),
+            Some(_) if !replace => return Err(failure("write", &full, "an entry is there")),
+            _ => {}
         }
         let content = match put {
             Put::File { from, mode } => Content::File {

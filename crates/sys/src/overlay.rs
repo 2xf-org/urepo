@@ -141,6 +141,10 @@ impl Sys for Overlay<'_> {
         self.sys.put_below(base, path, put)
     }
 
+    fn create_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
+        self.sys.create_below(base, path, put)
+    }
+
     fn remove_below(&self, base: &Path, path: &Path) -> Result<()> {
         self.sys.remove_below(base, path)
     }

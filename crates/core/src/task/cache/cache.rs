@@ -23,7 +23,7 @@ use crate::task::cache::entry::{self, Entry, Piece, Pieces};
 use crate::task::cache::folder::{Folder, Side};
 use crate::task::cache::shared::Shared;
 use crate::task::cache::trim::{self, DAY};
-use crate::task::cache::walk::{Stopped, Walked, walk};
+use crate::task::cache::walk::{self, Stopped, Walked, walk};
 
 /// The files that urepo put in the outputs of one task, with what it put
 /// there. A restore that stops halfway leaves two pieces for a path: what
@@ -402,7 +402,11 @@ impl<'cache> Cache<'cache> {
     /// Makes the outputs on the disk, as `walked` found them, what `found`
     /// holds: it removes each file that `found` does not have, then each
     /// folder that held one and is now empty, then puts each file that
-    /// differs. It returns the first path that it could not write.
+    /// differs. Just before it removes or replaces a file, it checks that
+    /// the file is still what the walk found, and it puts a file where the
+    /// walk found nothing only when nothing is there yet. So a file that a
+    /// person writes after the walk is never lost. It returns the first
+    /// path that it could not write.
     fn write(
         &self,
         result: &TaskResult<'_>,
@@ -417,7 +421,9 @@ impl<'cache> Cache<'cache> {
             if found.files.contains_key(path) {
                 continue;
             }
-            if self.sys.remove_below(&self.root, &at(path)).is_err() {
+            if !self.unchanged(result, path, walked)
+                || self.sys.remove_below(&self.root, &at(path)).is_err()
+            {
                 return Some(path.clone());
             }
             emptied.insert(path.as_str());
@@ -452,11 +458,26 @@ impl<'cache> Cache<'cache> {
                     target: Path::new(target),
                 },
             };
-            if self.sys.put_below(&self.root, &at(path), put).is_err() {
+            let put = if walked.files.contains_key(path) {
+                if !self.unchanged(result, path, walked) {
+                    return Some(path.clone());
+                }
+                self.sys.put_below(&self.root, &at(path), put)
+            } else {
+                self.sys.create_below(&self.root, &at(path), put)
+            };
+            if put.is_err() {
                 return Some(path.clone());
             }
         }
         None
+    }
+
+    /// Whether the file at `path` of the outputs is still what `walked`
+    /// found there.
+    fn unchanged(&self, result: &TaskResult<'_>, path: &str, walked: &Walked) -> bool {
+        walk::piece(self.sys, &self.root, result.project, path)
+            .is_ok_and(|now| now.as_ref() == walked.files.get(path))
     }
 
     fn last_path(&self, task: &TaskName) -> PathBuf {

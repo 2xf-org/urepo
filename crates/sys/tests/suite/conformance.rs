@@ -124,6 +124,32 @@ fn assert_below_contract(sys: &dyn Sys, root: &Path) {
         sys.put_below(root, Path::new("out/run"), file(0o700)),
         Ok(())
     );
+    assert!(
+        sys.create_below(root, Path::new("out/run"), file(0o600))
+            .is_err(),
+        "a create keeps what is there"
+    );
+    assert!(
+        sys.create_below(
+            root,
+            Path::new("out/run"),
+            Put::Link {
+                target: Path::new("a/x")
+            }
+        )
+        .is_err(),
+        "a create keeps what is there"
+    );
+    assert_eq!(
+        sys.create_below(root, Path::new("out/new/one"), file(0o644)),
+        Ok(())
+    );
+    assert_eq!(
+        read_below(sys, root, "out/new/one"),
+        Some((b"x".to_vec(), 0o644))
+    );
+    assert_eq!(sys.remove_below(root, Path::new("out/new/one")), Ok(()));
+    assert_eq!(sys.remove_below(root, Path::new("out/new")), Ok(()));
     assert_eq!(
         sys.look_below(root, Path::new("out/run")),
         Ok(Some(Found::File { mode: 0o700 }))

@@ -194,6 +194,16 @@ pub trait Sys: Send + Sync {
     /// names, or when the system refuses the call.
     fn put_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()>;
 
+    /// Puts `put` at `path`, a relative path below the folder `base`, only
+    /// when nothing is there, as [`Sys::put_below`] does otherwise. What is
+    /// at `path` when the call ends is never replaced.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Sys::put_below`], and [`Error::File`] when an entry
+    /// is at `path`.
+    fn create_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()>;
+
     /// Removes the file, the link, or the empty folder at `path`, a relative
     /// path below the folder `base`, and never a folder that holds
     /// something. No symbolic link is followed at any name of `path`.

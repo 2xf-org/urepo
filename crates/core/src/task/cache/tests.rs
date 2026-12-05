@@ -840,6 +840,95 @@ fn a_file_downloads_only_when_a_restore_writes_it() {
     assert_eq!(world.files().read("/repo/c/dist/a"), Some(&b"1"[..]));
 }
 
+/// A bucket that, while it answers for a file, lets a person write
+/// `bytes` at `path`: the moment between the walk of a restore and its
+/// write.
+struct Racing<'a> {
+    inner: &'a Memory,
+    sys: &'a dyn Sys,
+    path: &'a str,
+    bytes: &'a [u8],
+}
+
+impl Bucket for Racing<'_> {
+    fn get<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<Vec<u8>>, ExtensionError>> {
+        if name.starts_with("files/") {
+            write(self.sys, self.path, self.bytes);
+        }
+        (&self.inner).get(name)
+    }
+
+    fn put<'a>(
+        &'a self,
+        name: &'a str,
+        bytes: &'a [u8],
+    ) -> BoxFuture<'a, Result<(), ExtensionError>> {
+        (&self.inner).put(name, bytes)
+    }
+}
+
+/// A person writes a file of an output after a restore walked the output
+/// and before it writes: the restore stops, and the file of the person
+/// stays, both where the walk found nothing and where it found a file of
+/// urepo.
+#[test]
+fn a_file_that_a_person_writes_while_a_restore_runs_is_never_lost() {
+    for (path, written) in [
+        ("/repo/c/dist/new", "dist/new"),
+        ("/repo/c/dist/b", "dist/b"),
+    ] {
+        let mut world = World::new(7);
+        world.files_mut().create_folder("/repo/c");
+        let task = TaskName::new("c", "build");
+        let bucket = Memory::default();
+        let outputs = dist();
+        let one = build(&task, "k1", &outputs);
+        let zero = build(&task, "k0", &outputs);
+        world
+            .run(async |sys| {
+                let cache = shared(sys, &bucket, true);
+                ran(&cache, &one, || {
+                    write(sys, "/repo/c/dist/b", b"1");
+                    write(sys, "/repo/c/dist/new", b"1");
+                })
+                .await;
+                ran(&cache, &zero, || {
+                    write(sys, "/repo/c/dist/b", b"0");
+                    sys.remove_below(Path::new("/repo"), Path::new("c/dist/new"))
+                        .unwrap();
+                })
+                .await;
+            })
+            .finished()
+            .unwrap();
+        // Only the bucket holds the files of k1 now; the record stays.
+        world.files_mut().remove("/cache/tasks");
+        world.files_mut().remove("/cache/files");
+        let restored = world
+            .run(async |sys| {
+                let racing = Racing {
+                    inner: &bucket,
+                    sys,
+                    path,
+                    bytes: b"person",
+                };
+                let cache =
+                    cache(sys).with_bucket(Box::new(racing), "s3://acme-cache".to_owned(), false);
+                cache.restore(&one, /* write */ true).await
+            })
+            .finished()
+            .unwrap();
+        assert_eq!(
+            restored,
+            Restore::Blocked {
+                path: written.to_owned()
+            },
+            "{path}"
+        );
+        assert_eq!(world.files().read(path), Some(&b"person"[..]), "{path}");
+    }
+}
+
 #[test]
 fn a_bucket_that_does_not_answer_gives_one_warning_and_is_asked_no_more() {
     let mut world = World::new(7);

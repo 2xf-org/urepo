@@ -363,7 +363,23 @@ impl Sys for Sim {
             &base.join(path),
             |state, _| {
                 let base = files::absolute(&state.host.working_folder, base);
-                state.files.put_below(&base, path, put)
+                state.files.put_below(&base, path, put, /* replace */ true)
+            },
+        )
+    }
+
+    fn create_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
+        let what = match put {
+            Put::File { from, mode } => format!("from {} mode={mode:o}", from.display()),
+            Put::Link { target } => format!("link {}", target.display()),
+        };
+        self.write(
+            format_args!("create_below {} {} {what}", base.display(), path.display()),
+            "write",
+            &base.join(path),
+            |state, _| {
+                let base = files::absolute(&state.host.working_folder, base);
+                state.files.put_below(&base, path, put, /* replace */ false)
             },
         )
     }
