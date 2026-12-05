@@ -46,18 +46,24 @@ impl Deployer<'_> {
         let mut checked = vec![project];
         checked.extend(links::needed(&by_name, project));
         for checked in checked {
-            if marks.projects.get(&checked.name) != Some(&Mark::Passed) {
-                return Err(refused(
-                    format!(
-                        "the checks of {} did not pass at {}",
-                        checked.name,
-                        commit.short()
-                    ),
-                    format!(
-                        "correct {} on main, and deploy the commit that passes",
-                        checked.name
-                    ),
-                ));
+            match marks.projects.get(&checked.name) {
+                Some(Mark::Passed) => {}
+                Some(Mark::Failed) => {
+                    return Err(refused(
+                        format!("the check of {} failed at {}", checked.name, commit.short()),
+                        format!("correct {}, and merge the fix", checked.name),
+                    ));
+                }
+                None => {
+                    return Err(refused(
+                        format!(
+                            "the check of {} at {} did not run",
+                            checked.name,
+                            commit.short()
+                        ),
+                        format!("run the check of {} on main again", commit.short()),
+                    ));
+                }
             }
         }
         if index == 0 {
@@ -78,7 +84,12 @@ impl Deployer<'_> {
         } else {
             Err(refused(
                 format!("{before} never ran it"),
-                format!("urepo deploy {}@{before}", project.name),
+                format!(
+                    "urepo deploy {}@{before}, or urepo deploy {}@{environment} --commit {} --force \"the reason\"",
+                    project.name,
+                    project.name,
+                    commit.short()
+                ),
             ))
         }
     }

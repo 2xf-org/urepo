@@ -63,7 +63,10 @@ async fn command(sys: &dyn Sys) -> Outcome {
             list::list(sys, &arguments).await
         }
         "deploy" => {
-            arguments.only("deploy", &["--commit", "--dry-run", "--json"])?;
+            arguments.only(
+                "deploy",
+                &["--commit", "--approve", "--force", "--dry-run", "--json"],
+            )?;
             deploy::deploy(sys, &arguments).await
         }
         other => Err(unknown(other)),

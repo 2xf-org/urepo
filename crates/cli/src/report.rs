@@ -39,10 +39,16 @@ impl Report {
 /// The result of a command.
 pub(crate) type Outcome = Result<Report, Failure>;
 
-/// A time as `run` shows it: whole seconds, such as `3s`, or minutes and
-/// seconds, such as `1m4s`. A task that ran shows at least `1s`.
-pub(crate) fn time(time: Duration) -> String {
-    let seconds = ((time.as_millis() + 500) / 1000).max(1);
+/// A time in whole seconds, at least 1, as a task that ran shows it.
+pub(crate) fn seconds(time: Duration) -> u64 {
+    u64::try_from((time.as_millis() + 500) / 1000)
+        .unwrap_or(u64::MAX)
+        .max(1)
+}
+
+/// Whole seconds as `run` shows them, such as `3s`, or minutes and seconds,
+/// such as `1m4s`.
+pub(crate) fn time(seconds: u64) -> String {
     if seconds < 60 {
         format!("{seconds}s")
     } else {
@@ -56,8 +62,8 @@ mod tests {
 
     #[test]
     fn a_time_is_rounded_to_seconds() {
-        assert_eq!(time(Duration::from_millis(300)), "1s");
-        assert_eq!(time(Duration::from_millis(2600)), "3s");
-        assert_eq!(time(Duration::from_secs(64)), "1m4s");
+        assert_eq!(time(seconds(Duration::from_millis(300))), "1s");
+        assert_eq!(time(seconds(Duration::from_millis(2600))), "3s");
+        assert_eq!(time(seconds(Duration::from_secs(64))), "1m4s");
     }
 }

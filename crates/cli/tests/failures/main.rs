@@ -15,14 +15,8 @@
     reason = "the test makes a real repository, starts the real urepo, and serves a simulated GitHub"
 )]
 
-#[expect(
-    dead_code,
-    reason = "each test target uses a part of the simulated GitHub"
-)]
-#[path = "../contract/forge.rs"]
-mod forge;
 #[expect(dead_code, reason = "each test target uses a part of the support")]
-#[path = "../contract/support.rs"]
+#[path = "../support/mod.rs"]
 mod support;
 
 use std::fs;
@@ -864,6 +858,9 @@ fn a_change_of_the_executable_bit_reruns() {
 #[test]
 fn a_failed_task_is_never_cached() {
     let repo = Repo::acme();
+    passes(&repo.urepo(&["run", "d:test"]));
+    repo.append("d/prices.py", "\n\nTAX = 0.2\n");
+    repo.forget_calls();
     repo.fail("d");
     for _ in 0..2 {
         let run = repo.urepo(&["run", "d:test"]);
@@ -936,9 +933,17 @@ fn a_malformed_record_in_the_forge_is_refused() {
 /// requests the deploy to `qa`, and does not run it.
 #[test]
 fn an_auto_environment_uses_only_its_own_secrets() {
-    let mut repo = started();
+    let mut repo = Repo::acme();
     repo.append("urepo.toml", "\n[environment.qa]\nauto = true\n");
-    repo.commit("auto");
+    let sha = repo.commit("auto");
+    repo.relabel(&sha, "8d2c7f0");
+    passes(&repo.urepo(&["run"]));
+    repo.github.mark(&sha, &PROJECTS);
+    for project in ["a", "b", "c"] {
+        for environment in ENVIRONMENTS {
+            repo.github.deployed(project, environment, &sha);
+        }
+    }
     repo.append("c/index.html", "<p>new</p>\n");
     let sha = repo.commit("3e1f0c2");
     repo.github.mark(&sha, &PROJECTS);

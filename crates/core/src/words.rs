@@ -36,6 +36,24 @@ pub(crate) fn close<'known>(word: &str, known: &[&'known str]) -> Vec<&'known st
     close.into_iter().map(|(_, candidate)| candidate).collect()
 }
 
+/// The words of `known` within two edits of `word` that are nearest to it.
+/// Several tie when they are as near as each other.
+pub(crate) fn nearest_close<'known>(word: &str, known: &[&'known str]) -> Vec<&'known str> {
+    let close: Vec<(usize, &str)> = known
+        .iter()
+        .map(|candidate| (edit_distance(word, candidate), *candidate))
+        .filter(|(distance, _)| *distance <= 2)
+        .collect();
+    let Some(nearest) = close.iter().map(|(distance, _)| *distance).min() else {
+        return Vec::new();
+    };
+    close
+        .into_iter()
+        .filter(|(distance, _)| *distance == nearest)
+        .map(|(_, candidate)| candidate)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

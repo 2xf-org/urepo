@@ -10,7 +10,6 @@ const GAP: usize = 3;
 #[derive(Debug, Default)]
 pub(crate) struct Table {
     rows: Vec<Vec<String>>,
-    first: usize,
 }
 
 impl Table {
@@ -26,33 +25,16 @@ impl Table {
         self.rows.push(row.into_iter().collect());
     }
 
-    /// The width of the first column, before the gap.
-    pub(crate) fn first_width(&self) -> usize {
-        self.widths().first().copied().unwrap_or(0)
-    }
-
-    /// Makes the first column at least `width` wide, to align it with the
-    /// first column of another table.
-    pub(crate) fn align_first(&mut self, width: usize) {
-        self.first = width;
-    }
-
     fn widths(&self) -> Vec<usize> {
         let columns = self.rows.iter().map(Vec::len).max().unwrap_or(0);
         (0..columns)
             .map(|column| {
-                let widest = self
-                    .rows
+                self.rows
                     .iter()
                     .filter_map(|row| row.get(column))
                     .map(|cell| cell.chars().count())
                     .max()
-                    .unwrap_or(0);
-                if column == 0 {
-                    widest.max(self.first)
-                } else {
-                    widest
-                }
+                    .unwrap_or(0)
             })
             .collect()
     }
@@ -98,12 +80,5 @@ mod tests {
         let mut table = Table::new(["name", "x"]);
         table.push(["é".to_owned(), "1".to_owned()]);
         assert_eq!(table.render(), "name   x\né      1\n");
-    }
-
-    #[test]
-    fn a_first_column_aligns_with_another_table() {
-        let mut table = Table::new(["task", "runs"]);
-        table.align_first(5);
-        assert_eq!(table.render(), "task    runs\n");
     }
 }

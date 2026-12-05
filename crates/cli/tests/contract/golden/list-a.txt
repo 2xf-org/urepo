@@ -4,6 +4,6 @@ a   python   deploys with railway
 needs   from
 d       a/pyproject.toml
 
-task   runs                           from     state
-test   uv run --locked pytest         python   cached
-lint   uv run --locked ruff check .   python   cached
+task   runs                           after   from     state
+test   uv run --locked pytest         ^test   python   cached
+lint   uv run --locked ruff check .           python   cached

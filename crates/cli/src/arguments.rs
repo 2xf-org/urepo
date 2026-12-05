@@ -23,6 +23,10 @@ pub(crate) struct Arguments {
     pub(crate) all: bool,
     /// The word after `--commit`.
     pub(crate) commit: Option<String>,
+    /// `--approve`.
+    pub(crate) approve: bool,
+    /// The word after `--force`: the reason.
+    pub(crate) force: Option<String>,
     /// The words after `--`, for the command of a task.
     pub(crate) passed: Vec<String>,
     /// Each option that was given, as it was written, such as `--json`.
@@ -80,6 +84,15 @@ pub(crate) fn parse(words: &[String]) -> Result<Arguments, Failure> {
                 };
                 arguments.commit = Some(commit.clone());
             }
+            "--approve" => arguments.approve = true,
+            "--force" => {
+                let Some(reason) = words.next() else {
+                    return Err(Failure::usage(
+                        "--force needs a reason\n  fix: urepo deploy a@prod --commit 8d2c7f0 --force \"the reason\"",
+                    ));
+                };
+                arguments.force = Some(reason.clone());
+            }
             "--" => {
                 arguments.passed = words.by_ref().cloned().collect();
             }
@@ -123,6 +136,14 @@ mod tests {
         assert_eq!(arguments.words, ["a@prod"]);
         assert_eq!(arguments.commit.as_deref(), Some("8d2c7f0"));
         assert!(parsed(&["deploy", "a@prod", "--commit"]).is_err());
+    }
+
+    #[test]
+    fn force_takes_its_reason() {
+        let arguments = parsed(&["deploy", "a@prod", "--force", "a hotfix", "--approve"]).unwrap();
+        assert_eq!(arguments.force.as_deref(), Some("a hotfix"));
+        assert!(arguments.approve);
+        assert!(parsed(&["deploy", "a@prod", "--force"]).is_err());
     }
 
     #[test]

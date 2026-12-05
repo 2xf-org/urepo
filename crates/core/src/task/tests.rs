@@ -441,10 +441,16 @@ fn the_dependencies_of_a_workspace_install_once_before_its_first_task() {
         }
         world.files_mut().write("/repo/uv.lock", "version = 3");
         let rows = run_with(world, &config(), &projects, &files, &selected);
+        let failed: Vec<&String> = rows
+            .iter()
+            .filter(|row| row.contains("failed (sync-fail failed at the root:"))
+            .collect();
+        assert_eq!(failed.len(), 1, "one row fails with the install: {rows:?}");
+        let first = failed[0].split(' ').next().unwrap_or_default();
         assert!(
             rows.iter()
-                .all(|row| row.contains("failed (`sync-fail` in . failed:")),
-            "{rows:?}"
+                .any(|row| row.contains(&format!("skipped for {first}"))),
+            "the other task is skipped for the first: {rows:?}"
         );
     });
 }

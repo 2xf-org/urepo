@@ -7,7 +7,7 @@ $ urepo list a --json
     {"project": "d", "from": "a/pyproject.toml"}
   ],
   "tasks": [
-    {"task": "test", "runs": ["uv run --locked pytest"], "from": "python", "state": "cached"},
-    {"task": "lint", "runs": ["uv run --locked ruff check ."], "from": "python", "state": "cached"}
+    {"task": "test", "runs": ["uv run --locked pytest"], "after": ["^test"], "from": "python", "state": "cached"},
+    {"task": "lint", "runs": ["uv run --locked ruff check ."], "after": [], "from": "python", "state": "cached"}
   ]
 }

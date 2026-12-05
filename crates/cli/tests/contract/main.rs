@@ -21,12 +21,8 @@
 )]
 
 mod file;
-#[expect(
-    dead_code,
-    reason = "each test target uses a part of the simulated GitHub"
-)]
-mod forge;
 #[expect(dead_code, reason = "each test target uses a part of the support")]
+#[path = "../support/mod.rs"]
 mod support;
 
 use std::path::Path;
@@ -197,7 +193,6 @@ fn with_services(repo: &mut Repo) {
 // Help ------------------------------------------------------------------------
 
 #[test]
-#[ignore = "slice differs: the commands of the help have four spaces before their sentence"]
 fn help() {
     let repo = Repo::acme();
     expect(&repo, "help", 0);
@@ -218,13 +213,11 @@ fn version() {
 }
 
 #[test]
-#[ignore = "slice differs: the argument of the help has four spaces before its sentence"]
 fn run_help() {
     expect(&Repo::acme(), "run-help", 0);
 }
 
 #[test]
-#[ignore = "slice differs: four spaces before the sentences, and no line for a workspace"]
 fn list_help() {
     expect(&Repo::acme(), "list-help", 0);
 }
@@ -242,7 +235,6 @@ fn down_help() {
 }
 
 #[test]
-#[ignore = "slice differs: no --approve and no --force, and --commit names no value"]
 fn deploy_help() {
     expect(&Repo::acme(), "deploy-help", 0);
 }
@@ -431,20 +423,18 @@ fn deploy_status() {
 }
 
 #[test]
-#[ignore = "slice differs: the task table has four spaces after its first column, to line up with needs"]
 fn list_a() {
     expect(&started(), "list-a", 0);
 }
 
 #[test]
-#[ignore = "slice differs: four spaces between the two columns of the choices"]
 fn run_docs_is_a_project_and_a_task() {
     let mut repo = Repo::acme();
     repo.write(
         "docs/package.json",
         r#"{"name": "docs", "scripts": {"docs": "vitepress build"}}"#,
     );
-    repo.commit("docs");
+    repo.commit("5d0e3a1");
     expect(&repo, "run-docs-is-a-project-and-a-task", 2);
 }
 
@@ -464,6 +454,18 @@ fn run_failed() {
     repo.append("d/prices.py", "\n\nTAX = 0.2\n");
     repo.fail("d");
     expect(&repo, "run-failed", 1);
+}
+
+#[test]
+fn run_install_failed() {
+    let repo = started();
+    repo.replace(
+        "d/pyproject.toml",
+        "[project]\n",
+        "[project]\ndependencies = [\"tax-rates==9.9\"]\n",
+    );
+    repo.fail("d");
+    expect(&repo, "run-install-failed", 1);
 }
 
 #[test]
@@ -585,19 +587,16 @@ fn run_reason_first_run() {
 }
 
 #[test]
-#[ignore = "slice differs: the fix names urepo list, and not the close name"]
 fn run_unknown_word() {
     expect(&Repo::acme(), "run-unknown-word", 2);
 }
 
 #[test]
-#[ignore = "slice differs: it says cc:test is not a project or a task, and names urepo list"]
 fn run_unknown_project() {
     expect(&Repo::acme(), "run-unknown-project", 2);
 }
 
 #[test]
-#[ignore = "slice differs: the fix names urepo list a, and not the close name"]
 fn run_unknown_task() {
     expect(&Repo::acme(), "run-unknown-task", 2);
 }
@@ -660,7 +659,6 @@ fn deploy_dry_run() {
 }
 
 #[test]
-#[ignore = "slice differs: its fix names urepo deploy c@qa, and not --force too"]
 fn deploy_dry_run_held() {
     expect(&after_change_to_c(), "deploy-dry-run-held", 1);
 }
@@ -676,7 +674,6 @@ fn deploy_all_to_qa() {
 }
 
 #[test]
-#[ignore = "slice differs: its fix names urepo deploy c@qa, and not --force too"]
 fn deploy_refused_environment_before_never_ran_it() {
     let repo = after_change_to_c();
     expect(&repo, "deploy-refused-environment-before-never-ran-it", 1);
@@ -684,7 +681,6 @@ fn deploy_refused_environment_before_never_ran_it() {
 }
 
 #[test]
-#[ignore = "slice differs: it says the checks of c did not pass, and its fix differs"]
 fn deploy_refused_check_failed() {
     let mut repo = started();
     repo.append("c/index.html", "<p>new</p>\n");
@@ -888,7 +884,6 @@ fn deploy_force() {
 }
 
 #[test]
-#[ignore = "slice differs: the cell shows 1 behind and failed, and not failed alone"]
 fn deploy_status_failed() {
     let mut repo = started();
     repo.append("c/index.html", "<p>new</p>\n");
@@ -905,16 +900,25 @@ fn deploy_status_failed() {
     expect(&repo, "deploy-status-failed", 0);
 }
 
+/// `e` is a site that no environment runs yet, added in the commit that
+/// every environment runs of `a`, `b`, and `c`.
 #[test]
 fn deploy_status_none() {
-    let mut repo = started();
+    let mut repo = Repo::acme();
     repo.write(
         "e/package.json",
         r#"{"name": "e", "private": true, "scripts": {"build": "vite build"}}"#,
     );
     repo.write("e/index.html", "<!doctype html>\n<title>e</title>\n");
     repo.append("urepo.toml", "\n[project.e]\ndeploy = \"wrangler\"\n");
-    repo.commit("5d0e3a1");
+    let sha = repo.commit("e");
+    repo.relabel(&sha, "8d2c7f0");
+    repo.github.mark(&sha, &["a", "b", "c", "d", "e"]);
+    for project in DEPLOYED {
+        for environment in ENVIRONMENTS {
+            repo.github.deployed(project, environment, &sha);
+        }
+    }
     expect(&repo, "deploy-status-none", 0);
 }
 

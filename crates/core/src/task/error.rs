@@ -7,31 +7,37 @@ use thiserror::Error;
 pub enum TaskError {
     /// A word names both a project and a task.
     #[error(
-        "{word} is a project and a task. Which one?\n  urepo run {word}:    every check task of the project {word}\n  urepo run :{word}    the task {word} in every project"
+        "{word} is a project and a task. Which one?\n  urepo run {word}:   every check task of the project {word}\n  urepo run :{word}   the task {word} in every project"
     )]
     Ambiguous {
         /// The word as given.
         word: String,
     },
     /// A word names no project and no task.
-    #[error("{word} is not a project or a task\n  fix: urepo list")]
+    #[error("{word} is not a project or a task\n  fix: {fix}")]
     Unknown {
         /// The word as given.
         word: String,
+        /// The close names to run, or `urepo list`.
+        fix: String,
     },
     /// A name before a colon names no project.
-    #[error("{project} is not a project\n  fix: urepo list")]
+    #[error("{project} is not a project\n  fix: {fix}")]
     NoProject {
         /// The name as given.
         project: String,
+        /// The close names to run, or `urepo list`.
+        fix: String,
     },
     /// A project has no task of that name.
-    #[error("{project} has no task {task}\n  fix: urepo list {project}")]
+    #[error("{project} has no task {task}\n  fix: {fix}")]
     NoTask {
         /// The name of the project.
         project: String,
         /// The name of the task.
         task: String,
+        /// The close names to run, or `urepo list <project>`.
+        fix: String,
     },
     /// Tasks wait for each other in a circle.
     #[error("{tasks} wait for each other\n  fix: remove one of them from the after of another")]

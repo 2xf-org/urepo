@@ -1,5 +1,0 @@
-$ urepo deploy
-project   dev       qa                   prod
-a         7b9d4a5   7b9d4a5              7b9d4a5
-b         a4c2e88   8d2c7f0   2 behind   8d2c7f0   2 behind
-c         3e1f0c2   3e1f0c2              3e1f0c2

@@ -1,6 +1,0 @@
-$ urepo list
-project   lang     needs   deploys with   tasks
-a         python   d       railway        test lint
-b         python   d       railway        test lint
-c         js               wrangler       build test lint dev
-d         python                          test lint

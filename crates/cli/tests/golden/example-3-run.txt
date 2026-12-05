@@ -1,5 +1,0 @@
-$ urepo run test
-d:test   ran      4s   prices.py changed
-a:test   ran      9s   app.py changed
-b:test   ran      8s   needs d
-c:test   cached

@@ -62,8 +62,13 @@ enum Install {
     Running(Vec<TaskName>),
     /// The dependencies are there.
     Done,
-    /// It failed with this output.
-    Failed(String),
+    /// It failed with this output, after this time. The first task of the
+    /// workspace fails with it, and each later one is skipped for that task.
+    Failed {
+        output: String,
+        time: Duration,
+        first: Option<TaskName>,
+    },
 }
 
 /// The tasks of a run, in order, with the inputs and the key of each.
@@ -248,11 +253,31 @@ impl<'runner> Runner<'runner> {
                         parked.push(task);
                         continue;
                     }
-                    Some(Install::Failed(output)) => {
-                        let state = State::Failed {
-                            output: output.clone(),
+                    Some(Install::Failed {
+                        output,
+                        time,
+                        first,
+                    }) => {
+                        let result = match first {
+                            Some(failed) => quiet(
+                                task,
+                                State::Skipped {
+                                    failed: failed.clone(),
+                                },
+                            ),
+                            None => {
+                                *first = Some(task.clone());
+                                Finished {
+                                    reason: Some(self.why(&prepared, &task)),
+                                    task,
+                                    state: State::Failed {
+                                        output: output.clone(),
+                                    },
+                                    time: Some(*time),
+                                }
+                            }
                         };
-                        done(&mut finished, &mut ready, quiet(task, state));
+                        done(&mut finished, &mut ready, result);
                         continue;
                     }
                     Some(Install::Done) => {}
@@ -283,7 +308,11 @@ impl<'runner> Runner<'runner> {
                     let state = if ended.passed {
                         Install::Done
                     } else {
-                        Install::Failed(ended.output)
+                        Install::Failed {
+                            output: ended.output,
+                            time: ended.time,
+                            first: None,
+                        }
                     };
                     installs.insert(workspace, state);
                     for task in parked.into_iter().rev() {
@@ -622,6 +651,7 @@ impl<'runner> Runner<'runner> {
         let task = project.task(&name.task).ok_or_else(|| TaskError::NoTask {
             project: name.project.clone(),
             task: name.task.clone(),
+            fix: format!("urepo list {}", name.project),
         })?;
         Ok((project, task))
     }
@@ -632,6 +662,7 @@ impl<'runner> Runner<'runner> {
             .copied()
             .ok_or_else(|| TaskError::NoProject {
                 project: name.project.clone(),
+                fix: "urepo list".to_owned(),
             })
     }
 
@@ -692,10 +723,12 @@ impl<'runner> Runner<'runner> {
                 // An install that cannot be noted runs again next time.
                 let _kept = cache.set_installed(&id, &key);
             } else {
-                ended.output = format!(
-                    "`{command}` in {} failed:\n{}",
-                    workspace.path, ended.output
-                );
+                let place = if workspace.path == "." {
+                    "at the root".to_owned()
+                } else {
+                    format!("in {}", workspace.path)
+                };
+                ended.output = format!("{command} failed {place}:\n{}", ended.output);
             }
             Work::Install(id, ended)
         }))

@@ -101,6 +101,7 @@ fn waits_of(projects: &ByName<'_>, task: &TaskName) -> Result<Vec<TaskName>, Tas
         return Err(TaskError::NoTask {
             project: task.project.clone(),
             task: task.task.clone(),
+            fix: format!("urepo list {}", task.project),
         });
     };
     let mut waits = BTreeSet::new();
@@ -124,6 +125,7 @@ fn waits_of(projects: &ByName<'_>, task: &TaskName) -> Result<Vec<TaskName>, Tas
                 .is_none()
             {
                 return Err(TaskError::NoTask {
+                    fix: format!("urepo list {}", wait.project),
                     project: wait.project,
                     task: wait.task,
                 });
@@ -143,6 +145,7 @@ fn find_project<'projects>(
         .copied()
         .ok_or_else(|| TaskError::NoProject {
             project: name.to_owned(),
+            fix: "urepo list".to_owned(),
         })
 }
 

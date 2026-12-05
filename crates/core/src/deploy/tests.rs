@@ -548,7 +548,7 @@ fn rule_one_refuses_a_commit_whose_checks_did_not_pass_for_a_project_that_it_nee
         let results = deploy(world, &config(false), &extensions, &tasks, &["a@dev"]);
         assert_eq!(
             results[0].as_ref().unwrap_err().to_string(),
-            "a@dev cannot take 7b9d4a5: the checks of d did not pass at 7b9d4a5\n  fix: correct d on main, and deploy the commit that passes"
+            "a@dev cannot take 7b9d4a5: the check of d failed at 7b9d4a5\n  fix: correct d, and merge the fix"
         );
         assert!(tasks.ran.lock().unwrap().is_empty());
     });
@@ -584,7 +584,7 @@ fn rule_two_refuses_a_commit_that_the_environment_before_never_ran() {
         assert_eq!(refused.0, Ok(()));
         assert_eq!(
             refused.1.unwrap_err().to_string(),
-            "c@qa cannot take 3e1f0c2: dev never ran it\n  fix: urepo deploy c@dev"
+            "c@qa cannot take 3e1f0c2: dev never ran it\n  fix: urepo deploy c@dev, or urepo deploy c@qa --commit 3e1f0c2 --force \"the reason\""
         );
     });
 }
@@ -649,7 +649,7 @@ fn the_build_the_marks_and_the_record_are_of_the_commit_of_the_checkout() {
         let results = deploy(world, &config(false), &extensions, &tasks, &["c@dev"]);
         assert_eq!(
             results[0].as_ref().unwrap_err().to_string(),
-            "c@dev cannot take 7b9d4a5: the checks of c did not pass at 7b9d4a5\n  fix: correct c on main, and deploy the commit that passes"
+            "c@dev cannot take 7b9d4a5: the check of c failed at 7b9d4a5\n  fix: correct c, and merge the fix"
         );
         assert!(tasks.ran.lock().unwrap().is_empty());
         held.lock()
@@ -698,7 +698,7 @@ fn a_request_deploys_the_commit_that_it_names_or_is_refused() {
         );
         assert_eq!(
             results[2].as_ref().unwrap_err().to_string(),
-            "c@qa cannot take 3e1f0c2: dev never ran it\n  fix: urepo deploy c@dev"
+            "c@qa cannot take 3e1f0c2: dev never ran it\n  fix: urepo deploy c@dev, or urepo deploy c@qa --commit 3e1f0c2 --force \"the reason\""
         );
         assert_eq!(
             shown(results[3].as_ref().unwrap()),
@@ -966,7 +966,7 @@ fn a_verify_that_fails_fails_the_deploy_and_the_next_environment_refuses_it() {
         );
         assert_eq!(
             results[1].as_ref().unwrap_err().to_string(),
-            "c@qa cannot take 7b9d4a5: dev never ran it\n  fix: urepo deploy c@dev"
+            "c@qa cannot take 7b9d4a5: dev never ran it\n  fix: urepo deploy c@dev, or urepo deploy c@qa --commit 7b9d4a5 --force \"the reason\""
         );
     });
 }

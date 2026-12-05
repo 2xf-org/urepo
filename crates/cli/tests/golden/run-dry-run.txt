@@ -1,5 +1,0 @@
-$ urepo run test --dry-run
-d:test   would run   prices.py changed
-a:test   would run   needs d
-b:test   would run   needs d
-c:test   cached

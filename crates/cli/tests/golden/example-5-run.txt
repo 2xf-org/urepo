@@ -1,5 +1,0 @@
-$ urepo run test
-b:test   ran      8s   app.py changed
-a:test   cached
-c:test   cached
-d:test   cached

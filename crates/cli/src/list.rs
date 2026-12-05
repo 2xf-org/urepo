@@ -194,9 +194,6 @@ fn one_text(view: &OneView) -> String {
     }
     let mut out = heading.render();
     if !view.needs.is_empty() {
-        let width = needs.first_width().max(tasks.first_width());
-        needs.align_first(width);
-        tasks.align_first(width);
         out.push('\n');
         out.push_str(&needs.render());
     }

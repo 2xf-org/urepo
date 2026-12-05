@@ -1,0 +1,9 @@
+$ urepo run test
+d:test   failed    4s   pyproject.toml changed
+a:test   skipped        d:test failed
+b:test   skipped        d:test failed
+c:test   cached
+
+d:test failed:
+  uv sync --frozen failed in d:
+  error: No solution found when resolving dependencies: Because there is no version of tax-rates==9.9 and d depends on tax-rates==9.9, we can conclude that d's requirements are unsatisfiable.

@@ -68,6 +68,16 @@ struct HeldView {
 
 /// Runs `urepo deploy`.
 pub(crate) async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
+    for (set, option) in [
+        (arguments.approve, "--approve"),
+        (arguments.force.is_some(), "--force"),
+    ] {
+        if set {
+            return Err(Failure::usage(format!(
+                "urepo deploy {option} is not built yet in this urepo\n  fix: urepo deploy without {option}"
+            )));
+        }
+    }
     let repository = Repository::open(sys).await?;
     let history = git::Repository::new(sys, repository.root.clone());
     let runner = Runner::new(
@@ -157,7 +167,8 @@ fn cell_view(cell: &Cell) -> CellView {
 }
 
 /// One row for each project, and one column for each environment: its
-/// commit, how far it is behind, and whether the newest deploy failed.
+/// commit, and `failed` when the newest deploy failed, or else how far it
+/// is behind.
 fn status_text(view: &StatusView) -> String {
     let mut header = vec!["project"];
     header.extend(view.environments.iter().map(String::as_str));
@@ -165,14 +176,13 @@ fn status_text(view: &StatusView) -> String {
     for row in &view.projects {
         let mut cells = vec![row.project.clone()];
         cells.extend(row.cells.iter().map(|cell| {
-            let mut parts = vec![cell.commit.clone()];
-            if cell.behind > 0 {
-                parts.push(format!("{} behind", cell.behind));
-            }
             if cell.failed {
-                parts.push("failed".to_owned());
+                format!("{}   failed", cell.commit)
+            } else if cell.behind > 0 {
+                format!("{}   {} behind", cell.commit, cell.behind)
+            } else {
+                cell.commit.clone()
             }
-            parts.join("   ")
         }));
         table.push(cells);
     }

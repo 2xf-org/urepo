@@ -2,8 +2,10 @@
 
 use urepo_api::{Config, Project, TaskName};
 
-use crate::task::error::TaskError;
 use urepo_api::path::inside;
+
+use crate::task::error::TaskError;
+use crate::words;
 
 /// The tasks that `words` name, for projects below `folder`, a path from the
 /// root of the repository.
@@ -36,14 +38,39 @@ pub fn select(
     }
     for word in words {
         match word.split_once(':') {
-            Some(("", task)) => selected.extend(task_everywhere(&below, task, word)?),
-            Some((project, "")) => selected.extend(check_tasks(config, find(projects, project)?)),
+            Some(("", task)) => selected.extend(task_everywhere(projects, &below, task, word)?),
+            Some((project, "")) => {
+                let Some(found) = projects.iter().find(|found| found.name == project) else {
+                    let close = close_projects(projects, project);
+                    return Err(TaskError::NoProject {
+                        project: project.to_owned(),
+                        fix: fix(close.iter().map(|name| format!("{name}:")), "urepo list"),
+                    });
+                };
+                selected.extend(check_tasks(config, found));
+            }
             Some((project, task)) => {
-                let found = find(projects, project)?;
+                let Some(found) = projects.iter().find(|found| found.name == project) else {
+                    let close = close_projects(projects, project);
+                    return Err(TaskError::NoProject {
+                        project: project.to_owned(),
+                        fix: fix(
+                            close.iter().map(|name| format!("{name}:{task}")),
+                            "urepo list",
+                        ),
+                    });
+                };
                 if found.task(task).is_none() {
+                    let known: Vec<&str> =
+                        found.tasks.iter().map(|task| task.name.as_str()).collect();
+                    let close = words::nearest_close(task, &known);
                     return Err(TaskError::NoTask {
                         project: project.to_owned(),
                         task: task.to_owned(),
+                        fix: fix(
+                            close.iter().map(|name| format!("{project}:{name}")),
+                            &format!("urepo list {project}"),
+                        ),
                     });
                 }
                 selected.push(TaskName::new(project, task));
@@ -54,7 +81,9 @@ pub fn select(
                 match (project, is_task) {
                     (Some(_), true) => return Err(TaskError::Ambiguous { word: word.clone() }),
                     (Some(project), false) => selected.extend(check_tasks(config, project)),
-                    (None, _) => selected.extend(task_everywhere(&below, word, word)?),
+                    (None, _) => {
+                        selected.extend(task_everywhere(projects, &below, word, word)?);
+                    }
                 }
             }
         }
@@ -64,16 +93,27 @@ pub fn select(
     Ok(selected)
 }
 
-fn find<'projects>(
-    projects: &'projects [Project],
-    name: &str,
-) -> Result<&'projects Project, TaskError> {
-    projects
+/// The names of `projects` nearest to `name`, within two edits.
+fn close_projects<'projects>(projects: &'projects [Project], name: &str) -> Vec<&'projects str> {
+    let known: Vec<&str> = projects
         .iter()
-        .find(|project| project.name == name)
-        .ok_or_else(|| TaskError::NoProject {
-            project: name.to_owned(),
-        })
+        .map(|project| project.name.as_str())
+        .collect();
+    words::nearest_close(name, &known)
+}
+
+/// `urepo run <target>` for each of `targets`, or `otherwise` when there is
+/// none.
+fn fix(targets: impl IntoIterator<Item = String>, otherwise: &str) -> String {
+    let runs: Vec<String> = targets
+        .into_iter()
+        .map(|target| format!("urepo run {target}"))
+        .collect();
+    if runs.is_empty() {
+        otherwise.to_owned()
+    } else {
+        runs.join(", or ")
+    }
 }
 
 fn check_tasks(config: &Config, project: &Project) -> Vec<TaskName> {
@@ -85,15 +125,43 @@ fn check_tasks(config: &Config, project: &Project) -> Vec<TaskName> {
         .collect()
 }
 
-fn task_everywhere(below: &[&Project], task: &str, word: &str) -> Result<Vec<TaskName>, TaskError> {
+fn task_everywhere(
+    projects: &[Project],
+    below: &[&Project],
+    task: &str,
+    word: &str,
+) -> Result<Vec<TaskName>, TaskError> {
     let selected: Vec<TaskName> = below
         .iter()
         .filter(|project| project.task(task).is_some())
         .map(|project| TaskName::new(&project.name, task))
         .collect();
     if selected.is_empty() {
+        let mut known: Vec<String> = below
+            .iter()
+            .flat_map(|project| project.tasks.iter())
+            .map(|task| {
+                if word.starts_with(':') {
+                    format!(":{}", task.name)
+                } else {
+                    task.name.clone()
+                }
+            })
+            .collect();
+        if !word.starts_with(':') {
+            known.extend(projects.iter().map(|project| project.name.clone()));
+        }
+        known.sort();
+        known.dedup();
+        let known: Vec<&str> = known.iter().map(String::as_str).collect();
         return Err(TaskError::Unknown {
             word: word.to_owned(),
+            fix: fix(
+                words::nearest_close(word, &known)
+                    .into_iter()
+                    .map(str::to_owned),
+                "urepo list",
+            ),
         });
     }
     Ok(selected)
@@ -194,7 +262,41 @@ mod tests {
             select(&config(), &projects, &words(&["d:test"]), ".")
                 .unwrap_err()
                 .to_string(),
-            "d is not a project\n  fix: urepo list"
+            "d is not a project\n  fix: urepo run a:test"
+        );
+    }
+
+    #[test]
+    fn the_fix_of_an_unknown_name_names_the_close_names() {
+        let projects = [project("a", &["test", "lint"]), project("c", &["test"])];
+        let error = |given: &str| {
+            select(&config(), &projects, &words(&[given]), ".")
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(
+            error("tset"),
+            "tset is not a project or a task\n  fix: urepo run test"
+        );
+        assert_eq!(
+            error("cc:test"),
+            "cc is not a project\n  fix: urepo run c:test"
+        );
+        assert_eq!(
+            error("a:tets"),
+            "a has no task tets\n  fix: urepo run a:test"
+        );
+        assert_eq!(
+            error(":lnit"),
+            ":lnit is not a project or a task\n  fix: urepo run :lint"
+        );
+        assert_eq!(
+            error("payments"),
+            "payments is not a project or a task\n  fix: urepo list"
+        );
+        assert_eq!(
+            error("c:deploy"),
+            "c has no task deploy\n  fix: urepo list c"
         );
     }
 }

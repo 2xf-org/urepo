@@ -1,10 +1,8 @@
-//! A temporary git repository made from `examples/acme` or from a fixture,
-//! the stand-in programs that its tasks and deploys call, the built
-//! `urepo`, and how a golden file of this folder is held against a run.
-//!
-//! It does what `tests/acceptance/acme.rs` does, and also sets variables,
-//! modes of files, links, other worktrees, and other homes, which the
-//! contracts need. The simulated GitHub is in `forge.rs`.
+//! What the acceptance, contract, and failure tests share: a temporary git
+//! repository made from `examples/acme` or from a fixture, the stand-in
+//! programs that its tasks and deploys call, the built `urepo`, the
+//! simulated GitHub in [`forge`], and how a golden file is held against a
+//! run.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
@@ -14,7 +12,9 @@ use std::process::{Command, Stdio};
 
 use tempfile::TempDir;
 
-use crate::forge::{GitHub, REPOSITORY};
+pub(crate) mod forge;
+
+use self::forge::{GitHub, REPOSITORY};
 
 /// The programs that the tasks, the deploys, and the services call.
 const STAND_INS: [&str; 15] = [
@@ -34,6 +34,37 @@ const STAND_INS: [&str; 15] = [
     "gh",
     "sh-task",
 ];
+
+/// What a stand-in prints when it fails, for each command whose failure a
+/// golden file shows, by its program and first word. Every other command
+/// prints the failure of a test.
+pub(crate) const FAILURES: [(&str, &str); 2] = [
+    (
+        "wrangler deploy",
+        "[ERROR] A request to the Cloudflare API (/accounts/acme/workers/scripts/c) failed. Authentication error [code: 10000]",
+    ),
+    (
+        "uv sync",
+        "error: No solution found when resolving dependencies: Because there is no version of tax-rates==9.9 and d depends on tax-rates==9.9, we can conclude that d's requirements are unsatisfiable.",
+    ),
+];
+
+/// The failure of a test, which every other stand-in prints.
+const TEST_FAILURE: &str = "FAILED tests/test_prices.py::test_total - assert 3 == 4";
+
+/// The shell function `fail` of the stand-in `program`: it prints what the
+/// command prints when it fails, and exits with 1.
+fn failure(program: &str) -> String {
+    let mut cases = String::new();
+    for (command, line) in FAILURES {
+        if command.split(' ').next() == Some(program) {
+            cases.push_str(&format!("    \"{command}\") echo \"{line}\" ;;\n"));
+        }
+    }
+    format!(
+        "fail() {{\n  case \"{program} $1\" in\n{cases}    *) echo \"{TEST_FAILURE}\" ;;\n  esac\n  exit 1\n}}"
+    )
+}
 
 /// The variables of the deploy job of GitHub on `main`.
 pub(crate) const DEPLOY_JOB: [(&str, &str); 4] = [
@@ -459,11 +490,14 @@ impl Repo {
     /// Writes the stand-in programs. Each one adds a line to `calls.log`
     /// when it starts, and a line that starts with `done` when it ends.
     /// `wrangler deploy` also logs the last line of the `index.html` that it
-    /// sends.
-    /// `npm run build` and `pnpm run build` copy `index.html` to `dist`. A
-    /// program fails in a folder that has a flag, fails one time in a folder
-    /// with a `.flaky` flag, takes two seconds in a folder with a `.slow`
-    /// flag, and hangs with a child in a folder with a `.hang` flag. `gh api user` prints the login of the file `login`.
+    /// sends. `npm run build` and `pnpm run build` copy `index.html` to
+    /// `dist`. `gh api user` prints the login of the file `login`.
+    ///
+    /// A program fails in a folder that has a flag, fails one time in a
+    /// folder with a `.flaky` flag, takes two seconds in a folder with a
+    /// `.slow` flag, and hangs with a child in a folder with a `.hang` flag.
+    /// A program that fails prints what the real one prints: [`FAILURES`]
+    /// holds the line of each.
     fn stand_ins(&self) {
         let bin = self.folder.path().join("bin");
         let log = self.folder.path().join("calls.log");
@@ -472,6 +506,7 @@ impl Repo {
         for program in STAND_INS {
             let script = format!(
                 r#"#!/bin/sh
+{failure}
 echo "{program} $* (in $(basename "$PWD"))" >> '{log}'
 here="$(basename "$PWD")"
 if [ -e '{flags}'/"$here".hang ]; then
@@ -484,12 +519,10 @@ if [ -e '{flags}'/"$here".slow ]; then
 fi
 if [ -e '{flags}'/"$here".flaky ]; then
   rm '{flags}'/"$here".flaky
-  echo "FAILED tests/test_prices.py::test_total - assert 3 == 4"
-  exit 1
+  fail "$@"
 fi
 if [ -e '{flags}'/"$here" ]; then
-  echo "FAILED tests/test_prices.py::test_total - assert 3 == 4"
-  exit 1
+  fail "$@"
 fi
 if [ "{program} $1 $2" = "npm run build" ] || [ "{program} $1 $2" = "pnpm run build" ]; then
   mkdir -p dist && cp index.html dist/ 2>/dev/null || touch dist/index.html
@@ -514,6 +547,7 @@ echo "done {program} $* (in $here)" >> '{log}'
                 log = log.display(),
                 flags = flags.display(),
                 login = login.display(),
+                failure = failure(program),
             );
             let path = bin.join(program);
             fs::write(&path, script).expect("a stand-in is written");

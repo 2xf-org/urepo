@@ -36,8 +36,11 @@ struct RunView {
 struct RunRow {
     task: String,
     state: &'static str,
-    time: Option<String>,
+    /// The time in whole seconds, as the text shows it.
+    seconds: Option<u64>,
     reason: Option<String>,
+    /// The end of the output of a task that failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
     output: Option<String>,
 }
 
@@ -139,7 +142,7 @@ fn run_view(finished: &[Finished]) -> RunView {
                 RunRow {
                     task: finished.task.to_string(),
                     state,
-                    time: finished.time.map(report::time),
+                    seconds: finished.time.map(report::seconds),
                     reason,
                     output,
                 }
@@ -161,7 +164,7 @@ fn run_text(view: &RunView) -> String {
         table.push([
             row.task.clone(),
             row.state.to_owned(),
-            row.time.clone().unwrap_or_default(),
+            row.seconds.map(report::time).unwrap_or_default(),
             row.reason.clone().unwrap_or_default(),
         ]);
     }
@@ -202,9 +205,9 @@ mod tests {
         let json = serde_json::to_value(&view).unwrap();
         assert_eq!(
             json["tasks"][1],
-            serde_json::json!({"task": "a:test", "state": "skipped", "time": null, "reason": "d:test failed", "output": null})
+            serde_json::json!({"task": "a:test", "state": "skipped", "seconds": null, "reason": "d:test failed"})
         );
-        assert_eq!(json["tasks"][0]["time"], "4s");
+        assert_eq!(json["tasks"][0]["seconds"], 4);
         assert_eq!(
             run_text(&view),
             "d:test   failed    4s\na:test   skipped        d:test failed\n\nd:test failed:\n  assert 3 == 4\n"

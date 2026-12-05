@@ -1,5 +1,7 @@
-//! A simulated GitHub on a local port: it keeps marks, deployments, and
-//! requests, and answers the REST calls of `urepo-forge-github`.
+//! A simulated GitHub on a local port: it keeps the marks of each check
+//! run, deployments of any state and payload, requests, and the branch
+//! rules of each environment, and answers the REST calls of
+//! `urepo-forge-github`.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Cursor, Read, Write};
@@ -12,6 +14,14 @@ use zip::write::SimpleFileOptions;
 
 /// The repository that the simulated GitHub holds.
 pub(crate) const REPOSITORY: &str = "acme/acme";
+
+/// One check run.
+struct Run {
+    sha: String,
+    branch: String,
+    event: String,
+    marks: Value,
+}
 
 /// One deployment.
 struct Deployment {
@@ -26,9 +36,13 @@ struct Deployment {
 /// What the simulated GitHub holds.
 #[derive(Default)]
 struct State {
-    /// The commit and the marks of each check that ran on `main`. A run has
-    /// its place in this list, from 1, as its id.
-    marks: Vec<(String, Value)>,
+    /// Each check run: its commit, its branch, its event, and its marks. A
+    /// run has its place in this list, from 1, as its id.
+    marks: Vec<Run>,
+    /// The environments that accept branches other than `main`.
+    open: Vec<String>,
+    /// Whether `main` is not protected.
+    unprotected: bool,
     deployments: Vec<Deployment>,
     dispatches: Vec<Value>,
     next: u64,
@@ -67,11 +81,83 @@ impl GitHub {
     /// Plays a check of `sha` on `main` that marks each of `projects` as
     /// passed.
     pub(crate) fn mark(&self, sha: &str, projects: &[&str]) {
-        let marks: BTreeMap<&str, &str> = projects
+        let marks: Vec<(&str, &str)> = projects
             .iter()
             .map(|project| (*project, "passed"))
             .collect();
-        self.state().marks.push((sha.to_owned(), json!(marks)));
+        self.mark_states(sha, &marks);
+    }
+
+    /// Plays a check of `sha` on `main` that marks each project with its
+    /// state, `passed` or `failed`.
+    pub(crate) fn mark_states(&self, sha: &str, marks: &[(&str, &str)]) {
+        self.mark_on(sha, "main", "push", marks);
+    }
+
+    /// Plays a check of `sha` on `branch` for `event`, with its marks.
+    pub(crate) fn mark_on(&self, sha: &str, branch: &str, event: &str, marks: &[(&str, &str)]) {
+        let marks: BTreeMap<&str, &str> = marks.iter().copied().collect();
+        self.state().marks.push(Run {
+            sha: sha.to_owned(),
+            branch: branch.to_owned(),
+            event: event.to_owned(),
+            marks: json!(marks),
+        });
+    }
+
+    /// Adds a deployment of `project` to `environment` at `sha` with
+    /// `payload`, and each state in `states`, such as `failure` or `queued`.
+    pub(crate) fn deployment(
+        &self,
+        project: &str,
+        environment: &str,
+        sha: &str,
+        payload: Value,
+        states: &[&str],
+    ) {
+        let mut state = self.state();
+        state.next += 1;
+        let id = state.next;
+        state.deployments.push(Deployment {
+            id,
+            sha: sha.to_owned(),
+            task: format!("urepo:{project}"),
+            environment: environment.to_owned(),
+            payload,
+            states: states.iter().map(|state| (*state).to_owned()).collect(),
+        });
+    }
+
+    /// Makes `environment` accept deploys from every branch.
+    pub(crate) fn open(&self, environment: &str) {
+        self.state().open.push(environment.to_owned());
+    }
+
+    /// Takes the protection of `main` away.
+    pub(crate) fn unprotect_main(&self) {
+        self.state().unprotected = true;
+    }
+
+    /// The deployments of `project` to `environment`, oldest first, as the
+    /// commit and the last state of each.
+    pub(crate) fn deployments(&self, project: &str, environment: &str) -> Vec<(String, String)> {
+        let task = format!("urepo:{project}");
+        self.state()
+            .deployments
+            .iter()
+            .filter(|deployment| deployment.task == task && deployment.environment == environment)
+            .map(|deployment| {
+                (
+                    deployment.sha.clone(),
+                    deployment.states.last().cloned().unwrap_or_default(),
+                )
+            })
+            .collect()
+    }
+
+    /// Every request that urepo sent, as GitHub received it.
+    pub(crate) fn dispatches(&self) -> Vec<Value> {
+        self.state().dispatches.clone()
     }
 
     /// Adds a deployment of `project` to `environment` at `sha` that
@@ -179,7 +265,7 @@ fn answer(
         .collect();
     let repository = format!("/repos/{REPOSITORY}");
     let Some(rest) = path.strip_prefix(&repository) else {
-        if let Some((_, marks)) = path
+        if let Some(Run { marks, .. }) = path
             .strip_prefix("/artifacts/")
             .and_then(|rest| rest.strip_suffix("/zip"))
             .and_then(|id| run(state, id))
@@ -196,9 +282,9 @@ fn answer(
                 .marks
                 .iter()
                 .enumerate()
-                .filter(|(_, (marked, _))| marked == sha)
-                .map(|(index, (marked, _))| {
-                    json!({"id": index + 1, "path": ".github/workflows/check.yml", "head_sha": marked, "head_branch": "main", "event": "push"})
+                .filter(|(_, run)| run.sha == sha)
+                .map(|(index, run)| {
+                    json!({"id": index + 1, "path": ".github/workflows/check.yml", "head_sha": run.sha, "head_branch": run.branch, "event": run.event})
                 })
                 .collect();
             runs.reverse();
@@ -264,6 +350,27 @@ fn answer(
                 .push(body["state"].as_str().unwrap_or_default().to_owned());
             (201, b"{}".to_vec(), "application/json")
         }
+        ("GET", ["environments", environment]) => {
+            let policy = if state.open.iter().any(|open| open == environment) {
+                Value::Null
+            } else {
+                json!({"protected_branches": false, "custom_branch_policies": true})
+            };
+            ok(&json!({"name": environment, "deployment_branch_policy": policy}))
+        }
+        ("GET", ["environments", environment, "deployment-branch-policies"]) => {
+            let policies = if state.open.iter().any(|open| open == environment) {
+                json!([])
+            } else {
+                json!([{"name": "main", "type": "branch"}])
+            };
+            ok(
+                &json!({"total_count": policies.as_array().map_or(0, Vec::len), "branch_policies": policies}),
+            )
+        }
+        ("GET", ["branches", "main", "protection"]) if !state.unprotected => {
+            ok(&json!({"required_status_checks": {"strict": true, "contexts": ["result"]}}))
+        }
         ("POST", ["dispatches"]) => {
             state.dispatches.push(body.clone());
             (204, Vec::new(), "application/json")
@@ -273,7 +380,7 @@ fn answer(
 }
 
 /// The check run with the id `id`.
-fn run<'state>(state: &'state State, id: &str) -> Option<&'state (String, Value)> {
+fn run<'state>(state: &'state State, id: &str) -> Option<&'state Run> {
     let index: usize = id.parse().ok()?;
     state.marks.get(index.checked_sub(1)?)
 }
