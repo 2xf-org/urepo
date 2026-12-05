@@ -352,6 +352,15 @@ impl Sys for Sim {
         )
     }
 
+    fn create_new_folder(&self, path: &Path) -> Result<Created> {
+        self.write(
+            format_args!("create_new_folder {}", path.display()),
+            "create",
+            path,
+            |state, path| state.files.make_new_folder(&path),
+        )
+    }
+
     fn put_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
         let what = match put {
             Put::File { from, mode } => format!("from {} mode={mode:o}", from.display()),

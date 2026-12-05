@@ -702,6 +702,14 @@ impl Files {
 
     /// Makes the folder `path` and its parents, and only its owner can
     /// open it.
+    pub(crate) fn make_new_folder(&mut self, path: &Path) -> Result<Created> {
+        if self.kind(&self.resolve(path, Last::Keep)).is_some() {
+            return Ok(Created::Existed);
+        }
+        self.make_private_folder(path)?;
+        Ok(Created::New)
+    }
+
     pub(crate) fn make_private_folder(&mut self, path: &Path) -> Result<()> {
         let existed = self.kind(&self.resolve(path, Last::Keep)).is_some();
         self.make_folder(path)?;

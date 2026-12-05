@@ -1,22 +1,16 @@
 //! Replacing a file or placing a folder so that a reader sees it whole.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use crate::error::{Error, Result};
-use crate::file::{Created, Kind};
+use crate::file::Created;
 use crate::sys::Sys;
 
 /// The end of the name of every temporary file or folder urepo writes:
 /// `.<16 hexadecimal digits>.partial` beside what it becomes. The name is
 /// short, so that a file with the longest name the disk allows still has a
-/// temporary name. No other name has this form, so that a cleaner can
-/// recognize a stray.
+/// temporary name.
 pub const PARTIAL: &str = ".partial";
-
-/// How old a temporary file or folder must be before cleanup removes it as a
-/// stray. A write in progress renames its entry within moments.
-const STRAY: Duration = Duration::from_secs(60 * 60);
 
 /// The temporary name beside `path` that `nonce` picks.
 #[must_use]
@@ -25,12 +19,11 @@ pub fn partial(path: &Path, nonce: u64) -> PathBuf {
 }
 
 /// Writes `bytes` to `path` in place of a file there, creating its missing
-/// parent folders. The bytes go to a temporary file beside it, which is
-/// renamed over it, so a reader, or a process killed at any point, sees the
-/// old file or the whole new one. The temporary file is removed when the
-/// rename fails, and once the replace succeeds it removes the temporary
-/// files beside `path` that a killed writer left, when they are older than
-/// an hour.
+/// parent folders. The bytes go to a new temporary file beside it, made
+/// only when no entry has its name, which is renamed over it, so a reader,
+/// or a process killed at any point, sees the old file or the whole new
+/// one. urepo removes only the temporary file that it made, and only when
+/// the rename fails.
 ///
 /// # Errors
 ///
@@ -47,15 +40,14 @@ pub fn replace(sys: &dyn Sys, path: &Path, bytes: &[u8]) -> Result<()> {
         let _ignored = sys.remove(&temporary);
         return Err(error);
     }
-    remove_strays(sys, path);
     Ok(())
 }
 
-/// Populates a new private temporary folder beside `path` with `populate`, and renames it
-/// into place so that `path` appears whole or not at all. If populating fails,
-/// the temporary folder is removed without hiding the error. If another writer
-/// places `path` first, the temporary folder is removed and
-/// [`Created::Existed`] is returned.
+/// Populates a new private temporary folder beside `path` with `populate`,
+/// and renames it into place, so that `path` appears whole or not at all.
+/// The temporary folder is made only when no entry has its name. When
+/// populating fails, or another writer places `path` first, urepo removes
+/// the temporary folder that it made, and only that one.
 ///
 /// # Errors
 ///
@@ -71,8 +63,7 @@ where
 {
     let temporary = loop {
         let candidate = partial(path, sys.random());
-        if sys.metadata(&candidate)?.is_none() {
-            sys.create_private_folder(&candidate)?;
+        if sys.create_new_folder(&candidate)? == Created::New {
             break candidate;
         }
     };
@@ -85,12 +76,7 @@ where
         return Ok(Created::Existed);
     }
     match sys.rename(&temporary, path) {
-        Ok(()) => {
-            if let Some(parent) = path.parent() {
-                remove_left_partials(sys, parent);
-            }
-            Ok(Created::New)
-        }
+        Ok(()) => Ok(Created::New),
         Err(error) => {
             let _ignored = sys.remove(&temporary);
             if sys.metadata(path)?.is_some() {
@@ -102,67 +88,15 @@ where
     }
 }
 
-/// Removes temporary `.partial` folders directly under `folder` that are older
-/// than an hour. Failures are ignored, because removing an old one never
-/// affects a live reader.
-pub fn remove_left_partials(sys: &dyn Sys, folder: &Path) {
-    remove_old(sys, folder, Kind::Folder, is_partial);
-}
-
-/// Removes the temporary files beside `path` older than [`STRAY`]. The file
-/// is already replaced, so a failure here changes nothing a reader sees.
-fn remove_strays(sys: &dyn Sys, path: &Path) {
-    let Some(folder) = path.parent() else {
-        return;
-    };
-    remove_old(sys, folder, Kind::File, is_partial);
-}
-
-/// Removes entries directly under `folder` of `kind` matching `matches` whose
-/// modification time is at least [`STRAY`] old.
-fn remove_old(sys: &dyn Sys, folder: &Path, kind: Kind, matches: impl Fn(&str) -> bool) {
-    let Ok(entries) = sys.list(folder) else {
-        return;
-    };
-    let now = sys.wall().since_epoch();
-    for entry in entries {
-        if entry.kind != kind || !matches(&entry.name) {
-            continue;
-        }
-        let stray = folder.join(&entry.name);
-        if let Ok(Some(metadata)) = sys.metadata(&stray)
-            && metadata.modified.since_epoch().saturating_add(STRAY) <= now
-        {
-            let _ignored = sys.remove(&stray);
-        }
-    }
-}
-
-/// Whether `entry` is a name that [`partial`] gives.
-fn is_partial(entry: &str) -> bool {
-    entry
-        .strip_prefix('.')
-        .and_then(|rest| rest.strip_suffix(PARTIAL))
-        .is_some_and(is_nonce)
-}
-
-fn is_nonce(text: &str) -> bool {
-    text.len() == 16 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_temporary_name_is_short_and_recognized() {
+    fn a_temporary_name_is_short() {
         let long = "n".repeat(250);
         let temporary = partial(&Path::new("/work").join(&long), 0x2a);
         assert_eq!(temporary, Path::new("/work/.000000000000002a.partial"));
-        assert!(is_partial(".000000000000002a.partial"));
-        assert!(!is_partial("urepo.lock.000000000000002a.partial"));
-        assert!(!is_partial(".partial"));
-        assert!(!is_partial(".00000000000000zz.partial"));
     }
 
     #[cfg(feature = "sim")]

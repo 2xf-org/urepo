@@ -6,7 +6,7 @@ use std::ffi::OsStr;
 use std::path::{Component, Path};
 
 use crate::error::{Error, Result};
-use crate::file::{Found, Put};
+use crate::file::{Created, Found, Put};
 
 /// The names of `path`, which must be relative and hold only names.
 fn names<'path>(action: &'static str, base: &Path, path: &'path Path) -> Result<Vec<&'path OsStr>> {
@@ -600,6 +600,22 @@ pub(crate) fn copy(
 /// Makes the folder `path` so that only its owner can open it.
 pub(crate) fn create_private_folder(path: &Path) -> Result<()> {
     calls::create_private_folder(path)
+}
+
+/// Makes the private folder `path` only when no entry has its name.
+pub(crate) fn create_new_folder(path: &Path) -> Result<Created> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| super::files::failure("create", parent, &error))?;
+    }
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    match builder.create(path) {
+        Ok(()) => Ok(Created::New),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(Created::Existed),
+        Err(error) => Err(super::files::failure("create", path, &error)),
+    }
 }
 
 /// Puts `put` at `path` below `base`, with no link followed. Without

@@ -1,6 +1,6 @@
 //! `urepo_sys::replace` under a kill at every step and under write faults:
-//! the file holds the old bytes or the new ones, and the next replace leaves
-//! no temporary file behind.
+//! the file holds the old bytes or the new ones, and the next replace
+//! removes no file that it did not make.
 
 use std::path::Path;
 use std::time::Duration;
@@ -35,15 +35,17 @@ fn temporary_files(world: &mut World) -> Vec<String> {
         .collect()
 }
 
-/// Replaces the file with `newest` once no fault is left and every stray is
-/// old enough to remove, and checks that only the file remains.
-fn replace_again_leaves_nothing_behind(world: &mut World, context: &str) {
+/// Replaces the file with `newest` once no fault is left, and checks that
+/// the replace adds no temporary file and removes none that it did not
+/// make.
+fn replace_again_removes_nothing_else(world: &mut World, context: &str) {
     world.set_faults(Faults::NONE);
     world.advance(Duration::from_secs(2 * 60 * 60));
+    let before = temporary_files(world);
     let replaced = world.run(async |sys| replace(sys, "newest"));
     assert_eq!(replaced, Outcome::Finished(Ok(())), "{context}");
     assert_eq!(world.files().read(FILE), Some(&b"newest"[..]), "{context}");
-    assert_eq!(temporary_files(world), Vec::<String>::new(), "{context}");
+    assert_eq!(temporary_files(world), before, "{context}");
 }
 
 #[test]
@@ -69,7 +71,7 @@ fn a_kill_at_any_step_leaves_the_old_bytes_or_the_new_ones() {
         );
         world.set_faults(Faults::NONE);
         strays += temporary_files(&mut world).len();
-        replace_again_leaves_nothing_behind(&mut world, &context);
+        replace_again_removes_nothing_else(&mut world, &context);
     }
     assert!(
         strays > 0,
@@ -99,7 +101,7 @@ fn a_failed_write_or_rename_leaves_the_old_bytes_and_reports_it() {
         assert_eq!(world.files().read(FILE), Some(expected), "{context}");
         world.set_faults(Faults::NONE);
         strays += temporary_files(&mut world).len();
-        replace_again_leaves_nothing_behind(&mut world, &context);
+        replace_again_removes_nothing_else(&mut world, &context);
     }
     assert!(failed > 0, "some seeds fail the write or the rename");
     assert!(
@@ -109,13 +111,22 @@ fn a_failed_write_or_rename_leaves_the_old_bytes_and_reports_it() {
 }
 
 #[test]
-fn a_young_temporary_file_is_left_to_its_writer() {
+fn a_file_named_like_a_temporary_file_stays() {
     let mut world = world(4);
-    let young = urepo_sys::partial(Path::new(FILE), 7);
-    world.files_mut().write(&young, "being written");
+    let theirs = urepo_sys::partial(Path::new(FILE), 7);
+    world.files_mut().write(&theirs, "a file of a person");
+    world.advance(Duration::from_secs(365 * 24 * 60 * 60));
     let outcome = world.run(async |sys| replace(sys, "new"));
     assert_eq!(outcome, Outcome::Finished(Ok(())));
+    let placed = world.run(async |sys| {
+        urepo_sys::place_folder::<urepo_sys::Error>(sys, Path::new("/work/state/out"), |_| Ok(()))
+    });
+    assert!(matches!(placed, Outcome::Finished(Ok(_))), "{placed:?}");
     assert_eq!(temporary_files(&mut world), [".0000000000000007.partial"]);
+    assert_eq!(
+        world.files().read(&theirs),
+        Some(&b"a file of a person"[..])
+    );
 }
 
 #[test]

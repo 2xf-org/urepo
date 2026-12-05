@@ -182,6 +182,14 @@ pub trait Sys: Send + Sync {
     /// [`Error::File`] when the system refuses the call.
     fn create_private_folder(&self, path: &Path) -> Result<()>;
 
+    /// Makes the folder `path`, which only its owner can open, only when no
+    /// entry has its name, and makes its missing parents.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when the system refuses the call.
+    fn create_new_folder(&self, path: &Path) -> Result<Created>;
+
     /// Puts `put` at `path`, a relative path below the folder `base`, in
     /// place of a file or a link there, and creates the missing folders on
     /// the way. No symbolic link is followed at any name of `path`, and what

@@ -181,6 +181,10 @@ impl Sys for Real {
         below::create_private_folder(path)
     }
 
+    fn create_new_folder(&self, path: &Path) -> Result<Created> {
+        below::create_new_folder(path)
+    }
+
     fn put_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
         below::put(base, path, put, /* replace */ true)
     }

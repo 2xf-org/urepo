@@ -45,7 +45,7 @@ pub use http::{Method, Request, Response, percent_decode, percent_encode, percen
 pub use lines::Lines;
 pub use overlay::Overlay;
 pub use process::{Child, Chunk, Command, Exit, Finished, Input, Output, Stream};
-pub use replace::{PARTIAL, partial, place_folder, remove_left_partials, replace};
+pub use replace::{PARTIAL, partial, place_folder, replace};
 pub use signal::Signal;
 pub use sys::{BoxFuture, Sys};
 pub use variables::Variables;
