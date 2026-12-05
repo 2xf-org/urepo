@@ -1,361 +1,231 @@
 # Tutorial
 
-This tutorial makes `tally`, a workspace of three projects that need only `sh`. `lib` sorts a list of words, `app` counts the words, and `docs` adds the list to a page. At the end, you pin a tool and run it.
+In this tutorial, you add urepo to the repository `acme`. Then you follow three changes from your editor to `prod`. You see that urepo tests only what a change touches, and deploys each project by itself.
+
+You need:
+
+- urepo. The [README](../README.md#install) shows how to install it.
+- A copy of [`examples/acme`](../examples/acme) in a GitHub repository, and a login of `gh`.
+- The secrets of Railway and Cloudflare in the GitHub environments `dev`, `qa`, and `prod`. See [Railway](guides/railway.md) and [Cloudflare Workers](guides/wrangler.md).
+
+## The repository
+
+`acme` has four projects:
 
-The finished workspace, without the tool, is in [`examples/tally`](../examples/tally). [`crates/old-cli/tests/suite/examples.rs`](../crates/old-cli/tests/suite/examples.rs) runs it with the real `urepo` binary.
+```text
+acme/
+├── a/
+│   ├── pyproject.toml
+│   └── app.py
+├── b/
+│   ├── pyproject.toml
+│   └── app.py
+├── c/
+│   ├── package.json
+│   ├── wrangler.jsonc
+│   └── index.html
+└── d/
+    ├── pyproject.toml
+    └── prices.py
+```
 
-## Install urepo
+`a` and `b` are Python services. `c` is a website. `d` is a Python package. `a` and `b` use `d`, and each one says so in its manifest:
 
-1. Run the installer. On Linux and macOS:
+```toml
+# a/pyproject.toml
+[project]
+name         = "a"
+dependencies = ["d"]
 
-   ```bash
-   curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
-   ```
+[tool.uv.sources]
+d = { path = "../d" }
+```
 
-   On Windows, in PowerShell:
+## 1. Add urepo
 
-   ```powershell
-   irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex
-   ```
+Run `urepo init` at the root of the repository:
 
-2. Open a new shell. The installer put `urepo` in `~/.urepo/bin` and added that folder to your `PATH`.
+```text
+$ urepo init
+found 4 projects
+  a   python   needs d   (a/pyproject.toml)
+  b   python   needs d   (b/pyproject.toml)
+  c   js
+  d   python
 
-3. Make sure that `urepo` runs:
+wrote urepo.toml
+wrote .github/workflows/check.yml
+```
 
-   ```bash
-   urepo --version
-   ```
+urepo finds the projects and their links in the manifests. You do not write them down.
 
-## Make the workspace
+Open `urepo.toml`, and make it say what you decide. Pin the tools, name the tasks that a pull request must pass, and say how each service is deployed:
 
-1. Make an empty folder and go into it:
+```toml
+# urepo.toml
+name         = "acme"
+urepo        = "202701.1.0"
+environments = ["dev", "qa", "prod"]
 
-   ```bash
-   mkdir tally && cd tally
-   ```
+[tools]
+node   = "24.18.0"
+python = "3.11.14"
+uv     = "0.10.9"
 
-2. Make the workspace:
+[check]
+tasks = ["build", "test", "lint"]
 
-   ```bash
-   urepo config init
-   ```
+[project.a]
+deploy = "railway"
 
-The command makes `.urepo/urepo.toml`, `.urepo/.gitignore`, and the check workflow in `.github/workflows/`. The root file `.urepo/urepo.toml` gives the name of the workspace and pins the version of urepo.
+[project.b]
+deploy = "railway"
 
-## Add a project
+[project.c]
+deploy = "wrangler"
+```
 
-1. Make `lib/words.txt`, with one word on each line. Some words occur two times:
+Run `urepo init` again. It writes the deploy workflow, and it says which two rules to set on GitHub. [Only main deploys](guides/environments.md#only-main-deploys) tells you why.
 
-   ```text
-   tally
-   count
-   tally
-   sum
-   count
-   ```
+Install the pinned tools:
 
-2. Make `lib/urepo.toml`:
+```text
+$ urepo install
+node     24.18.0   installed
+python   3.11.14   ready
+uv       0.10.9    ready
+```
 
-   ```toml
-   # lib/urepo.toml
-   [project]
-   name = "lib"
+See what urepo found:
 
-   [task.build]
-   description = "Sort the words and drop the repeats"
-   run         = ["mkdir -p dist", "sort -u words.txt > dist/vocabulary.txt"]
-   inputs      = ["words.txt"]
-   outputs     = ["dist/vocabulary.txt"]
-   ```
+```text
+$ urepo list
+project   lang     needs   deploys with   tasks
+a         python   d       railway        test lint
+b         python   d       railway        test lint
+c         js               wrangler       build test lint dev
+d         python                          test lint
+```
 
-   The `[project]` table makes the folder `lib` a project. The `build` task reads `words.txt` and writes `dist/vocabulary.txt`.
+`d` has no deploy. It is part of the builds of `a` and `b`.
 
-3. List the tasks of the workspace:
+Commit the files, and push them to `main`. The rest of this tutorial starts when `dev`, `qa`, and `prod` run commit `8d2c7f0` of each project.
 
-   ```bash
-   $ urepo task list
-   task       state  ci      supplier  description
-   lib:build  stale  cached  explicit  Sort the words and drop the repeats
-   ```
+## 2. Change c
 
-## Run a task
+Edit `c/index.html`, and run the tests:
 
-1. Run the `build` task:
+```text
+$ urepo run test
+c:test   ran      3s   index.html changed
+a:test   cached
+b:test   cached
+d:test   cached
+```
 
-   ```bash
-   $ urepo run build
-   task       state  time
-   lib:build  ran    11ms
-   ```
+Only the tests of `c` run. The other results come from the cache.
 
-2. Run it again:
+Open a pull request. Its check runs the same tasks, for `c` only. Merge it. The merge is commit `3e1f0c2`. urepo builds `c` one time, and deploys it to `dev`:
 
-   ```bash
-   $ urepo run build
-   task       state
-   lib:build  current
-   ```
+```text
+$ urepo deploy
+project   dev       qa                   prod
+a         8d2c7f0   8d2c7f0              8d2c7f0
+b         8d2c7f0   8d2c7f0              8d2c7f0
+c         3e1f0c2   8d2c7f0   1 behind   8d2c7f0   1 behind
+```
 
-On the second run, urepo calculates the same key from the commands and from `words.txt`. The store in `~/.urepo/store` has a record for that key, so urepo does not run the task.
+## 3. Deploy c to qa and prod
 
-`urepo run` is the short form of `urepo task run`. The table goes to standard output. The progress of each task goes to standard error.
+Deploy `c` to `qa`, and then to `prod`:
 
-## Find why a task is stale
-
-1. Add a word to the list:
+```text
+$ urepo deploy c@qa
+c@qa goes from 8d2c7f0 to 3e1f0c2, which dev runs. Requested.
 
-   ```bash
-   echo mean >> lib/words.txt
-   ```
-
-2. Ask why `lib:build` is stale:
-
-   ```bash
-   $ urepo task why lib:build
-   task    lib:build
-   state   stale
-   reason  no record under its key
-   key     ffa1b9c
+$ urepo deploy c@prod
+c@prod goes from 8d2c7f0 to 3e1f0c2, which qa runs. Requested.
+```
 
-   changed  before   after
-   inputs   9230ff9  2d28a84
+`qa` gets the build that `dev` runs, and `prod` gets the build that `qa` runs. urepo does not build `c` again.
 
-   input file     change
-   lib/words.txt  modified
-   ```
+## 4. Change a and d
 
-3. Run the task to record the new output. Then delete the output and run the task again:
-
-   ```bash
-   urepo run build
-   rm -r lib/dist
-   urepo run build
-   ```
+In one commit, add a tax rate to `d/prices.py`, and use it in `a/app.py`. Run the tests:
 
-The last run shows `lib:build` as `current`. urepo does not run the task. It restores `lib/dist/vocabulary.txt` from the store.
+```text
+$ urepo run test
+d:test   ran      4s   prices.py changed
+a:test   ran      9s   app.py changed
+b:test   ran      8s   needs d
+c:test   cached
+```
 
-## Add projects that use lib
+The tests of `b` run too, because `b` needs `d`. When a change to `d` breaks `b`, you see it before the merge.
 
-1. Make `app/src/report.sh`:
+Merge the change as commit `7b9d4a5`. urepo builds `a` and `b`, because both hold `d`. It deploys both to `dev`:
 
-   ```sh
-   #!/bin/sh
-   set -eu
-   words=$(wc -l < ../lib/dist/vocabulary.txt | tr -d ' ')
-   echo "the vocabulary holds $words words"
-   ```
-
-2. Make `app/urepo.toml`:
-
-   ```toml
-   # app/urepo.toml
-   [project]
-   name    = "app"
-   depends = ["lib"]
+```text
+$ urepo deploy
+project   dev       qa                   prod
+a         7b9d4a5   8d2c7f0   1 behind   8d2c7f0   1 behind
+b         7b9d4a5   8d2c7f0   1 behind   8d2c7f0   1 behind
+c         3e1f0c2   3e1f0c2              3e1f0c2
+```
 
-   [task.build]
-   description = "Count the words of the library"
-   run         = ["mkdir -p dist", "sh src/report.sh > dist/report.txt"]
-   after       = ["^build"]
-   inputs      = ["src/**"]
-   outputs     = ["dist/report.txt"]
+## 5. Deploy a only
 
-   [task.show]
-   description = "Print the report"
-   run         = "cat dist/report.txt"
-   after       = ["build"]
-   inputs      = []
-   cache       = false
-   ```
+Deploy `a` to `qa` and `prod`, and see the result:
 
-   `depends = ["lib"]` makes `app` depend on `lib`. `after = ["^build"]` makes `app:build` wait for the `build` task of each project in `depends`. The key of `app:build` holds the hash of the outputs of `lib:build`.
+```text
+$ urepo deploy a@qa
+a@qa goes from 8d2c7f0 to 7b9d4a5, which dev runs. Requested.
 
-3. Make `docs/page.txt` with one line:
+$ urepo deploy a@prod
+a@prod goes from 8d2c7f0 to 7b9d4a5, which qa runs. Requested.
 
-   ```text
-   Tally counts words.
-   ```
+$ urepo deploy
+project   dev       qa                   prod
+a         7b9d4a5   7b9d4a5              7b9d4a5
+b         7b9d4a5   8d2c7f0   1 behind   8d2c7f0   1 behind
+c         3e1f0c2   3e1f0c2              3e1f0c2
+```
 
-4. Make `docs/urepo.toml`. This task names the task that it waits for with its full address, `lib:build`:
+`b` keeps its old build in `qa` and `prod`, with the old `d` inside. urepo shows that `b` is one commit behind, so you do not forget the new `d`.
 
-   ```toml
-   # docs/urepo.toml
-   [project]
-   name = "docs"
+## 6. Change b, and deploy it
 
-   [task.build]
-   description = "Join the page and the vocabulary"
-   run         = ["mkdir -p dist", "cat page.txt ../lib/dist/vocabulary.txt > dist/index.txt"]
-   after       = ["lib:build"]
-   inputs      = ["page.txt"]
-   outputs     = ["dist/index.txt"]
-   ```
-
-5. Add this `test` task at the end of `lib/urepo.toml`. `after = ["build"]` names the `build` task of the same project:
+Edit `b/app.py`, and run the tests:
 
-   ```toml
-   [task.test]
-   description = "Check that the vocabulary is not empty"
-   run         = "test -s dist/vocabulary.txt"
-   after       = ["build"]
-   inputs      = []
-   ```
+```text
+$ urepo run test
+b:test   ran      8s   app.py changed
+a:test   cached
+c:test   cached
+d:test   cached
+```
 
-6. Run the `build` tasks:
+Merge the change as commit `a4c2e88`. urepo builds `b` and deploys it to `dev`. Now `b` is two commits behind in `qa` and `prod`:
 
-   ```bash
-   $ urepo run build
-   task        state    time
-   lib:build   current
-   app:build   ran      40ms
-   docs:build  ran      9ms
-   ```
+```text
+$ urepo deploy
+project   dev       qa                   prod
+a         7b9d4a5   7b9d4a5              7b9d4a5
+b         a4c2e88   8d2c7f0   2 behind   8d2c7f0   2 behind
+c         3e1f0c2   3e1f0c2              3e1f0c2
+```
 
-## See early cutoff
+Deploy `b` to `qa`. The deploy carries both commits, and lists them:
 
-1. Add a word that is already in the list:
-
-   ```bash
-   echo count >> lib/words.txt
-   ```
-
-2. Run the `build` tasks again:
-
-   ```bash
-   $ urepo run build
-   task        state    time
-   lib:build   ran      11ms
-   app:build   current
-   docs:build  current
-   ```
-
-`lib:build` ran because `words.txt` changed. It wrote the same `dist/vocabulary.txt` as before. Thus the keys of `app:build` and `docs:build` did not change, and urepo did not run them. This is early cutoff.
-
-## Run a task that has no record
-
-1. List the tasks. The `after` column shows the tasks that each task waits for:
-
-   ```bash
-   $ urepo task list
-   task        state    ci        supplier  after      description
-   app:build   current  cached    explicit  lib:build  Count the words of the library
-   app:show    stale    uncached  explicit  app:build  Print the report
-   docs:build  current  cached    explicit  lib:build  Join the page and the vocabulary
-   lib:build   current  cached    explicit             Sort the words and drop the repeats
-   lib:test    stale    cached    explicit  lib:build  Check that the vocabulary is not empty
-   ```
-
-2. Run `show` in `app`:
-
-   ```bash
-   urepo run show app
-   ```
-
-   `cache = false` makes `show` run each time, and urepo records nothing for it. The tasks that `show` waits for stay `current`.
-
-3. Give arguments to the last command of the task after `--`:
-
-   ```bash
-   urepo run show app -- ../lib/words.txt
-   ```
-
-   urepo adds the arguments to the command `cat dist/report.txt`. A run with arguments is partial, and urepo records nothing for it.
-
-## Add a task to the workspace root
-
-1. Make `scripts/lint.sh`:
-
-   ```sh
-   #!/bin/sh
-   set -eu
-   for script in scripts/*.sh; do
-     if ! grep -q '^set -eu' "$script"; then
-       echo "$script does not start with set -eu" >&2
-       exit 1
-     fi
-   done
-   echo "every script stops at its first error"
-   ```
-
-2. Add a `[task.lint]` table to `.urepo/urepo.toml`:
-
-   ```toml
-   # .urepo/urepo.toml
-   [workspace]
-   name  = "tally"
-   urepo = "202612.4.3"
-   roots = []
-
-   [task.lint]
-   description = "Check that every script stops at its first error"
-   run         = "sh scripts/lint.sh"
-   inputs      = ["scripts/**"]
-   ```
-
-   A task table in the root file makes the workspace root a project. This project has the name of the workspace, `tally`. It owns each file that no other project owns, but not the files in `.urepo/`.
-
-3. Run the task:
-
-   ```bash
-   $ urepo run lint
-   task        state  time
-   tally:lint  ran    20ms
-   ```
-
-## Pin a tool
-
-This part downloads uv, so it needs a connection to the internet.
-
-1. Add this `[tools]` table to `.urepo/urepo.toml`, after the `[workspace]` table:
-
-   ```toml
-   [tools]
-   uv = "0.10.9"
-   ```
-
-2. Lock the tool:
-
-   ```bash
-   urepo tool lock
-   ```
-
-   The command writes `.urepo/urepo.lock`. The lock holds the address and the checksum of the uv archive for each platform. Commit this file with the root file.
-
-3. Install the tool on this machine:
-
-   ```bash
-   $ urepo install
-   tool  version  outcome    url
-   uv    0.10.9   installed  https://github.com/astral-sh/uv/releases/download/0.10.9/uv-aarch64-apple-darwin.tar.gz
-   ```
-
-4. Run the pinned uv:
-
-   ```bash
-   $ urepo x uv --version
-   uv 0.10.9 (f675560f3 2026-03-06)
-   ```
-
-Each task of the workspace now finds this uv first on its `PATH`. The pin is also in the key of each task, so each task is stale until it runs again. To get the pinned tools in your shell, add the `urepo activate` hook to your shell profile. [Tools](concepts/tools-and-stacks.md#use-the-tools-in-your-shell) tells how.
-
-## Preview a run and read JSON
-
-- Add `--dry-run` to see what a command would do. The command changes no files and no records:
-
-  ```bash
-  urepo run test lib --dry-run
-  ```
-
-- Add `--json` to get the result as one JSON document on standard output:
-
-  ```bash
-  urepo run test lib --json
-  ```
+```text
+$ urepo deploy b@qa
+b@qa goes from 8d2c7f0 to a4c2e88, which dev runs. Requested.
+  7b9d4a5   changes d
+  a4c2e88   changes b
+```
 
 ## Next steps
 
-- [Workspaces and projects](concepts/workspace.md): addresses, and how urepo finds projects.
-- [Tasks, keys, and the store](concepts/tasks.md): variables, secrets, and a remote store in S3.
-- [Tools and stacks](concepts/tools-and-stacks.md): locked tools and Compose stacks.
-- [Releases](concepts/releases.md): releases through environments on GitHub.
-- [Commands](reference/cli.md): every command and flag.
+- [Environments](guides/environments.md): approve a deploy, roll back, and force a hotfix.
+- [Tasks](guides/tasks.md): add a task, and learn why a task runs again.
+- [CI](guides/ci.md): split slow tests over several jobs, and share the cache with every laptop.

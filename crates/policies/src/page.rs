@@ -80,6 +80,52 @@ impl Page {
         found
     }
 
+    /// The fenced code blocks of the page whose info string is `language`, each as the number
+    /// of the line that opens it and its text, with a newline after every line.
+    #[must_use]
+    pub fn blocks(&self, language: &str) -> Vec<(usize, String)> {
+        let mut found = Vec::new();
+        let mut open: Option<(usize, bool, String)> = None;
+        for (index, line) in self.text.lines().enumerate() {
+            let trimmed = line.trim_start();
+            let fence = trimmed.starts_with("```") || trimmed.starts_with("~~~");
+            match open.take() {
+                None if fence => {
+                    let info = trimmed.trim_start_matches(['`', '~']).trim();
+                    open = Some((index + 1, info == language, String::new()));
+                }
+                None => {}
+                Some((start, wanted, body)) if fence => {
+                    if wanted {
+                        found.push((start, body));
+                    }
+                }
+                Some((start, wanted, mut body)) => {
+                    body.push_str(line);
+                    body.push('\n');
+                    open = Some((start, wanted, body));
+                }
+            }
+        }
+        found
+    }
+
+    /// The words of the prose of the page, in lower case: the text outside code blocks, inline
+    /// code, and link targets, split at each character that is not a letter.
+    #[must_use]
+    pub fn words(&self) -> Vec<String> {
+        prose(&self.text)
+            .into_iter()
+            .flat_map(|line| {
+                rendered(&without_code(line))
+                    .split(|letter: char| !letter.is_alphabetic())
+                    .filter(|word| !word.is_empty())
+                    .map(str::to_lowercase)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
     /// One line for each link that is not a URI and leads nowhere, as `path: target (reason)`.
     /// A target starting with `/` starts at `root`, the workspace root.
     ///
