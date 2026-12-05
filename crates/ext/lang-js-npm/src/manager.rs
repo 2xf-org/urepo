@@ -67,8 +67,6 @@ impl Manager {
             }
         } else if there(YARNRC) {
             Self::YarnBerry
-        } else if there("npm-shrinkwrap.json") || there("package-lock.json") {
-            Self::Npm
         } else {
             Self::Npm
         }
@@ -141,7 +139,7 @@ impl Manager {
     pub(crate) const fn keep(self) -> &'static [&'static str] {
         match self {
             Self::Npm => &["~/.npm"],
-            Self::Pnpm => &["~/.local/share/pnpm/store", "~/.cache/pnpm"],
+            Self::Pnpm => &["~/.local/share/pnpm", "~/.cache/pnpm"],
             Self::YarnClassic => &["~/.cache/yarn"],
             Self::YarnBerry => &["~/.yarn/berry/cache"],
             Self::Bun => &["~/.bun/install/cache"],
@@ -172,12 +170,12 @@ impl Manager {
 
 /// What the install of a Yarn 2 workspace makes: `node_modules` when
 /// `.yarnrc.yml` sets `nodeLinker` to `node-modules` or `pnpm`, and else
-/// `.pnp.cjs`, and the release that `yarnPath` names.
+/// `.pnp.cjs`, and the program of Yarn that `yarnPath` names.
 pub(crate) struct Berry {
     /// The file or folder that the install makes.
     pub(crate) made: &'static str,
     /// `yarnPath`, from the folder of the workspace.
-    pub(crate) release: Option<String>,
+    pub(crate) yarn_path: Option<String>,
 }
 
 impl Berry {
@@ -194,15 +192,16 @@ impl Berry {
         };
         Self {
             made,
-            release: value("yarnPath"),
+            yarn_path: value("yarnPath"),
         }
     }
 }
 
-/// Whether a file or folder is at `path` from `root`.
+/// Whether a file or folder is at `path` from `root`. A path that it cannot
+/// look at counts as there, so the read of it fails with its own error.
 pub(crate) fn exists(sys: &dyn Sys, root: &Path, path: &str) -> bool {
     sys.metadata(&root.join(path))
-        .is_ok_and(|metadata| metadata.is_some())
+        .map_or(true, |metadata| metadata.is_some())
 }
 
 #[cfg(test)]

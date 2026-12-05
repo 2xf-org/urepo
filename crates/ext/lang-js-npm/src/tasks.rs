@@ -19,8 +19,19 @@ const TEST: &str = "test";
 /// The variable that holds the shard of a CI job, such as `1/2`.
 const SHARD: &str = "UREPO_SHARD";
 
-/// Programs that only start the program after them.
-const LAUNCHERS: [&str; 6] = ["npx", "bunx", "pnpm", "yarn", "exec", "dlx"];
+/// Programs that start the program after them, with at most one word of
+/// their own between, such as `pnpm dlx`.
+const LAUNCHERS: [&str; 4] = ["npx", "bunx", "pnpm", "yarn"];
+
+/// The characters of a script whose name is a task name.
+fn is_task_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && name
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
+}
 
 /// Answers `tasks` for the project of `question`.
 pub(crate) fn tasks(
@@ -54,6 +65,7 @@ pub(crate) fn tasks(
     let tasks = package
         .scripts
         .iter()
+        .filter(|(script, _)| is_task_name(script))
         .map(|(script, command)| FoundTask {
             name: script.clone(),
             run: vec![run(manager, script, command)],
@@ -111,16 +123,19 @@ impl Runner {
         {
             return None;
         }
-        let mut words = command
+        let words: Vec<&str> = command
             .split_whitespace()
-            .skip_while(|word| word.contains('=') || LAUNCHERS.contains(word));
-        let program = words.next()?;
-        match program.rsplit('/').next()? {
+            .skip_while(|word| word.contains('='))
+            .collect();
+        let launched = words.first().is_some_and(|word| LAUNCHERS.contains(word));
+        let start = usize::from(launched);
+        let end = if launched { start + 2 } else { start + 1 };
+        (start..end.min(words.len())).find_map(|at| match words[at].rsplit('/').next()? {
             "vitest" => Some(Self::Vitest),
             "jest" => Some(Self::Jest),
-            "playwright" if words.next() == Some("test") => Some(Self::Playwright),
+            "playwright" if words.get(at + 1) == Some(&"test") => Some(Self::Playwright),
             _ => None,
-        }
+        })
     }
 }
 
@@ -133,6 +148,8 @@ mod tests {
         assert_eq!(Runner::of("vitest run"), Some(Runner::Vitest));
         assert_eq!(Runner::of("NODE_ENV=test jest --ci"), Some(Runner::Jest));
         assert_eq!(Runner::of("npx playwright test"), Some(Runner::Playwright));
+        assert_eq!(Runner::of("pnpm exec vitest run"), Some(Runner::Vitest));
+        assert_eq!(Runner::of("pnpm build vite"), None);
         assert_eq!(
             Runner::of("./node_modules/.bin/vitest"),
             Some(Runner::Vitest)
@@ -157,5 +174,24 @@ mod tests {
             run(Manager::YarnBerry, "e2e", "playwright test"),
             "yarn run e2e"
         );
+    }
+
+    #[test]
+    fn only_a_script_whose_name_is_a_task_name_is_a_task() {
+        for name in ["test", "build.css", "e2e_ci", "lint-fix", "A1"] {
+            assert!(is_task_name(name), "{name}");
+        }
+        for name in [
+            "",
+            ".",
+            "..",
+            "../../x",
+            "test:unit",
+            "a/b",
+            "my script",
+            "a\\b",
+        ] {
+            assert!(!is_task_name(name), "{name}");
+        }
     }
 }

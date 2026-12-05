@@ -74,7 +74,11 @@ impl Package {
         let bytes = match sys.read(&root.join(path)) {
             Ok(bytes) => bytes,
             Err(Error::NotFound { .. }) => return Ok(None),
-            Err(error) => return Err(ExtensionError::new(error.to_string())),
+            Err(error) => {
+                return Err(ExtensionError::new(format!(
+                    "cannot read {path}: {error}\n  fix: give urepo the right to read {path}"
+                )));
+            }
         };
         serde_json::from_slice(&bytes).map(Some).map_err(|error| {
             ExtensionError::new(format!(

@@ -230,8 +230,8 @@ fn workspace(
     manager::LOCKFILES.into_iter().for_each(&mut add);
     add(PNPM_WORKSPACE);
     manager.root_files().iter().copied().for_each(&mut add);
-    if let Some(release) = berry.as_ref().and_then(|berry| berry.release.as_deref()) {
-        add(release);
+    if let Some(program) = berry.as_ref().and_then(|berry| berry.yarn_path.as_deref()) {
+        add(program);
     }
     let lockfiles = manager::LOCKFILES
         .into_iter()
@@ -525,10 +525,7 @@ mod tests {
             Some("pnpm install --frozen-lockfile")
         );
         assert_eq!(workspace.made, ["node_modules"]);
-        assert_eq!(
-            workspace.keep,
-            ["~/.local/share/pnpm/store", "~/.cache/pnpm"]
-        );
+        assert_eq!(workspace.keep, ["~/.local/share/pnpm", "~/.cache/pnpm"]);
         assert!(answer.read.contains(&"pnpm-workspace.yaml".to_owned()));
         assert!(answer.read.contains(&"pnpm-lock.yaml".to_owned()));
         let test = &tasks[1].tasks[0];
@@ -540,7 +537,7 @@ mod tests {
     }
 
     #[test]
-    fn a_yarn_berry_workspace_names_its_release_and_what_its_linker_makes() {
+    fn a_yarn_berry_workspace_names_its_yarn_path_and_what_its_linker_makes() {
         let lock = "__metadata:\n  version: 8\n  cacheKey: 10c0\n\n\"@acme/web@workspace:apps/web\":\n  resolution: \"@acme/web@workspace:apps/web\"\n\n\"acme@workspace:.\":\n  resolution: \"acme@workspace:.\"\n";
         let files = [
             (
@@ -730,5 +727,62 @@ mod tests {
         ] {
             assert!(answer.read.contains(&lockfile.to_owned()), "{lockfile}");
         }
+    }
+
+    #[test]
+    fn a_project_with_the_lockfile_of_another_manager_installs_with_that_manager() {
+        for (lockfile, install) in [
+            ("pnpm-lock.yaml", "pnpm install --frozen-lockfile"),
+            ("yarn.lock", "yarn install --frozen-lockfile"),
+            ("bun.lockb", "bun install --frozen-lockfile"),
+        ] {
+            let path = format!("libs/ui/{lockfile}");
+            let files = [
+                ("libs/ui/package.json", r#"{"name": "ui"}"#),
+                (path.as_str(), ""),
+            ];
+            let (answer, _) = found(&files, &FOLDERS);
+            let workspace = &answer.workspaces[0];
+            assert_eq!(workspace.install.as_deref(), Some(install), "{lockfile}");
+            assert_eq!(workspace.lockfile.as_deref(), Some(lockfile));
+            assert_eq!(answer.projects[0].locked, None, "{lockfile}");
+        }
+    }
+
+    #[test]
+    fn a_script_whose_name_is_no_task_name_is_left_out() {
+        let files = [(
+            "libs/ui/package.json",
+            r#"{"scripts": {"test": "vitest", "test:unit": "vitest", "../../x": "rm", "my script": "x"}}"#,
+        )];
+        let (_, tasks) = found(&files, &FOLDERS);
+        let names: Vec<&str> = tasks[0]
+            .tasks
+            .iter()
+            .map(|task| task.name.as_str())
+            .collect();
+        assert_eq!(names, ["test"]);
+    }
+
+    #[test]
+    fn a_manifest_that_cannot_be_read_names_its_fix() {
+        let mut world = World::new(1);
+        world
+            .files_mut()
+            .create_folder("/work/acme/libs/ui/package.json");
+        let error = world
+            .run(async |sys| find(sys, &question(&FOLDERS)))
+            .finished()
+            .unwrap()
+            .unwrap_err();
+        let message = error.to_string();
+        assert!(
+            message.starts_with("cannot read libs/ui/package.json: "),
+            "{message}"
+        );
+        assert!(
+            message.ends_with("\n  fix: give urepo the right to read libs/ui/package.json"),
+            "{message}"
+        );
     }
 }

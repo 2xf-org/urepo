@@ -3,7 +3,6 @@
 
 use std::collections::BTreeSet;
 
-
 /// What one entry of a lockfile gives the walk.
 pub(crate) struct Step<N> {
     /// What names the locked package, such as its name, version, and
