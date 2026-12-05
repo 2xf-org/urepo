@@ -79,6 +79,11 @@ pub struct ToolSource {
     pub url: String,
     /// The names of its programs, from `programs`.
     pub programs: Vec<String>,
+    /// The name of each platform in the address, from `targets`, by the
+    /// name of the platform in urepo's words, such as `macos-aarch64`. Empty
+    /// when `{target}` is the name of the platform in urepo's words.
+    #[serde(default)]
+    pub targets: BTreeMap<String, String>,
 }
 
 /// The bucket that shares task results with every laptop, from `[cache]`.

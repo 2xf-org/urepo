@@ -36,9 +36,14 @@ pub struct Source {
     /// The names of its programs, known before it is installed.
     pub programs: Vec<String>,
     /// Its build for each platform, by the name of the platform. A
-    /// `[tool.<name>]` has one for each platform.
+    /// `[tool.<name>]` has one for each platform of its `targets`, or for
+    /// each platform when it has none.
     #[serde(default)]
     platform: BTreeMap<String, Build>,
+    /// Whether the lock holds only the platforms of the machines that
+    /// install it: a `[tool.<name>]` with no `targets`.
+    #[serde(skip)]
+    each_machine: bool,
 }
 
 /// How a tool is built for one platform.
@@ -89,6 +94,16 @@ fn known() -> &'static BTreeMap<String, Source> {
 /// [`ToolError::Unknown`] when neither has the name.
 pub fn source(config: &Config, name: &str) -> Result<Source, ToolError> {
     if let Some(table) = config.sources.get(name) {
+        if let Some(platform) = table
+            .targets
+            .keys()
+            .find(|platform| platform.parse::<Platform>().is_err())
+        {
+            return Err(ToolError::UnknownPlatform {
+                tool: name.to_owned(),
+                platform: platform.clone(),
+            });
+        }
         let format = if table.url.ends_with(".zip") {
             "zip"
         } else {
@@ -106,15 +121,22 @@ pub fn source(config: &Config, name: &str) -> Result<Source, ToolError> {
             programs,
             platform: Platform::ALL
                 .into_iter()
+                .map(|platform| platform.to_string())
+                .filter(|platform| table.targets.is_empty() || table.targets.contains_key(platform))
                 .map(|platform| {
                     let build = Build {
-                        target: platform.to_string(),
+                        target: table
+                            .targets
+                            .get(&platform)
+                            .cloned()
+                            .unwrap_or_else(|| platform.clone()),
                         format: format.to_owned(),
                         bin: Vec::new(),
                     };
-                    (platform.to_string(), build)
+                    (platform, build)
                 })
                 .collect(),
+            each_machine: table.targets.is_empty(),
         });
     }
     known()
@@ -123,6 +145,13 @@ pub fn source(config: &Config, name: &str) -> Result<Source, ToolError> {
         .ok_or_else(|| ToolError::Unknown {
             tool: name.to_owned(),
         })
+}
+
+/// Whether `name` is a tool with an archive: a `[tool.<name>]` of
+/// `config`, or a known tool.
+#[must_use]
+pub fn has(config: &Config, name: &str) -> bool {
+    config.sources.contains_key(name) || known().contains_key(name)
 }
 
 /// Every program name of the known tools, sorted, one time each. These are
@@ -172,6 +201,13 @@ impl Source {
     #[must_use]
     pub fn tags(&self) -> Option<&str> {
         self.tags.as_deref()
+    }
+
+    /// Whether the lock holds only the platform of each machine that
+    /// installs the tool, and not each platform that it has a build for.
+    #[must_use]
+    pub fn each_machine(&self) -> bool {
+        self.each_machine
     }
 
     /// Whether the address names the platform, so that each platform has
@@ -298,6 +334,7 @@ mod tests {
             ToolSource {
                 url: "file:///archives/node-{version}-{platform}.zip".to_owned(),
                 programs: vec!["node".to_owned(), "npm".to_owned()],
+                ..ToolSource::default()
             },
         );
         config.sources.insert(
@@ -305,6 +342,7 @@ mod tests {
             ToolSource {
                 url: "https://example.com/just.tar.gz".to_owned(),
                 programs: Vec::new(),
+                ..ToolSource::default()
             },
         );
         let node = source(&config, "node").expect("the table");
@@ -325,6 +363,19 @@ mod tests {
         assert_eq!(shipped_with(&config, "uvx"), Ok(Some("uv")));
         assert_eq!(shipped_with(&config, "just"), Ok(None));
         assert!(!is_shipped(&config, "node") && is_shipped(&config, "uv"));
+        let mut odd = config.clone();
+        if let Some(table) = odd.sources.get_mut("just") {
+            table
+                .targets
+                .insert("linux-arm64".to_owned(), "x".to_owned());
+        }
+        assert_eq!(
+            source(&odd, "just").map(|_| ()),
+            Err(ToolError::UnknownPlatform {
+                tool: "just".to_owned(),
+                platform: "linux-arm64".to_owned()
+            })
+        );
         assert_eq!(
             source(&Config::default(), "ruby").map(|_| ()),
             Err(ToolError::Unknown {

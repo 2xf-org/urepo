@@ -96,7 +96,7 @@ const CHECK: [&str; 2] = ["tasks", "runner"];
 const CACHE: [&str; 2] = ["bucket", "endpoint"];
 
 /// The keys of `[tool.<name>]`.
-const TOOL: [&str; 2] = ["url", "programs"];
+const TOOL: [&str; 3] = ["url", "programs", "targets"];
 
 /// The keys of `[project.<name>]`.
 const PROJECT: [&str; 8] = [
@@ -313,6 +313,7 @@ fn sources(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, ToolS
         let source = ToolSource {
             url: reader.string(&table, "url").unwrap_or_default(),
             programs: reader.strings(&table, "programs").unwrap_or_default(),
+            targets: string_table(reader, &table, "targets"),
         };
         sources.insert(name.to_owned(), source);
     }

@@ -218,6 +218,7 @@ mod tests {
             ToolSource {
                 url: "file:///archives/just.zip".to_owned(),
                 programs: vec!["just".to_owned(), "git".to_owned()],
+                ..ToolSource::default()
             },
         );
         config
@@ -385,6 +386,7 @@ mod tests {
             ToolSource {
                 url: "file:///archives/just.zip".to_owned(),
                 programs: vec!["uv".to_owned()],
+                ..ToolSource::default()
             },
         );
         let replaced = found(&mut world, &config, "uv", true)

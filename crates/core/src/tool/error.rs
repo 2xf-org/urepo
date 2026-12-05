@@ -43,6 +43,16 @@ pub enum ToolError {
         /// The platform, such as `linux-riscv64`.
         platform: String,
     },
+    /// `targets` of a `[tool.<name>]` names no platform of urepo.
+    #[error(
+        "{platform} in targets of [tool.{tool}] is not a platform\n  fix: name each platform as urepo does: linux-x86_64, linux-aarch64, macos-x86_64, macos-aarch64, windows-x86_64, or windows-aarch64"
+    )]
+    UnknownPlatform {
+        /// The tool.
+        tool: String,
+        /// The name in `targets`.
+        platform: String,
+    },
     /// The archive of a pin has no program of the name of the pin.
     #[error(
         "the archive of {tool} {version} has no program {tool}\n  fix: correct url or programs in [tool.{tool}] of urepo.toml"
@@ -80,6 +90,19 @@ pub enum ToolError {
         file: String,
         /// The address of the list of checksums.
         url: String,
+    },
+    /// The key `urepo` pins a version of urepo that is not published for
+    /// this platform.
+    #[error(
+        "urepo {version} is not published for this machine: {url} does not list it\n  fix: pin a published version in the key urepo of urepo.toml, such as urepo = \"{running}\", the version that runs now"
+    )]
+    UrepoNotPublished {
+        /// The pinned version.
+        version: String,
+        /// The address of its list of checksums.
+        url: String,
+        /// The version of the urepo that runs now.
+        running: String,
     },
     /// The archive is not the one that `urepo.lock` holds.
     #[error(

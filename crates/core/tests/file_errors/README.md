@@ -19,7 +19,8 @@
 | `[environment.<name>].auto` | boolean | Deploy |
 | `[tools]` | table of strings: a tool name to its exact version. A name is a known tool, a `[tool.<name>]`, or an extension, such as `urepo-lang-go` | Tools, Write an extension |
 | `[tool.<name>]` | table: a tool that urepo does not know | Tools |
-| `[tool.<name>].url` | string: the address of its archive | The file, Tools |
+| `[tool.<name>].url` | string: the address of its archive. It may name `{version}` and `{target}`, the platform of the archive. Without `{target}`, one archive is for every platform | The file, Tools |
+| `[tool.<name>].targets` | table of strings: the name that the tool gives each platform in its address, by the name that urepo gives it, such as `macos-aarch64 = "aarch64-apple-darwin"`. The lock then holds each of these platforms | Tools |
 | `[tool.<name>].programs` | list of strings: the names of its programs. The lock holds its checksum | The file, Tools |
 | `[check]` | table | The file |
 | `[check].tasks` | list of strings, each one time | The file |

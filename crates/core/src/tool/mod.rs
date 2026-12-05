@@ -325,6 +325,7 @@ mod tests {
             ToolSource {
                 url: "file:///archives/zig.zip".to_owned(),
                 programs: vec![ZIG.to_owned()],
+                ..ToolSource::default()
             },
         );
         config

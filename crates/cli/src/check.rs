@@ -103,6 +103,7 @@ async fn problems(sys: &dyn Sys) -> Result<Vec<ProblemRow>, Failure> {
     };
     let mut problems = Vec::new();
     problems.extend(lock_behind(sys, &root, &config));
+    problems.extend(one_archive(sys, &root, &config));
     let files = git::Repository::new(sys, root.clone()).files().await?;
     let pinned = repository::pinned_programs(sys, &root, &config, &shipped)?;
     let extensions = match extension::load(sys, &root, &files, &config, shipped, &pinned) {
@@ -210,7 +211,7 @@ fn without_links(config: &Config) -> Config {
 /// The problem of a lock that does not hold each pin of `config`.
 fn lock_behind(sys: &dyn Sys, root: &Path, config: &Config) -> Option<ProblemRow> {
     let behind = match Lock::read(sys, root) {
-        Ok(lock) => lock.behind(config),
+        Ok(lock) => lock.behind(config, sys.platform()),
         Err(error) => return Some(said(LOCK, None, &error.to_string())),
     };
     let verb = match behind.len() {
@@ -227,6 +228,28 @@ fn lock_behind(sys: &dyn Sys, root: &Path, config: &Config) -> Option<ProblemRow
         ),
         fix: "urepo install".to_owned(),
     })
+}
+
+/// The problem of each `[tool.<name>]` whose one archive the lock holds for
+/// more than one platform, so that each of them runs the same file.
+fn one_archive(sys: &dyn Sys, root: &Path, config: &Config) -> Vec<ProblemRow> {
+    let Ok(lock) = Lock::read(sys, root) else {
+        return Vec::new();
+    };
+    lock.one_archive_for_many(config)
+        .into_iter()
+        .map(|(tool, platforms)| ProblemRow {
+            file: FILE.to_owned(),
+            line: None,
+            problem: format!(
+                "[tool.{tool}] has one archive, and {LOCK} holds it for {}",
+                platforms.join(" and ")
+            ),
+            fix: format!(
+                "write {{target}} in url of [tool.{tool}], with targets when the tool names its platforms in its own words"
+            ),
+        })
+        .collect()
 }
 
 /// A problem of `file` from an error that says what is wrong, and its fix

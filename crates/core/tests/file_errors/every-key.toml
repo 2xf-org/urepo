@@ -25,6 +25,7 @@ urepo-lang-go = "1.4.0"
 [tool.hello]
 url      = "https://example.com/hello-{version}-{target}.tar.gz"
 programs = ["hello"]
+targets  = { linux-x86_64 = "x86_64-unknown-linux-gnu", macos-aarch64 = "aarch64-apple-darwin" }
 
 [check]
 tasks  = ["build", "test", "lint"]

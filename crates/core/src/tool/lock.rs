@@ -93,14 +93,48 @@ impl Lock {
             .any(|locked| locked.tool == tool && locked.version == version)
     }
 
-    /// Each pin of `config` that the lock does not have, as `node 24.19.0`,
-    /// with the pinned urepo.
+    /// Each pin of `config` that the lock does not have for `platform`, as
+    /// `node 24.19.0`, with the pinned urepo, or as `just 1.0.0 for
+    /// linux-x86_64` for a tool that the lock holds only for the platforms
+    /// of the machines that installed it.
     #[must_use]
-    pub fn behind(&self, config: &Config) -> Vec<String> {
+    pub fn behind(&self, config: &Config, platform: Platform) -> Vec<String> {
         locked_pins(config)
             .into_iter()
-            .filter(|(name, version)| !self.holds(name, version))
-            .map(|(name, version)| format!("{name} {version}"))
+            .filter_map(|(name, version)| {
+                let each_machine =
+                    known::source(config, &name).is_ok_and(|source| source.each_machine());
+                if !self.holds(&name, &version) {
+                    Some(format!("{name} {version}"))
+                } else if each_machine && self.archive(&name, &version, platform).is_none() {
+                    Some(format!("{name} {version} for {platform}"))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    /// Each `[tool.<name>]` of `config` whose address names no platform,
+    /// while the lock holds it for more than one platform, with those
+    /// platforms: one archive then runs on each of them.
+    #[must_use]
+    pub fn one_archive_for_many(&self, config: &Config) -> Vec<(String, Vec<String>)> {
+        config
+            .sources
+            .keys()
+            .filter(|name| known::source(config, name).is_ok_and(|source| !source.by_platform()))
+            .filter_map(|name| {
+                let mut platforms: Vec<String> = self
+                    .archives
+                    .iter()
+                    .filter(|locked| &locked.tool == name)
+                    .map(|locked| locked.platform.clone())
+                    .collect();
+                platforms.sort();
+                platforms.dedup();
+                (platforms.len() > 1).then(|| (name.clone(), platforms))
+            })
             .collect()
     }
 
@@ -123,7 +157,7 @@ pub fn pins(config: &Config) -> Vec<Tool> {
         .tools
         .iter()
         .chain(config.projects.values().flat_map(|project| &project.tools))
-        .filter(|pin| known::source(config, &pin.name).is_ok())
+        .filter(|pin| known::has(config, &pin.name))
         .cloned()
         .collect();
     pins.sort();
@@ -157,14 +191,19 @@ pub async fn update(
     config: &Config,
     ci: bool,
 ) -> Result<(Lock, bool), ToolError> {
+    let platform = sys.platform();
     if ci {
         let lock = Lock::read(sys, root)?;
-        let behind = lock.behind(config);
+        let behind = lock.behind(config, platform);
         if !behind.is_empty() {
-            return Err(ToolError::Behind {
-                pins: behind,
-                fix: FIX_IN_CI.to_owned(),
-            });
+            let fix = if behind.iter().any(|pin| pin.contains(" for ")) {
+                format!(
+                    "run urepo install on a machine of {platform}, and commit urepo.lock, or give the tool targets in its [tool.<name>]"
+                )
+            } else {
+                FIX_IN_CI.to_owned()
+            };
+            return Err(ToolError::Behind { pins: behind, fix });
         }
         return Ok((lock, false));
     }
@@ -185,11 +224,21 @@ pub async fn update(
         .cloned()
         .collect();
     let mut changed = !readable || archives.len() != old.archives.len();
-    for pin in pins(config) {
-        if !old.holds(&pin.name, &pin.version) {
-            archives.extend(lock_pin(sys, config, &pin).await?);
-            changed = true;
-        }
+    for pin in &pins(config) {
+        let source = known::source(config, &pin.name)?;
+        let wanted: &[Platform] = if source.each_machine() {
+            if old.archive(&pin.name, &pin.version, platform).is_some() {
+                continue;
+            }
+            &[platform]
+        } else {
+            if old.holds(&pin.name, &pin.version) {
+                continue;
+            }
+            &Platform::ALL
+        };
+        archives.extend(lock_pin(sys, &source, pin, wanted).await?);
+        changed = true;
     }
     if !config.urepo.is_empty() && !old.holds(urepo::TOOL, &config.urepo) {
         archives.extend(urepo::lock(sys, &config.urepo).await?);
@@ -203,19 +252,25 @@ pub async fn update(
     Ok((lock, changed))
 }
 
-/// The archive of `pin` for each platform that has a build of it.
-async fn lock_pin(sys: &dyn Sys, config: &Config, pin: &Tool) -> Result<Vec<Locked>, ToolError> {
+/// The archive of `pin`, from `source`, for each of `platforms` that has a
+/// build of it.
+async fn lock_pin(
+    sys: &dyn Sys,
+    source: &known::Source,
+    pin: &Tool,
+    platforms: &[Platform],
+) -> Result<Vec<Locked>, ToolError> {
     let named = Named {
         tool: &pin.name,
         version: &pin.version,
     };
-    let source = known::source(config, &pin.name)?;
     let tag = match source.tags() {
-        Some(tags) => Some(vendor::tag(sys, &source, tags, named).await?),
+        Some(tags) => Some(vendor::tag(sys, source, tags, named).await?),
         None => None,
     };
-    let archives: Vec<(Platform, known::Archive)> = Platform::ALL
-        .into_iter()
+    let archives: Vec<(Platform, known::Archive)> = platforms
+        .iter()
+        .copied()
         .filter_map(|platform| {
             Some((
                 platform,
@@ -315,6 +370,7 @@ mod tests {
             ToolSource {
                 url: "file:///archives/just-{version}.zip".to_owned(),
                 programs: Vec::new(),
+                ..ToolSource::default()
             },
         );
         config
@@ -335,7 +391,7 @@ mod tests {
             world.files_mut().create_folder(ROOT);
             let (lock, written) = update_in(world, &config("1.0.0"), false).expect("it locks");
             assert!(written);
-            assert_eq!(lock.archives.len(), Platform::ALL.len());
+            assert_eq!(lock.archives.len(), 1, "a laptop locks its own platform");
             assert_eq!(lock.archives[0].sha256, archive::checksum(b"one"));
             let (_, written) = update_in(world, &config("1.0.0"), false).expect("it is there");
             assert!(!written, "a lock that holds each pin is not written");
@@ -418,6 +474,96 @@ mod tests {
         assert!(
             !lock.holds(urepo::TOOL, "2.0.0"),
             "a pin that is gone leaves the lock"
+        );
+    }
+
+    /// A table whose address names `{target}` locks the archive of each
+    /// machine that installs it, and CI fails for a platform that no
+    /// machine locked. `targets` locks each platform that it lists, by the
+    /// tool's own name of the platform.
+    #[test]
+    fn a_table_locks_the_platform_of_each_machine_or_each_of_its_targets() {
+        let mut world = World::new(1);
+        world.files_mut().create_folder(ROOT);
+        for platform in Platform::ALL {
+            world.files_mut().write(
+                format!("/archives/just-{platform}.zip"),
+                platform.to_string(),
+            );
+        }
+        world.files_mut().write("/archives/just-mac.zip", "mac");
+        world.files_mut().write("/archives/just-linux.zip", "linux");
+        let mut config = config("1.0.0");
+        let table = config.sources.get_mut("just").expect("the table");
+        table.url = "file:///archives/just-{target}.zip".to_owned();
+        let linux: Platform = "linux-x86_64".parse().expect("a platform");
+        let mac: Platform = "macos-aarch64".parse().expect("a platform");
+        world.set_platform(mac);
+        let (lock, _) = update_in(&mut world, &config, false).expect("it locks");
+        assert_eq!(lock.archives.len(), 1);
+        assert_eq!(lock.archives[0].platform, "macos-aarch64");
+        assert_eq!(lock.archives[0].sha256, archive::checksum(b"macos-aarch64"));
+        world.set_platform(linux);
+        let refused = update_in(&mut world, &config, true).map_err(|error| error.to_string());
+        assert_eq!(
+            refused.map(|_| ()),
+            Err("urepo.lock is behind urepo.toml: just 1.0.0 for linux-x86_64 is not in it\n  fix: run urepo install on a machine of linux-x86_64, and commit urepo.lock, or give the tool targets in its [tool.<name>]".to_owned())
+        );
+        let (lock, _) = update_in(&mut world, &config, false).expect("a linux laptop adds its own");
+        let platforms: Vec<&str> = lock
+            .archives
+            .iter()
+            .map(|locked| locked.platform.as_str())
+            .collect();
+        assert_eq!(platforms, ["linux-x86_64", "macos-aarch64"]);
+        assert_eq!(lock.archives[0].sha256, archive::checksum(b"linux-x86_64"));
+        assert!(
+            lock.one_archive_for_many(&config).is_empty(),
+            "each platform has its archive"
+        );
+
+        world.files_mut().remove("/repo/urepo.lock");
+        let table = config.sources.get_mut("just").expect("the table");
+        table.targets = [("macos-aarch64", "mac"), ("linux-x86_64", "linux")]
+            .map(|(platform, target)| (platform.to_owned(), target.to_owned()))
+            .into();
+        let (lock, _) = update_in(&mut world, &config, false).expect("it locks each target");
+        let locked: Vec<(&str, &str)> = lock
+            .archives
+            .iter()
+            .map(|locked| (locked.platform.as_str(), locked.url.as_str()))
+            .collect();
+        assert_eq!(
+            locked,
+            [
+                ("linux-x86_64", "file:///archives/just-linux.zip"),
+                ("macos-aarch64", "file:///archives/just-mac.zip")
+            ]
+        );
+        world.set_platform(mac);
+        assert!(
+            update_in(&mut world, &config, true).is_ok(),
+            "CI of each target reads the lock"
+        );
+    }
+
+    /// A table whose address names no platform is one archive for every
+    /// platform, and the lock says so once two platforms hold it.
+    #[test]
+    fn one_archive_for_two_platforms_is_named() {
+        let mut world = World::new(1);
+        world.files_mut().create_folder(ROOT);
+        world.files_mut().write("/archives/just-1.0.0.zip", "one");
+        let config = config("1.0.0");
+        update_in(&mut world, &config, false).expect("it locks");
+        world.set_platform("macos-aarch64".parse().expect("a platform"));
+        let (lock, _) = update_in(&mut world, &config, false).expect("it locks");
+        assert_eq!(
+            lock.one_archive_for_many(&config),
+            [(
+                "just".to_owned(),
+                vec!["linux-x86_64".to_owned(), "macos-aarch64".to_owned()]
+            )]
         );
     }
 

@@ -80,6 +80,10 @@ fn a_file_with_every_key_of_the_design_loads() {
     assert_eq!(config.environments[2].approve, ["mara"]);
     assert_eq!(config.sources["hello"].programs, ["hello"]);
     assert_eq!(
+        config.sources["hello"].targets["macos-aarch64"],
+        "aarch64-apple-darwin"
+    );
+    assert_eq!(
         config.cache.as_ref().map(|cache| cache.bucket.as_str()),
         Some("s3://acme-cache")
     );

@@ -93,12 +93,7 @@ pub(crate) async fn lock(sys: &dyn Sys, version: &str) -> Result<Vec<Locked>, To
         })
         .collect();
     if locked.is_empty() {
-        return Err(ToolError::NotPublished {
-            tool: TOOL.to_owned(),
-            version: version.to_owned(),
-            file: vendor::file_name(&archive_url(version, sys.platform())).to_owned(),
-            url: sums,
-        });
+        return Err(not_published(version, &sums));
     }
     Ok(locked)
 }
@@ -108,24 +103,24 @@ async fn listed(sys: &dyn Sys, version: &str, url: &str) -> Result<String, ToolE
     let sums = sums_url(version);
     let text = sums_text(sys, version, &sums).await?;
     let file = vendor::file_name(url);
-    vendor::listed(&text, file).ok_or_else(|| ToolError::NotPublished {
-        tool: TOOL.to_owned(),
-        version: version.to_owned(),
-        file: file.to_owned(),
-        url: sums,
-    })
+    vendor::listed(&text, file).ok_or_else(|| not_published(version, &sums))
 }
 
 /// The text of `SHA256SUMS` at `sums`.
 async fn sums_text(sys: &dyn Sys, version: &str, sums: &str) -> Result<String, ToolError> {
     vendor::text(sys, named(version), sums)
         .await?
-        .ok_or_else(|| ToolError::Download {
-            tool: TOOL.to_owned(),
-            version: version.to_owned(),
-            url: sums.to_owned(),
-            reason: "it is not there".to_owned(),
-        })
+        .ok_or_else(|| not_published(version, sums))
+}
+
+/// The error of a pin of urepo `version` that `sums` does not list, whose
+/// fix names the version that runs now.
+fn not_published(version: &str, sums: &str) -> ToolError {
+    ToolError::UrepoNotPublished {
+        version: version.to_owned(),
+        url: sums.to_owned(),
+        running: env!("CARGO_PKG_VERSION").to_owned(),
+    }
 }
 
 fn named(version: &str) -> Named<'_> {
@@ -278,6 +273,28 @@ mod tests {
             ask(&mut world, "2.0.0"),
             None,
             "the pinned urepo never starts itself"
+        );
+    }
+
+    /// A pin that is not published fails with a fix that works, and the
+    /// mirror of the caller answers in place of the network.
+    #[test]
+    fn a_pin_that_is_not_published_names_the_version_that_runs() {
+        let mut world = World::new(2);
+        world.set_variable(crate::tool::MIRROR, "file:///mirror");
+        world.files_mut().create_folder("/mirror");
+        let error = world
+            .run(async |sys| pinned(sys, Path::new("/home/.urepo"), "9.9.9", "1.0.0", None).await)
+            .finished()
+            .expect("it ends")
+            .expect_err("9.9.9 is not there")
+            .to_string();
+        let running = env!("CARGO_PKG_VERSION");
+        assert!(
+            error.starts_with("urepo 9.9.9 is not published for this machine: ")
+                && error.contains("/v9.9.9/SHA256SUMS does not list it")
+                && error.ends_with(&format!("fix: pin a published version in the key urepo of urepo.toml, such as urepo = \"{running}\", the version that runs now")),
+            "{error}"
         );
     }
 }

@@ -62,6 +62,36 @@ pub(crate) fn publish_pins(repo: &Repo) {
     for (tool, version) in pins(&file) {
         publish(repo, &tool, &version, None);
     }
+    if let Some(version) = pin_of(repo) {
+        publish_urepo(repo, &version);
+    }
+}
+
+/// Writes into the mirror the archive of urepo `version` for this machine,
+/// whose program runs the built `urepo`, with the list of checksums that
+/// names it.
+fn publish_urepo(repo: &Repo, version: &str) {
+    let built = Path::new(env!("CARGO_BIN_EXE_urepo"));
+    let name = format!("urepo-v{version}-{}", target());
+    let program = format!("#!/bin/sh\nexec '{}' \"$@\"\n", built.display());
+    let bytes = tar_gz(&[(format!("{name}/urepo"), program.into_bytes(), 0o755)]);
+    let folder = repo
+        .outside()
+        .join("archives/github.com/2xf-org/urepo/releases/download")
+        .join(format!("v{version}"));
+    write(&folder.join(format!("{name}.tar.gz")), &bytes);
+    let sums = format!("{}  {name}.tar.gz\n", checksum(&bytes));
+    write(&folder.join("SHA256SUMS"), sums.as_bytes());
+}
+
+/// The target of this machine in the names of the archives of urepo.
+fn target() -> &'static str {
+    match (std::env::consts::ARCH, std::env::consts::OS) {
+        ("aarch64", "macos") => "aarch64-apple-darwin",
+        ("x86_64", "macos") => "x86_64-apple-darwin",
+        ("aarch64", _) => "aarch64-unknown-linux-gnu",
+        _ => "x86_64-unknown-linux-gnu",
+    }
 }
 
 /// Each `<tool> = "<version>"` line of `file` whose tool is a known tool.
@@ -268,11 +298,16 @@ fn made(
         writer.finish().expect("the archive ends");
         return bytes.into_inner();
     }
+    tar_gz(&files)
+}
+
+/// A `.tar.gz` of `files`, each a path, its bytes, and its mode.
+fn tar_gz(files: &[(String, Vec<u8>, u32)]) -> Vec<u8> {
     let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
         Vec::new(),
         flate2::Compression::fast(),
     ));
-    for (path, contents, mode) in &files {
+    for (path, contents, mode) in files {
         let mut header = tar::Header::new_gnu();
         header.set_size(contents.len() as u64);
         header.set_mode(*mode);
@@ -305,12 +340,7 @@ pub(crate) fn prepare_home(repo: &Repo, home: &Path) {
 
 /// Where urepo keeps the pinned urepo `version` in `home`.
 fn pinned_program(home: &Path, version: &str) -> PathBuf {
-    let target = match (std::env::consts::ARCH, std::env::consts::OS) {
-        ("aarch64", "macos") => "aarch64-apple-darwin",
-        ("x86_64", "macos") => "x86_64-apple-darwin",
-        ("aarch64", _) => "aarch64-unknown-linux-gnu",
-        _ => "x86_64-unknown-linux-gnu",
-    };
+    let target = target();
     home.join(".urepo/versions")
         .join(version)
         .join(format!("urepo-v{version}-{target}"))
