@@ -3,7 +3,6 @@
 use super::*;
 
 #[test]
-#[ignore = "integration: needs P3, C1, and L1"]
 fn check_workflow_behind() {
     let mut repo = Repo::acme();
     assert_eq!(repo.urepo(&["init"]).status, 0);
@@ -74,7 +73,6 @@ fn check_problems() {
 }
 
 #[test]
-#[ignore = "integration: needs P3, C1, and L1"]
 fn check_json() {
     let mut repo = Repo::acme();
     assert_eq!(repo.urepo(&["init"]).status, 0);
