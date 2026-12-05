@@ -427,6 +427,7 @@ fn a_deploy_program_answers_build_run_and_verify_with_every_variable() {
             name: "c".to_owned(),
             path: "c".to_owned(),
             settings: BTreeMap::new(),
+            outputs: BTreeMap::new(),
         },
         commit: "3e1f0c2".parse().unwrap(),
         environment: None,
