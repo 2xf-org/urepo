@@ -1,20 +1,22 @@
 #!/bin/sh
-# Installs the latest release of urepo into ~/.urepo/bin on Linux and macOS:
+# Installs urepo into ~/.urepo/bin on Linux and macOS:
 #
 #   curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
 #
-# UREPO_VERSION=<version> installs that release instead. It reads the
-# release's SHA256SUMS, downloads the archive for this platform, checks it,
-# and puts ~/.urepo/bin on PATH: through $GITHUB_PATH in GitHub Actions, and
-# through your shell's profile elsewhere. A workspace that pins another
-# version gets it from the installed urepo, which downloads it on first use.
+# It installs the newest release. UREPO_VERSION=<version> installs that exact
+# version, such as 202612.5.0, or the release candidate 202612.5.0-rc.1. It
+# reads the release's SHA256SUMS, downloads the archive for this platform, and
+# checks it. Then `urepo install` makes the entries of ~/.urepo/bin, one for
+# each program of each known tool. Last, it puts ~/.urepo/bin first on PATH:
+# through $GITHUB_PATH in GitHub Actions, and through your shell's profile
+# elsewhere.
 set -eu
 
 if [ -n "${UREPO_VERSION:-}" ]; then
-  release="release $UREPO_VERSION"
-  releases="https://github.com/2xf-org/urepo/releases/download/v$UREPO_VERSION"
+  release="release ${UREPO_VERSION#v}"
+  releases="https://github.com/2xf-org/urepo/releases/download/v${UREPO_VERSION#v}"
 else
-  release="the latest release"
+  release="the newest release"
   releases="https://github.com/2xf-org/urepo/releases/latest/download"
 fi
 
@@ -48,7 +50,7 @@ trap 'exit 1' HUP INT TERM
 
 curl -fsSL --retry 2 -o "$work/SHA256SUMS" "$releases/SHA256SUMS" ||
   fail "cannot download $releases/SHA256SUMS"
-line=$(grep -E "^[0-9a-f]{64} [ *]?urepo-v[^ ]+-$target\.tar\.gz\$" "$work/SHA256SUMS" | head -n 1)
+line=$(grep -E "^[0-9a-f]{64} [ *]?urepo-v[^ ]+-$target\.tar\.gz\$" "$work/SHA256SUMS" | head -n 1 || true)
 [ -n "$line" ] || fail "$release has no archive for $target"
 expected=${line%% *}
 file=${line##* }
@@ -64,11 +66,16 @@ actual=$(digest "$work/$file")
 tar -xzf "$work/$file" -C "$work" || fail "cannot unpack $file"
 [ -f "$work/$name/urepo" ] || fail "$file has no $name/urepo"
 
+# A new file is renamed into place, so a urepo that runs keeps its old file.
 bin="$HOME/.urepo/bin"
 mkdir -p "$bin"
 cp "$work/$name/urepo" "$bin/urepo.new"
 chmod 755 "$bin/urepo.new"
 mv -f "$bin/urepo.new" "$bin/urepo"
+
+# The temporary folder is outside every repository, so `urepo install` only
+# makes the entries of the folder.
+(cd "$work" && "$bin/urepo" install) || fail "urepo install cannot make the entries of $bin"
 
 if [ -n "${GITHUB_PATH:-}" ]; then
   printf '%s\n' "$bin" >>"$GITHUB_PATH"
@@ -95,6 +102,10 @@ if ! grep -qsF "$line" "$profile"; then
 fi
 
 printf 'urepo: installed %s in %s\n' "$version" "$bin"
-if [ "$on_path" = no ] && [ -z "${GITHUB_PATH:-}" ]; then
+if [ "$on_path" = no ]; then
   printf 'urepo: open a new shell, or run: %s\n' "$line"
+fi
+# A container does not read a shell profile, so its image sets PATH itself.
+if [ -f /.dockerenv ] || [ -f /run/.containerenv ]; then
+  printf 'urepo: in a Dockerfile, add: ENV PATH="%s:$PATH"\n' "$bin"
 fi

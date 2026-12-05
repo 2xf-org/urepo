@@ -1,12 +1,14 @@
-# Installs the latest release of urepo into ~\.urepo\bin on Windows:
+# Installs urepo into ~\.urepo\bin on Windows:
 #
 #   irm https://github.com/2xf-org/urepo/releases/latest/download/install.ps1 | iex
 #
-# $env:UREPO_VERSION = '<version>' installs that release instead. It reads the
-# release's SHA256SUMS, downloads the Windows archive, checks it,
-# and puts ~\.urepo\bin on the user's Path, and on $env:GITHUB_PATH when it is
-# set. A workspace that pins another version gets it from the installed urepo,
-# which downloads that release on first use. Windows on Arm runs the x64 build.
+# It installs the newest release. $env:UREPO_VERSION = '<version>' installs
+# that exact version, such as 202612.5.0, or the release candidate
+# 202612.5.0-rc.1. It reads the release's SHA256SUMS, downloads the Windows
+# archive, and checks it. Then `urepo install` makes the entries of
+# ~\.urepo\bin, one for each program of each known tool. Last, it puts
+# ~\.urepo\bin first on the user's Path, and on $env:GITHUB_PATH when it is
+# set. Windows on Arm runs the x64 build.
 
 & {
     $ErrorActionPreference = 'Stop'
@@ -15,10 +17,11 @@
         [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
     if ($env:UREPO_VERSION) {
-        $release = "release $env:UREPO_VERSION"
-        $releases = "https://github.com/2xf-org/urepo/releases/download/v$env:UREPO_VERSION"
+        $asked = $env:UREPO_VERSION -replace '^v', ''
+        $release = "release $asked"
+        $releases = "https://github.com/2xf-org/urepo/releases/download/v$asked"
     } else {
-        $release = 'the latest release'
+        $release = 'the newest release'
         $releases = 'https://github.com/2xf-org/urepo/releases/latest/download'
     }
     $target = 'x86_64-pc-windows-msvc'
@@ -62,7 +65,30 @@
 
         $bin = Join-Path (Join-Path $HOME '.urepo') 'bin'
         New-Item -ItemType Directory -Path $bin -Force | Out-Null
-        Copy-Item -Path $program -Destination (Join-Path $bin 'urepo.exe') -Force
+        # A running .exe cannot be overwritten, but it can be renamed. So the
+        # old file moves aside, and the new file moves into place.
+        $installed = Join-Path $bin 'urepo.exe'
+        $new = "$installed.new"
+        $old = "$installed.old"
+        Copy-Item -Path $program -Destination $new -Force
+        Remove-Item -Path $old -Force -ErrorAction SilentlyContinue
+        if (Test-Path -Path $installed -PathType Leaf) {
+            Move-Item -Path $installed -Destination $old -Force
+        }
+        Move-Item -Path $new -Destination $installed -Force
+
+        # The temporary folder is outside every repository, so
+        # `urepo install` only makes the entries of the folder.
+        Push-Location -Path $work
+        try {
+            & $installed install
+            if ($LASTEXITCODE -ne 0) {
+                throw "urepo install: urepo install cannot make the entries of $bin"
+            }
+        }
+        finally {
+            Pop-Location
+        }
 
         if ($env:GITHUB_PATH) {
             [IO.File]::AppendAllText($env:GITHUB_PATH, "$bin`n")

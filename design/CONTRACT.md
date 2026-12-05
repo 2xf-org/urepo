@@ -138,7 +138,7 @@ The brief of a step carries its notes. Each one comes from the fourth review of 
 | D3 | E6 alone answers `Deploy::preview`, in its own extension. E4, E5, and E6 each edit only their own extension and their own file of `stand_ins/`. E4 tests that it waits until Railway reports the deploy healthy, and `service` of the file. E5 tests a build that names the environment. E6 has no unit test yet: write them from zero |
 | C1 | The plan job restores the results of `main` before `urepo run --dry-run`, because `check.yml` restores none today. The plan step exits with 1 when a task would fail, so the plan job fails and the check fails |
 | L1 | Test that a name of `~/.urepo/bin` steps aside outside a repository. Say in the report what holds on Windows. Serve the archives of the tests from a local file through `install_in`. Test that a tool installs the first time a task needs it |
-| L2 | No test exists. Write them |
+| L2 | `tools/install-test.sh` runs `install.sh` against made-up releases with a temporary `HOME`. CI parses `install.ps1` on Windows. `tools/set-version.sh` sets the version that a tag must match |
 | S1 | Write tests for `with`, for `up` that follows the logs, and for `status` |
 | X1 | Test a program that answers in JSON. The deploy commands of the file are D2's, so X1 has no end to end deploy test |
 
