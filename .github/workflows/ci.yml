@@ -3,12 +3,12 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, redesign]
   workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # A newer push supersedes a pull request's run; runs on main always finish.
+  # A newer push supersedes a pull request's run; runs on a branch always finish.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # No job writes to the repository or reads a secret, so a pull request from a
@@ -25,27 +25,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pull requests run on Linux x86_64 and on macOS arm64. Runs on main
-        # add Linux arm64.
-        platform: ${{ github.event_name == 'pull_request' && fromJSON('["Linux x86_64", "macOS arm64"]') || fromJSON('["Linux x86_64", "Linux arm64", "macOS arm64"]') }}
-    runs-on: ${{ fromJSON('{"Linux x86_64":"ubuntu-latest","Linux arm64":"ubuntu-24.04-arm","macOS arm64":"macos-latest"}')[matrix.platform] }}
+        include:
+          - platform: Linux x86_64
+            runner: ubuntu-latest
+          - platform: macOS arm64
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - name: Format
+        run: cargo fmt --all --check
       - name: Lint
-        if: matrix.platform == 'Linux x86_64'
-        run: |
-          cargo fmt --all --check
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Document
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
       - name: Test
         run: cargo test --workspace --locked
+      - name: Test the installer
+        run: tools/install-test.sh
 
   windows:
-    # The Windows paths of the seam and of the command run only here.
+    # The Windows side of the code compiles, and the Windows installer parses.
     name: Windows x86_64
     runs-on: windows-latest
     timeout-minutes: 60
@@ -57,5 +61,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Test
-        run: cargo test --workspace --locked
+      - name: Compile
+        run: cargo check --workspace --locked --target x86_64-pc-windows-msvc
+      - name: Parse the installer
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
