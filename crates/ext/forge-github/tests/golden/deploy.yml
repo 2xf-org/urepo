@@ -1,0 +1,78 @@
+# urepo writes this file from urepo.toml. Do not change it.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: Project
+        required: true
+        type: string
+      environment:
+        description: Environment
+        required: true
+        type: choice
+        options:
+          - dev
+          - qa
+          - prod
+  repository_dispatch:
+    types: [urepo-deploy]
+  workflow_run:
+    workflows: [Check]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      project: ${{ steps.plan.outputs.project }}
+      environment: ${{ steps.plan.outputs.environment }}
+    steps:
+      - id: plan
+        name: Read the request
+        env:
+          PROJECT: ${{ inputs.project || github.event.client_payload.project || 'all' }}
+          ENVIRONMENT: ${{ inputs.environment || github.event.client_payload.environment || 'dev' }}
+        run: |
+          echo "project=$PROJECT" >> "$GITHUB_OUTPUT"
+          echo "environment=$ENVIRONMENT" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: ${{ needs.plan.outputs.environment }}
+      deployment: false
+    concurrency:
+      group: deploy-${{ needs.plan.outputs.project }}-${{ needs.plan.outputs.environment }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install urepo
+        run: |
+          curl -fsSL https://github.com/2xf-org/urepo/releases/latest/download/install.sh | sh
+          echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
+      - name: Deploy
+        env:
+          PROJECT: ${{ needs.plan.outputs.project }}
+          ENVIRONMENT: ${{ needs.plan.outputs.environment }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: urepo deploy "$PROJECT@$ENVIRONMENT"

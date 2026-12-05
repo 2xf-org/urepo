@@ -1,0 +1,23 @@
+  repository_dispatch:
+    types: [urepo-deploy]
+  workflow_run:
+    workflows: [Check]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      project: ${{ steps.plan.outputs.project }}
+      environment: ${{ steps.plan.outputs.environment }}
+    steps:
+      - id: plan
+        name: Read the request
+        env:
+          PROJECT: ${{ inputs.project || github.event.client_payload.project || 'all' }}

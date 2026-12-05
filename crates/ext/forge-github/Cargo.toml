@@ -9,5 +9,19 @@ keywords.workspace = true
 categories.workspace = true
 description = "The forge extension of urepo for GitHub"
 
+[dependencies]
+# The artifacts of GitHub are deflated zip archives. Naming flate2 turns on its
+# pure-Rust backend for the deflate of zip.
+flate2.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+urepo-api.workspace = true
+urepo-sys.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+urepo-sys = { workspace = true, features = ["sim"] }
+
 [lints]
 workspace = true

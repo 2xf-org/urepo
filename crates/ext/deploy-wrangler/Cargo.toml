@@ -9,5 +9,14 @@ keywords.workspace = true
 categories.workspace = true
 description = "The deploy extension of urepo for Cloudflare Workers"
 
+[dependencies]
+serde_json.workspace = true
+toml_edit.workspace = true
+urepo-api.workspace = true
+urepo-sys.workspace = true
+
+[dev-dependencies]
+urepo-sys = { workspace = true, features = ["sim"] }
+
 [lints]
 workspace = true

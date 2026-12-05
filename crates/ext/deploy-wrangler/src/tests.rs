@@ -1,0 +1,168 @@
+//! The questions `build` and `run`, in a simulated world.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use urepo_api::{Build, ProjectPlace};
+use urepo_sys::sim::{Behaviour, World};
+
+use super::*;
+
+/// Each program that a simulated world started, with its arguments and
+/// folder.
+type Started = Arc<Mutex<Vec<(String, Vec<String>, PathBuf)>>>;
+
+/// Tasks that answer each request with one outcome, and keep the requests.
+struct Answering {
+    outcome: TaskOutcome,
+    asked: Mutex<Vec<TaskRequest>>,
+}
+
+impl Tasks for Answering {
+    fn run<'a>(
+        &'a self,
+        request: &'a TaskRequest,
+    ) -> BoxFuture<'a, Result<TaskOutcome, ExtensionError>> {
+        Box::pin(async move {
+            self.asked
+                .lock()
+                .expect("no test panics while it holds the lock")
+                .push(request.clone());
+            Ok(self.outcome.clone())
+        })
+    }
+}
+
+fn place() -> ProjectPlace {
+    ProjectPlace {
+        name: "c".to_owned(),
+        path: "c".to_owned(),
+    }
+}
+
+fn world() -> World {
+    let mut world = World::new(3);
+    world.files_mut().write(
+        "/work/acme/c/wrangler.jsonc",
+        include_str!("../../../../examples/acme/c/wrangler.jsonc"),
+    );
+    world
+}
+
+#[test]
+fn a_build_runs_the_build_task_and_keeps_the_assets() {
+    let mut world = world();
+    let tasks = Answering {
+        outcome: TaskOutcome::Ran,
+        asked: Mutex::new(Vec::new()),
+    };
+    let question = BuildQuestion {
+        root: PathBuf::from("/work/acme"),
+        project: place(),
+        commit: "3e1f0c2".parse().unwrap(),
+    };
+    let answer = world
+        .run(async |sys| Wrangler.build(sys, &question, &tasks).await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(answer.keep, ["c/dist"]);
+    let asked = tasks.asked.lock().unwrap();
+    assert_eq!(asked[0].task.to_string(), "c:build");
+    assert_eq!(asked[0].outputs, ["dist"]);
+}
+
+#[test]
+fn a_build_whose_task_fails_says_so() {
+    let mut world = world();
+    let tasks = Answering {
+        outcome: TaskOutcome::Failed {
+            output: "vite: not found".to_owned(),
+        },
+        asked: Mutex::new(Vec::new()),
+    };
+    let question = BuildQuestion {
+        root: PathBuf::from("/work/acme"),
+        project: place(),
+        commit: "3e1f0c2".parse().unwrap(),
+    };
+    let error = world
+        .run(async |sys| Wrangler.build(sys, &question, &tasks).await)
+        .finished()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.message, "c:build failed:\nvite: not found");
+}
+
+fn run_question() -> RunQuestion {
+    RunQuestion {
+        root: PathBuf::from("/work/acme"),
+        project: place(),
+        environment: "qa".to_owned(),
+        from: Some("8d2c7f0".parse().unwrap()),
+        build: Build {
+            project: "c".to_owned(),
+            commit: "3e1f0c2aa".parse().unwrap(),
+            digest: "5b0e".to_owned(),
+            keep: vec!["c/dist".to_owned()],
+        },
+        files: PathBuf::from("/home/user/.urepo/cache/builds/5b0e"),
+    }
+}
+
+#[test]
+fn a_run_deploys_the_kept_files_to_the_worker_of_the_environment() {
+    let mut world = world();
+    let seen: Started = Arc::default();
+    let kept = Arc::clone(&seen);
+    world.process(move |invocation| {
+        let command = invocation.command;
+        kept.lock().unwrap().push((
+            command.program.clone(),
+            command.arguments.clone(),
+            command.folder.clone(),
+        ));
+        Some(Behaviour::exit(0))
+    });
+    let question = run_question();
+    world
+        .run(async |sys| Wrangler.run(sys, &question).await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(
+        seen[0],
+        (
+            "wrangler".to_owned(),
+            [
+                "deploy",
+                "--env",
+                "qa",
+                "--assets",
+                "/home/user/.urepo/cache/builds/5b0e/c/dist",
+                "--message",
+                "urepo deploys 3e1f0c2",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            PathBuf::from("/work/acme/c"),
+        )
+    );
+}
+
+#[test]
+fn a_run_that_fails_shows_what_wrangler_said() {
+    let mut world = world();
+    world.process(|_| Some(Behaviour::exit(1).stdout("Authentication error\n")));
+    let question = run_question();
+    let error = world
+        .run(async |sys| Wrangler.run(sys, &question).await)
+        .finished()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        error.message,
+        "wrangler deploy --env qa exited with status 1:\nAuthentication error"
+    );
+}
