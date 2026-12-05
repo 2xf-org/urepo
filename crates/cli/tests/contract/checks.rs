@@ -3,20 +3,30 @@
 use super::*;
 
 #[test]
-#[ignore = "C1: urepo init is not built yet"]
 fn init_new_repository() {
     let repo = Repo::acme_without_file();
     expect(&repo, "init-new-repository", 0);
-    assert!(repo.root().join("urepo.toml").is_file());
+    assert_eq!(
+        repo.read("urepo.toml"),
+        format!(
+            "name  = \"acme\"\nurepo = \"{}\"\n\n[check]\ntasks = [\"build\", \"test\", \"lint\"]\n",
+            env!("CARGO_PKG_VERSION")
+        )
+    );
     assert!(repo.root().join(".github/workflows/check.yml").is_file());
+    let again = repo.urepo(&["init"]);
+    assert_eq!(
+        (again.status, again.both()),
+        (0, String::new()),
+        "nothing is behind"
+    );
 }
 
 #[test]
-#[ignore = "C1: urepo init is not built yet"]
 fn init_update() {
     let mut repo = Repo::acme();
     assert_eq!(repo.urepo(&["init"]).status, 0);
-    repo.commit("init");
+    repo.commit("5b0e1a9");
     repo.replace(
         "urepo.toml",
         "environments = [\"dev\", \"qa\", \"prod\"]",
@@ -26,7 +36,6 @@ fn init_update() {
 }
 
 #[test]
-#[ignore = "C1: urepo init is not built yet"]
 fn init_writes_the_deploy_workflow() {
     let repo = Repo::acme();
     expect(&repo, "init-writes-the-deploy-workflow", 0);
@@ -34,7 +43,6 @@ fn init_writes_the_deploy_workflow() {
 }
 
 #[test]
-#[ignore = "C1: urepo init is not built yet"]
 fn init_json() {
     expect_json(&Repo::acme_without_file(), "init-json");
 }
