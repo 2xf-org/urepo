@@ -1,0 +1,300 @@
+# The tools that urepo knows. Each table gives the address of the archive,
+# the list of checksums that the publisher writes, when there is one, the
+# names of the programs, and for each platform its name in the addresses,
+# the form of the archive, and the folders that go on PATH. `tags` is the
+# address of the list of tags whose names address the versions.
+
+# Bun. One program; it acts as bunx when it runs by that name.
+
+[bun]
+url = "https://github.com/oven-sh/bun/releases/download/bun-v{version}/bun-{target}.{format}"
+checksums = "https://github.com/oven-sh/bun/releases/download/bun-v{version}/SHASUMS256.txt"
+programs = ["bun", "bunx"]
+
+[bun.platform.linux-x86_64]
+target = "linux-x64"
+format = "zip"
+bin = ["bun-linux-x64"]
+
+[bun.platform.linux-aarch64]
+target = "linux-aarch64"
+format = "zip"
+bin = ["bun-linux-aarch64"]
+
+[bun.platform.macos-x86_64]
+target = "darwin-x64"
+format = "zip"
+bin = ["bun-darwin-x64"]
+
+[bun.platform.macos-aarch64]
+target = "darwin-aarch64"
+format = "zip"
+bin = ["bun-darwin-aarch64"]
+
+[bun.platform.windows-x86_64]
+target = "windows-x64"
+format = "zip"
+bin = ["bun-windows-x64"]
+
+[bun.platform.windows-aarch64]
+target = "windows-aarch64"
+format = "zip"
+bin = ["bun-windows-aarch64"]
+
+# cargo-nextest, from its GitHub releases, with no list of checksums.
+
+[cargo-nextest]
+url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-{version}/cargo-nextest-{version}-{target}.{format}"
+programs = ["cargo-nextest"]
+
+[cargo-nextest.platform.linux-x86_64]
+target = "x86_64-unknown-linux-gnu"
+format = "tar.gz"
+bin = ["."]
+
+[cargo-nextest.platform.linux-aarch64]
+target = "aarch64-unknown-linux-gnu"
+format = "tar.gz"
+bin = ["."]
+
+[cargo-nextest.platform.macos-x86_64]
+target = "universal-apple-darwin"
+format = "tar.gz"
+bin = ["."]
+
+[cargo-nextest.platform.macos-aarch64]
+target = "universal-apple-darwin"
+format = "tar.gz"
+bin = ["."]
+
+[cargo-nextest.platform.windows-x86_64]
+target = "x86_64-pc-windows-msvc"
+format = "zip"
+bin = ["."]
+
+[cargo-nextest.platform.windows-aarch64]
+target = "aarch64-pc-windows-msvc"
+format = "zip"
+bin = ["."]
+
+# Node.js: the official archives.
+
+[node]
+url = "https://nodejs.org/dist/v{version}/node-v{version}-{target}.{format}"
+checksums = "https://nodejs.org/dist/v{version}/SHASUMS256.txt"
+programs = ["node", "npm", "npx", "corepack"]
+
+[node.platform.linux-x86_64]
+target = "linux-x64"
+format = "tar.gz"
+bin = ["node-v{version}-linux-x64/bin"]
+
+[node.platform.linux-aarch64]
+target = "linux-arm64"
+format = "tar.gz"
+bin = ["node-v{version}-linux-arm64/bin"]
+
+[node.platform.macos-x86_64]
+target = "darwin-x64"
+format = "tar.gz"
+bin = ["node-v{version}-darwin-x64/bin"]
+
+[node.platform.macos-aarch64]
+target = "darwin-arm64"
+format = "tar.gz"
+bin = ["node-v{version}-darwin-arm64/bin"]
+
+[node.platform.windows-x86_64]
+target = "win-x64"
+format = "zip"
+bin = ["node-v{version}-win-x64"]
+
+[node.platform.windows-aarch64]
+target = "win-arm64"
+format = "zip"
+bin = ["node-v{version}-win-arm64"]
+
+# pnpm: one program, with no list of checksums.
+
+[pnpm]
+url = "https://github.com/pnpm/pnpm/releases/download/v{version}/pnpm-{target}.{format}"
+programs = ["pnpm"]
+
+[pnpm.platform.linux-x86_64]
+target = "linux-x64"
+format = "tar.gz"
+bin = ["."]
+
+[pnpm.platform.linux-aarch64]
+target = "linux-arm64"
+format = "tar.gz"
+bin = ["."]
+
+[pnpm.platform.macos-x86_64]
+target = "darwin-x64"
+format = "tar.gz"
+bin = ["."]
+
+[pnpm.platform.macos-aarch64]
+target = "darwin-arm64"
+format = "tar.gz"
+bin = ["."]
+
+[pnpm.platform.windows-x86_64]
+target = "win32-x64"
+format = "zip"
+bin = ["."]
+
+[pnpm.platform.windows-aarch64]
+target = "win32-arm64"
+format = "zip"
+bin = ["."]
+
+# The Pulumi CLI, with its language hosts.
+
+[pulumi]
+url = "https://get.pulumi.com/releases/sdk/pulumi-v{version}-{target}.{format}"
+checksums = "https://get.pulumi.com/releases/sdk/pulumi-{version}-checksums.txt"
+programs = ["pulumi"]
+
+[pulumi.platform.linux-x86_64]
+target = "linux-x64"
+format = "tar.gz"
+bin = ["pulumi"]
+
+[pulumi.platform.linux-aarch64]
+target = "linux-arm64"
+format = "tar.gz"
+bin = ["pulumi"]
+
+[pulumi.platform.macos-x86_64]
+target = "darwin-x64"
+format = "tar.gz"
+bin = ["pulumi"]
+
+[pulumi.platform.macos-aarch64]
+target = "darwin-arm64"
+format = "tar.gz"
+bin = ["pulumi"]
+
+[pulumi.platform.windows-x86_64]
+target = "windows-x64"
+format = "zip"
+bin = ["pulumi/bin"]
+
+[pulumi.platform.windows-aarch64]
+target = "windows-arm64"
+format = "zip"
+bin = ["pulumi/bin"]
+
+# Python: the standalone builds that uv also uses. Their addresses name a
+# release tag, which urepo finds in the tags of `tags`.
+
+[python]
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/{tag}/cpython-{version}+{tag}-{target}-install_only.{format}"
+checksums = "https://github.com/astral-sh/python-build-standalone/releases/download/{tag}/SHA256SUMS"
+tags = "https://api.github.com/repos/astral-sh/python-build-standalone/tags?per_page=100"
+programs = ["python", "python3", "pip", "pip3"]
+
+[python.platform.linux-x86_64]
+target = "x86_64-unknown-linux-gnu"
+format = "tar.gz"
+bin = ["python/bin"]
+
+[python.platform.linux-aarch64]
+target = "aarch64-unknown-linux-gnu"
+format = "tar.gz"
+bin = ["python/bin"]
+
+[python.platform.macos-x86_64]
+target = "x86_64-apple-darwin"
+format = "tar.gz"
+bin = ["python/bin"]
+
+[python.platform.macos-aarch64]
+target = "aarch64-apple-darwin"
+format = "tar.gz"
+bin = ["python/bin"]
+
+[python.platform.windows-x86_64]
+target = "x86_64-pc-windows-msvc"
+format = "tar.gz"
+bin = ["python", "python/Scripts"]
+
+[python.platform.windows-aarch64]
+target = "aarch64-pc-windows-msvc"
+format = "tar.gz"
+bin = ["python", "python/Scripts"]
+
+# The Railway CLI. Linux takes the static musl build.
+
+[railway]
+url = "https://github.com/railwayapp/cli/releases/download/v{version}/railway-v{version}-{target}.{format}"
+programs = ["railway"]
+
+[railway.platform.linux-x86_64]
+target = "x86_64-unknown-linux-musl"
+format = "tar.gz"
+bin = ["."]
+
+[railway.platform.linux-aarch64]
+target = "aarch64-unknown-linux-musl"
+format = "tar.gz"
+bin = ["."]
+
+[railway.platform.macos-x86_64]
+target = "x86_64-apple-darwin"
+format = "tar.gz"
+bin = ["."]
+
+[railway.platform.macos-aarch64]
+target = "aarch64-apple-darwin"
+format = "tar.gz"
+bin = ["."]
+
+[railway.platform.windows-x86_64]
+target = "x86_64-pc-windows-msvc"
+format = "zip"
+bin = ["."]
+
+[railway.platform.windows-aarch64]
+target = "aarch64-pc-windows-msvc"
+format = "zip"
+bin = ["."]
+
+# uv, from its GitHub releases.
+
+[uv]
+url = "https://github.com/astral-sh/uv/releases/download/{version}/uv-{target}.{format}"
+checksums = "https://github.com/astral-sh/uv/releases/download/{version}/uv-{target}.{format}.sha256"
+programs = ["uv", "uvx"]
+
+[uv.platform.linux-x86_64]
+target = "x86_64-unknown-linux-gnu"
+format = "tar.gz"
+bin = ["uv-x86_64-unknown-linux-gnu"]
+
+[uv.platform.linux-aarch64]
+target = "aarch64-unknown-linux-gnu"
+format = "tar.gz"
+bin = ["uv-aarch64-unknown-linux-gnu"]
+
+[uv.platform.macos-x86_64]
+target = "x86_64-apple-darwin"
+format = "tar.gz"
+bin = ["uv-x86_64-apple-darwin"]
+
+[uv.platform.macos-aarch64]
+target = "aarch64-apple-darwin"
+format = "tar.gz"
+bin = ["uv-aarch64-apple-darwin"]
+
+[uv.platform.windows-x86_64]
+target = "x86_64-pc-windows-msvc"
+format = "zip"
+bin = ["."]
+
+[uv.platform.windows-aarch64]
+target = "aarch64-pc-windows-msvc"
+format = "zip"
+bin = ["."]

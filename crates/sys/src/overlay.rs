@@ -126,8 +126,8 @@ impl Sys for Overlay<'_> {
         self.sys.spawn(command)
     }
 
-    fn exec(&self, command: Command) -> BoxFuture<'_, Result<Exit>> {
-        self.sys.exec(command)
+    fn run_in_place(&self, command: Command) -> BoxFuture<'_, Result<Exit>> {
+        self.sys.run_in_place(command)
     }
 
     fn hard_link(&self, target: &Path, path: &Path) -> Result<()> {

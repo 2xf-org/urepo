@@ -73,7 +73,7 @@ pub(crate) fn spawn(command: Command) -> Result<RealChild> {
 /// Runs `command` in place of this process, with its input and output.
 /// The program replaces the process, so this returns only its failure.
 #[cfg(unix)]
-pub(crate) fn exec(command: &Command) -> Result<Exit> {
+pub(crate) fn run_in_place(command: &Command) -> Result<Exit> {
     use std::os::unix::process::CommandExt as _;
     let error = std::process::Command::new(&command.program)
         .args(&command.arguments)
@@ -91,7 +91,7 @@ pub(crate) fn exec(command: &Command) -> Result<Exit> {
 /// and waits for it. The signals that [`run`](crate::real::run) follows
 /// already make this process ignore the first Ctrl-C, so the child takes it.
 #[cfg(windows)]
-pub(crate) fn exec(command: &Command) -> Result<Exit> {
+pub(crate) fn run_in_place(command: &Command) -> Result<Exit> {
     let status = std::process::Command::new(&command.program)
         .args(&command.arguments)
         .current_dir(&command.folder)

@@ -171,8 +171,8 @@ impl Sys for Real {
         Ok(Box::new(child::spawn(command)?))
     }
 
-    fn exec(&self, command: Command) -> BoxFuture<'_, Result<Exit>> {
-        Box::pin(async move { child::exec(&command) })
+    fn run_in_place(&self, command: Command) -> BoxFuture<'_, Result<Exit>> {
+        Box::pin(async move { child::run_in_place(&command) })
     }
 
     fn hard_link(&self, target: &Path, path: &Path) -> Result<()> {

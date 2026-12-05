@@ -174,7 +174,7 @@ pub trait Sys: Send + Sync {
     /// # Errors
     ///
     /// [`Error::Process`] when the program cannot start.
-    fn exec(&self, command: Command) -> BoxFuture<'_, Result<Exit>> {
+    fn run_in_place(&self, command: Command) -> BoxFuture<'_, Result<Exit>> {
         Box::pin(async move { self.spawn(command)?.wait().await })
     }
 

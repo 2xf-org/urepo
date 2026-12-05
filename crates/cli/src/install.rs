@@ -163,7 +163,7 @@ async fn pinned_urepo(sys: &dyn Sys, home: &Path) -> Option<Outcome> {
         Ok(None) => None,
         Ok(Some(program)) => {
             let variables = Variables::all(sys).with(tool::urepo::STARTED_AS, &config.urepo);
-            Some(exec(sys, &program, variables, &started).await)
+            Some(run_in_place(sys, &program, variables, &started).await)
         }
         Err(error) => Some(Err(error.into())),
     }
@@ -205,7 +205,7 @@ async fn by_name(sys: &dyn Sys, home: &Path, name: &str) -> Outcome {
     let variables = Variables::all(sys)
         .with("PATH", found.path)
         .with(DEPTH, (depth + 1).to_string());
-    exec(sys, &found.program, variables, &started).await
+    run_in_place(sys, &found.program, variables, &started).await
 }
 
 /// The pins of the project whose folder holds `started`. Only a file that
@@ -235,7 +235,12 @@ async fn project_pins(
 }
 
 /// Runs `program` in place of urepo, with the words after the name.
-async fn exec(sys: &dyn Sys, program: &Path, variables: Variables, folder: &Path) -> Outcome {
+async fn run_in_place(
+    sys: &dyn Sys,
+    program: &Path,
+    variables: Variables,
+    folder: &Path,
+) -> Outcome {
     let shown = program.display().to_string();
     let command = Process {
         program: shown.clone(),
@@ -246,7 +251,7 @@ async fn exec(sys: &dyn Sys, program: &Path, variables: Variables, folder: &Path
         output: Output::Inherited,
     };
     let exit = sys
-        .exec(command)
+        .run_in_place(command)
         .await
         .map_err(|error| Failure::failed(format!("{error}\n  fix: check that {shown} can run")))?;
     Ok(Report {

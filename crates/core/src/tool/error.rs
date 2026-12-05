@@ -98,7 +98,7 @@ pub enum ToolError {
     Sys(#[from] urepo_sys::Error),
 }
 
-/// `node 24.19.0 is`, or `node 24.19.0 and uv 0.11.0 are`.
+/// `node 24.19.0 is`, or `node 24.19.0 and node 24.20.0 are`.
 fn missing(pins: &[String]) -> String {
     match pins {
         [one] => format!("{one} is"),

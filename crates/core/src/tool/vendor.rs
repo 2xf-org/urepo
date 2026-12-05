@@ -1,5 +1,5 @@
 //! What publishers write beside their archives: lists of checksums in the
-//! form that `sha256sum` writes, and the release tags of a GitHub repository.
+//! form that `sha256sum` writes, and the tags whose names address versions.
 
 use futures::StreamExt as _;
 use futures::stream;
@@ -54,13 +54,13 @@ pub(crate) async fn text(
         })
 }
 
-/// One tag of a GitHub repository, as its API lists it.
+/// One tag, as the list of tags gives it.
 #[derive(Deserialize)]
 struct Tag {
     name: String,
 }
 
-/// The newest release tag of `repository` whose list of checksums names the
+/// The newest tag of the list at `tags` whose list of checksums names the
 /// archive of the version. The hundred newest tags are searched.
 ///
 /// # Errors
@@ -70,10 +70,10 @@ struct Tag {
 pub(crate) async fn tag(
     sys: &dyn Sys,
     source: &Source,
-    repository: &str,
+    tags: &str,
     named: Named<'_>,
 ) -> Result<String, ToolError> {
-    let url = format!("https://api.github.com/repos/{repository}/tags?per_page=100");
+    let url = tags.to_owned();
     let request = Request {
         method: Method::Get,
         url: url.clone(),

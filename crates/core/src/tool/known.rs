@@ -1,9 +1,9 @@
 //! Where each tool comes from: the eight tools that urepo knows, as the data
-//! files in `known/`, and each `[tool.<name>]` of the file, which adds a tool
+//! of `known.toml`, and each `[tool.<name>]` of the file, which adds a tool
 //! or replaces a known one of the same name.
 //!
-//! An address is a template. It can name `{version}`, `{tag}` (the release
-//! tag of a tool that a tag addresses), `{target}` (the name of the platform
+//! An address is a template. It can name `{version}`, `{tag}` (the tag that
+//! addresses a version of a tool), `{target}` (the name of the platform
 //! in the addresses of the publisher), `{format}`, and `{platform}` (such as
 //! `linux-x86_64`).
 
@@ -17,17 +17,8 @@ use urepo_sys::Platform;
 
 use crate::tool::error::ToolError;
 
-/// The data file of each known tool, by name.
-const FILES: [(&str, &str); 8] = [
-    ("bun", include_str!("known/bun.toml")),
-    ("cargo-nextest", include_str!("known/cargo-nextest.toml")),
-    ("node", include_str!("known/node.toml")),
-    ("pnpm", include_str!("known/pnpm.toml")),
-    ("pulumi", include_str!("known/pulumi.toml")),
-    ("python", include_str!("known/python.toml")),
-    ("railway", include_str!("known/railway.toml")),
-    ("uv", include_str!("known/uv.toml")),
-];
+/// The known tools, as data.
+const KNOWN: &str = include_str!("known.toml");
 
 /// Where one tool comes from.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -38,8 +29,8 @@ pub struct Source {
     /// form that `sha256sum` writes, when there is one.
     #[serde(default)]
     checksums: Option<String>,
-    /// The GitHub repository whose release tags address its versions, when
-    /// a tag does.
+    /// The address of the list of tags whose names address its versions,
+    /// when a tag does.
     #[serde(default)]
     tags: Option<String>,
     /// The names of its programs, known before it is installed.
@@ -78,21 +69,15 @@ pub struct Archive {
 /// The names of the known tools, sorted.
 #[must_use]
 pub fn names() -> Vec<&'static str> {
-    FILES.iter().map(|(name, _)| *name).collect()
+    known().keys().map(String::as_str).collect()
 }
 
 /// The known tools, read once.
-fn known() -> &'static BTreeMap<&'static str, Source> {
-    static KNOWN: OnceLock<BTreeMap<&'static str, Source>> = OnceLock::new();
-    KNOWN.get_or_init(|| {
-        FILES
-            .iter()
-            .map(|(name, text)| {
-                let source = toml_edit::de::from_str(text)
-                    .unwrap_or_else(|error| panic!("known/{name}.toml is read by a test: {error}"));
-                (*name, source)
-            })
-            .collect()
+fn known() -> &'static BTreeMap<String, Source> {
+    static READ: OnceLock<BTreeMap<String, Source>> = OnceLock::new();
+    READ.get_or_init(|| {
+        toml_edit::de::from_str(KNOWN)
+            .unwrap_or_else(|error| panic!("known.toml is read by a test: {error}"))
     })
 }
 
@@ -161,7 +146,7 @@ pub fn program_names(config: Option<&Config>) -> Vec<String> {
 }
 
 impl Source {
-    /// The GitHub repository whose release tags address the versions.
+    /// The address of the list of tags whose names address the versions.
     #[must_use]
     pub fn tags(&self) -> Option<&str> {
         self.tags.as_deref()
@@ -174,8 +159,8 @@ impl Source {
         self.url.contains("{target}") || self.url.contains("{platform}")
     }
 
-    /// The archive of `version` for `platform`, from the release `tag` for a
-    /// tool that a tag addresses, or `None` when it has no build there.
+    /// The archive of `version` for `platform`, from the `tag` of a tool
+    /// that a tag addresses, or `None` when it has no build there.
     #[must_use]
     pub fn archive(&self, version: &str, tag: Option<&str>, platform: Platform) -> Option<Archive> {
         let name = platform.to_string();
@@ -262,7 +247,12 @@ mod tests {
         );
         assert_eq!(node.bin, Some(vec![PathBuf::from("node-v24.18.0-win-x64")]));
         let python = source(&config, "python").expect("python");
-        assert_eq!(python.tags(), Some("astral-sh/python-build-standalone"));
+        assert_eq!(
+            python.tags(),
+            Some(
+                "https://api.github.com/repos/astral-sh/python-build-standalone/tags?per_page=100"
+            )
+        );
         let archive = python
             .archive("3.11.14", Some("20251010"), platform("linux-x86_64"))
             .expect("a build");

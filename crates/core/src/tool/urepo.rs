@@ -2,7 +2,7 @@
 //! another version downloads the pinned one once into
 //! `~/.urepo/versions/<version>`, and runs it in its place.
 //!
-//! A release holds one archive for each platform,
+//! Each version has one archive for each platform,
 //! `urepo-v<version>-<target>.tar.gz`, or `.zip` on Windows, with the
 //! program in a folder of the same name, and `SHA256SUMS` over the archives.
 
@@ -14,8 +14,8 @@ use crate::tool::archive::{self, Named};
 use crate::tool::error::ToolError;
 use crate::tool::vendor;
 
-/// Where the releases of urepo are.
-const RELEASES: &str = "https://github.com/2xf-org/urepo/releases/download";
+/// Where the versions of urepo are, as data: one folder for each version.
+const PUBLISHED: &str = include_str!("urepo-address.txt").trim_ascii();
 
 /// The variable that a urepo sets for the pinned urepo that it starts: the
 /// version that it pins. A urepo started with the pin of its repository in
@@ -29,7 +29,7 @@ pub const STARTED_AS: &str = "UREPO_VERSION";
 ///
 /// # Errors
 ///
-/// When the release cannot be downloaded, does not match `SHA256SUMS`, or
+/// When the archive cannot be downloaded, does not match `SHA256SUMS`, or
 /// cannot be unpacked.
 pub async fn pinned(
     sys: &dyn Sys,
@@ -40,9 +40,9 @@ pub async fn pinned(
     if pin.is_empty() || pin == running || sys.variable(STARTED_AS).as_deref() == Some(pin) {
         return Ok(None);
     }
-    let release = Release::of(pin, sys.platform());
+    let archive_of = UrepoArchive::of(pin, sys.platform());
     let folder = home.join("versions").join(pin);
-    let program = folder.join(&release.name).join(release.program);
+    let program = folder.join(&archive_of.name).join(archive_of.program);
     if sys.metadata(&program)?.is_some() {
         return Ok(Some(program));
     }
@@ -50,7 +50,7 @@ pub async fn pinned(
         tool: "urepo",
         version: pin,
     };
-    let base = format!("{RELEASES}/v{pin}");
+    let base = format!("{PUBLISHED}/v{pin}");
     let sums = format!("{base}/SHA256SUMS");
     let text = vendor::text(sys, named, &sums)
         .await?
@@ -60,7 +60,7 @@ pub async fn pinned(
             url: sums.clone(),
             reason: "it is not there".to_owned(),
         })?;
-    let file = format!("{}.{}", release.name, release.format);
+    let file = format!("{}.{}", archive_of.name, archive_of.format);
     let expected = vendor::listed(&text, &file).ok_or_else(|| ToolError::NotPublished {
         tool: "urepo".to_owned(),
         version: pin.to_owned(),
@@ -75,8 +75,8 @@ pub async fn pinned(
     Ok(Some(program))
 }
 
-/// The archive of one release of urepo for one platform.
-struct Release {
+/// The archive of one version of urepo for one platform.
+struct UrepoArchive {
     /// `urepo-v<version>-<target>`: the name of the archive and its folder.
     name: String,
     /// `tar.gz`, or `zip` on Windows.
@@ -85,7 +85,7 @@ struct Release {
     program: &'static str,
 }
 
-impl Release {
+impl UrepoArchive {
     fn of(version: &str, platform: Platform) -> Self {
         let windows = platform.operating_system == OperatingSystem::Windows;
         let target = if windows {
@@ -105,11 +105,11 @@ impl Release {
 /// [`pinned`] puts it.
 #[must_use]
 pub fn program_of(home: &Path, version: &str, platform: Platform) -> PathBuf {
-    let release = Release::of(version, platform);
+    let archive_of = UrepoArchive::of(version, platform);
     home.join("versions")
         .join(version)
-        .join(release.name)
-        .join(release.program)
+        .join(archive_of.name)
+        .join(archive_of.program)
 }
 
 #[cfg(test)]
@@ -120,10 +120,10 @@ mod tests {
 
     #[test]
     fn windows_takes_the_zip_and_the_exe() {
-        let windows = Release::of("0.1.0", "windows-aarch64".parse().expect("a platform"));
+        let windows = UrepoArchive::of("0.1.0", "windows-aarch64".parse().expect("a platform"));
         assert_eq!(windows.name, "urepo-v0.1.0-x86_64-pc-windows-msvc");
         assert_eq!((windows.format, windows.program), ("zip", "urepo.exe"));
-        let linux = Release::of("0.1.0", "linux-aarch64".parse().expect("a platform"));
+        let linux = UrepoArchive::of("0.1.0", "linux-aarch64".parse().expect("a platform"));
         assert_eq!(linux.name, "urepo-v0.1.0-aarch64-unknown-linux-gnu");
     }
 

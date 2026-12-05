@@ -49,7 +49,7 @@ pub struct Locked {
     pub url: String,
     /// The SHA-256 checksum of the archive, in hexadecimal.
     pub sha256: String,
-    /// The release tag of a tool that a tag addresses.
+    /// The tag of a tool that a tag addresses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
 }
@@ -189,7 +189,7 @@ async fn lock_pin(sys: &dyn Sys, config: &Config, pin: &Tool) -> Result<Vec<Lock
     };
     let source = known::source(config, &pin.name)?;
     let tag = match source.tags() {
-        Some(repository) => Some(vendor::tag(sys, &source, repository, named).await?),
+        Some(tags) => Some(vendor::tag(sys, &source, tags, named).await?),
         None => None,
     };
     let archives: Vec<(Platform, known::Archive)> = Platform::ALL
