@@ -3,5 +3,5 @@
 use urepo_sys::real::{self, ExitCode};
 
 fn main() -> ExitCode {
-    real::run(async |_| 0)
+    real::run(async |sys| urepo_cli::main(sys).await)
 }

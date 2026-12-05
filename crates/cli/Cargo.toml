@@ -14,10 +14,25 @@ name = "urepo"
 path = "src/main.rs"
 doc = false
 
+[[test]]
+name = "acceptance"
+path = "tests/acceptance/main.rs"
+
 [dependencies]
-anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+urepo-api.workspace = true
 urepo-core.workspace = true
+urepo-deploy-wrangler.workspace = true
+urepo-forge-github.workspace = true
+urepo-lang-js-npm.workspace = true
+urepo-lang-python-uv.workspace = true
 urepo-sys.workspace = true
+
+[dev-dependencies]
+flate2.workspace = true
+tempfile.workspace = true
+zip.workspace = true
 
 [lints]
 workspace = true
