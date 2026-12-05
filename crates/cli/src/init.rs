@@ -123,10 +123,23 @@ async fn init(sys: &dyn Sys) -> Result<InitView, Failure> {
 /// workflows.
 async fn write(sys: &dyn Sys, new: bool) -> Result<InitView, Failure> {
     let repository = Repository::open(sys).await?;
+    let mut projects = repository.projects.clone();
+    for deploy in projects
+        .iter_mut()
+        .filter_map(|project| project.deploy.as_mut())
+    {
+        let extension = deploy
+            .extension
+            .as_deref()
+            .and_then(|name| repository.extensions.deploy(name));
+        if let Some(extension) = extension {
+            deploy.commands.secrets.extend(extension.secrets());
+        }
+    }
     let files = repository
         .extensions
         .forge
-        .checks(sys, &repository.config, &repository.projects)
+        .checks(sys, &repository.config, &projects)
         .map_err(|error| Failure::failed(error.to_string()))?;
     let mut changes = Vec::new();
     for file in &files {

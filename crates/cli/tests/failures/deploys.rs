@@ -457,3 +457,21 @@ fn the_job_finish_ends_a_deploy_that_its_job_left_running_as_failed() {
         "a deploy names the run of its job"
     );
 }
+
+/// Each deploy job of the workflow that `urepo init` writes passes on the
+/// secrets that the deploy extensions name, one by one, and no other.
+#[test]
+fn the_deploy_workflow_passes_on_only_the_secrets_that_a_deploy_names() {
+    let repo = Repo::acme();
+    passes(&repo.urepo(&["init"]));
+    let text = repo.read(".github/workflows/deploy.yml");
+    for name in ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"] {
+        assert_eq!(
+            text.matches(&format!("          {name}: ${{{{ secrets.{name} }}}}\n"))
+                .count(),
+            3,
+            "{name} in the job of each environment"
+        );
+    }
+    assert!(!text.contains("toJSON(secrets)"), "{text}");
+}
