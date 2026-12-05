@@ -4,9 +4,10 @@
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use urepo_api::{Build, Builds, Commit, Deploy, ExtensionError, History};
+use urepo_api::{Bucket, Build, Builds, Commit, Deploy, ExtensionError, History};
 use urepo_core::deploy::build::Local;
 use urepo_core::deploy::{Action, Cell, Deployer, Deploys, Options, Row, Source, Step, Why};
+use urepo_core::task::cache;
 use urepo_core::{config, git};
 use urepo_sys::{BoxFuture, Sys};
 
@@ -159,11 +160,17 @@ async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
         ));
     }
     let json = arguments.json();
+    let bucket = cache::bucket(sys, repository.config.cache.as_ref())
+        .map_err(|error| Failure::usage(error.to_string()))?;
     repository
         .run_with(sys, async |runner| {
             let builds = Builder {
                 sys,
-                local: Local::new(&repository.checkout(sys), runner, None),
+                local: Local::new(
+                    &repository.checkout(sys),
+                    runner,
+                    bucket.as_ref().map(|bucket| bucket as &dyn Bucket),
+                ),
                 history: &history,
                 home: &repository.home,
             };

@@ -434,3 +434,33 @@ fn the_deploy_workflow_passes_on_only_the_secrets_that_a_deploy_names() {
     }
     assert!(!text.contains("toJSON(secrets)"), "{text}");
 }
+
+/// The deploy job keeps the files of a build in the bucket of `[cache]`,
+/// so another machine can deploy it. A bucket that does not answer fails
+/// the deploy with the fix, and the environment keeps what it runs.
+#[test]
+fn a_deploy_whose_bucket_does_not_answer_fails_with_the_fix() {
+    let mut repo = started();
+    repo.append(
+        "urepo.toml",
+        "\n[cache]\nbucket   = \"s3://acme-cache\"\nendpoint = \"http://127.0.0.1:9\"\n",
+    );
+    repo.append("c/index.html", "<p>new</p>\n");
+    let sha = repo.commit("3e1f0c2");
+    repo.github.mark(&sha, &PROJECTS);
+    let run = repo.deploy_job(&["deploy", "c@dev", "--commit", &sha]);
+    assert_eq!(run.status, 1, "{}", run.both());
+    assert!(
+        run.err.contains("did not keep the build of c")
+            && run
+                .err
+                .contains("fix: check bucket and endpoint in [cache]"),
+        "{}",
+        run.both()
+    );
+    assert!(
+        repo.calls_of("wrangler deploy").is_empty(),
+        "{:?}",
+        repo.calls()
+    );
+}
