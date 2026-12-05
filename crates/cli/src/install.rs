@@ -297,7 +297,9 @@ mod tests {
     fn a_name_that_no_program_has_fails_as_a_shell_does() {
         let mut world = World::new(1);
         world.set_program("node");
-        world.files_mut().write("/home/user/.urepo/bin/node", "urepo");
+        world
+            .files_mut()
+            .write("/home/user/.urepo/bin/node", "urepo");
         world.set_variable("PATH", "/usr/bin");
         let outcome = world
             .run(async |sys| as_tool(sys).await)
@@ -316,7 +318,9 @@ mod tests {
     fn a_name_that_starts_itself_stops() {
         let mut world = World::new(1);
         world.set_program("node");
-        world.files_mut().write("/home/user/.urepo/bin/node", "urepo");
+        world
+            .files_mut()
+            .write("/home/user/.urepo/bin/node", "urepo");
         world.set_variable(DEPTH, "4");
         let outcome = world
             .run(async |sys| as_tool(sys).await)
