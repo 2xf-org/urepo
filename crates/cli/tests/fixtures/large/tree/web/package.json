@@ -1,0 +1,7 @@
+{
+  "name": "web",
+  "private": true,
+  "devDependencies": {
+    "pagemill": "^3.1.0"
+  }
+}

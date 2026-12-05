@@ -1,0 +1,12 @@
+// The Worker of each environment is south-org-dev, south-org-qa, and south-org-prod.
+{
+  "name": "south-org",
+  "assets": {
+    "directory": "./dist"
+  },
+  "env": {
+    "dev": {},
+    "qa": {},
+    "prod": {}
+  }
+}

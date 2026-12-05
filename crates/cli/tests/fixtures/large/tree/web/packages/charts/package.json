@@ -1,0 +1,14 @@
+{
+  "name": "@web/charts",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@web/utils": "workspace:*",
+    "plotline": "^0.14.2"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "sites",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/ui",
+    "packages/content"
+  ],
+  "devDependencies": {
+    "pagemill": "^3.1.0"
+  }
+}

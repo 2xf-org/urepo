@@ -1,0 +1,17 @@
+{
+  "name": "south.org",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "vite build",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "dev": "vite dev"
+  },
+  "dependencies": {
+    "@sites/ui": "*"
+  },
+  "devDependencies": {
+    "pagemill": "^3.1.0"
+  }
+}

@@ -1,0 +1,10 @@
+[package]
+name = "server"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+rpc = { path = "../rpc" }
+exec = { path = "../exec" }
+metrics = { path = "../metrics" }
+config = { path = "../config" }

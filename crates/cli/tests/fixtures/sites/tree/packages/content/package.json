@@ -1,0 +1,14 @@
+{
+  "name": "@sites/content",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@sites/ui": "*",
+    "inkdown": "^5.2.1"
+  }
+}

@@ -1,0 +1,22 @@
+name         = "large"
+urepo        = "202701.1.0"
+environments = ["dev", "qa", "prod"]
+
+[tools]
+cargo-nextest = "0.9.100"
+node          = "24.18.0"
+pnpm          = "10.4.1"
+python        = "3.11.14"
+uv            = "0.10.9"
+
+[check]
+tasks = ["build", "test", "lint"]
+
+[project.dashboard]
+deploy = "wrangler"
+
+[project.admin]
+deploy = "wrangler"
+
+[project.serve]
+deploy = "railway"

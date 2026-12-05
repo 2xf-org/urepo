@@ -1,0 +1,116 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      pagemill:
+        specifier: ^3.1.0
+        version: 3.1.0
+
+  apps/admin:
+    dependencies:
+      '@web/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
+      '@web/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@web/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+    devDependencies:
+      pagemill:
+        specifier: ^3.1.0
+        version: 3.1.0
+
+  apps/dashboard:
+    dependencies:
+      '@web/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
+      '@web/charts':
+        specifier: workspace:*
+        version: link:../../packages/charts
+      '@web/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@web/utils':
+        specifier: workspace:*
+        version: link:../../packages/utils
+    devDependencies:
+      pagemill:
+        specifier: ^3.1.0
+        version: 3.1.0
+
+  apps/docs:
+    dependencies:
+      '@web/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+    devDependencies:
+      pagemill:
+        specifier: ^3.1.0
+        version: 3.1.0
+
+  packages/api-client:
+    dependencies:
+      '@web/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      fetchy:
+        specifier: ^6.3.0
+        version: 6.3.0
+
+  packages/charts:
+    dependencies:
+      '@web/utils':
+        specifier: workspace:*
+        version: link:../../packages/utils
+      plotline:
+        specifier: ^0.14.2
+        version: 0.14.2
+
+  packages/config:
+
+  packages/ui:
+    dependencies:
+      '@web/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@web/utils':
+        specifier: workspace:*
+        version: link:../../packages/utils
+      classjoin:
+        specifier: ^2.0.4
+        version: 2.0.4
+
+  packages/utils:
+
+packages:
+
+  classjoin@2.0.4:
+    resolution: {integrity: sha512-3HDn0ecaXQM55HjeXLQLjbIk6o4vMiXSNZkfo+eXoL3ytLi8tMNGZ1PJK0eQaRt4/L4kaWzSiUU1AIJ1Da62qw==}
+
+  fetchy@6.3.0:
+    resolution: {integrity: sha512-uBtzKJ9Fq8eV14p4yQkxFuOXHm7f9+k+HdIxDh8sJalItDXYf3XBMJiDjIIL1EyW5bzG96Yy7KeuBaFpS/P9cg==}
+
+  pagemill@3.1.0:
+    resolution: {integrity: sha512-1r/72IC6IEY6gtdOA/KKKbq+T6lVZL9HErax6HS/Uq+x4MijwGaFmjcR4wCibL03+83sMYfea+gwUIFgFZftkg==}
+
+  plotline@0.14.2:
+    resolution: {integrity: sha512-Blsto2V2KGDbj9+D+OP1YAdPlmYHWwnf0VASJg3nZWMtOhW+03g60bfp4tDflZOUmTvqKQaXUMwiMxH9PXC5hw==}
+
+snapshots:
+
+  classjoin@2.0.4: {}
+
+  fetchy@6.3.0: {}
+
+  pagemill@3.1.0: {}
+
+  plotline@0.14.2: {}
