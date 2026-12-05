@@ -27,7 +27,7 @@ const TOOLS: [&str; 2] = ["python", "uv"];
 
 /// The tasks that every Python project has, with what each waits for.
 const TASKS: [(&str, &str, &str); 2] = [
-    ("test", "uv run --locked pytest", "^test"),
+    ("test", "uv run --locked pytest {passed}", "^test"),
     ("lint", "uv run --locked ruff check .", ""),
 ];
 

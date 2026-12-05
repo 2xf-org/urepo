@@ -9,10 +9,10 @@ use urepo_api::{
 use urepo_sys::Sys;
 
 use crate::lock::{LOCKFILE, Lock};
-use crate::pyproject::{self, MANIFEST, Pyproject, PythonProject, Source};
+use crate::pyproject::{self, MANIFEST, Pyproject, PythonProject, Source, UvTable};
 
 /// The root files of a workspace that a build needs, when they are there.
-const ROOT_FILES: [&str; 4] = ["pyproject.toml", "uv.lock", ".python-version", "uv.toml"];
+const ROOT_FILES: [&str; 4] = ["pyproject.toml", "uv.lock", ".python-version", UV_TOML];
 
 /// The command that installs the dependencies of a workspace of one
 /// project.
@@ -35,7 +35,13 @@ struct Member {
     /// `[tool.uv.sources]` of its workspace root, then its own, by normalized
     /// name, each with the folder of the file that writes it.
     sources: BTreeMap<String, (String, Source)>,
+    /// Each folder or file that its manifest, and the `[tool.uv]` of its
+    /// workspace root, name, with the folder of the file that writes it.
+    paths: Vec<(String, String)>,
 }
+
+/// The name of the file of the settings of uv beside a workspace root.
+const UV_TOML: &str = "uv.toml";
 
 /// What the root of each workspace with members makes every member reach,
 /// by the folder of the workspace.
@@ -50,6 +56,11 @@ struct Unreadable {
     workspace: String,
     failure: ManifestFailure,
 }
+
+/// The paths of each file of the repository that `[tool.uv]` of the root of
+/// each workspace with members names, as written, by the folder of the
+/// workspace.
+type RootPaths = BTreeMap<String, Vec<String>>;
 
 /// Answers `find` for the folders of `question`. A manifest that cannot
 /// be read gives a project with its failure, and no links.
@@ -115,6 +126,33 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
         });
         locks.insert(workspace.path.clone(), lock);
     }
+    let mut settings: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for workspace in workspaces.values() {
+        if !workspace.files.iter().any(|file| file == UV_TOML) {
+            continue;
+        }
+        let path = folder::join(&workspace.path, UV_TOML);
+        read.push(path.clone());
+        let text = match sys.read(&question.root.join(&path)) {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            Err(error) => {
+                return Err(ExtensionError::new(format!(
+                    "cannot read {path}: {error}\n  fix: give urepo the right to read {path}"
+                )));
+            }
+        };
+        let table: UvTable = toml_edit::de::from_str(&text).map_err(|error| {
+            ExtensionError::new(format!(
+                "{path} cannot be read: {error}\n  fix: correct {path}"
+            ))
+        })?;
+        let named = table
+            .paths()
+            .into_iter()
+            .filter_map(|named| folder::resolve(&workspace.path, named))
+            .collect();
+        settings.insert(&workspace.path, named);
+    }
     read.sort();
     let projects = members
         .iter()
@@ -125,10 +163,13 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
                 .and_then(Option::as_ref)
                 .and_then(|lock| lock.used(&member.project.name, root))
                 .map(|used| used.fingerprint());
+            let shared = settings
+                .get(member.workspace.as_str())
+                .map_or(&[][..], Vec::as_slice);
             FoundProject {
                 path: member.folder.clone(),
                 workspace: member.workspace.clone(),
-                needs: links(member, &members, &unreadable),
+                needs: links(member, &members, &unreadable, shared),
                 locked,
                 failure: None,
             }
@@ -156,6 +197,7 @@ fn members(
     manifests: Vec<(String, Pyproject)>,
 ) -> Result<(Vec<Member>, Roots, WorkspaceOf), ExtensionError> {
     let mut workspace_of = WorkspaceOf::new();
+    let mut root_paths = RootPaths::new();
     let mut root_sources: BTreeMap<String, BTreeMap<String, Source>> = BTreeMap::new();
     let mut roots = Roots::new();
     for (folder, pyproject) in &manifests {
@@ -176,10 +218,25 @@ fn members(
         }
         root_sources.insert(folder.clone(), pyproject.tool.uv.sources.clone());
         roots.insert(folder.clone(), pyproject.root_requirements());
+        root_paths.insert(
+            folder.clone(),
+            pyproject
+                .tool
+                .uv
+                .paths()
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        );
     }
     let mut members = Vec::new();
     for (folder, pyproject) in manifests {
         let groups = pyproject.group_requirements();
+        let own: Vec<(String, String)> = pyproject
+            .paths()
+            .into_iter()
+            .map(|path| (folder.clone(), path.to_owned()))
+            .collect();
         let Some(project) = pyproject.project else {
             continue;
         };
@@ -197,12 +254,19 @@ fn members(
         for (name, source) in pyproject.tool.uv.sources {
             sources.insert(pyproject::normalized(&name), (folder.clone(), source));
         }
+        let mut paths = own;
+        if workspace != folder {
+            for path in root_paths.get(&workspace).into_iter().flatten() {
+                paths.push((workspace.clone(), path.clone()));
+            }
+        }
         members.push(Member {
             folder,
             workspace,
             project,
             groups,
             sources,
+            paths,
         });
     }
     members.sort_by(|left, right| left.folder.cmp(&right.folder));
@@ -219,12 +283,19 @@ impl Member {
 }
 
 /// The links of `member`: each requirement with a source that names another
-/// project. A `path` source names its folder also when no project is there,
-/// such as a folder that `ignore` hides, so the member still reads its files.
-/// A workspace requirement that names no member that can be read links to
-/// each member of the workspace whose manifest cannot be read, since one of
-/// them can be the one it names.
-fn links(member: &Member, members: &[Member], unreadable: &[Unreadable]) -> Vec<FoundLink> {
+/// project, each folder or file outside its folder that its manifest or the
+/// settings of its workspace name, and `shared`, the paths that the `uv.toml`
+/// of its workspace names. A path names its folder also when no project is
+/// there, such as a folder that `ignore` hides, so the member still reads
+/// its files. A workspace requirement that names no member that can be read
+/// links to each member of the workspace whose manifest cannot be read,
+/// since one of them can be the one it names.
+fn links(
+    member: &Member,
+    members: &[Member],
+    unreadable: &[Unreadable],
+    shared: &[String],
+) -> Vec<FoundLink> {
     let from = folder::join(&member.folder, MANIFEST);
     let mut targets: Vec<String> = Vec::new();
     for requirement in member.requirements() {
@@ -257,6 +328,14 @@ fn links(member: &Member, members: &[Member], unreadable: &[Unreadable]) -> Vec<
                 .filter_map(|path| folder::resolve(written_in, path)),
         );
     }
+    targets.extend(
+        member
+            .paths
+            .iter()
+            .filter_map(|(written_in, path)| folder::resolve(written_in, path))
+            .chain(shared.iter().cloned())
+            .filter(|path| !folder::inside(path, &member.folder)),
+    );
     targets.sort();
     targets.dedup();
     let links: Vec<FoundLink> = targets
@@ -275,14 +354,7 @@ fn links(member: &Member, members: &[Member], unreadable: &[Unreadable]) -> Vec<
 /// that `shared` says has members in other folders holds the manifest of
 /// each member as a stub.
 fn workspace(sys: &dyn Sys, question: &FindQuestion, path: &str, shared: bool) -> Workspace {
-    let files: Vec<String> = ROOT_FILES
-        .iter()
-        .filter(|file| {
-            let full = question.root.join(folder::join(path, file));
-            sys.metadata(&full).is_ok_and(|metadata| metadata.is_some())
-        })
-        .map(|file| (*file).to_owned())
-        .collect();
+    let files = Workspace::present(sys, &question.root, path, &ROOT_FILES);
     Workspace {
         path: path.to_owned(),
         lockfile: files
@@ -789,5 +861,104 @@ mod tests {
         assert_eq!(answer.workspaces[0].path, "py");
         assert_eq!(answer.workspaces[0].lockfile.as_deref(), Some("uv.lock"));
         assert!(answer.read.contains(&"py/uv.lock".to_owned()));
+    }
+
+    /// The folders that `a` needs when the folders of `hidden` are left out
+    /// of the question, as `ignore` and git do.
+    fn needs_of_a(world: &mut World, all: &[&str], hidden: &[&str]) -> Vec<String> {
+        let folders: Vec<&str> = all
+            .iter()
+            .copied()
+            .filter(|folder| !hidden.iter().any(|hidden| folder::inside(folder, hidden)))
+            .collect();
+        let answer = answer(world, &folders).unwrap();
+        let a = answer
+            .projects
+            .iter()
+            .find(|project| project.path == "a")
+            .unwrap();
+        a.needs.iter().map(|link| link.path.clone()).collect()
+    }
+
+    #[test]
+    fn the_settings_of_the_workspace_root_and_uv_toml_name_links_of_each_member() {
+        let mut world = World::new(1);
+        let files = world.files_mut();
+        files.write(
+            "/work/acme/pyproject.toml",
+            "[tool.uv.workspace]\nmembers = [\"a\"]\n\n[tool.uv]\nconstraint-dependencies = [\"c @ file:///${PROJECT_ROOT}/vendor/c\"]\n",
+        );
+        files.write(
+            "/work/acme/uv.toml",
+            "find-links = [\"wheels\"]\n\n[[index]]\nurl = \"https://example.com/simple\"\n",
+        );
+        files.write(
+            "/work/acme/a/pyproject.toml",
+            "[project]\nname = \"a\"\nreadme = \"README.md\"\nlicense = { file = \"../LICENSE\" }\n",
+        );
+        let needs = needs_of_a(
+            &mut world,
+            &[".", "a", "vendor", "vendor/c", "wheels"],
+            &["vendor", "wheels"],
+        );
+        assert_eq!(needs, ["LICENSE", "vendor/c", "wheels"]);
+    }
+
+    /// The cases that each language extension holds for a link: to a
+    /// project, to a project in a folder that `ignore` hides, to a folder
+    /// that is no project, and to a folder outside the repository. The
+    /// extensions of Cargo and npm hold the same list.
+    #[test]
+    fn a_link_is_kept_whatever_folder_it_names_and_dropped_only_outside_the_repository() {
+        urepo_sys::sim::check(|world| {
+            let mut draw = world.seed().wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+            let mut next = |below: u64| {
+                draw ^= draw << 13;
+                draw ^= draw >> 7;
+                draw ^= draw << 17;
+                draw % below
+            };
+            let names = ["b", "c", "d", "e"];
+            let mut world = World::new(1);
+            let mut hidden: Vec<&str> = Vec::new();
+            let mut expected: Vec<String> = Vec::new();
+            let mut requirements: Vec<String> = Vec::new();
+            let mut sources = String::new();
+            for name in names {
+                match next(4) {
+                    0 => {}
+                    kind => {
+                        requirements.push(format!("\"{name}\""));
+                        sources.push_str(&format!(
+                            "{name} = {{ path = \"../{name}\", editable = true }}\n"
+                        ));
+                        expected.push(name.to_owned());
+                        if kind != 3 {
+                            world.files_mut().write(
+                                format!("/work/acme/{name}/pyproject.toml"),
+                                format!("[project]\nname = \"{name}\"\n"),
+                            );
+                        }
+                        if kind == 2 {
+                            hidden.push(name);
+                        }
+                    }
+                }
+            }
+            if next(2) == 0 {
+                requirements.push("\"outside\"".to_owned());
+                sources.push_str("outside = { path = \"../../outside\" }\n");
+            }
+            world.files_mut().write(
+                "/work/acme/a/pyproject.toml",
+                format!(
+                    "[project]\nname = \"a\"\ndependencies = [{}]\n\n[tool.uv.sources]\n{sources}",
+                    requirements.join(", ")
+                ),
+            );
+            let mut all = vec![".", "a"];
+            all.extend(names);
+            assert_eq!(needs_of_a(&mut world, &all, &hidden), expected);
+        });
     }
 }

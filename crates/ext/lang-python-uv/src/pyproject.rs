@@ -22,7 +22,11 @@ pub(crate) fn read(
     let bytes = match sys.read(&root.join(&path)) {
         Ok(bytes) => bytes,
         Err(Error::NotFound { .. }) => return Ok(None),
-        Err(error) => return Err(ExtensionError::new(error.to_string())),
+        Err(error) => {
+            return Err(ExtensionError::new(format!(
+                "cannot read {path}: {error}\n  fix: give urepo the right to read {path}"
+            )));
+        }
     };
     let text = String::from_utf8_lossy(&bytes);
     toml_edit::de::from_str(&text).map(Some).map_err(|error| {
@@ -44,6 +48,31 @@ pub(crate) struct Pyproject {
     /// `[tool]`.
     #[serde(default)]
     pub(crate) tool: ToolTable,
+    /// `[build-system]`.
+    #[serde(default, rename = "build-system")]
+    pub(crate) build_system: BuildSystem,
+}
+
+/// `[build-system]`.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct BuildSystem {
+    /// `requires`.
+    #[serde(default)]
+    pub(crate) requires: Vec<String>,
+}
+
+/// `readme` or `license` of `[project]`: a text, or a table that can name a
+/// file.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum FileField {
+    /// A table, such as `{ file = "README.md" }`.
+    Table {
+        /// `file`.
+        file: Option<String>,
+    },
+    /// A text: the file of `readme`, or the name of a license.
+    Text(String),
 }
 
 /// One entry of a dependency group.
@@ -67,6 +96,10 @@ pub(crate) struct PythonProject {
     /// `[project.optional-dependencies]`.
     #[serde(default, rename = "optional-dependencies")]
     pub(crate) optional_dependencies: BTreeMap<String, Vec<String>>,
+    /// `readme`.
+    pub(crate) readme: Option<FileField>,
+    /// `license`.
+    pub(crate) license: Option<FileField>,
 }
 
 /// `[tool]`.
@@ -77,9 +110,24 @@ pub(crate) struct ToolTable {
     pub(crate) uv: UvTable,
 }
 
-/// `[tool.uv]`.
+/// `[tool.uv]`, or a `uv.toml`.
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct UvTable {
+    /// `constraint-dependencies`.
+    #[serde(default, rename = "constraint-dependencies")]
+    pub(crate) constraint_dependencies: Vec<String>,
+    /// `override-dependencies`.
+    #[serde(default, rename = "override-dependencies")]
+    pub(crate) override_dependencies: Vec<String>,
+    /// `build-constraint-dependencies`.
+    #[serde(default, rename = "build-constraint-dependencies")]
+    pub(crate) build_constraint_dependencies: Vec<String>,
+    /// `[[tool.uv.index]]`.
+    #[serde(default)]
+    pub(crate) index: Vec<Index>,
+    /// `find-links`: folders and pages of packages.
+    #[serde(default, rename = "find-links")]
+    pub(crate) find_links: Vec<String>,
     /// `[tool.uv.workspace]`.
     pub(crate) workspace: Option<WorkspaceTable>,
     /// `[tool.uv.sources]`.
@@ -88,6 +136,13 @@ pub(crate) struct UvTable {
     /// `dev-dependencies`, the older form of the group `dev`.
     #[serde(default, rename = "dev-dependencies")]
     pub(crate) dev_dependencies: Vec<String>,
+}
+
+/// One `[[tool.uv.index]]`.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Index {
+    /// `url`: a web page, or a folder of the repository.
+    pub(crate) url: Option<String>,
 }
 
 /// `[tool.uv.workspace]`.
@@ -167,6 +222,93 @@ impl Pyproject {
     }
 }
 
+impl UvTable {
+    /// Each folder or file of the repository that these settings name, as
+    /// written, from the folder of the file: the direct references of the
+    /// constraints and overrides, the indexes that are folders, and
+    /// `find-links`.
+    pub(crate) fn paths(&self) -> Vec<&str> {
+        let requirements = self
+            .constraint_dependencies
+            .iter()
+            .chain(&self.override_dependencies)
+            .chain(&self.build_constraint_dependencies)
+            .filter_map(|requirement| reference(requirement));
+        let indexes = self
+            .index
+            .iter()
+            .filter_map(|index| index.url.as_deref())
+            .chain(self.find_links.iter().map(String::as_str))
+            .filter_map(local);
+        requirements.chain(indexes).collect()
+    }
+}
+
+impl Pyproject {
+    /// Each folder or file of the repository that this manifest names, as
+    /// written, from its folder: `readme` and `license` files, the direct
+    /// references of its requirements, and the paths of [`UvTable::paths`].
+    pub(crate) fn paths(&self) -> Vec<&str> {
+        let mut paths: Vec<&str> = Vec::new();
+        if let Some(project) = &self.project {
+            if let Some(readme) = &project.readme {
+                paths.extend(match readme {
+                    FileField::Table { file } => file.as_deref(),
+                    FileField::Text(file) => Some(file.as_str()),
+                });
+            }
+            if let Some(FileField::Table { file: Some(file) }) = &project.license {
+                paths.push(file);
+            }
+            let requirements = project
+                .dependencies
+                .iter()
+                .chain(project.optional_dependencies.values().flatten());
+            paths.extend(requirements.filter_map(|requirement| reference(requirement)));
+        }
+        let groups = self
+            .dependency_groups
+            .values()
+            .flatten()
+            .filter_map(|entry| match entry {
+                GroupEntry::Requirement(requirement) => Some(requirement.as_str()),
+                GroupEntry::Other(_) => None,
+            })
+            .chain(self.tool.uv.dev_dependencies.iter().map(String::as_str))
+            .chain(self.build_system.requires.iter().map(String::as_str));
+        paths.extend(groups.filter_map(reference));
+        paths.extend(self.tool.uv.paths());
+        paths
+    }
+}
+
+/// The path of the repository that the direct reference of `requirement`
+/// names, such as `../d` for `d @ file:///${PROJECT_ROOT}/../d`.
+fn reference(requirement: &str) -> Option<&str> {
+    let (_, url) = requirement.split_once('@')?;
+    let url = url.split(';').next()?.trim();
+    local(url)
+}
+
+/// The path that `url` names when it is a relative path: one with no scheme,
+/// a `file:` URL of a relative path, or a `file:` URL from
+/// `${PROJECT_ROOT}`. An absolute path names no folder of the repository.
+fn local(url: &str) -> Option<&str> {
+    let url = url.trim();
+    let path = match url.strip_prefix("file:") {
+        Some(rest) => {
+            let rest = rest.strip_prefix("//").unwrap_or(rest);
+            match rest.trim_start_matches('/').strip_prefix("${PROJECT_ROOT}") {
+                Some(relative) => relative.trim_start_matches('/'),
+                None => rest,
+            }
+        }
+        None if url.contains("://") => return None,
+        None => url,
+    };
+    (!path.is_empty() && !path.starts_with('/')).then_some(path)
+}
+
 impl PythonProject {
     /// The normalized names of `dependencies` and of each group of
     /// `optional-dependencies`.
@@ -229,6 +371,55 @@ mod tests {
         let text = "[dependency-groups]\ndev = [\"Models>=1\", {include-group = \"test\"}]\ntest = [\"pytest\"]\n\n[tool.uv]\ndev-dependencies = [\"core\"]\n";
         let pyproject: Pyproject = toml_edit::de::from_str(text).unwrap();
         assert_eq!(pyproject.group_requirements(), ["models", "pytest", "core"]);
+    }
+
+    #[test]
+    fn a_manifest_names_the_paths_of_its_files_references_and_indexes() {
+        let text = r#"
+[project]
+name = "a"
+readme = "../README.md"
+license = { file = "../LICENSE" }
+dependencies = ["d @ file:///${PROJECT_ROOT}/../d", "web @ https://example.com/w.whl", "x>=1"]
+
+[project.optional-dependencies]
+extra = ["e @ file:../e ; python_version > '3.9'"]
+
+[dependency-groups]
+dev = ["f @ ./f", "g @ file:///abs/g"]
+
+[build-system]
+requires = ["hatchling", "b @ file:../b"]
+
+[tool.uv]
+constraint-dependencies = ["c @ ../c"]
+override-dependencies = ["o @ file:../o"]
+find-links = ["../wheels", "https://example.com/links"]
+
+[[tool.uv.index]]
+url = "file://../index"
+
+[[tool.uv.index]]
+url = "https://example.com/simple"
+"#;
+        let pyproject: Pyproject = toml_edit::de::from_str(text).unwrap();
+        let mut paths = pyproject.paths();
+        paths.sort_unstable();
+        assert_eq!(
+            paths,
+            [
+                "../LICENSE",
+                "../README.md",
+                "../b",
+                "../c",
+                "../d",
+                "../e",
+                "../index",
+                "../o",
+                "../wheels",
+                "./f"
+            ]
+        );
     }
 
     #[test]
