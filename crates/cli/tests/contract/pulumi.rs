@@ -37,7 +37,6 @@ fn infra_changed() -> Repo {
 }
 
 #[test]
-#[ignore = "integration: needs D1 to read a build that keeps no files, and D2"]
 fn deploy_pulumi() {
     let repo = infra_changed();
     expect_with(&repo, "deploy-pulumi", 0, &support::DEPLOY_JOB);
@@ -56,7 +55,6 @@ fn deploy_pulumi() {
 }
 
 #[test]
-#[ignore = "integration: needs D1 to read a build that keeps no files, and D2"]
 fn deploy_pulumi_dry_run() {
     let repo = infra_changed();
     let run = repo.deploy_job(&["deploy", "infra@dev"]);

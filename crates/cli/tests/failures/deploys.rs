@@ -123,7 +123,6 @@ fn a_request_from_a_branch_is_refused() {
 /// An approval comes from a person who is not named: urepo refuses it,
 /// with the reason.
 #[test]
-#[ignore = "integration: needs D1 for the login of a person, and D2"]
 fn an_approval_from_a_person_who_is_not_named_is_refused() {
     let mut repo = c_in_dev();
     repo.append("urepo.toml", "\n[environment.qa]\napprove = [\"mara\"]\n");

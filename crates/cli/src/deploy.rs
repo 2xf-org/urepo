@@ -444,8 +444,6 @@ impl From<DeployError> for Failure {
             | DeployError::Unchecked { .. }
             | DeployError::Checkout { .. }
             | DeployError::BuildCommit { .. }
-            | DeployError::Busy { .. }
-            | DeployError::Lost { .. }
             | DeployError::Approver { .. }
             | DeployError::NoApproval { .. }
             | DeployError::WholeCommit { .. }

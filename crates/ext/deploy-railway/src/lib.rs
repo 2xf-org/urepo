@@ -49,6 +49,12 @@ impl Deploy for Railway {
         [SERVICE, IMAGE, DOCKERFILE].map(str::to_owned).to_vec()
     }
 
+    fn secrets(&self) -> Vec<String> {
+        ["RAILWAY_TOKEN", "RAILWAY_REGISTRY_TOKEN"]
+            .map(str::to_owned)
+            .to_vec()
+    }
+
     fn build<'a>(
         &'a self,
         sys: &'a dyn Sys,

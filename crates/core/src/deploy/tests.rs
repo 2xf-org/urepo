@@ -1345,7 +1345,7 @@ fn the_first_environment_keeps_what_it_runs_while_the_newest_check_runs() {
 }
 
 #[test]
-fn two_deploys_of_one_project_to_one_environment_run_one_after_the_other() {
+fn a_deploy_of_the_build_that_the_environment_runs_does_nothing_and_others_go_together() {
     sim::check(|world| {
         let forge = forge(true, &["a", "c", "d"]);
         let held = Arc::clone(&forge.held);
@@ -1377,11 +1377,12 @@ fn two_deploys_of_one_project_to_one_environment_run_one_after_the_other() {
                     parse,
                 };
                 let options = Options::default();
-                futures::join!(
-                    deployer.deploy("c@dev", &options),
+                let first = deployer.deploy("c@dev", &options).await;
+                let (second, other) = futures::join!(
                     deployer.deploy("c@dev", &options),
                     deployer.deploy("a@dev", &options),
-                )
+                );
+                (first, second, other)
             })
             .finished()
             .unwrap();
@@ -1392,7 +1393,7 @@ fn two_deploys_of_one_project_to_one_environment_run_one_after_the_other() {
         assert_eq!(
             actions,
             [Action::Deployed, Action::Runs, Action::Deployed],
-            "the second deploy of c, once its turn comes, finds the build already there"
+            "the second deploy of c finds the build already there"
         );
         assert!(deploy.overlaps.lock().unwrap().is_empty());
         let runs = deploy.runs.lock().unwrap().len();

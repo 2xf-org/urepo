@@ -191,7 +191,10 @@ impl Deployer<'_> {
     /// With `all`, it deploys each project that is behind in the
     /// environment, each after the projects that it needs, and the projects
     /// that do not need each other at the same time. When one does not go,
-    /// each project that needs it waits, and the others go on.
+    /// each project that needs it waits, and the others go on. A laptop asks
+    /// the forge for one deploy of `all`, so its job keeps that order. In
+    /// that job, the commit of the request is the newest of `main` when it
+    /// was asked, and each project takes what the environment before runs.
     ///
     /// # Errors
     ///
@@ -208,17 +211,21 @@ impl Deployer<'_> {
         let job = self.extensions.forge.job(self.sys);
         if project != "all" {
             let project = self.project(project)?;
-            let step = self.step(project, index, options, &job).await?;
+            let step = self.step(project, index, options, &job, true).await?;
             return Ok(Deploys {
                 steps: vec![step],
                 held: Vec::new(),
             });
         }
-        if options.commit.is_some() {
+        if options.commit.is_some() && !matches!(job, Job::Ci { deploys: true, .. }) {
             return Err(DeployError::Address {
                 text: format!("{address} --commit"),
             });
         }
+        let options = &Options {
+            commit: None,
+            ..options.clone()
+        };
         let by_name = links::by_name(self.projects);
         let mut left: Vec<&Project> = self.deployed();
         let mut decided: Vec<(String, Result<Step, Why>)> = Vec::new();
@@ -251,7 +258,7 @@ impl Deployer<'_> {
                     if let Some(waits) = waits {
                         return Err(Why::Waits(waits));
                     }
-                    self.step(project, index, options, job)
+                    self.step(project, index, options, job, false)
                         .await
                         .map_err(|error| match error {
                             DeployError::Unchecked { commit, .. } if index == 0 => {
@@ -272,6 +279,25 @@ impl Deployer<'_> {
             .collect();
         decided.sort_by_key(|(name, _)| order.iter().position(|ordered| ordered == name));
         let mut deploys = Deploys::default();
+        let asked = decided.iter().any(|(_, result)| {
+            result.as_ref().is_ok_and(|step| {
+                matches!(
+                    step.action,
+                    Action::Requested | Action::Waiting | Action::Approved
+                )
+            })
+        });
+        if asked {
+            let request = Request {
+                project: "all".to_owned(),
+                environment: environment.to_owned(),
+                commit: self.history.main().await?,
+                approve: options.approve,
+                force: None,
+                by: None,
+            };
+            self.extensions.forge.request(self.sys, &request).await?;
+        }
         for (project, result) in decided {
             match result {
                 Ok(step) if step.action == Action::Runs => {}
@@ -287,15 +313,16 @@ impl Deployer<'_> {
     }
 
     /// Deploys `project` to the environment at `index` in the deploy job of
-    /// `main`, or else asks the forge to. A job of the forge for another
-    /// branch is refused, and a request goes only to an environment that
-    /// accepts only `main`.
+    /// `main`, or else asks the forge to, when `ask` says so. A job of the
+    /// forge for another branch is refused, and a request goes only to an
+    /// environment that accepts only `main`.
     async fn step(
         &self,
         project: &Project,
         index: usize,
         options: &Options,
         job: &Job,
+        ask: bool,
     ) -> Result<Step, DeployError> {
         let using = self.using(project)?;
         let environment = &self.config.environments[index];
@@ -398,7 +425,9 @@ impl Deployer<'_> {
                 force: options.force.clone(),
                 by: login,
             };
-            self.extensions.forge.request(self.sys, &request).await?;
+            if ask {
+                self.extensions.forge.request(self.sys, &request).await?;
+            }
             step.action = if waits {
                 Action::Waiting
             } else if options.approve {

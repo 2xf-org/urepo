@@ -122,28 +122,6 @@ pub enum DeployError {
         /// The name of the first environment, which takes each merge.
         first: String,
     },
-    /// An older deploy of the project to the environment runs for too long.
-    #[error(
-        "{project}@{environment} waited {minutes} minutes for the deploy before it to end\n  fix: wait until the deploy before it ends, then urepo deploy {project}@{environment}"
-    )]
-    Busy {
-        /// The name of the project.
-        project: String,
-        /// The name of the environment.
-        environment: String,
-        /// How long it waited.
-        minutes: u64,
-    },
-    /// The record of the forge lost the deploy that urepo added.
-    #[error(
-        "the record of {project}@{environment} does not hold the deploy that urepo added\n  fix: urepo deploy {project}@{environment} again"
-    )]
-    Lost {
-        /// The name of the project.
-        project: String,
-        /// The name of the environment.
-        environment: String,
-    },
     /// The person who approves is not one that `approve` names.
     #[error(
         "{person} cannot approve a deploy to {environment}\n  fix: ask {people} to run urepo deploy {project}@{environment} --approve"

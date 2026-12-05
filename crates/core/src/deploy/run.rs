@@ -1,9 +1,9 @@
-//! A deploy in the deploy job: the build, the turn of the deploy, `run`,
-//! `verify`, and the state that the forge records. A `run` is never
-//! stopped halfway, because it can hold a database migration.
+//! A deploy in the deploy job: the build, `run`, `verify`, and the state
+//! that the forge records. The queue of the forge gives each deploy to an
+//! environment its turn. A `run` is never stopped halfway, because it can
+//! hold a database migration.
 
 use std::path::PathBuf;
-use std::time::Duration;
 
 use urepo_api::{
     Build, Commit, DeployRecord, DeployState, ExtensionError, Project, ProjectPlace, RunQuestion,
@@ -13,15 +13,6 @@ use crate::deploy::commands;
 use crate::deploy::deployer::Deployer;
 use crate::deploy::error::DeployError;
 use crate::deploy::step::{Action, Mark, Step, Using};
-
-/// How long a deploy waits between two looks at a deploy before it that
-/// runs.
-const PAUSE: Duration = Duration::from_secs(10);
-
-/// How long a deploy waits for the deploy before it to end. It is shorter
-/// than the time limit of a deploy job, 60 minutes, so a deploy that waits
-/// too long fails and says so before its job is stopped.
-const WAIT: Duration = Duration::from_secs(45 * 60);
 
 /// A build, and the folder of its kept files.
 struct Ready {
@@ -33,10 +24,9 @@ struct Ready {
 
 impl Deployer<'_> {
     /// Deploys `step` in the deploy job: installs the dependencies of the
-    /// project, takes or makes the build, records the deploy, waits for each
-    /// older deploy of the project to the environment at `index` to end, and
-    /// has the deploy extension run and verify the build. When the
-    /// environment runs the build once its turn comes, it does nothing more.
+    /// project, takes or makes the build, records the deploy, and has the
+    /// deploy extension run and verify the build. When the environment at
+    /// `index` already runs the build, it does nothing more.
     /// A deploy that waits for an approval is recorded, and does not run.
     ///
     /// It sets the action of `step`: deployed, already running, waiting, or
@@ -86,10 +76,6 @@ impl Deployer<'_> {
         if mark.waits {
             step.action = Action::Waiting;
             return Ok(());
-        }
-        if let Err(error) = self.wait_turn(project, &environment, &id).await {
-            forge.set_state(self.sys, &id, DeployState::Failed).await?;
-            return Err(error);
         }
         let live = self.live(&project.name, &environment).await?;
         step.from = live.commit().cloned();
@@ -229,49 +215,6 @@ impl Deployer<'_> {
             files,
             remade,
         })
-    }
-
-    /// Waits until no deploy of `project` to `environment` that started
-    /// before the one with the id `id` runs, so that one deploy of a project
-    /// runs in an environment at a time.
-    ///
-    /// A deploy is in the record before it waits, and the forge gives each
-    /// deploy a larger id than the one before. So of two deploys that start
-    /// together, the older one goes first, and the newer one waits.
-    async fn wait_turn(
-        &self,
-        project: &Project,
-        environment: &str,
-        id: &str,
-    ) -> Result<(), DeployError> {
-        let start = self.sys.now();
-        loop {
-            let record = self
-                .extensions
-                .forge
-                .record(self.sys, &project.name, environment)
-                .await?;
-            let Some(position) = record.iter().position(|deployment| deployment.id == id) else {
-                return Err(DeployError::Lost {
-                    project: project.name.clone(),
-                    environment: environment.to_owned(),
-                });
-            };
-            let before_running = record[position + 1..]
-                .iter()
-                .any(|deployment| deployment.state == DeployState::Running);
-            if !before_running {
-                return Ok(());
-            }
-            if self.sys.now().duration_since(start) >= WAIT {
-                return Err(DeployError::Busy {
-                    project: project.name.clone(),
-                    environment: environment.to_owned(),
-                    minutes: WAIT.as_secs() / 60,
-                });
-            }
-            self.sys.sleep(PAUSE).await;
-        }
     }
 }
 

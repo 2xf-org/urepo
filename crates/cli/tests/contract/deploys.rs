@@ -214,7 +214,6 @@ fn deploy_refused_request_from_a_branch() {
 }
 
 #[test]
-#[ignore = "integration: needs D1 for the login of a person, and D2"]
 fn deploy_waits_for_approval() {
     let repo = approve_in_prod();
     repo.login("ann");
@@ -245,22 +244,15 @@ fn deploy_waits_for_approval() {
 }
 
 #[test]
-#[ignore = "integration: needs D1 for the login of a person, and D2"]
 fn deploy_approve() {
     let repo = approve_in_prod();
     repo.login("ann");
     assert_eq!(repo.urepo(&["deploy", "c@prod"]).status, 0);
-    let golden = support::read_golden(GOLDEN, "deploy-approve.txt");
-    for (expected, (login, status)) in golden.iter().zip([("ann", 1), ("mara", 0)]) {
-        repo.login(login);
-        let run = repo.urepo(&expected.words());
-        assert_eq!(run.both(), repo.shown(&expected.output), "{login}");
-        assert_eq!(run.status, status, "{login}");
-    }
+    repo.login("mara");
+    expect(&repo, "deploy-approve", 0);
 }
 
 #[test]
-#[ignore = "integration: needs D1 for the login of a person, and D2"]
 fn deploy_approve_refused() {
     let repo = approve_in_prod();
     repo.login("ann");
@@ -269,7 +261,6 @@ fn deploy_approve_refused() {
 }
 
 #[test]
-#[ignore = "integration: needs D1 for the login of a person, and D2"]
 fn deploy_force() {
     let repo = after_change_to_c();
     expect(&repo, "deploy-force", 0);
