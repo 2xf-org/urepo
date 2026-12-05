@@ -27,10 +27,14 @@ impl<'sys> Repository<'sys> {
     ///
     /// # Errors
     ///
-    /// [`GitError::Failed`] when `folder` is not in a git repository.
+    /// [`GitError::NotARepository`] when `folder` is not in a git
+    /// repository, and the errors of a git that does not start.
     pub async fn top(sys: &dyn Sys, folder: &Path) -> Result<PathBuf, GitError> {
-        let top = process::output(sys, folder, &["rev-parse", "--show-toplevel"]).await?;
-        Ok(PathBuf::from(top.trim()))
+        match process::output(sys, folder, &["rev-parse", "--show-toplevel"]).await {
+            Ok(top) => Ok(PathBuf::from(top.trim())),
+            Err(GitError::Failed { .. }) => Err(GitError::NotARepository),
+            Err(error) => Err(error),
+        }
     }
 
     /// The name of the repository that holds `top`: the last part of the
@@ -355,6 +359,28 @@ mod tests {
         assert_eq!(changes[1].parent, Some(changes[0].commit.clone()));
         assert_eq!(changes[0].files, ["c/index.html"]);
         assert_eq!(changes[1].files, ["a/app.py", "d/prices.py"]);
+    }
+
+    #[test]
+    fn with_no_path_the_error_says_so_and_out_of_a_repository_it_says_that() {
+        urepo_sys::sim::check(|world| {
+            world.files_mut().create_folder("/repo");
+            world.process(|invocation| {
+                invocation.variable("PATH")?;
+                Some(urepo_sys::sim::Behaviour::exit(128).stderr("fatal: not a git repository"))
+            });
+            let top = |world: &mut urepo_sys::sim::World| {
+                world
+                    .run(async |sys| Repository::top(sys, Path::new("/repo")).await)
+                    .finished()
+                    .unwrap()
+            };
+            let error = top(world).unwrap_err();
+            assert_eq!(error, GitError::NoPath);
+            assert!(error.to_string().contains("fix: set PATH"), "{error}");
+            world.set_variable("PATH", "/usr/bin");
+            assert_eq!(top(world), Err(GitError::NotARepository));
+        });
     }
 
     #[test]

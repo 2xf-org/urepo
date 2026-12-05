@@ -21,6 +21,14 @@ const INHERITED: [&str; 6] = [
 /// Why git did not answer.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum GitError {
+    /// The shell gives no `PATH`, so no program can be found.
+    #[error(
+        "PATH is not set, so urepo cannot find git\n  fix: set PATH to the folders of your programs, such as PATH=/usr/bin:/bin"
+    )]
+    NoPath,
+    /// The folder is in no git repository.
+    #[error("this folder is not in a git repository\n  fix: cd into the repository, or git init")]
+    NotARepository,
     /// Git did not start.
     #[error("cannot run git: {reason}\n  fix: install git, and put it on your PATH")]
     NotStarted {
@@ -63,7 +71,8 @@ pub(crate) struct Ran {
 ///
 /// # Errors
 ///
-/// [`GitError::NotStarted`] when git cannot start or is lost. A git that
+/// [`GitError::NotStarted`] when git cannot start or is lost, or
+/// [`GitError::NoPath`] then when the shell gives no `PATH`. A git that
 /// exits with a failure is a [`Ran`], which its caller reads.
 pub(crate) async fn run(sys: &dyn Sys, folder: &Path, arguments: &[&str]) -> Result<Ran, GitError> {
     let command = Command {
@@ -80,8 +89,14 @@ pub(crate) async fn run(sys: &dyn Sys, folder: &Path, arguments: &[&str]) -> Res
         input: Input::Closed,
         output: Output::Captured,
     };
-    let not_started = |error: urepo_sys::Error| GitError::NotStarted {
-        reason: error.to_string(),
+    let not_started = |error: urepo_sys::Error| {
+        if sys.variable("PATH").is_none_or(|path| path.is_empty()) {
+            GitError::NoPath
+        } else {
+            GitError::NotStarted {
+                reason: error.to_string(),
+            }
+        }
     };
     let mut child = sys.spawn(command).map_err(not_started)?;
     let finished = child.finish().await.map_err(not_started)?;

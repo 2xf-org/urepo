@@ -107,11 +107,9 @@ struct RuleRow {
 /// Runs `urepo init`.
 async fn init(sys: &dyn Sys) -> Result<InitView, Failure> {
     let started = sys.current_folder()?;
-    let top = git::Repository::top(sys, &started).await.map_err(|_| {
-        Failure::usage(
-            "this folder is not in a git repository\n  fix: cd into the repository, or git init",
-        )
-    })?;
+    let top = git::Repository::top(sys, &started)
+        .await
+        .map_err(|error| Failure::usage(error.to_string()))?;
     let new = !has_file(sys, &started, &top)?;
     let file = top.join(FILE);
     let name = git::Repository::name(sys, &top).await.unwrap_or_else(|| {
