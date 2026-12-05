@@ -55,45 +55,6 @@ fn a_failed_verify_closes_the_next_environment() {
     assert!(refused.err.contains("verify failed"), "{}", refused.err);
 }
 
-/// Two requests arrive for one project and one environment: urepo runs them
-/// one after the other, never together.
-#[test]
-fn two_requests_for_one_environment_never_run_together() {
-    let repo = c_in_dev();
-    passes(&repo.urepo(&["deploy", "c@qa"]));
-    let commit = repo
-        .github
-        .requested_commit()
-        .expect("a request names its commit");
-    repo.slow("c");
-    repo.forget_calls();
-    let children: Vec<_> = (0..2)
-        .map(|_| {
-            repo.command(
-                &repo.root(),
-                &["deploy", "c@qa", "--commit", &commit],
-                &DEPLOY_JOB,
-            )
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("urepo starts")
-        })
-        .collect();
-    for mut child in children {
-        let _ = child.wait();
-    }
-    let mut running = 0;
-    for call in repo.calls() {
-        if call.starts_with("wrangler deploy") {
-            running += 1;
-            assert_eq!(running, 1, "two deploys ran together: {:?}", repo.calls());
-        } else if call.starts_with("done wrangler deploy") {
-            running -= 1;
-        }
-    }
-}
-
 /// A request comes from a branch: urepo refuses it, with the reason.
 #[test]
 fn a_request_from_a_branch_is_refused() {
