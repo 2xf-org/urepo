@@ -56,6 +56,22 @@ impl<'sys> Repository<'sys> {
         self.list(&["--cached"]).await
     }
 
+    /// Whether the clone has only a part of the history, such as a clone
+    /// with `--depth 1`.
+    ///
+    /// # Errors
+    ///
+    /// When git cannot tell.
+    pub async fn is_shallow(&self) -> Result<bool, GitError> {
+        let shallow = process::output(
+            self.sys,
+            &self.root,
+            &["rev-parse", "--is-shallow-repository"],
+        )
+        .await?;
+        Ok(shallow.trim() == "true")
+    }
+
     /// The paths of `git ls-files -z` with `kinds`, sorted, each once, and
     /// with no `/` at the end of a folder.
     async fn list(&self, kinds: &[&str]) -> Result<Vec<String>, GitError> {

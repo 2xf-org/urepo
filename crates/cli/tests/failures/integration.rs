@@ -70,7 +70,6 @@ fn a_build_that_is_gone_is_made_again_from_its_commit() {
 /// The crates of one Cargo workspace run a task with one command: one
 /// process for the crates that have work, and one row for each crate.
 #[test]
-#[ignore = "integration: needs P1 and T1"]
 fn the_crates_of_a_workspace_run_their_tests_with_one_command() {
     let repo = Repo::fixture("sites");
     let crates = ["axle-check", "axle-cli", "axle-core", "axle-io"];
@@ -85,4 +84,25 @@ fn the_crates_of_a_workspace_run_their_tests_with_one_command() {
         );
         assert_eq!(state(&run.out, &format!("{name}:test")), "ran", "{name}");
     }
+}
+
+/// A shallow clone has only a part of the history of `main`: `urepo deploy`
+/// cannot count what is behind, so it refuses with the fix. A run compares
+/// what files hold, so it needs no history. The deploy workflow fetches the
+/// whole history.
+#[test]
+fn a_deploy_in_a_shallow_clone_is_refused_with_the_fix() {
+    let repo = c_in_dev();
+    let clone = shallow_clone(&repo, "main", "clone");
+    let run = repo.run_in(&clone, &["deploy"], &[]);
+    assert_eq!(run.status, 1, "{}", run.both());
+    assert!(
+        run.err.contains("fix: git fetch --unshallow"),
+        "{}",
+        run.both()
+    );
+    passes(&repo.run_in(&clone, &["run", "--dry-run"], &[]));
+    passes(&repo.urepo(&["init"]));
+    let workflow = repo.read(".github/workflows/deploy.yml");
+    assert!(workflow.contains("fetch-depth: 0"), "{workflow}");
 }

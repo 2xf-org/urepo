@@ -2,45 +2,6 @@
 
 use super::*;
 
-/// CI has a shallow clone, and the commit to compare with is not in it:
-/// urepo runs every check task, and says why.
-#[test]
-#[ignore = "T1: a run compares keys, not commits, so a shallow clone has nothing to say; the lead decides the words"]
-fn a_shallow_clone_runs_every_check_task_and_says_why() {
-    let mut repo = started();
-    repo.git(&["checkout", "-q", "-b", "feature"]);
-    repo.append("c/index.html", "<p>new</p>\n");
-    repo.commit("3e1f0c2");
-    let clone = shallow_clone(&repo, "feature", "clone");
-    let home = repo.outside().join("ci-home");
-    fs::create_dir_all(&home).expect("a folder is made");
-    let home = home.display().to_string();
-    let run = repo.run_in(
-        &clone,
-        &["run", "--dry-run"],
-        &[
-            ("CI", "true"),
-            ("GITHUB_ACTIONS", "true"),
-            ("GITHUB_EVENT_NAME", "pull_request"),
-            ("GITHUB_REF", "refs/pull/1/merge"),
-            ("GITHUB_BASE_REF", "main"),
-            ("GITHUB_HEAD_REF", "feature"),
-            ("HOME", &home),
-        ],
-    );
-    passes(&run);
-    assert!(
-        run.both().contains("is not in this clone"),
-        "{}",
-        run.both()
-    );
-    for task in [
-        "a:test", "a:lint", "b:test", "b:lint", "c:build", "c:test", "c:lint", "d:test", "d:lint",
-    ] {
-        assert_eq!(state(&run.out, task), "would", "{task}");
-    }
-}
-
 /// A person stops a run while a task hangs: urepo ends every task and its
 /// children, and records nothing for them.
 #[test]

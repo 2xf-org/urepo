@@ -129,6 +129,11 @@ struct HeldView {
 async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     let repository = Repository::open(sys).await?;
     let history = git::Repository::new(sys, repository.root.clone());
+    if history.is_shallow().await? {
+        return Err(Failure::failed(
+            "this clone holds only a part of the history of main, and urepo deploy counts its commits\n  fix: git fetch --unshallow",
+        ));
+    }
     let commit = arguments
         .value("--commit")
         .map(str::parse)

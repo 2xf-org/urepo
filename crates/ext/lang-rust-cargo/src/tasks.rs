@@ -1,7 +1,7 @@
 //! The question `tasks`: `build`, `test`, `lint`, and `format` of one crate.
 
 use urepo_api::path as folder;
-use urepo_api::{ExtensionError, FoundTask, TasksAnswer, TasksQuestion};
+use urepo_api::{ExtensionError, FoundTask, TasksAnswer, TasksQuestion, Together};
 use urepo_sys::{Error, Sys};
 
 use crate::find::MANIFEST;
@@ -36,7 +36,7 @@ pub(crate) fn tasks(
     };
     let library = manifest.lib.is_some() || exists(sys, question, "src/lib.rs")?;
     let name = &package.name;
-    let task = |task: &str, run: String, after: &str, tools: &[&str]| FoundTask {
+    let task = |task: &str, run: String, after: &str, tools: &[&str], together: &str| FoundTask {
         name: task.to_owned(),
         run: vec![run],
         after: [after]
@@ -47,7 +47,10 @@ pub(crate) fn tasks(
         outputs: Vec::new(),
         from: LANG.to_owned(),
         tools: tools.iter().map(|tool| (*tool).to_owned()).collect(),
-        together: None,
+        together: Some(Together {
+            run: vec![together.to_owned()],
+            each: format!("-p {name}"),
+        }),
     };
     Ok(TasksAnswer {
         tasks: vec![
@@ -56,15 +59,29 @@ pub(crate) fn tasks(
                 format!("cargo build --locked -p {name} --all-targets"),
                 "^build",
                 &[],
+                "cargo build --locked {each} --all-targets",
             ),
-            task("test", test(name, library), "^test", &[NEXTEST]),
+            task(
+                "test",
+                test(name, library),
+                "^test",
+                &[NEXTEST],
+                "cargo test --locked --no-fail-fast {each}",
+            ),
             task(
                 "lint",
                 format!("cargo clippy --locked -p {name} --all-targets -- -D warnings"),
                 "",
                 &[],
+                "cargo clippy --locked {each} --all-targets -- -D warnings",
             ),
-            task("format", format!("cargo fmt -p {name} --check"), "", &[]),
+            task(
+                "format",
+                format!("cargo fmt -p {name} --check"),
+                "",
+                &[],
+                "cargo fmt {each} --check",
+            ),
         ],
     })
 }

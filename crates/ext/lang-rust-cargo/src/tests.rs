@@ -412,7 +412,7 @@ fn tasks(files: &[(&str, &str)], path: &str) -> Vec<urepo_api::FoundTask> {
 }
 
 #[test]
-fn each_crate_has_four_tasks_for_itself_alone() {
+fn each_crate_has_four_tasks_that_run_with_one_command_for_the_workspace() {
     let found = tasks(
         &[
             ("crates/app/Cargo.toml", "[package]\nname = \"app-core\"\n"),
@@ -450,7 +450,12 @@ fn each_crate_has_four_tasks_for_itself_alone() {
         assert_eq!(task.from, "rust");
         assert_eq!(task.run.len(), 1);
         assert!(task.outputs.is_empty());
-        assert_eq!(task.together, None, "the integration step sets together");
+        let together = task
+            .together
+            .as_ref()
+            .expect("a crate task runs with the others");
+        assert_eq!(together.each, "-p app-core");
+        assert!(together.run[0].contains("{each}"), "{together:?}");
     }
     assert_eq!(found[1].tools, ["cargo-nextest"]);
 }
