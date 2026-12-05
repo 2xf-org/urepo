@@ -96,7 +96,7 @@ impl Deploy for Wrangler {
                         "{kept}, the assets.directory of the wrangler config, is a symbolic link\n  fix: make {task} write the files in {kept} itself"
                     )));
                 }
-                Ok(Some(Found::File { .. }) | None) => {
+                Ok(Some(Found::File { .. } | Found::Other) | None) => {
                     return Err(ExtensionError::new(format!(
                         "{task} wrote no {kept}, the assets.directory of the wrangler config\n  fix: add outputs = [\"{}\"] to [project.{}.task.{BUILD_TASK}] in urepo.toml",
                         config.assets, question.project.name
