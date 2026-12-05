@@ -2005,3 +2005,110 @@ fn no_deploy_happens_unless_both_rules_hold_for_its_one_commit() {
         }
     });
 }
+
+/// What each environment runs, as `urepo deploy` reads it.
+fn status(
+    world: &mut World,
+    projects: &[Project],
+    extensions: &Extensions,
+) -> Vec<crate::deploy::Row> {
+    let config = config(false);
+    let tasks = TestTasks::default();
+    world
+        .run(async |sys| {
+            let history = TestHistory::default();
+            let builds = local(sys, &config, projects, extensions, &tasks, None);
+            let deployer = Deployer {
+                sys,
+                root: PathBuf::from("/repo"),
+                config: &config,
+                projects,
+                extensions,
+                history: &history,
+                tasks: &tasks,
+                builds: &builds,
+                parse,
+            };
+            deployer.status().await.unwrap()
+        })
+        .finished()
+        .unwrap()
+}
+
+/// A deploy whose build fails.
+struct FailingBuild;
+
+impl Deploy for FailingBuild {
+    fn name(&self) -> &str {
+        "test"
+    }
+
+    fn build<'a>(
+        &'a self,
+        _: &'a dyn Sys,
+        _: &'a BuildQuestion,
+        _: &'a dyn Tasks,
+    ) -> BoxFuture<'a, Result<BuildAnswer, ExtensionError>> {
+        Box::pin(async { Err(ExtensionError::new("the build broke\n  fix: correct it")) })
+    }
+}
+
+/// A build that fails is a failed deploy: the cell shows `failed`, and the
+/// next environment never says that it already runs it.
+#[test]
+fn a_build_that_fails_leaves_the_environment_failed() {
+    sim::check(|world| {
+        let extensions = Extensions {
+            languages: Vec::new(),
+            deploys: vec![Box::new(FailingBuild)],
+            forge: Box::new(forge(true, &["a", "c", "d"])),
+            services: Box::new(NoServices),
+        };
+        let tasks = TestTasks::default();
+        let results = deploy(
+            world,
+            &config(false),
+            &extensions,
+            &tasks,
+            &["c@dev", "c@qa"],
+        );
+        assert!(
+            results[0]
+                .as_ref()
+                .unwrap_err()
+                .to_string()
+                .contains("the build broke")
+        );
+        assert!(matches!(
+            results[1].as_ref().unwrap_err(),
+            DeployError::BeforeFailed { .. }
+        ));
+        let rows = status(world, &projects(), &extensions);
+        let dev = &rows[1].cells[0];
+        assert_eq!(rows[1].project, "c");
+        assert!(dev.failed, "{dev:?}");
+    });
+}
+
+/// The forge says that an environment runs a commit that `main` of this
+/// clone does not hold: the cell is unknown, with the fix that fetches
+/// `main`, and never counts a wrong `behind`.
+#[test]
+fn a_commit_that_main_of_this_clone_does_not_hold_makes_the_cell_unknown() {
+    sim::check(|world| {
+        let forge = forge(true, &["a", "c", "d"]);
+        let mut newer = forge.held().deployments[3].clone();
+        newer.build.commit = commit("fc12d17");
+        forge.held().deployments.push(newer);
+        let extensions = extensions(forge, None);
+        let rows = status(world, &projects(), &extensions);
+        let dev = &rows[1].cells[0];
+        assert_eq!(
+            dev.unknown.as_deref(),
+            Some(
+                "dev runs fc12d17 of c, and main of this clone does not hold fc12d17\n  fix: git fetch origin main"
+            ),
+            "{rows:?}"
+        );
+    });
+}
