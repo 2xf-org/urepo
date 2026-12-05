@@ -3,10 +3,12 @@
 //! In a repository with no `urepo.toml`, it finds the projects, and writes
 //! the file at the top of the git repository with the check tasks that the
 //! projects have. In every repository, it writes each workflow that is not
-//! there or that is behind the file, and leaves each one that agrees. It
-//! never changes a file that it did not write. When it writes a deploy
-//! workflow for the first time, it says how to set the forge so that only
-//! `main` deploys.
+//! there or that is behind the file, leaves each one that agrees, and
+//! removes each one that it wrote and that the file no longer needs. It
+//! never changes a file that it did not write. It says how to set the forge
+//! so that only `main` deploys when it writes a workflow for the first time,
+//! and when the forge does not confirm that an environment accepts only
+//! `main` behind a protected `main`.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -91,8 +93,8 @@ struct NeedRow {
 #[derive(Serialize)]
 struct FileRow {
     file: String,
-    /// `wrote` for a file that was not there, and `updated` for one that
-    /// was behind.
+    /// `wrote` for a file that was not there, `updated` for one that was
+    /// behind, and `removed` for one that the file no longer needs.
     state: &'static str,
 }
 
@@ -112,19 +114,26 @@ async fn init(sys: &dyn Sys) -> Result<InitView, Failure> {
     })?;
     let new = !has_file(sys, &started, &top)?;
     let file = top.join(FILE);
+    let name = git::Repository::name(sys, &top).await.unwrap_or_else(|| {
+        top.file_name().map_or_else(
+            || "repository".to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    });
+    let start = start_of_file(&name);
     if new {
-        sys.write_new(&file, start_of_file(&top).as_bytes())?;
+        sys.write_new(&file, start.as_bytes())?;
     }
-    let result = write(sys, new).await;
+    let result = write(sys, new, &start).await;
     if new && result.is_err() {
         sys.remove(&file)?;
     }
     result
 }
 
-/// Finds the projects, writes the file when `new`, and writes the
-/// workflows.
-async fn write(sys: &dyn Sys, new: bool) -> Result<InitView, Failure> {
+/// Finds the projects, writes the file when `new`, starting with `start`,
+/// and writes the workflows.
+async fn write(sys: &dyn Sys, new: bool, start: &str) -> Result<InitView, Failure> {
     let repository = Repository::open(sys).await?;
     let projects = extensions::with_deploy_secrets(&repository.projects, &repository.extensions);
     let files = repository
@@ -141,11 +150,7 @@ async fn write(sys: &dyn Sys, new: bool) -> Result<InitView, Failure> {
     let mut written = Vec::new();
     if new {
         let path = repository.root.join(FILE);
-        let text = format!(
-            "{}{}",
-            start_of_file(&repository.root),
-            check_table(&repository.projects)
-        );
+        let text = format!("{start}{}", check_table(&repository.projects));
         urepo_sys::replace(sys, &path, text.as_bytes())?;
         written.push(FileRow {
             file: FILE.to_owned(),
@@ -159,11 +164,21 @@ async fn write(sys: &dyn Sys, new: bool) -> Result<InitView, Failure> {
             state,
         });
     }
-    let rules = written
+    for path in left_over(sys, &repository.root, &files)? {
+        sys.remove(&repository.root.join(&path))?;
+        written.push(FileRow {
+            file: path,
+            state: "removed",
+        });
+    }
+    let wrote = written
         .iter()
-        .any(|row| row.state == "wrote" && row.file != FILE)
-        .then(|| repository.extensions.forge.rules(&repository.config))
-        .flatten();
+        .any(|row| row.state == "wrote" && row.file != FILE);
+    let rules = if wrote || !confirmed(sys, &repository).await {
+        repository.extensions.forge.rules(&repository.config)
+    } else {
+        None
+    };
     Ok(InitView {
         projects: new.then(|| repository.projects.iter().map(project_row).collect()),
         files: written,
@@ -187,15 +202,91 @@ fn has_file(sys: &dyn Sys, started: &Path, top: &Path) -> Result<bool, Failure> 
     Ok(false)
 }
 
-/// The name of the repository at `root`, and the version of this urepo.
-fn start_of_file(root: &Path) -> String {
-    let name = root
-        .file_name()
-        .map_or_else(|| "repository".into(), |name| name.to_string_lossy());
+/// Whether the forge confirms that each environment of the file accepts
+/// only `main`, behind a protected `main`. A forge that does not answer
+/// confirms nothing.
+async fn confirmed(sys: &dyn Sys, repository: &Repository) -> bool {
+    for environment in &repository.config.environments {
+        let answer = repository
+            .extensions
+            .forge
+            .only_main(sys, &environment.name)
+            .await;
+        if answer.is_err() {
+            return false;
+        }
+    }
+    true
+}
+
+/// Each workflow beside `files` that urepo wrote, with the first line of
+/// the files that it writes there, and that is not one of `files`, by its
+/// path from `root`.
+///
+/// # Errors
+///
+/// When the folder cannot be read.
+pub(crate) fn left_over(
+    sys: &dyn Sys,
+    root: &Path,
+    files: &[ForgeFile],
+) -> Result<Vec<String>, Failure> {
+    let mut found = Vec::new();
+    let Some(first) = files.first() else {
+        return Ok(found);
+    };
+    let Some((folder, _)) = first.path.rsplit_once('/') else {
+        return Ok(found);
+    };
+    let mark = first.text.lines().next().unwrap_or_default();
+    let entries = match sys.list(&root.join(folder)) {
+        Ok(entries) => entries,
+        Err(Error::NotFound { .. }) => return Ok(found),
+        Err(error) => return Err(error.into()),
+    };
+    for entry in entries {
+        let path = format!("{folder}/{}", entry.name);
+        let ours = files.iter().any(|file| file.path == path);
+        if ours || !(entry.name.ends_with(".yml") || entry.name.ends_with(".yaml")) {
+            continue;
+        }
+        let text = match sys.read(&root.join(&path)) {
+            Ok(text) => text,
+            Err(_) => continue,
+        };
+        if String::from_utf8_lossy(&text).lines().next() == Some(mark) {
+            found.push(path);
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// The start of a new file: the name of the repository, and the version of
+/// this urepo.
+fn start_of_file(name: &str) -> String {
     format!(
-        "name  = \"{name}\"\nurepo = \"{}\"\n",
+        "name  = {}\nurepo = \"{}\"\n",
+        quoted(name),
         env!("CARGO_PKG_VERSION")
     )
+}
+
+/// `text` as a TOML string.
+fn quoted(text: &str) -> String {
+    let mut quoted = String::from("\"");
+    for character in text.chars() {
+        match character {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            character if character.is_control() => {
+                let _ = write!(quoted, "\\u{:04X}", u32::from(character));
+            }
+            character => quoted.push(character),
+        }
+    }
+    quoted.push('"');
+    quoted
 }
 
 /// `[check]` with each of [`CHECK_TASKS`] that a project has, or nothing

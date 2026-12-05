@@ -45,3 +45,29 @@ fn init_writes_the_deploy_workflow() {
 fn init_json() {
     expect_json(&Repo::acme_without_file(), "init-json");
 }
+
+/// The workflows that `urepo init` writes for `examples/acme` and for the
+/// fixture `large` are their golden files. `UREPO_WRITE_GOLDEN=1` writes
+/// them again from what `urepo init` prints now.
+#[test]
+fn the_workflows_of_acme_and_of_large_are_their_golden_files() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/workflows");
+    let write = std::env::var("UREPO_WRITE_GOLDEN").is_ok_and(|value| value == "1");
+    for (repo, name) in [(Repo::acme(), "acme"), (Repo::fixture("large"), "large")] {
+        let run = repo.urepo(&["init"]);
+        assert_eq!(run.status, 0, "{}", run.err);
+        for file in ["check", "deploy"] {
+            let text = repo.read(&format!(".github/workflows/{file}.yml"));
+            let golden = folder.join(format!("{name}-{file}.yml"));
+            if write {
+                std::fs::create_dir_all(&folder).expect("a folder is made");
+                std::fs::write(&golden, &text).expect("a golden file is written");
+            }
+            let wanted = std::fs::read_to_string(&golden).expect("the golden file is there");
+            assert!(
+                text == wanted,
+                "{name}-{file}.yml differs from what urepo init writes"
+            );
+        }
+    }
+}

@@ -577,9 +577,6 @@ fn only_a_deploy_event_on_main_deploys_here_and_a_job_knows_its_branch() {
         ci("tags/main", false),
         "a tag named main is no branch"
     );
-    let mut typeless = deploy_job;
-    typeless[4] = ("GITHUB_REF_TYPE", "");
-    assert_eq!(job(&typeless), ci("heads/main", false));
     let mut branch = deploy_job;
     branch[1] = ("GITHUB_REF", "refs/heads/feature");
     assert_eq!(job(&branch), ci("feature", false));
@@ -1126,4 +1123,52 @@ fn a_deploy_secret_with_the_name_of_a_secret_of_github_is_refused() {
         .to_string();
     assert!(error.contains("github_token"), "{error}");
     assert!(error.contains("\n  fix: "), "{error}");
+}
+
+/// GitHub starts no run of a workflow file above 500 KB. The workflows of
+/// 300 deployed projects in 5 environments stay far below it, and grow by
+/// no step for each project.
+#[test]
+fn the_workflows_of_300_projects_in_5_environments_stay_far_below_the_limit_of_github() {
+    let mut config = acme();
+    config.environments = ["dev", "qa", "staging", "prod", "edge"]
+        .iter()
+        .map(|name| urepo_api::Environment {
+            name: (*name).to_owned(),
+            auto: false,
+            approve: Vec::new(),
+        })
+        .collect();
+    let projects: Vec<Project> = (0..300)
+        .map(|index| Project {
+            name: format!("site{index}"),
+            path: format!("sites/site{index}"),
+            lang: "js".to_owned(),
+            workspace: Workspace::default(),
+            locked: None,
+            needs: Vec::new(),
+            deploy: Some(DeployConfig {
+                extension: Some("wrangler".to_owned()),
+                ..DeployConfig::default()
+            }),
+            tasks: Vec::new(),
+            services: None,
+            tools: Vec::new(),
+            failure: None,
+        })
+        .collect();
+    let forge = GitHub::new(Path::new("/work/acme"));
+    let files = World::new(5)
+        .run(async |sys| forge.checks(sys, &config, &projects))
+        .finished()
+        .unwrap()
+        .unwrap();
+    for file in &files {
+        assert!(
+            file.text.len() < 50_000,
+            "{} has {} bytes",
+            file.path,
+            file.text.len()
+        );
+    }
 }

@@ -196,9 +196,7 @@ fn a_malformed_record_in_the_forge_is_refused() {
     assert!(
         run.err.contains("the deploy workflow wrote cannot be read")
             && run.err.contains("  fix: delete the artifact ")
-            && run
-                .err
-                .ends_with(", and deploy to that environment again\n"),
+            && run.err.ends_with(", and deploy to qa again\n"),
         "{}",
         run.err
     );
@@ -283,7 +281,7 @@ fn an_auto_environment_uses_only_its_own_secrets() {
 /// as GitHub reads it, with the variables of the step.
 fn deploy_step(job: &str, position: usize) -> (String, Vec<(String, String)>) {
     use saphyr::{LoadableYamlNode, Scalar, Yaml};
-    let text = include_str!("../../../ext/forge-github/tests/golden/deploy.yml");
+    let text = include_str!("../workflows/acme-deploy.yml");
     let documents = Yaml::load_from_str(text).expect("the workflow is YAML");
     let get = |node: &Yaml<'static>, key: &str| node.as_mapping_get(key).cloned();
     let string = |node: Option<Yaml<'_>>| match node {
@@ -308,42 +306,6 @@ fn deploy_step(job: &str, position: usize) -> (String, Vec<(String, String)>) {
         .map(|(name, value)| (string(Some(name.clone())), string(Some(value.clone()))))
         .collect();
     (script, variables)
-}
-
-/// The projects that the job `deploy-qa` of the deploy workflow puts back
-/// the results of, for a run with `requested`, `project`, and `before`.
-fn projects_of_the_job(requested: &str, project: &str, before: &str) -> String {
-    let (script, variables) = deploy_step("deploy-qa", 2);
-    let folder = tempfile::tempdir().expect("a temporary folder opens");
-    let output = folder.path().join("output");
-    let mut command = Command::new("bash");
-    command
-        .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", &script])
-        .env_clear()
-        .env("PATH", std::env::var("PATH").unwrap_or_default())
-        .env("GITHUB_OUTPUT", &output);
-    for (name, value) in variables {
-        let given = match name.as_str() {
-            "REQUESTED" => requested,
-            "PROJECT" => project,
-            "BEFORE" => before,
-            _ => panic!("{name} reads {value}, which the test does not know"),
-        };
-        command.env(name, given);
-    }
-    assert!(command.status().expect("bash runs").success());
-    fs::read_to_string(output).expect("the step writes its output")
-}
-
-/// A deploy job puts back the results of only the projects that it
-/// deploys: the requested one, or those that the job before deployed.
-#[test]
-fn a_deploy_job_lists_only_the_projects_that_it_deploys() {
-    assert_eq!(projects_of_the_job("true", "c", "[]"), "list= c \n");
-    let before =
-        r#"[{"project": "a", "commit": "7b9d4a5"}, {"project": "b", "commit": "7b9d4a5"}]"#;
-    assert_eq!(projects_of_the_job("false", "all", before), "list= a b \n");
-    assert_eq!(projects_of_the_job("false", "all", "[]"), "list=  \n");
 }
 
 /// A deploy job reaches its time limit while a deploy runs: the job
@@ -401,8 +363,6 @@ fn the_job_finish_ends_a_deploy_that_its_job_left_running_as_failed() {
         Some("in_progress"),
         "a deploy of another run stays"
     );
-    let status = repo.urepo(&["deploy"]);
-    assert!(row(&status.out, "c").contains("failed"), "{}", status.out);
     let mut variables = DEPLOY_JOB.to_vec();
     variables.push(("GITHUB_RUN_ID", "9079"));
     passes(&repo.urepo_with(&["deploy", "c@qa", "--commit", &commit], &variables));
@@ -465,13 +425,13 @@ fn a_deploy_whose_bucket_does_not_answer_fails_with_the_fix() {
     );
 }
 
-/// GitHub answers the deployments with 502: each cell that urepo cannot
+/// GitHub answers the list of artifacts with 502: each cell that urepo cannot
 /// read is `unknown`, and `urepo deploy` exits with 1, never with a cell
 /// that claims what runs.
 #[test]
 fn a_forge_that_fails_makes_the_cells_unknown_and_exits_with_one() {
     let repo = c_in_dev();
-    repo.github.fail_next("/deployments", 502, 1000);
+    repo.github.fail_next("/actions/artifacts", 502, 1000);
     let status = repo.urepo(&["deploy"]);
     assert_eq!(status.status, 1, "{}", status.both());
     assert!(row(&status.out, "c").contains("unknown"), "{}", status.out);

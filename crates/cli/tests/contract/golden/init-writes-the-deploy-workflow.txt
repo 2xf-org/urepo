@@ -2,6 +2,7 @@ $ urepo init
 updated .github/workflows/check.yml
 wrote .github/workflows/deploy.yml
 
-Only main deploys when GitHub holds two rules:
-  dev, qa, and prod accept only main   Settings, Environments, Deployment branches
-  main is protected                    Settings, Branches
+Only main deploys when GitHub holds these rules:
+  dev, qa, and prod accept only main                               Settings, Environments, Deployment branches
+  main is protected, with a review and the check result required   Settings, Branches
+  no one can make a tag named main                                 Settings, Rules, Rulesets

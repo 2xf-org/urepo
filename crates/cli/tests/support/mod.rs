@@ -458,6 +458,7 @@ impl Repo {
     pub(crate) fn shown(&self, text: &str) -> String {
         let mut shown = text.replace(env!("CARGO_PKG_VERSION"), "<version>");
         for (sha, label) in &self.labels {
+            shown = shown.replace(sha.as_str(), label);
             shown = shown.replace(&sha[..7], label);
         }
         without_ports(&without_times(&shown))

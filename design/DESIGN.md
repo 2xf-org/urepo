@@ -455,7 +455,7 @@ secrets = ["PAYMENTS_TOKEN"]
 urepo keeps each result on your machine, in `~/.urepo/cache`.
 
 - **CI keeps results between runs with no setup.** Each job restores the task results of the last run of `main` and of its own branch from the cache of the forge. Only a run on `main` saves them. So the second check of a new repository is already fast.
-- **A bucket shares them with laptops too.** With a bucket in `[cache]`, the check of `main` writes its results there, and every pull request and laptop reads them.
+- **A bucket shares them with laptops too.** With a bucket in `[cache]`, the check of a push to `main` writes its results there. Its key is a secret of the GitHub environment `main`, which accepts only `main`. A pull request reads the results of the last check of `main` from the cache of the forge, and never gets the key. A laptop reads the bucket with the key of its person.
 - **Only `main` writes.** A pull request can read the shared cache and can never write to it, so it cannot put a false result there.
 - **urepo downloads only what is needed from a bucket.** A cached task whose files nothing uses costs no download.
 - **The cache trims itself.** A result that no run uses for 14 days leaves the cache.
@@ -773,7 +773,7 @@ Three deploy extensions ship with urepo:
 | --- | --- | --- |
 | `wrangler` | Runs the `build` task, and keeps the folder that `assets.directory` of the wrangler config names | Runs `wrangler deploy --env <environment>` with the wrangler config and the files of the build, and does not build again |
 | `railway` | Builds one image from `{context}`, and notes which image it is | Sets the Railway service to the image, starts the deploy, and waits until Railway reports it healthy |
-| `pulumi` | Runs the `build` task of the project when it has one, and keeps its outputs | Runs `pulumi up` on the stack of that environment, on a checkout at the commit of the build |
+| `pulumi` | Runs the `build` task when the project has one, and keeps its files | Runs `pulumi up` on the stack of that environment, in the project as it was at the commit of the build |
 
 The `run` of each of the three waits until the host reports the deploy as healthy. `verify` is an extra check of your own. A private image needs credentials on the host to pull it, and these are secrets of the environment in the forge.
 
@@ -818,7 +818,7 @@ An image of a build goes to the registry that the forge gives, which is `ghcr.io
 
 `wrangler` can take the `wrangler` program from the installed dependencies of the project. A site that differs in each environment names `{environment}` in `build` of `[project.<name>.deploy]`.
 
-`pulumi` is different in one way. It makes no image, so each environment runs `pulumi up` at the commit, and urepo runs it only on a checkout at that commit. The two rules still hold. But a deploy of an older commit runs the old program against the infrastructure of today, and Pulumi decides what that changes.
+`pulumi` is different in one way. Each environment runs `pulumi up` at the commit, in the project as it was at that commit. The two rules still hold. But a deploy of an older commit runs the old program against the infrastructure of today, and Pulumi decides what that changes.
 
 ### Deploy
 
@@ -862,7 +862,7 @@ A deploy needs the whole history of `main`. In a shallow clone, `urepo deploy` r
 
 ### Where the record lives
 
-The forge holds it. With `urepo-forge-github`, each deploy is a GitHub deployment, and each request is a run of the Deploy workflow, so there is no server to operate. A deploy trusts only what a run of the workflows on `main` left: the marks, and which build each environment runs. A GitHub deployment is for people. When the forge no longer holds a record that a deploy needs, urepo refuses. The fix says to run the check again, or to deploy to the environment before again. A request that waits for approval is a queued deployment, and urepo does not use the required reviewers of GitHub. The secrets of each environment live in the GitHub environment of the same name. They reach only the deploy commands of that environment, and never a task. On your machine, `urepo deploy` uses the login of `gh`.
+The forge holds it. With `urepo-forge-github`, each deploy is a GitHub deployment, and each request is a run of the Deploy workflow, so there is no server to operate. A deploy trusts only what a run of the workflows of urepo left, on a commit that `main` pointed at: the marks, and which build each environment runs. A GitHub deployment is for people. When the forge no longer holds a record that a deploy needs, urepo refuses. The fix says to run the check again, or to deploy to the environment before again. A request that waits for approval is a queued deployment, and urepo does not use the required reviewers of GitHub. The secrets of each environment live in the GitHub environment of the same name, with a key of the bucket: one that writes builds for the first environment, and one that reads them for the others. They reach only the deploy commands of that environment, and never a task. On your machine, `urepo deploy` uses the login of `gh`.
 
 ## Write an extension
 

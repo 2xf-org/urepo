@@ -103,8 +103,8 @@ bucket   = "s3://acme-cache"
 endpoint = "https://acme.r2.cloudflarestorage.com"
 ```
 
-- The check of `main` writes its results to the bucket. Every pull request and every laptop reads them.
-- Only `main` writes. A pull request cannot put a false result in the bucket.
+- The check of a push to `main` writes its results to the bucket. The key of the bucket is a secret of the GitHub environment `main`, which accepts only `main`. `urepo init` lists what to set.
+- A pull request reads the results of the last check of `main` from the cache of GitHub, and never gets the key. A laptop reads the bucket with your own key.
 - urepo downloads only what it needs. A cached task whose files nothing uses costs no download.
 - A cache that does not answer never fails a run:
 

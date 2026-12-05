@@ -33,6 +33,43 @@ impl<'sys> Repository<'sys> {
         Ok(PathBuf::from(top.trim()))
     }
 
+    /// The name of the repository that holds `top`: the last part of the
+    /// address of the remote `origin`, without `.git`, or else the folder of
+    /// the main checkout, which a worktree shares.
+    pub async fn name(sys: &dyn Sys, top: &Path) -> Option<String> {
+        let remote = process::output(sys, top, &["remote", "get-url", "origin"])
+            .await
+            .ok()
+            .and_then(|remote| {
+                let remote = remote.trim().trim_end_matches('/');
+                let remote = remote.strip_suffix(".git").unwrap_or(remote);
+                remote
+                    .rsplit(['/', ':'])
+                    .next()
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned)
+            });
+        if remote.is_some() {
+            return remote;
+        }
+        let common = process::output(
+            sys,
+            top,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )
+        .await
+        .ok()?;
+        let common = PathBuf::from(common.trim());
+        let folder = if common.file_name().is_some_and(|name| name == ".git") {
+            common.parent()?.to_path_buf()
+        } else {
+            common
+        };
+        folder
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+    }
+
     /// The files of the repository below the root, from the root, with `/`
     /// between names. They are the files that git tracks, and the new files
     /// that it does not ignore. A submodule, or a repository inside this

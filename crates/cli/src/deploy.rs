@@ -115,6 +115,8 @@ struct StepView {
     deploy: String,
     from: Option<String>,
     to: String,
+    /// The whole commit of `to`, which a program passes on to `--commit`.
+    commit: String,
     before: Option<String>,
     /// How the environment before stands to the build, when it does not run
     /// it now.
@@ -406,6 +408,7 @@ fn step_view(step: &Step) -> StepView {
         deploy: format!("{}@{}", step.project, step.environment),
         from: step.from.as_ref().map(|from| from.short().to_owned()),
         to: step.to.short().to_owned(),
+        commit: step.to.as_str().to_owned(),
         before: step.before.clone(),
         source: match step.source {
             Source::Runs => None,

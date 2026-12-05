@@ -132,9 +132,8 @@ fn a_job_that_is_cancelled_or_never_starts_fails_the_required_check() {
     }
 }
 
-/// A pull request comes from a fork: it gets no secret, and writes no mark,
-/// no status, and no cache. The one permission that a job adds, to set the
-/// status of each project, serves only steps that run on `main`.
+/// A pull request comes from a fork: it gets no secret, and writes no mark
+/// and no cache. No job adds a permission.
 #[test]
 fn a_pull_request_from_a_fork_gets_no_secret_and_writes_nothing() {
     let workflow = check_workflow();
@@ -142,12 +141,7 @@ fn a_pull_request_from_a_fork_gets_no_secret_and_writes_nothing() {
     assert!(!events.contains_key("pull_request_target"));
     assert_eq!(workflow["permissions"], json!({"contents": "read"}));
     for (name, job) in workflow["jobs"].as_object().expect("the workflow has jobs") {
-        let permissions = &job["permissions"];
-        assert!(
-            *permissions == Value::Null
-                || *permissions == json!({"contents": "read", "statuses": "write"}),
-            "{name} adds a permission: {permissions}"
-        );
+        assert_eq!(job["permissions"], Value::Null, "{name} adds a permission");
         for step in job["steps"].as_array().expect("a job has steps") {
             let text = step.to_string();
             assert!(!has_word(&text, "secrets"), "{name} reads a secret: {step}");
@@ -157,7 +151,7 @@ fn a_pull_request_from_a_fork_gets_no_secret_and_writes_nothing() {
                 || text.contains("github.token");
             let only_main = step["if"]
                 .as_str()
-                .is_some_and(|condition| condition.contains("github.ref == 'refs/heads/main'"));
+                .is_some_and(|condition| condition.contains("env.MAIN == 'true'"));
             assert!(
                 !writes || only_main,
                 "{name} writes on a pull request: {step}"
@@ -267,10 +261,11 @@ fn plan_with(plan: &str, status: u8, runners: &str, workspaces: &str) -> (bool, 
     (true, output(&outputs, "jobs"), output(&outputs, "failed"))
 }
 
-/// The plan starts one job for each workspace with work, and one more for
-/// each shard, from the JSON of `urepo run --dry-run`. A project whose task
-/// would fail before it runs gets no job, and the plan still passes, so the
-/// other projects run and get their marks.
+/// The plan starts one unit for each workspace with work, and one more for
+/// each shard, from the JSON of `urepo run --dry-run`, each in a job of its
+/// own while they fit. A project whose task would fail before it runs gets
+/// no job, and the plan still passes, so the other projects run and get
+/// their marks.
 #[test]
 fn the_plan_starts_a_job_for_each_workspace_with_work_and_for_each_shard() {
     let (passed, jobs, failed) = plan_with(
@@ -280,13 +275,46 @@ fn the_plan_starts_a_job_for_each_workspace_with_work_and_for_each_shard() {
         r#"{"py": {"keep": "~/.cache/uv", "lock": "uv.lock"}}"#,
     );
     assert!(passed, "the plan passes when one task would fail");
+    let job = |job: &str,
+               runner: &str,
+               tasks: &str,
+               projects: Value,
+               shard: &str,
+               keep: &str,
+               lock: &str| {
+        json!({"job": job, "runner": runner, "units": [{"tasks": tasks, "shard": shard, "projects": projects.clone()}], "projects": projects, "keep": keep, "lock": lock})
+    };
     assert_eq!(
         jobs,
         json!([
-            {"job": "c on large", "workspace": "c", "runner": "large", "tasks": "c:build", "projects": ["c"], "shard": "", "keep": "", "lock": ""},
-            {"job": "py", "workspace": "py", "runner": "ubuntu-latest", "tasks": "a:lint d:test", "projects": ["a", "d"], "shard": "", "keep": "~/.cache/uv", "lock": "uv.lock"},
-            {"job": "a:test 1/2", "workspace": "py", "runner": "ubuntu-latest", "tasks": "a:test", "projects": ["a"], "shard": "1/2", "keep": "~/.cache/uv", "lock": "uv.lock"},
-            {"job": "a:test 2/2", "workspace": "py", "runner": "ubuntu-latest", "tasks": "a:test", "projects": ["a"], "shard": "2/2", "keep": "~/.cache/uv", "lock": "uv.lock"}
+            job("c on large", "large", "c:build", json!(["c"]), "", "", ""),
+            job(
+                "py",
+                "ubuntu-latest",
+                "a:lint d:test",
+                json!(["a", "d"]),
+                "",
+                "~/.cache/uv",
+                "uv.lock"
+            ),
+            job(
+                "a:test 1/2",
+                "ubuntu-latest",
+                "a:test",
+                json!(["a"]),
+                "1/2",
+                "~/.cache/uv",
+                "uv.lock"
+            ),
+            job(
+                "a:test 2/2",
+                "ubuntu-latest",
+                "a:test",
+                json!(["a"]),
+                "2/2",
+                "~/.cache/uv",
+                "uv.lock"
+            ),
         ])
     );
     assert_eq!(failed, json!(["e"]));
@@ -300,79 +328,162 @@ fn a_plan_that_urepo_cannot_make_fails_the_check() {
     assert!(!passed);
 }
 
-/// GitHub runs at most 256 jobs of one matrix. With 300 workspaces that
-/// have work and four shards, the plan joins workspaces into fewer jobs,
-/// and every task still has a job.
-#[test]
-fn more_jobs_than_a_matrix_holds_are_joined() {
-    let mut tasks: Vec<Value> = (0..300)
+/// A plan of `workspaces` workspaces with work, `shards` shards of one task
+/// each, and the tasks of `runners` runners spread over them.
+fn many(workspaces: usize, shards: usize, runners: usize) -> (String, String) {
+    let mut tasks: Vec<Value> = (0..workspaces)
         .map(|index| {
             json!({"task": format!("p{index}:test"), "state": "would run", "reason": "first run", "workspace": format!("p{index}"), "shard": null})
         })
         .collect();
-    for shard in ["1/4", "2/4", "3/4", "4/4"] {
-        tasks.push(json!({"task": "big:test", "state": "would run", "reason": "first run", "workspace": "big", "shard": shard}));
+    for index in 0..shards {
+        tasks.push(json!({"task": format!("s{index}:test"), "state": "would run", "reason": "first run", "workspace": format!("s{index}"), "shard": "1/1"}));
     }
-    tasks.push(json!({"task": "gpu:test", "state": "would run", "reason": "first run", "workspace": "gpu", "shard": null}));
-    let plan = json!({ "tasks": tasks }).to_string();
-    let (passed, jobs, failed) = plan_with(&plan, 0, r#"{"gpu:test": "gpu"}"#, "{}");
-    assert!(passed);
-    assert_eq!(failed, json!([]));
-    let jobs = jobs.as_array().expect("the jobs are a list");
-    assert!(jobs.len() <= 256, "{} jobs", jobs.len());
-    let mut ran: Vec<String> = jobs
-        .iter()
-        .flat_map(|job| job["tasks"].as_str().expect("tasks").split(' '))
-        .map(str::to_owned)
+    let named: serde_json::Map<String, Value> = (0..workspaces)
+        .filter(|index| runners > 0 && index % 2 == 0)
+        .map(|index| {
+            (
+                format!("p{index}:test"),
+                json!(format!("r{}", index % runners)),
+            )
+        })
         .collect();
-    ran.sort();
-    ran.dedup();
-    assert_eq!(ran.len(), 302, "each task has a job");
-    let shards: Vec<&Value> = jobs.iter().filter(|job| job["shard"] != "").collect();
-    assert_eq!(shards.len(), 4, "each shard keeps its own job");
-    let gpu = jobs
-        .iter()
-        .find(|job| job["tasks"] == "gpu:test")
-        .expect("the task with its own runner has its own job");
-    assert_eq!(gpu["runner"], "gpu");
-    assert!(
-        jobs.iter()
-            .filter(|job| job["runner"] != "gpu")
-            .all(|job| !job["tasks"].as_str().unwrap_or_default().contains("gpu:")),
-        "a joined job holds the tasks of one runner"
-    );
+    (
+        json!({ "tasks": tasks }).to_string(),
+        Value::Object(named).to_string(),
+    )
 }
 
-/// A job runs the tasks of its plan with its shard, and fails when a task
-/// fails.
+/// GitHub runs at most 256 jobs of one matrix. Whole workspaces and shards
+/// alike are joined into at most 256 jobs, a job holds the tasks of one
+/// runner, and each unit of work is in exactly one job.
 #[test]
-fn a_job_runs_its_tasks_with_its_shard() {
+fn more_jobs_than_a_matrix_holds_are_joined() {
+    for (workspaces, shards, runners) in [
+        (300, 0, 0),
+        (0, 300, 0),
+        (30, 250, 10),
+        (300, 4, 1),
+        (256, 0, 0),
+        (257, 0, 3),
+    ] {
+        let (plan, named) = many(workspaces, shards, runners);
+        let (passed, jobs, failed) = plan_with(&plan, 0, &named, "{}");
+        assert!(passed, "{workspaces} {shards} {runners}");
+        assert_eq!(failed, json!([]));
+        let jobs = jobs.as_array().expect("the jobs are a list");
+        let shown = format!(
+            "{workspaces} workspaces, {shards} shards, {runners} runners: {} jobs",
+            jobs.len()
+        );
+        assert!(jobs.len() <= 256, "{shown}");
+        if workspaces + shards <= 256 {
+            assert_eq!(jobs.len(), workspaces + shards, "{shown}");
+        }
+        let mut units: Vec<String> = jobs
+            .iter()
+            .flat_map(|job| job["units"].as_array().expect("units").clone())
+            .map(|unit| format!("{} {}", unit["tasks"], unit["shard"]))
+            .collect();
+        assert_eq!(units.len(), workspaces + shards, "{shown}");
+        units.sort();
+        units.dedup();
+        assert_eq!(
+            units.len(),
+            workspaces + shards,
+            "each unit is in one job: {shown}"
+        );
+        for job in jobs {
+            let runner = job["runner"].as_str().expect("a runner");
+            let named: Value = serde_json::from_str(&named).expect("JSON");
+            for unit in job["units"].as_array().expect("units") {
+                let task = unit["tasks"].as_str().expect("tasks");
+                let own = named[task].as_str().unwrap_or("ubuntu-latest");
+                assert_eq!(own, runner, "{task} runs on its runner: {shown}");
+            }
+        }
+    }
+}
+
+/// Runs the step `Run the tasks` of a job of `units` in a folder, with a
+/// `urepo` that prints what the real `urepo run <tasks> --json` printed in
+/// `repo`. Returns whether it passed, the marks that it wrote, and the
+/// summary.
+fn run_tasks(repo: &Repo, units: &Value) -> (bool, Value, String) {
     let workflow = check_workflow();
-    let run = step(&workflow, "run", "Run the tasks");
-    assert_eq!(run["env"]["UREPO_SHARD"], "${{ matrix.shard }}");
-    let mut run = run.clone();
-    run["env"] = json!({"TASKS": "a:test", "UREPO_SHARD": "2/2"});
+    let mut run = step(&workflow, "run", "Run the tasks").clone();
     let folder = tempfile::tempdir().expect("a temporary folder opens");
+    let mut cases = String::new();
+    for (index, unit) in units.as_array().expect("units").iter().enumerate() {
+        let tasks = unit["tasks"].as_str().expect("tasks");
+        let mut arguments = vec!["run"];
+        arguments.extend(tasks.split(' '));
+        arguments.push("--json");
+        let printed = repo.urepo(&arguments);
+        let file = folder.path().join(format!("printed-{index}"));
+        fs::write(&file, &printed.out).expect("a file is written");
+        cases.push_str(&format!(
+            "  'run {tasks} --json') echo \"$UREPO_SHARD\" >> \"$PWD/shards\"; cat '{}'; exit {} ;;\n",
+            file.display(),
+            printed.status
+        ));
+    }
+    let stand_in = format!("case \"$*\" in\n{cases}  *) exit 3 ;;\nesac\n");
+    run["env"] = json!({"UNITS": units.to_string(), "JOB": "0"});
     let summary = folder.path().join("summary");
-    let summary = summary.to_str().expect("a path is text");
-    let stand_in = "echo \"$* $UREPO_SHARD\" > called; [ \"$2\" = a:test ]";
-    assert!(run_step(
+    let home = folder.path().join("home");
+    let passed = run_step(
         folder.path(),
         &run,
-        &[("GITHUB_STEP_SUMMARY", summary)],
-        stand_in
-    ));
-    assert_eq!(
-        fs::read_to_string(folder.path().join("called")).expect("urepo ran"),
-        "run a:test 2/2\n"
+        &[
+            (
+                "GITHUB_STEP_SUMMARY",
+                summary.to_str().expect("a path is text"),
+            ),
+            (
+                "RUNNER_TEMP",
+                folder.path().to_str().expect("a path is text"),
+            ),
+            ("HOME", home.to_str().expect("a path is text")),
+        ],
+        &stand_in,
     );
-    run["env"]["TASKS"] = json!("b:test");
-    assert!(!run_step(
-        folder.path(),
-        &run,
-        &[("GITHUB_STEP_SUMMARY", summary)],
-        stand_in
-    ));
+    let marks = fs::read_to_string(folder.path().join("urepo-mark/0.json"))
+        .map(|text| serde_json::from_str(&text).expect("the marks are JSON"))
+        .unwrap_or(Value::Null);
+    let summary = fs::read_to_string(summary).unwrap_or_default();
+    (passed, marks, summary)
+}
+
+/// The mark of a project comes from the results of its own tasks: one
+/// project that fails in a job marks no other project of that job failed.
+/// The job fails, and its summary shows the table of `urepo run`.
+#[test]
+fn a_job_marks_each_project_from_the_results_of_its_own_tasks() {
+    let repo = Repo::acme();
+    repo.fail("c");
+    let units = json!([
+        {"tasks": "d:test c:build", "shard": "", "projects": ["c", "d"]},
+        {"tasks": "a:test", "shard": "1/2", "projects": ["a"]},
+    ]);
+    let (passed, marks, summary) = run_tasks(&repo, &units);
+    assert!(!passed, "a task failed");
+    assert_eq!(marks, json!({"a": "passed", "c": "failed", "d": "passed"}));
+    assert!(summary.contains("d:test"), "{summary}");
+    assert!(summary.contains("c:build"), "{summary}");
+}
+
+/// A unit that urepo cannot run marks each of its projects failed.
+#[test]
+fn a_unit_that_urepo_cannot_run_marks_its_projects_failed() {
+    let repo = Repo::acme();
+    let units = json!([
+        {"tasks": "nothing:here", "shard": "", "projects": ["e"]},
+        {"tasks": "d:test", "shard": "", "projects": ["d"]},
+    ]);
+    let (passed, marks, _) = run_tasks(&repo, &units);
+    assert!(!passed);
+    assert_eq!(marks, json!({"d": "passed", "e": "failed"}));
 }
 
 /// A project passes only when every job that ran its tasks passed. A

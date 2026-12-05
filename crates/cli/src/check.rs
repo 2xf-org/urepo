@@ -166,6 +166,14 @@ fn workflows_behind(
         .forge
         .checks(sys, config, &projects)
         .map_err(|error: ExtensionError| Failure::failed(error.to_string()))?;
+    for path in crate::init::left_over(sys, &root, &written)? {
+        problems.push(ProblemRow {
+            problem: format!("{path} is a workflow that {FILE} no longer needs"),
+            file: path,
+            line: None,
+            fix: "urepo init".to_owned(),
+        });
+    }
     for file in written {
         let now = sys.read(&root.join(&file.path)).ok();
         if now.as_deref() != Some(file.text.as_bytes()) {

@@ -14,6 +14,8 @@ urepo decides which tasks run, which results it reuses from the cache, and which
 - a result in the shared cache that the job of a pull request can write;
 - a deploy that goes when a rule of the deploys refuses it;
 - a secret that reaches a result, a log, or the shared cache.
+- a mark or a deploy that urepo trusts, written by a run that is not a run of its own workflows on `main`;
+- a workflow that `urepo init` writes that gives a secret or a key of the bucket to a job that should not have it.
 
 Out of scope: a task that reads a file that its project does not hold or name, and a repository whose own commands are hostile.
 

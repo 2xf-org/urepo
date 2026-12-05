@@ -6,7 +6,9 @@
 //! Each deploy job of a test is a step of one run of the deploy workflow on
 //! `main`, [`RUN`]. Its jobs write their deploys in one folder, which
 //! `UREPO_DEPLOYS` names, and the artifacts of a run are the deploys in that
-//! folder whose deployments name the run. A run goes on until a test ends it.
+//! folder whose deployments name the run, one artifact for each environment
+//! of them. The head commit of a run is the commit of its newest
+//! deployment. A run goes on until a test ends it.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -73,6 +75,32 @@ impl Held {
         let id = self.next;
         self.deployments.push(Deployment { id, ..deployment });
         id
+    }
+
+    /// Each run of the deploy workflow that a deployment names, oldest
+    /// first.
+    fn runs(&self) -> Vec<String> {
+        let mut runs: Vec<String> = self
+            .deployments
+            .iter()
+            .filter_map(|deployment| deployment.payload["run_id"].as_str())
+            .filter(|run| deploy_run(run))
+            .map(str::to_owned)
+            .collect();
+        runs.sort_by_key(|run| run.parse::<u64>().unwrap_or_default());
+        runs.dedup();
+        runs
+    }
+
+    /// The head commit of the run `run`: the commit of its newest
+    /// deployment, a commit of `main`.
+    fn head_of(&self, run: &str) -> String {
+        self.deployments
+            .iter()
+            .rev()
+            .find(|deployment| deployment.payload["run_id"] == run)
+            .map(|deployment| deployment.sha.clone())
+            .unwrap_or_default()
     }
 
     /// The deploys in the folder that the deployments of `run` name, as
@@ -340,6 +368,7 @@ pub(super) fn answer(
                         "task": deployment.task,
                         "environment": deployment.environment,
                         "payload": deployment.payload,
+                        "created_at": "2026-12-01T00:00:00Z",
                     })
                 })
                 .collect();
@@ -351,41 +380,41 @@ pub(super) fn answer(
                 .collect();
             ok(&json!(found))
         }
-        ("GET", ["actions", "runs", id]) if deploy_run(id) => {
-            let status = if state.ended.iter().any(|ended| ended == id) {
-                "completed"
-            } else {
-                "in_progress"
-            };
-            ok(&json!({
-                "id": id.parse::<u64>().unwrap_or_default(),
-                "path": ".github/workflows/deploy.yml",
-                "head_branch": "main",
-                "event": "repository_dispatch",
-                "status": status,
-            }))
+        ("GET", ["actions", "artifacts"]) => {
+            let name = query.get("name").cloned().unwrap_or_default();
+            let artifacts: Vec<Value> = state
+                .runs()
+                .into_iter()
+                .filter(|run| {
+                    state.written(run).iter().any(|(_, bytes)| {
+                        let deploy: Value = serde_json::from_slice(bytes).unwrap_or_default();
+                        deploy["environment"]
+                            .as_str()
+                            .is_some_and(|environment| name == format!("urepo-deploys-{environment}-1"))
+                    })
+                })
+                .map(|run| {
+                    json!({
+                        "id": run.parse::<u64>().unwrap_or_default(),
+                        "name": name,
+                        "expired": false,
+                        "archive_download_url": format!("/repos/{REPOSITORY}/actions/artifacts/{run}/zip"),
+                        "workflow_run": {"id": run.parse::<u64>().unwrap_or_default()},
+                    })
+                })
+                .rev()
+                .collect();
+            ok(&json!({"total_count": artifacts.len(), "artifacts": artifacts}))
         }
-        ("GET", ["actions", "runs", id]) => ok(&json!({
+        ("GET", ["actions", "runs", id]) if deploy_run(id) => ok(&json!({
             "id": id.parse::<u64>().unwrap_or_default(),
-            "path": ".github/workflows/check.yml",
+            "path": ".github/workflows/deploy.yml",
             "head_branch": "main",
-            "event": "push",
-            "status": "completed",
+            "head_sha": state.head_of(id),
+            "event": "repository_dispatch",
+            "run_started_at": "2026-12-01T00:00:00Z",
+            "status": if state.ended.iter().any(|ended| ended == id) { "completed" } else { "in_progress" },
         })),
-        ("GET", ["actions", "runs", id, "artifacts"]) if deploy_run(id) => {
-            let artifacts = if state.written(id).is_empty() {
-                json!([])
-            } else {
-                json!([{
-                    "name": "urepo-deploys-all-1",
-                    "expired": false,
-                    "archive_download_url": format!("/repos/{REPOSITORY}/actions/artifacts/{id}/zip"),
-                }])
-            };
-            ok(
-                &json!({"total_count": artifacts.as_array().map_or(0, Vec::len), "artifacts": artifacts}),
-            )
-        }
         ("GET", ["actions", "artifacts", id, "zip"]) if deploy_run(id) => {
             (200, archive(&state.written(id)), "application/zip")
         }
@@ -446,8 +475,8 @@ pub(super) fn answer(
                 &json!({"total_count": policies.as_array().map_or(0, Vec::len), "branch_policies": policies}),
             )
         }
-        ("GET", ["branches", "main", "protection"]) if !state.unprotected => {
-            ok(&json!({"required_status_checks": {"strict": true, "contexts": ["result"]}}))
+        ("GET", ["branches", "main"]) => {
+            ok(&json!({"name": "main", "protected": !state.unprotected}))
         }
         ("POST", ["dispatches"]) => {
             state.dispatches.push(body.clone());

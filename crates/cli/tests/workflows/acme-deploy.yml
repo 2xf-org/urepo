@@ -1,0 +1,386 @@
+# urepo writes this file from urepo.toml. Do not change it.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: Project
+        required: true
+        type: string
+      environment:
+        description: Environment
+        required: true
+        type: choice
+        options:
+          - dev
+          - qa
+          - prod
+  repository_dispatch:
+    types: [urepo-deploy]
+  workflow_run:
+    workflows: [Check]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main' && github.ref_type == 'branch' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      project: ${{ steps.plan.outputs.project }}
+      environment: ${{ steps.plan.outputs.environment }}
+      commit: ${{ steps.plan.outputs.commit }}
+    steps:
+      - id: plan
+        name: Read the request
+        env:
+          PROJECT: ${{ inputs.project || github.event.client_payload.project || 'all' }}
+          ENVIRONMENT: ${{ inputs.environment || github.event.client_payload.environment || 'dev' }}
+          COMMIT: ${{ github.event.client_payload.commit }}
+        run: |
+          echo "project=$PROJECT" >> "$GITHUB_OUTPUT"
+          echo "environment=$ENVIRONMENT" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+
+  deploy-dev:
+    needs: [plan]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.environment == 'dev' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: dev
+    concurrency:
+      group: ${{ github.workflow_ref }}-dev
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+      packages: write
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install urepo
+        env:
+          VERSION: 202701.1.0
+        run: |
+          case "$(uname -s)-$(uname -m)" in
+            Linux-x86_64) platform=linux-x86_64 ;;
+            Linux-aarch64 | Linux-arm64) platform=linux-aarch64 ;;
+            Darwin-x86_64) platform=macos-x86_64 ;;
+            Darwin-arm64) platform=macos-aarch64 ;;
+            *) echo "urepo has no build for $(uname -s) $(uname -m) here" >&2; exit 1 ;;
+          esac
+          read -r url sum < <(awk -v version="\"$VERSION\"" -v platform="\"$platform\"" '
+            /^\[\[archive\]\]/ { tool = ""; v = ""; p = ""; u = "" }
+            $1 == "tool" { tool = $3 }
+            $1 == "version" { v = $3 }
+            $1 == "platform" { p = $3 }
+            $1 == "url" { u = $3 }
+            $1 == "sha256" && tool == "\"urepo\"" && v == version && p == platform { gsub(/"/, "", u); gsub(/"/, "", $3); print u, $3 }
+          ' urepo.lock) || true
+          if [ -z "${sum:-}" ]; then
+            echo "urepo.lock holds no checksum of urepo $VERSION for $platform" >&2
+            echo "  fix: run urepo install on your machine, and commit urepo.lock" >&2
+            exit 1
+          fi
+          archive="$RUNNER_TEMP/urepo.tar.gz"
+          curl -fsSL -o "$archive" "$url"
+          echo "$sum  $archive" | shasum -a 256 -c - > /dev/null
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          mkdir -p "$HOME/.urepo/bin"
+          cp "$RUNNER_TEMP/$(basename "$url" .tar.gz)/urepo" "$HOME/.urepo/bin/urepo"
+          echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
+      - name: Put back the task results of the check
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.urepo/cache
+            !~/.urepo/cache/machine
+          key: urepo-results-${{ runner.os }}-${{ needs.plan.outputs.commit || github.sha }}
+          restore-keys: |
+            urepo-results-${{ runner.os }}-${{ needs.plan.outputs.commit || github.sha }}-
+            urepo-results-${{ runner.os }}-
+      - id: deploy
+        name: Deploy
+        env:
+          REQUESTED: ${{ needs.plan.outputs.environment == 'dev' }}
+          PROJECT: ${{ needs.plan.outputs.project }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          APPROVE: ${{ github.event.client_payload.approve == true && 'yes' || '' }}
+          FORCE: ${{ github.event.client_payload.force }}
+          BEFORE: '[]'
+          UREPO_DEPLOYS: ${{ runner.temp }}/urepo-deploys
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RAILWAY_REGISTRY_TOKEN: ${{ secrets.RAILWAY_REGISTRY_TOKEN }}
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: |
+          status=0
+          : > deploys.jsonl
+          if [ "$REQUESTED" = true ]; then
+            urepo deploy "$PROJECT@dev" ${COMMIT:+--commit "$COMMIT"} ${APPROVE:+--approve} ${FORCE:+--force "$FORCE"} --json >> deploys.jsonl || status=1
+          else
+            while IFS=' ' read -r project commit; do
+              urepo deploy "$project@dev" --commit "$commit" --json >> deploys.jsonl || status=1
+            done < <(jq -r '.[] | "\(.project) \(.commit)"' <<< "${BEFORE:-[]}")
+          fi
+          jq -s '{deploys: map(if has("deploys") then .deploys[] elif has("state") then . else empty end), held: map(.held[]?), errors: map(select(has("error")))}' deploys.jsonl > deploys.json
+          jq -r '.deploys[] | "\(.deploy) \(.state) \(.to)"' deploys.json
+          jq -r '.held[] | "\(.deploy) \(.state): \(.reason)"' deploys.json >&2
+          jq -r '.errors[] | "\(.error)\n  fix: \(.fix)"' deploys.json >&2
+          echo "deployed=$(jq -c '[.deploys[] | select(.state == "deployed") | {project: (.deploy | split("@")[0]), commit}]' deploys.json)" >> "$GITHUB_OUTPUT"
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+        with:
+          name: urepo-deploys-dev-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/urepo-deploys
+          if-no-files-found: ignore
+          retention-days: 90
+
+  deploy-qa:
+    needs: [plan]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.environment == 'qa' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: qa
+    concurrency:
+      group: ${{ github.workflow_ref }}-qa
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install urepo
+        env:
+          VERSION: 202701.1.0
+        run: |
+          case "$(uname -s)-$(uname -m)" in
+            Linux-x86_64) platform=linux-x86_64 ;;
+            Linux-aarch64 | Linux-arm64) platform=linux-aarch64 ;;
+            Darwin-x86_64) platform=macos-x86_64 ;;
+            Darwin-arm64) platform=macos-aarch64 ;;
+            *) echo "urepo has no build for $(uname -s) $(uname -m) here" >&2; exit 1 ;;
+          esac
+          read -r url sum < <(awk -v version="\"$VERSION\"" -v platform="\"$platform\"" '
+            /^\[\[archive\]\]/ { tool = ""; v = ""; p = ""; u = "" }
+            $1 == "tool" { tool = $3 }
+            $1 == "version" { v = $3 }
+            $1 == "platform" { p = $3 }
+            $1 == "url" { u = $3 }
+            $1 == "sha256" && tool == "\"urepo\"" && v == version && p == platform { gsub(/"/, "", u); gsub(/"/, "", $3); print u, $3 }
+          ' urepo.lock) || true
+          if [ -z "${sum:-}" ]; then
+            echo "urepo.lock holds no checksum of urepo $VERSION for $platform" >&2
+            echo "  fix: run urepo install on your machine, and commit urepo.lock" >&2
+            exit 1
+          fi
+          archive="$RUNNER_TEMP/urepo.tar.gz"
+          curl -fsSL -o "$archive" "$url"
+          echo "$sum  $archive" | shasum -a 256 -c - > /dev/null
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          mkdir -p "$HOME/.urepo/bin"
+          cp "$RUNNER_TEMP/$(basename "$url" .tar.gz)/urepo" "$HOME/.urepo/bin/urepo"
+          echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
+      - name: Put back the task results of the check
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.urepo/cache
+            !~/.urepo/cache/machine
+          key: urepo-results-${{ runner.os }}-${{ needs.plan.outputs.commit || github.sha }}
+          restore-keys: |
+            urepo-results-${{ runner.os }}-${{ needs.plan.outputs.commit || github.sha }}-
+            urepo-results-${{ runner.os }}-
+      - id: deploy
+        name: Deploy
+        env:
+          REQUESTED: ${{ needs.plan.outputs.environment == 'qa' }}
+          PROJECT: ${{ needs.plan.outputs.project }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          APPROVE: ${{ github.event.client_payload.approve == true && 'yes' || '' }}
+          FORCE: ${{ github.event.client_payload.force }}
+          BEFORE: '[]'
+          UREPO_DEPLOYS: ${{ runner.temp }}/urepo-deploys
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RAILWAY_REGISTRY_TOKEN: ${{ secrets.RAILWAY_REGISTRY_TOKEN }}
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: |
+          status=0
+          : > deploys.jsonl
+          if [ "$REQUESTED" = true ]; then
+            urepo deploy "$PROJECT@qa" ${COMMIT:+--commit "$COMMIT"} ${APPROVE:+--approve} ${FORCE:+--force "$FORCE"} --json >> deploys.jsonl || status=1
+          else
+            while IFS=' ' read -r project commit; do
+              urepo deploy "$project@qa" --commit "$commit" --json >> deploys.jsonl || status=1
+            done < <(jq -r '.[] | "\(.project) \(.commit)"' <<< "${BEFORE:-[]}")
+          fi
+          jq -s '{deploys: map(if has("deploys") then .deploys[] elif has("state") then . else empty end), held: map(.held[]?), errors: map(select(has("error")))}' deploys.jsonl > deploys.json
+          jq -r '.deploys[] | "\(.deploy) \(.state) \(.to)"' deploys.json
+          jq -r '.held[] | "\(.deploy) \(.state): \(.reason)"' deploys.json >&2
+          jq -r '.errors[] | "\(.error)\n  fix: \(.fix)"' deploys.json >&2
+          echo "deployed=$(jq -c '[.deploys[] | select(.state == "deployed") | {project: (.deploy | split("@")[0]), commit}]' deploys.json)" >> "$GITHUB_OUTPUT"
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+        with:
+          name: urepo-deploys-qa-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/urepo-deploys
+          if-no-files-found: ignore
+          retention-days: 90
+
+  deploy-prod:
+    needs: [plan]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.environment == 'prod' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: prod
+    concurrency:
+      group: ${{ github.workflow_ref }}-prod
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install urepo
+        env:
+          VERSION: 202701.1.0
+        run: |
+          case "$(uname -s)-$(uname -m)" in
+            Linux-x86_64) platform=linux-x86_64 ;;
+            Linux-aarch64 | Linux-arm64) platform=linux-aarch64 ;;
+            Darwin-x86_64) platform=macos-x86_64 ;;
+            Darwin-arm64) platform=macos-aarch64 ;;
+            *) echo "urepo has no build for $(uname -s) $(uname -m) here" >&2; exit 1 ;;
+          esac
+          read -r url sum < <(awk -v version="\"$VERSION\"" -v platform="\"$platform\"" '
+            /^\[\[archive\]\]/ { tool = ""; v = ""; p = ""; u = "" }
+            $1 == "tool" { tool = $3 }
+            $1 == "version" { v = $3 }
+            $1 == "platform" { p = $3 }
+            $1 == "url" { u = $3 }
+            $1 == "sha256" && tool == "\"urepo\"" && v == version && p == platform { gsub(/"/, "", u); gsub(/"/, "", $3); print u, $3 }
+          ' urepo.lock) || true
+          if [ -z "${sum:-}" ]; then
+            echo "urepo.lock holds no checksum of urepo $VERSION for $platform" >&2
+            echo "  fix: run urepo install on your machine, and commit urepo.lock" >&2
+            exit 1
+          fi
+          archive="$RUNNER_TEMP/urepo.tar.gz"
+          curl -fsSL -o "$archive" "$url"
+          echo "$sum  $archive" | shasum -a 256 -c - > /dev/null
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          mkdir -p "$HOME/.urepo/bin"
+          cp "$RUNNER_TEMP/$(basename "$url" .tar.gz)/urepo" "$HOME/.urepo/bin/urepo"
+          echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
+      - name: Put back the task results of the check
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.urepo/cache
+            !~/.urepo/cache/machine
+          key: urepo-results-${{ runner.os }}-${{ needs.plan.outputs.commit || github.sha }}
+          restore-keys: |
+            urepo-results-${{ runner.os }}-${{ needs.plan.outputs.commit || github.sha }}-
+            urepo-results-${{ runner.os }}-
+      - id: deploy
+        name: Deploy
+        env:
+          REQUESTED: ${{ needs.plan.outputs.environment == 'prod' }}
+          PROJECT: ${{ needs.plan.outputs.project }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          APPROVE: ${{ github.event.client_payload.approve == true && 'yes' || '' }}
+          FORCE: ${{ github.event.client_payload.force }}
+          BEFORE: '[]'
+          UREPO_DEPLOYS: ${{ runner.temp }}/urepo-deploys
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RAILWAY_REGISTRY_TOKEN: ${{ secrets.RAILWAY_REGISTRY_TOKEN }}
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: |
+          status=0
+          : > deploys.jsonl
+          if [ "$REQUESTED" = true ]; then
+            urepo deploy "$PROJECT@prod" ${COMMIT:+--commit "$COMMIT"} ${APPROVE:+--approve} ${FORCE:+--force "$FORCE"} --json >> deploys.jsonl || status=1
+          else
+            while IFS=' ' read -r project commit; do
+              urepo deploy "$project@prod" --commit "$commit" --json >> deploys.jsonl || status=1
+            done < <(jq -r '.[] | "\(.project) \(.commit)"' <<< "${BEFORE:-[]}")
+          fi
+          jq -s '{deploys: map(if has("deploys") then .deploys[] elif has("state") then . else empty end), held: map(.held[]?), errors: map(select(has("error")))}' deploys.jsonl > deploys.json
+          jq -r '.deploys[] | "\(.deploy) \(.state) \(.to)"' deploys.json
+          jq -r '.held[] | "\(.deploy) \(.state): \(.reason)"' deploys.json >&2
+          jq -r '.errors[] | "\(.error)\n  fix: \(.fix)"' deploys.json >&2
+          echo "deployed=$(jq -c '[.deploys[] | select(.state == "deployed") | {project: (.deploy | split("@")[0]), commit}]' deploys.json)" >> "$GITHUB_OUTPUT"
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+        with:
+          name: urepo-deploys-prod-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/urepo-deploys
+          if-no-files-found: ignore
+          retention-days: 90
+
+  finish:
+    needs: [deploy-dev, deploy-qa, deploy-prod]
+    if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      deployments: write
+    steps:
+      - name: Show each deploy that its job left running as failed
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+        run: |
+          api() { curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+          repository="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
+          started=$(api "$repository/actions/runs/$RUN" | jq -r .run_started_at)
+          page=1
+          while :; do
+            listed=$(api "$repository/deployments?per_page=100&page=$page")
+            jq -r --arg run "$RUN" --arg started "$started" '.[] | select(.created_at >= $started and (.task | startswith("urepo:")) and .payload.run_id == $run) | .id' <<< "$listed" | while read -r id; do
+              state=$(api "$repository/deployments/$id/statuses?per_page=1" | jq -r '.[0].state // ""')
+              if [ "$state" = in_progress ]; then
+                api -X POST "$repository/deployments/$id/statuses" -d '{"state": "failure", "description": "its job ended before the deploy did"}' > /dev/null
+                echo "deployment $id failed, because its job ended before it"
+              fi
+            done
+            jq -e --arg started "$started" 'length == 100 and (.[-1].created_at >= $started)' <<< "$listed" > /dev/null || break
+            page=$((page + 1))
+          done

@@ -3,6 +3,7 @@ $ urepo deploy c@qa --json
   "deploy": "c@qa",
   "from": "8d2c7f0",
   "to": "3e1f0c2",
+  "commit": "3e1f0c2",
   "before": "dev",
   "state": "requested",
   "commits": [

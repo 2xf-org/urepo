@@ -35,7 +35,11 @@ jobs:
           persist-credentials: false
       - name: Install the pinned Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
-      # A candidate comes from redesign, and a release from main.
+      # A candidate comes from redesign, and a release from main. A release
+      # is never older than the newest release. This check runs in the file of
+      # the tagged commit, so it only guards: the environment release, which
+      # accepts only tags v*, and the ruleset that lets only maintainers make
+      # such a tag hold the boundary.
       - name: Check the branch of the tag
         id: kind
         run: |
@@ -45,6 +49,12 @@ jobs:
           esac
           if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/$branch"; then
             echo "::error::$GITHUB_REF_NAME is not a commit of $branch"
+            exit 1
+          fi
+          newest=$(git tag --list 'v*' | grep -v -e '-rc\.' -e "^$GITHUB_REF_NAME\$" | sort -V | tail -n 1)
+          if [ "$candidate" = false ] && [ -n "$newest" ] &&
+            [ "$(printf '%s\n%s\n' "$newest" "$GITHUB_REF_NAME" | sort -V | tail -n 1)" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::$GITHUB_REF_NAME is older than the release $newest"
             exit 1
           fi
           echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
@@ -164,6 +174,7 @@ jobs:
       (needs.crates.result == 'success' || (needs.crates.result == 'skipped' && needs.version.outputs.candidate == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment: release
     permissions:
       contents: write
     env:

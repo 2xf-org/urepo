@@ -35,6 +35,19 @@ What is not built. Each one answers "not built yet" with its fix:
 - The logs of local services, and `services = true` on a task.
 - The programs of a task for a plan, so a plan reads the lock as it is.
 
+What only the owner of the repository on GitHub can set, and what the release of urepo needs. The workflow `release.yml` runs from the file of the tagged commit, so its own checks only guard:
+
+- The environment `release` accepts only tags `v*`, in Settings, Environments, `release`, Deployment branches and tags. The jobs that publish run in it.
+- A tag ruleset lets only maintainers create, change, or delete tags `v*`, in Settings, Rules, Rulesets.
+
+## Left to do: GitHub workflows
+
+- The owner sets on GitHub: the environment `release` accepts only tags `v*`, and a tag ruleset lets only maintainers create tags `v*`. Also a ruleset that refuses a tag named `main`.
+- Move the shell and `jq` of the workflows into urepo (plan, marks of a job, new results), so each job is fixed steps that call `urepo`.
+- The deploy step reads errors as `{"error", "fix"}`; read `{"problems": [...]}` when the new shape lands.
+- `urepo init` asks the forge only for the environment rules and `main`'s protection; the bucket keys of each environment are listed, not checked.
+- Not run on a real GitHub: the artifact list by name, the `environment` expression of the check jobs, `queue: max`, and the install step against a real `urepo.lock`.
+
 What is known to be untested:
 
 - The Windows side of the tools folder `~/.urepo/bin` and of the calls below a folder in `crates/sys/src/real/below.rs`. They are read, and not compiled or run, on macOS. On Windows the check of a name before a rename is not atomic.

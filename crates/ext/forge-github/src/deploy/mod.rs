@@ -134,14 +134,11 @@ impl ForgeDeploys for GitHub {
             return Job::Laptop;
         }
         let reference = variable("GITHUB_REF");
-        let branch_ref = variable("GITHUB_REF_TYPE") == "branch";
-        let branch = match reference.strip_prefix("refs/heads/") {
-            Some(branch) if branch_ref => branch.to_owned(),
-            _ => reference
-                .strip_prefix("refs/")
-                .unwrap_or(&reference)
-                .to_owned(),
-        };
+        let branch = reference
+            .strip_prefix("refs/heads/")
+            .or_else(|| reference.strip_prefix("refs/"))
+            .unwrap_or(&reference)
+            .to_owned();
         let deploys = branch == "main"
             && variable("GITHUB_WORKFLOW_REF")
                 .ends_with("/.github/workflows/deploy.yml@refs/heads/main")

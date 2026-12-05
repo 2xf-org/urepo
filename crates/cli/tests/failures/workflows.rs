@@ -183,6 +183,6 @@ fn the_plan_step_reads_what_urepo_run_prints() {
     let jobs = jobs.as_array().expect("the jobs are a list");
     assert!(!jobs.is_empty(), "the change to c has work");
     for job in jobs {
-        assert!(job["job"].is_string() && job["tasks"].is_string(), "{job}");
+        assert!(job["job"].is_string() && job["units"].is_array(), "{job}");
     }
 }

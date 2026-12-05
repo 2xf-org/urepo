@@ -72,7 +72,7 @@ pub(super) fn answer(
     base: &str,
 ) -> Option<Answer> {
     Some(match (method, segments) {
-        ("GET", ["actions", "runs"]) => {
+        ("GET", ["actions", "workflows", "check.yml", "runs"]) => {
             let sha = query.get("head_sha").copied().unwrap_or_default();
             let mut runs: Vec<Value> = held
                 .marks
@@ -88,6 +88,7 @@ pub(super) fn answer(
         }
         ("GET", ["actions", "runs", id, "artifacts"]) if run(held, id).is_some() => {
             ok(&json!({"artifacts": [{
+                "id": id.parse::<u64>().unwrap_or_default(),
                 "name": "urepo-marks",
                 "expired": false,
                 "archive_download_url": format!("{base}/artifacts/{id}/zip"),
