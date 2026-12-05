@@ -69,7 +69,7 @@ pub fn is_project_name(name: &str) -> bool {
             !part.is_empty()
                 && part
                     .chars()
-                    .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
+                    .all(|character| character.is_alphanumeric() || "._-".contains(character))
         })
 }
 
@@ -79,7 +79,7 @@ mod tests {
 
     #[test]
     fn a_name_that_cannot_be_typed_back_is_refused() {
-        for name in ["a", "site.org", "service/web", "my_app-2"] {
+        for name in ["a", "site.org", "service/web", "my_app-2", "caf\u{e9}"] {
             assert!(is_project_name(name), "{name}");
         }
         for name in ["", "all", "x:y", "p@q", "my app", "a//b", "/a"] {

@@ -68,7 +68,7 @@ fn is_environment_name(name: &str) -> bool {
     !name.is_empty()
         && name
             .chars()
-            .all(|character| character.is_ascii_alphanumeric() || "_-".contains(character))
+            .all(|character| character.is_alphanumeric() || "_-".contains(character))
 }
 
 /// Whether `name` can name a variable of the shell.
@@ -178,7 +178,7 @@ fn is_name(name: &str) -> bool {
         && name != ".."
         && name
             .chars()
-            .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
+            .all(|character| character.is_alphanumeric() || "._-".contains(character))
 }
 
 /// The problems of the names that the file gives to tasks, tools,
