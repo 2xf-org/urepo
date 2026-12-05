@@ -878,12 +878,14 @@ fn a_deploy_never_takes_the_build_of_another_commit() {
     repo.append("c/index.html", "<p>y</p>\n");
     repo.commit("5f1a9b3");
     let run = repo.deploy_job(&["deploy", "c@dev", "--commit", &checked]);
+    assert_eq!(run.status, 1, "dev takes the newest commit of main: {}", run.both());
+    assert!(
+        run.err.contains("c@dev cannot take") && run.err.contains("fix: urepo deploy c@dev"),
+        "{}",
+        run.err
+    );
     let sent = repo.calls_of("wrangler sends");
-    if run.status == 0 {
-        assert_eq!(sent, ["wrangler sends <p>x</p> (in c)"], "{}", run.both());
-    } else {
-        assert!(sent.is_empty(), "a refused deploy sends nothing: {sent:?}");
-    }
+    assert!(sent.is_empty(), "a refused deploy sends nothing: {sent:?}");
     let run = repo.deploy_job(&["deploy", "all@dev"]);
     assert_eq!(
         run.status,
@@ -916,7 +918,8 @@ fn a_malformed_record_in_the_forge_is_refused() {
     let run = repo.urepo(&["deploy"]);
     assert_eq!(run.status, 1, "{}", run.both());
     assert!(
-        run.err.contains("c") && run.err.contains("qa"),
+        run.err.contains("of c to qa names no build, so urepo trusts no deploy of it")
+            && run.err.ends_with("  fix: remove that deployment on GitHub\n"),
         "{}",
         run.err
     );
