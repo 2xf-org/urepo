@@ -9,6 +9,7 @@
       ],
       "lockfile": "uv.lock",
       "stub": [],
+      "empty": [],
       "keep": [
         "~/.cache/uv"
       ],

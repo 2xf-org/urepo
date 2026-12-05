@@ -231,6 +231,7 @@ fn workspace(sys: &dyn Sys, question: &FindQuestion, path: &str, shared: bool) -
         } else {
             Vec::new()
         },
+        empty: Vec::new(),
         keep: vec![KEEP.to_owned()],
         install: Some(if shared { INSTALL_ALL } else { INSTALL }.to_owned()),
         made: vec![".venv".to_owned()],

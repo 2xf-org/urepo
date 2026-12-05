@@ -108,6 +108,7 @@ fn find() {
                 files: vec!["pyproject.toml".to_owned(), "uv.lock".to_owned()],
                 lockfile: Some("uv.lock".to_owned()),
                 stub: Vec::new(),
+                empty: Vec::new(),
                 keep: vec!["~/.cache/uv".to_owned()],
                 install: Some("uv sync --frozen".to_owned()),
                 made: vec![".venv".to_owned()],

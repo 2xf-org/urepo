@@ -112,6 +112,10 @@ pub struct Workspace {
     /// The files that `{context}` holds of each other member, from the
     /// folder of the member, such as `package.json`.
     pub stub: Vec<String>,
+    /// The files that `{context}` writes empty beside the stub of each
+    /// other member, from the folder of the member, such as `src/lib.rs`.
+    #[serde(default)]
+    pub empty: Vec<String>,
     /// The folders that a CI job keeps between runs, such as `~/.npm`.
     pub keep: Vec<String>,
     /// The command that installs the dependencies of the workspace in its

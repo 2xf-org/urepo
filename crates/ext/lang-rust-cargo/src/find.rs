@@ -304,6 +304,7 @@ fn workspace(sys: &dyn Sys, question: &FindQuestion, root: &str, shared: bool) -
         } else {
             Vec::new()
         },
+        empty: Vec::new(),
         keep: KEEP.map(str::to_owned).to_vec(),
         install: None,
         made: Vec::new(),
