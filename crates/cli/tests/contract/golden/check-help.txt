@@ -1,5 +1,5 @@
 $ urepo check --help
-Check the configuration.
+Check that the file, the lock, and the workflows agree.
 
 Usage: urepo check [options]
 

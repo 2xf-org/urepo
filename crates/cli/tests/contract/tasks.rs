@@ -212,11 +212,11 @@ fn run_reason_variable_changed() {
     let mut repo = Repo::acme();
     repo.append(
         "urepo.toml",
-        "\n[project.c.task.test]\nrun = \"npm run test\"\nenv = [\"CI\"]\n",
+        "\n[project.c.task.test]\nrun = \"npm run test\"\nenv = [\"DATABASE_URL\"]\n",
     );
     repo.commit("env");
-    assert_eq!(repo.urepo_with(&["run"], &[("CI", "1")]).status, 0);
-    expect_with(&repo, "run-reason-variable-changed", 0, &[("CI", "true")]);
+    assert_eq!(repo.urepo_with(&["run"], &[("DATABASE_URL", "postgres://one")]).status, 0);
+    expect_with(&repo, "run-reason-variable-changed", 0, &[("DATABASE_URL", "postgres://two")]);
 }
 
 #[test]

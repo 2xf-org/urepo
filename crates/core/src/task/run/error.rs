@@ -7,7 +7,7 @@ use thiserror::Error;
 pub enum TaskError {
     /// A word names both a project and a task.
     #[error(
-        "{word} is a project and a task. Which one?\n  urepo run {word}:   every check task of the project {word}\n  urepo run :{word}   the task {word} in every project"
+        "{word} is a project and a task\n  fix: urepo run {word}: for every check task of the project {word}, or urepo run :{word} for the task {word} in every project"
     )]
     Ambiguous {
         /// The word as given.

@@ -1,2 +1,2 @@
 urepo.toml:5: store is not a key of urepo.toml
-  fix: write [cache]
+  fix: write [cache] with bucket = "s3://<the name of the bucket>", and remove [store]

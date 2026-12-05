@@ -29,7 +29,7 @@ pub(crate) fn check(config: &Config, projects: &[Project]) -> Result<(), Project
             .enumerate()
             .map(|(index, (from, link))| {
                 let place = if Some(index) == written {
-                    "here".to_owned()
+                    "in urepo.toml".to_owned()
                 } else {
                     format!("in {}", link.from)
                 };
@@ -166,7 +166,7 @@ mod tests {
         ];
         assert_eq!(
             checked(&projects).unwrap_err(),
-            "urepo.toml:23: a and d need each other: a needs d in a/pyproject.toml, and d needs a here\n  fix: remove \"a\" from project.d.needs"
+            "urepo.toml:23: a and d need each other: a needs d in a/pyproject.toml, and d needs a in urepo.toml\n  fix: remove \"a\" from project.d.needs"
         );
     }
 

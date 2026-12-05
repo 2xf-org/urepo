@@ -1,2 +1,2 @@
 urepo.toml:7: project.c.task.dev.cache is not a key of urepo.toml
-  fix: remove it. A task that is not a check task and has no outputs runs each time
+  fix: remove it. urepo caches a task only when it is in [check], when a check task waits for it, or when it has outputs

@@ -17,7 +17,7 @@ pub(crate) const STRING: &str = "a string";
 pub(crate) const STRINGS: &str = "a list of strings";
 pub(crate) const BOOLEAN: &str = "true or false";
 pub(crate) const TABLE: &str = "a table";
-pub(crate) const RUN: &str = "a string or a list of strings";
+pub(crate) const RUN: &str = "a command or a list of commands";
 pub(crate) const STRING_OR_TABLE: &str = "a string or a table";
 
 /// A key of the old design in one table, and what corrects it.
@@ -189,6 +189,17 @@ impl<'source> Reader<'source> {
             }
         } else {
             match words::nearest(key, known) {
+                Some(nearest)
+                    if words::edit_distance(key, nearest) <= 2
+                        && section.table.contains_key(nearest) =>
+                {
+                    format!(
+                        "add what {} holds to {}, and remove {}",
+                        section.key(key),
+                        section.key(nearest),
+                        section.key(key)
+                    )
+                }
                 Some(nearest) if words::edit_distance(key, nearest) <= 2 => {
                     format!("write {}", section.key(nearest))
                 }
@@ -227,14 +238,15 @@ impl<'source> Reader<'source> {
         }
     }
 
-    /// Notes that `key` of `section` wants `wants`.
+    /// Notes that `key` of `section` wants `wants`, with a line of that
+    /// form as the fix.
     pub(crate) fn wrong_type(&mut self, section: &Section<'_>, key: &str, wants: &str) {
         let line = self.key_line(section, key);
-        self.report(
-            line,
-            format!("{} is not {wants}", section.key(key)),
-            format!("give {} {wants}", section.key(key)),
-        );
+        let fix = match wants {
+            TABLE => format!("write {} as a table: [{}]", key, section.key(key)),
+            _ => format!("write {key} = {}", example(section, key, wants)),
+        };
+        self.report(line, format!("{} is not {wants}", section.key(key)), fix);
     }
 
     /// Notes that the required `key` of `section` is absent.
@@ -325,11 +337,7 @@ impl<'source> Reader<'source> {
             .and_then(|number| u32::try_from(number).ok())
             .filter(|number| *number >= least);
         if number.is_none() {
-            if item.as_integer().is_some() {
-                self.wrong_type(section, key, &format!("a whole number of {least} or more"));
-            } else {
-                self.wrong_type(section, key, "a whole number");
-            }
+            self.wrong_type(section, key, &format!("a whole number of {least} or more"));
         }
         number
     }
@@ -374,6 +382,30 @@ pub(crate) fn run_of(item: &Item) -> Option<Vec<String>> {
     (!empty).then_some(commands)
 }
 
+/// A value of the form that `wants` names, for the fix of `key` of
+/// `section`.
+fn example(section: &Section<'_>, key: &str, wants: &str) -> String {
+    let tools = section.path == "tools" || section.path.ends_with(".tools");
+    match wants {
+        STRING if tools => "\"<exact version>\"".to_owned(),
+        STRING if section.path.is_empty() && key == "name" => {
+            "\"<the name of the repository>\"".to_owned()
+        }
+        STRING => "\"<text>\"".to_owned(),
+        STRINGS => "[\"<text>\"]".to_owned(),
+        BOOLEAN => "true".to_owned(),
+        STRING_OR_TABLE => "\"<deploy extension>\"".to_owned(),
+        _ => match wants
+            .strip_prefix("a whole number of ")
+            .and_then(|rest| rest.strip_suffix(" or more"))
+            .and_then(|least| least.parse::<u32>().ok())
+        {
+            Some(least) => (least + 1).to_string(),
+            None => "\"<command>\"".to_owned(),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -386,3 +418,4 @@ mod tests {
         assert_eq!(reader.line(None), None);
     }
 }
+

@@ -207,8 +207,12 @@ fn check_settings(config: &Config, extensions: &Extensions) -> Result<(), Extens
                 Some(nearest) => format!("write project.{project}.deploy.{nearest}"),
                 None => "remove it".to_owned(),
             };
+            let path = format!("project.{project}.deploy.{key}");
+            let place = config
+                .line(&path)
+                .map_or_else(|| FILE.to_owned(), |line| format!("{FILE}:{line}"));
             return Err(ExtensionError::new(format!(
-                "{FILE}: project.{project}.deploy.{key} is not a key of {FILE}\n  fix: {fix}"
+                "{place}: {path} is not a key of {FILE}\n  fix: {fix}"
             )));
         }
     }

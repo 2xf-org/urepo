@@ -11,7 +11,7 @@ Commands:
   deploy    Deploy a project to an environment
   init      Set up urepo in a repository
   install   Install the pinned tools
-  check     Check the configuration
+  check     Check that the file, the lock, and the workflows agree
 
 Options:
   --json       Print the result as JSON

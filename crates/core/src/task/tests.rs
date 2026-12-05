@@ -410,7 +410,7 @@ fn a_change_to_a_task_that_it_waits_for_in_its_own_project_runs_it_again() {
         projects[1].tasks[0].run = vec!["build --mode broken".to_owned()];
         assert_eq!(
             run(world, &projects, &["c:test"]),
-            ["c:build ran command changed", "c:test ran needs c:build"]
+            ["c:build ran command changed", "c:test ran after c:build"]
         );
     });
 }
@@ -2344,7 +2344,7 @@ fn a_task_that_changes_what_it_reads_keeps_no_result_of_that_run() {
             [
                 "a:fmt ran first run",
                 "a:gen ran first run",
-                "a:test ran needs a:fmt"
+                "a:test ran after a:fmt"
             ]
         );
         assert_eq!(

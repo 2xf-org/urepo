@@ -1,4 +1,3 @@
 $ urepo run docs
-docs is a project and a task. Which one?
-  urepo run docs:   every check task of the project docs
-  urepo run :docs   the task docs in every project
+docs is a project and a task
+  fix: urepo run docs: for every check task of the project docs, or urepo run :docs for the task docs in every project

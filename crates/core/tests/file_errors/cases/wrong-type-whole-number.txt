@@ -1,2 +1,2 @@
-urepo.toml:7: project.a.task.test.shards is not a whole number
-  fix: give project.a.task.test.shards a whole number
+urepo.toml:7: project.a.task.test.shards is not a whole number of 1 or more
+  fix: write shards = 2

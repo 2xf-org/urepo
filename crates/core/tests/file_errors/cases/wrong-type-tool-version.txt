@@ -1,2 +1,2 @@
 urepo.toml:6: tools.node is not a string
-  fix: give tools.node a string
+  fix: write node = "<exact version>"

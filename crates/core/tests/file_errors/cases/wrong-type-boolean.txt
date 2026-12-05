@@ -1,2 +1,2 @@
 urepo.toml:6: environment.qa.auto is not true or false
-  fix: give environment.qa.auto true or false
+  fix: write auto = true

@@ -23,7 +23,7 @@ use crate::repository;
 /// `urepo check`.
 pub(crate) const COMMAND: Command = Command {
     name: "check",
-    summary: "Check the configuration",
+    summary: "Check that the file, the lock, and the workflows agree",
     help: HELP,
     options: &[Opt::flag("--json")],
     run,
@@ -31,7 +31,7 @@ pub(crate) const COMMAND: Command = Command {
 
 /// `urepo check --help`.
 const HELP: &str = concat!(
-    "Check the configuration.\n",
+    "Check that the file, the lock, and the workflows agree.\n",
     "\n",
     "Usage: urepo check [options]\n",
     "\n",

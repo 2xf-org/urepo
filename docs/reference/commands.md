@@ -211,7 +211,7 @@ When they do not agree, it shows each problem and its fix:
 ```text
 $ urepo check
 urepo.toml:15: project.a.needs names e, which is not a project
-  fix: remove "e" from project.a.needs, or write one of a, b, c, d
+  fix: remove "e" from project.a.needs
 urepo.lock is behind urepo.toml: node 24.19.0 is not in it
   fix: urepo install
 .github/workflows/deploy.yml is behind urepo.toml

@@ -1,2 +1,2 @@
 urepo.toml:3: environments is not a list of strings
-  fix: give environments a list of strings
+  fix: write environments = ["<text>"]

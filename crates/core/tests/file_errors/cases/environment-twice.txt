@@ -1,2 +1,2 @@
 urepo.toml:3: environments names dev two times
-  fix: write each environment one time
+  fix: remove the second "dev" from environments

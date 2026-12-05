@@ -79,13 +79,13 @@ pub enum Reason {
     /// The operating system or the processor changed: `linux-x86_64 is
     /// new`.
     Platform(String),
-    /// A variable that the task reads changed: `CI changed`.
+    /// A variable that the task reads changed: `DATABASE_URL changed`.
     Variable(String),
     /// The files, or the result of a task, of a project that it needs
     /// changed: `needs d`.
     Needs(String),
     /// The result of a task that it waits for, in its own project or in a
-    /// project that it does not need, changed: `needs c:build`.
+    /// project that it does not need, changed: `after c:build`.
     Waits(String),
     /// An output holds a file that urepo did not put there for the task,
     /// so its result is not put back: `dist/notes.txt is not from this
@@ -110,7 +110,8 @@ impl Display for Reason {
             Self::Tool { name, version } => write!(formatter, "{name} {version} is new"),
             Self::Program(name) | Self::Variable(name) => write!(formatter, "{name} changed"),
             Self::Platform(platform) => write!(formatter, "{platform} is new"),
-            Self::Needs(name) | Self::Waits(name) => write!(formatter, "needs {name}"),
+            Self::Needs(name) => write!(formatter, "needs {name}"),
+            Self::Waits(name) => write!(formatter, "after {name}"),
             Self::Foreign(path) => write!(formatter, "{path} is not from this task"),
             Self::FirstRun => formatter.write_str("first run"),
             Self::Lost => formatter.write_str("no cached result"),

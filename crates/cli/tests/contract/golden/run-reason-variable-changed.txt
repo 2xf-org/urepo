@@ -1,5 +1,5 @@
 $ urepo run test
-c:test   ran      3s   CI changed
+c:test   ran      3s   DATABASE_URL changed
 a:test   cached
 b:test   cached
 d:test   cached

@@ -1,2 +1,2 @@
 urepo.toml:6: check.tasks names test two times
-  fix: write each task one time
+  fix: remove the second "test" from check.tasks

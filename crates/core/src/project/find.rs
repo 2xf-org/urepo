@@ -343,10 +343,10 @@ fn check_names(config: &Config, names: &BTreeMap<String, String>) -> Result<(), 
                 .find(|needed| !known.contains(&needed.as_str()))
             {
                 let remove = format!("remove \"{missing}\" from {key}");
-                let fix = match words::nearest_close(missing, &known).as_slice() {
-                    [] => remove,
+                let others: Vec<&str> = known.iter().copied().filter(|other| other != name).collect();
+                let fix = match words::nearest_close(missing, &others).as_slice() {
                     [one] => format!("{remove}, or write {one}"),
-                    many => format!("{remove}, or write one of {}", many.join(", ")),
+                    _ => remove,
                 };
                 return Err(ProjectError::File {
                     line: config.line(&key),

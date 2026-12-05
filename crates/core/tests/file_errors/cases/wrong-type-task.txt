@@ -1,2 +1,2 @@
 urepo.toml:6: project.a.task.test is not a command, a list of commands, or a table
-  fix: give project.a.task.test a command, a list of commands, or a table
+  fix: write test = "<command>"

@@ -31,8 +31,8 @@ pub enum ConfigError {
     },
     /// A `urepo.toml` is below the root.
     #[error(
-        "{path}: urepo reads only the urepo.toml at the root\n  fix: move its keys {}, and remove {path}",
-        project.as_ref().map_or_else(|| "into urepo.toml".to_owned(), |project| format!("to [project.{project}] of urepo.toml"))
+        "{path}: urepo reads only the urepo.toml at the root\n  fix: move what it holds into {}, and remove {path}",
+        project.as_ref().map_or_else(|| "urepo.toml".to_owned(), |project| format!("[project.{project}] of urepo.toml"))
     )]
     Nested {
         /// Its path from the root.

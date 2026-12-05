@@ -39,11 +39,6 @@ const MESSAGES: [&str; 2] = ["TasksError", "HistoryError"];
 /// holds, which names its own fix.
 const CAUSES: [&str; 3] = ["{0}", "{source}", "{message}"];
 
-/// The messages that the design shows with no `fix:` line: a word that is a
-/// project and a task asks which one, and shows both commands in place of a
-/// fix.
-const SHOWN: [&str; 1] = ["{word} is a project and a task. Which one?"];
-
 /// Whether `message`, the text of an error, names its fix or only passes on
 /// the message of an error that it holds.
 fn names_fix(message: &str) -> bool {
@@ -52,7 +47,6 @@ fn names_fix(message: &str) -> bool {
         || message
             .rsplit_once(": ")
             .is_some_and(|(_, last)| CAUSES.contains(&last))
-        || SHOWN.iter().any(|shown| message.starts_with(shown))
 }
 
 /// The messages of a file that name no fix, each with what makes it.

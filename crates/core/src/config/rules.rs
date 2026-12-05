@@ -289,7 +289,7 @@ fn names(config: &Config, known: &Known) -> Vec<Problem> {
                 line: config.line(&key),
                 message: format!("{key} names {lang}, which is not a language"),
                 fix: format!(
-                    "write {}, or add a [lang.{lang}] table",
+                    "write {}, add a [lang.{lang}] table, or pin urepo-lang-{lang} in [tools]",
                     either(&known.languages)
                 ),
             });
@@ -347,7 +347,7 @@ fn deploy(
         line: config.line(&key),
         message: format!("{key} names {extension}, which is not a deploy extension"),
         fix: format!(
-            "write {}, or add a [deploy.{extension}] table",
+            "write {}, add a [deploy.{extension}] table, or pin urepo-deploy-{extension} in [tools]",
             either(&known.deploys)
         ),
     })
@@ -646,7 +646,7 @@ mod tests {
     fn a_deploy_table_that_uses_an_unknown_extension_names_its_line() {
         assert_eq!(
             problems("[project.a.deploy]\nuse = \"fly\"\n"),
-            "urepo.toml:5: project.a.deploy.use names fly, which is not a deploy extension\n  fix: write railway, or add a [deploy.fly] table"
+            "urepo.toml:5: project.a.deploy.use names fly, which is not a deploy extension\n  fix: write railway, add a [deploy.fly] table, or pin urepo-deploy-fly in [tools]"
         );
     }
 

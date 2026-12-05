@@ -48,11 +48,11 @@ const TOP_OLD: [Old; 4] = [
     },
     Old {
         key: "store",
-        fix: Fix::Say("write [cache]"),
+        fix: Fix::Say("write [cache] with bucket = \"s3://<the name of the bucket>\", and remove [store]"),
     },
     Old {
         key: "workspace",
-        fix: Fix::Say("write name and urepo at the top of urepo.toml, and remove [workspace]"),
+        fix: Fix::Say("remove [workspace]"),
     },
 ];
 
@@ -73,12 +73,14 @@ const TASK_OLD: [Old; 3] = [
     Old {
         key: "cache",
         fix: Fix::Say(
-            "remove it. A task that is not a check task and has no outputs runs each time",
+            "remove it. urepo caches a task only when it is in [check], when a check task waits for it, or when it has outputs",
         ),
     },
     Old {
         key: "local",
-        fix: Fix::Say("remove it. A task that is not in [check] never runs in CI"),
+        fix: Fix::Say(
+            "remove it. A task runs in CI only when it is in [check], or when a check task waits for it",
+        ),
     },
     Old {
         key: "pass",
@@ -229,7 +231,7 @@ fn top_level(reader: &mut Reader<'_>, top: &Section<'_>) -> Config {
                 reader.report(
                     reader.key_line(&check, "tasks"),
                     format!("check.tasks names {task} two times"),
-                    "write each task one time",
+                    format!("remove the second {task:?} from check.tasks"),
                 );
             }
         }
@@ -263,7 +265,7 @@ fn environments(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<Environment> 
             reader.report(
                 reader.key_line(top, "environments"),
                 format!("environments names {name} two times"),
-                "write each environment one time",
+                format!("remove the second {name:?} from environments"),
             );
         }
     }
@@ -737,7 +739,7 @@ mod tests {
         let text = "name = \"acme\"\nurepo = \"1.0.0\"\nenvironments = \"dev\"\n";
         assert_eq!(
             problems(text),
-            "urepo.toml:3: environments is not a list of strings\n  fix: give environments a list of strings"
+            "urepo.toml:3: environments is not a list of strings\n  fix: write environments = [\"<text>\"]"
         );
     }
 
@@ -810,7 +812,7 @@ mod tests {
             "name = \"acme\"\nurepo = \"1.0.0\"\nenvironments = [\"dev\", \"qa\", \"dev\"]\n";
         assert_eq!(
             problems(text),
-            "urepo.toml:3: environments names dev two times\n  fix: write each environment one time"
+            "urepo.toml:3: environments names dev two times\n  fix: remove the second \"dev\" from environments"
         );
     }
 
@@ -832,11 +834,11 @@ mod tests {
         };
         assert_eq!(
             check_files(&files, &[a]).unwrap_err().to_string(),
-            "a/urepo.toml: urepo reads only the urepo.toml at the root\n  fix: move its keys to [project.a] of urepo.toml, and remove a/urepo.toml"
+            "a/urepo.toml: urepo reads only the urepo.toml at the root\n  fix: move what it holds into [project.a] of urepo.toml, and remove a/urepo.toml"
         );
         assert_eq!(
             check_files(&files, &[]).unwrap_err().to_string(),
-            "a/urepo.toml: urepo reads only the urepo.toml at the root\n  fix: move its keys into urepo.toml, and remove a/urepo.toml"
+            "a/urepo.toml: urepo reads only the urepo.toml at the root\n  fix: move what it holds into urepo.toml, and remove a/urepo.toml"
         );
         assert!(check_files(&files[..2], &[]).is_ok());
     }
@@ -869,7 +871,7 @@ mod more_tests {
         let text = "name = \"acme\"\nurepo = \"1.0.0\"\nenvironments = [\"dev\"]\n[project.a.deploy]\nuse = 5\n";
         assert_eq!(
             problems(text),
-            "urepo.toml:5: project.a.deploy.use is not a string\n  fix: give project.a.deploy.use a string"
+            "urepo.toml:5: project.a.deploy.use is not a string\n  fix: write use = \"<text>\""
         );
     }
 
@@ -886,7 +888,7 @@ mod more_tests {
         let text = "name = \"acme\"\nurepo = \"1.0.0\"\n[project.a.task.test]\nrun = \"t\"\nretries = -1\n";
         assert_eq!(
             problems(text),
-            "urepo.toml:5: project.a.task.test.retries is not a whole number of 0 or more\n  fix: give project.a.task.test.retries a whole number of 0 or more"
+            "urepo.toml:5: project.a.task.test.retries is not a whole number of 0 or more\n  fix: write retries = 1"
         );
     }
 

@@ -1,2 +1,2 @@
 a/urepo.toml: urepo reads only the urepo.toml at the root
-  fix: move its keys to [project.a] of urepo.toml, and remove a/urepo.toml
+  fix: move what it holds into [project.a] of urepo.toml, and remove a/urepo.toml

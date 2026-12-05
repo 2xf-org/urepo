@@ -238,7 +238,7 @@ mod tests {
             reason(|now| {
                 now.waits.insert("a:build".to_owned(), "9".to_owned());
             }),
-            "needs a:build"
+            "after a:build"
         );
     }
 

@@ -1,2 +1,2 @@
-urepo.toml:23: a and d need each other: a needs d in a/pyproject.toml, and d needs a here
+urepo.toml:23: a and d need each other: a needs d in a/pyproject.toml, and d needs a in urepo.toml
   fix: remove "a" from project.d.needs
