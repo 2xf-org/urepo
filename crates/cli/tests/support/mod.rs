@@ -424,6 +424,7 @@ impl Repo {
             .env("GITHUB_API_URL", self.github.address())
             .env("GITHUB_TOKEN", "acme-token")
             .env("GITHUB_REPOSITORY", REPOSITORY)
+            .envs(stand_ins::railway::variables(self.folder.path()))
             .envs(variables.iter().copied());
         command
     }

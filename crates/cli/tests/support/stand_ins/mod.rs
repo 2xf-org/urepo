@@ -9,7 +9,7 @@ mod deploys;
 mod extensions;
 mod projects;
 mod pulumi;
-mod railway;
+pub(crate) mod railway;
 mod services;
 mod tasks;
 pub(crate) mod tools;
