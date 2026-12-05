@@ -338,6 +338,7 @@ fn every_golden_file_has_a_test() {
         include_str!("deploys.rs"),
         include_str!("integration.rs"),
         include_str!("projects.rs"),
+        include_str!("pulumi.rs"),
         include_str!("services.rs"),
         include_str!("tasks.rs"),
         include_str!("tools.rs"),
