@@ -161,16 +161,18 @@ A gate that holds a release makes the job of its request fail. A release that no
 
 ## Release tables
 
-A project joins an environment with a `[release.<environment>]` table:
+A `[release]` table makes a project take part in each environment. Use `{environment}` when the command must know the environment:
 
 ```toml
 # gateway/urepo.toml
-[release.prod]
+[release]
 apply   = "sh tools/release/gateway {environment} {commit} {from}"
 plan    = "sh tools/release/gateway --plan {environment} {commit} {from}"
 prepare = ["bundle"]
 runner  = "ubuntu-24.04"
 ```
+
+A `[release.<environment>]` table makes a project take part in one environment. Use these tables when the environments need different keys, or when the project skips an environment. A file has `[release]` or `[release.<environment>]` tables, not both. Only a `[release.<environment>]` table can have `after`.
 
 ### apply and plan
 

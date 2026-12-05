@@ -86,7 +86,7 @@ github = "aws-prod"
 | | `auto` | bool | `false` | Release the commits that pass their checks without a request |
 | | `github` | string | the name of the environment | The name of the GitHub environment in which the release jobs of this environment run |
 
-The root file can also hold any table of a project file: `[project]`, `[task.N]`, `[stack]`, or `[release.N]`. Such a table makes the workspace root a project.
+The root file can also hold any table of a project file: `[project]`, `[task.N]`, `[stack]`, `[release]`, or `[release.N]`. Such a table makes the workspace root a project.
 
 ### GitHub files
 
@@ -161,10 +161,10 @@ prepare = []
 | `[stack]` | `compose` | string or list | `"compose.yaml"` | Compose files. urepo gives them to Compose in order, with the files of the other stacks that a command covers |
 | | `profiles`, `ports` | list | `[]` | Compose profiles, and the names of the published ports |
 | | `build` | bool | `false` | `true` builds the images of the Compose services on `up` |
-| `[release.N]` | `use`, `apply`, `plan` | string | none | The name of an extension, or inline commands. `apply` is required without `use` |
+| `[release]` or `[release.N]` | `use`, `apply`, `plan` | string | none | The name of an extension, or inline commands. `apply` is required without `use`. `[release]` applies to each environment, and `[release.N]` to environment `N` only |
 | | `prepare` | list | `[]` | Tasks that run in the checkout of the release before `plan` and `apply` |
 | | `runner` | string | `"ubuntu-latest"` | The CI runner label of the job that applies the release |
-| | `after` | string or `false` | from environment | An earlier environment that this release follows, or `false` to follow no environment |
+| | `after` | string or `false` | from environment | Only in `[release.N]`. An earlier environment that this release follows, or `false` to follow no environment |
 
 These rules apply to tasks that an extension infers:
 

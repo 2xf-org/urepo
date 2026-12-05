@@ -633,6 +633,39 @@ fn a_release_address_needs_a_release_table() {
     assert!(graph.release_address("nothing@prod").is_err());
 }
 
+/// `[release]` gives the project a release table in each environment, each
+/// following its environment's `after`.
+#[test]
+fn one_release_table_becomes_a_table_in_each_environment() {
+    let mut world = World::new(1);
+    discovery::cloud(&mut world);
+    world::write(
+        &mut world,
+        &[(
+            "apps/site/urepo.toml",
+            "[project]\nname = \"site\"\n\n[release]\napply = \"deploy {environment}\"\n",
+        )],
+    );
+    let graph = discovery::graph(&mut world, &Fakes::new());
+    let site = graph.project(&name("site")).unwrap();
+    let tables: Vec<(String, Option<String>)> = site
+        .releases
+        .values()
+        .map(|table| {
+            (
+                table.environment.to_string(),
+                table.after.as_ref().map(ToString::to_string),
+            )
+        })
+        .collect();
+    let expected: Vec<(String, Option<String>)> = vec![
+        ("dev".to_owned(), None),
+        ("prod".to_owned(), Some("qa".to_owned())),
+        ("qa".to_owned(), Some("dev".to_owned())),
+    ];
+    assert_eq!(tables, expected);
+}
+
 #[test]
 fn the_views_carry_version_one_and_serialize() {
     let (_, _, graph) = cloud();

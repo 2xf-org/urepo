@@ -292,6 +292,22 @@ fn a_release_table_without_use_needs_apply() {
     assert!(project_problems("[release.prod]\nuse = \"github\"\n").is_empty());
 }
 
+/// `[release]` holds one table for every environment. It names no
+/// environment, takes no `after`, and leaves no room for `[release.N]`.
+#[test]
+fn one_release_table_serves_every_environment() {
+    let file = ProjectFile::parse("[release]\napply = \"deploy {environment}\"\n").unwrap();
+    assert_eq!(file.releases.len(), 1);
+    assert_eq!(file.releases[0].environment, None);
+    assert!(checked_project_problems("[release]\napply = \"x\"\n").is_empty());
+    let after = project_problems("[release]\napply = \"x\"\nafter = false\n");
+    assert!(mentions(&after, "release.after"), "{after:?}");
+    let mixed = project_problems("[release]\napply = \"x\"\n\n[release.prod]\napply = \"y\"\n");
+    assert!(mentions(&mixed, "release.prod"), "{mixed:?}");
+    let empty = project_problems("[release]\nrunner = \"ubuntu-latest\"\n");
+    assert!(mentions(&empty, "`release.apply` is required"), "{empty:?}");
+}
+
 #[test]
 fn a_release_table_names_an_environment_of_the_root_file() {
     let problems = checked_project_problems("[release.staging]\napply = \"x\"\n");
