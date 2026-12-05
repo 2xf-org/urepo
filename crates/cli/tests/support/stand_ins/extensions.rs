@@ -1,5 +1,6 @@
 //! The stand-in of a language extension that is a program,
-//! `urepo-lang-zig`. It belongs to step X1.
+//! `urepo-lang-zig`. A test serves it as a made-up tool, with `serve` of
+//! `tools.rs`, and urepo installs it from that archive.
 //!
 //! It reads one question as JSON. To `find`, it answers that each folder
 //! below the root with a `build.zig` is a project, alone in its workspace.

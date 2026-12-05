@@ -121,6 +121,32 @@ fn serve_zig_with(world: &mut World, behaviour: Behaviour) {
     world.process(move |invocation| (invocation.command.program == ZIG).then(|| behaviour.clone()));
 }
 
+/// The pinned tools of the tests: each program is installed in `/bin`.
+struct InBin;
+
+impl PinnedPrograms for InBin {
+    fn program<'a>(
+        &'a self,
+        sys: &'a dyn Sys,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<PathBuf, ExtensionError>> {
+        Box::pin(async move {
+            let path = Path::new("/bin").join(name);
+            match sys.metadata(&path) {
+                Ok(Some(_)) => Ok(path),
+                _ => Err(ExtensionError::new(format!(
+                    "the archive of {name} 1.0.0 has no program {name}\n  fix: correct url or programs in [tool.{name}] of urepo.toml"
+                ))),
+            }
+        })
+    }
+}
+
+/// The pinned tools of the tests.
+fn in_bin() -> Arc<dyn PinnedPrograms> {
+    Arc::new(InBin)
+}
+
 /// The language of `urepo-lang-zig` for a repository with `files`.
 fn zig(files: &[String]) -> ProgramLanguage {
     ProgramLanguage {
@@ -130,6 +156,7 @@ fn zig(files: &[String]) -> ProgramLanguage {
             root: PathBuf::from(ROOT),
             seen: Seen::Few,
             limit: LANGUAGE_LIMIT,
+            pinned: in_bin(),
         },
         kept_at: Some(PathBuf::from("/home/user/.urepo/extensions/zig.json")),
         files: hash::json(&files),
@@ -373,7 +400,7 @@ fn a_program_that_hangs_is_stopped_at_the_limit() {
 }
 
 #[test]
-fn a_program_that_is_not_on_the_path_names_the_install() {
+fn a_program_that_its_tool_does_not_give_names_the_fix() {
     let mut world = world(1, &[("f/build.zig", "one")]);
     world.files_mut().remove(ZIG);
     let files = files_of(&mut world);
@@ -381,7 +408,7 @@ fn a_program_that_is_not_on_the_path_names_the_install() {
         find(&mut world, &zig(&files), &files)
             .unwrap_err()
             .to_string(),
-        "urepo-lang-zig is pinned in [tools], and no program urepo-lang-zig is on PATH\n  fix: urepo install"
+        "the archive of urepo-lang-zig 1.0.0 has no program urepo-lang-zig\n  fix: correct url or programs in [tool.urepo-lang-zig] of urepo.toml"
     );
 }
 
@@ -418,6 +445,7 @@ fn a_deploy_program_answers_build_run_and_verify_with_every_variable() {
             root: PathBuf::from(ROOT),
             seen: Seen::All,
             limit: DEPLOY_LIMIT,
+            pinned: in_bin(),
         },
     };
     let question = BuildQuestion {
@@ -453,14 +481,11 @@ impl urepo_api::Tasks for NoTasks {
     fn run<'a>(
         &'a self,
         _: &'a urepo_api::TaskName,
-    ) -> urepo_sys::BoxFuture<'a, Result<urepo_api::TaskOutcome, urepo_api::TasksError>> {
+    ) -> BoxFuture<'a, Result<urepo_api::TaskOutcome, urepo_api::TasksError>> {
         unreachable!("a deploy program runs no task")
     }
 
-    fn install<'a>(
-        &'a self,
-        _: &'a str,
-    ) -> urepo_sys::BoxFuture<'a, Result<(), urepo_api::TasksError>> {
+    fn install<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<(), urepo_api::TasksError>> {
         unreachable!("a deploy program installs nothing")
     }
 }
@@ -477,7 +502,7 @@ impl Language for Shipped {
         &'a self,
         _: &'a dyn Sys,
         _: &'a FindQuestion,
-    ) -> urepo_sys::BoxFuture<'a, Result<FindAnswer, ExtensionError>> {
+    ) -> BoxFuture<'a, Result<FindAnswer, ExtensionError>> {
         Box::pin(async { Ok(FindAnswer::default()) })
     }
 
@@ -485,7 +510,7 @@ impl Language for Shipped {
         &'a self,
         _: &'a dyn Sys,
         _: &'a TasksQuestion,
-    ) -> urepo_sys::BoxFuture<'a, Result<TasksAnswer, ExtensionError>> {
+    ) -> BoxFuture<'a, Result<TasksAnswer, ExtensionError>> {
         Box::pin(async { Ok(TasksAnswer::default()) })
     }
 }
@@ -503,6 +528,7 @@ fn added(config: &Config) -> Result<(Vec<String>, Vec<String>), String> {
                 Path::new(ROOT),
                 &[],
                 config,
+                &in_bin(),
                 &mut languages,
                 &mut deploys,
             )

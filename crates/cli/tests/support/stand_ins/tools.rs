@@ -41,23 +41,30 @@ pub(crate) fn prepare(repo: &Repo) {
     if !repo.root().join("urepo.toml").is_file() {
         return;
     }
-    let archives = repo.outside().join("archives");
-    fs::create_dir_all(&archives).expect("a folder is made");
-    let mut tables = String::new();
-    for (tool, programs) in TOOLS {
-        let path = archives.join(format!("{tool}.zip"));
-        fs::write(&path, archive(&repo.outside().join("bin"), programs))
-            .expect("an archive is written");
-        let names: Vec<String> = programs.iter().map(|name| format!("\"{name}\"")).collect();
-        tables.push_str(&format!(
-            "\n[tool.{tool}]\nurl      = \"file://{}\"\nprograms = [{}]\n",
-            path.display(),
-            names.join(", ")
-        ));
-    }
+    let tables: String = TOOLS
+        .iter()
+        .map(|(tool, programs)| serve(repo, tool, programs))
+        .collect();
     repo.append("urepo.toml", &tables);
     prepare_home(repo, &repo.outside().join("home"));
     install_in(repo, &repo.outside().join("setup-home"));
+}
+
+/// Writes the archive of the made-up tool `tool` beside `repo`, with
+/// `programs`, each of which runs the stand-in of its name, and returns the
+/// `[tool.<name>]` table that names it.
+pub(crate) fn serve(repo: &Repo, tool: &str, programs: &[&str]) -> String {
+    let archives = repo.outside().join("archives");
+    fs::create_dir_all(&archives).expect("a folder is made");
+    let path = archives.join(format!("{tool}.zip"));
+    fs::write(&path, archive(&repo.outside().join("bin"), programs))
+        .expect("an archive is written");
+    let names: Vec<String> = programs.iter().map(|name| format!("\"{name}\"")).collect();
+    format!(
+        "\n[tool.{tool}]\nurl      = \"file://{}\"\nprograms = [{}]\n",
+        path.display(),
+        names.join(", ")
+    )
 }
 
 /// A `.zip` with `bin/<program>` for each of `programs`, which runs the

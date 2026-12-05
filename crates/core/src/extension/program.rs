@@ -1,15 +1,18 @@
 //! An extension that is a program: urepo starts it, writes one question to
 //! it as JSON, and reads one answer.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::pin::pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures::future::{self, Either};
 use serde::de::DeserializeOwned;
 use urepo_api::ExtensionError;
 use urepo_api::question::{Answered, Asked, Question};
-use urepo_sys::{Command, Finished, Input, Kind, Output, Sys, Variables};
+use urepo_sys::{Command, Finished, Input, Output, Sys, Variables};
+
+use crate::extension::PinnedPrograms;
 
 /// How many lines of what a program wrote to its standard error a failure
 /// shows.
@@ -26,7 +29,7 @@ pub(crate) enum Seen {
 }
 
 /// The program of one extension, such as `urepo-lang-go`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 pub(crate) struct Program {
     /// The name of the program, as `[tools]` pins it.
     pub(crate) name: String,
@@ -36,40 +39,26 @@ pub(crate) struct Program {
     pub(crate) seen: Seen,
     /// How long urepo waits for one answer.
     pub(crate) limit: Duration,
+    /// Where the pinned tools are.
+    pub(crate) pinned: Arc<dyn PinnedPrograms>,
 }
 
 impl Program {
-    /// The path of the program: the first file of its name in a folder of
-    /// `PATH`.
+    /// The path of the program, from the pinned tool of its name.
     ///
     /// # Errors
     ///
-    /// When no folder of `PATH` holds it.
-    pub(crate) fn locate(&self, sys: &dyn Sys) -> Result<PathBuf, ExtensionError> {
-        let separator = sys.platform().operating_system.path_separator();
-        let path = sys.variable("PATH").unwrap_or_default();
-        path.split(separator)
-            .filter(|folder| !folder.is_empty())
-            .map(|folder| Path::new(folder).join(&self.name))
-            .find(|program| {
-                matches!(
-                    sys.metadata(program),
-                    Ok(Some(metadata)) if metadata.kind != Kind::Folder
-                )
-            })
-            .ok_or_else(|| {
-                ExtensionError::new(format!(
-                    "{name} is pinned in [tools], and no program {name} is on PATH\n  fix: urepo install",
-                    name = self.name
-                ))
-            })
+    /// When the tool cannot be installed, or has no such program.
+    pub(crate) async fn locate(&self, sys: &dyn Sys) -> Result<PathBuf, ExtensionError> {
+        self.pinned.program(sys, &self.name).await
     }
 
     /// Asks `question`, and reads the answer of its version.
     ///
     /// # Errors
     ///
-    /// When the program is not on `PATH` or cannot start, when it fails or
+    /// When the pinned tool of the program cannot be installed, when the
+    /// program cannot start, when it fails or
     /// does not answer within the limit, and when urepo cannot read its
     /// answer or its version.
     pub(crate) async fn ask<T: DeserializeOwned>(
@@ -78,7 +67,7 @@ impl Program {
         question: Question,
     ) -> Result<T, ExtensionError> {
         let ask = asked_name(&question);
-        let program = self.locate(sys)?;
+        let program = self.locate(sys).await?;
         let text = serde_json::to_vec(&Asked::new(question)).map_err(|error| {
             self.wrong(&ask, &format!("urepo cannot write the question: {error}"))
         })?;

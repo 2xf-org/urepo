@@ -104,7 +104,8 @@ async fn problems(sys: &dyn Sys) -> Result<Vec<ProblemRow>, Failure> {
     let mut problems = Vec::new();
     problems.extend(lock_behind(sys, &root, &config));
     let files = git::Repository::new(sys, root.clone()).files().await?;
-    let extensions = match extension::load(sys, &root, &files, &config, shipped) {
+    let pinned = repository::pinned_programs(sys, &root, &config, &shipped)?;
+    let extensions = match extension::load(sys, &root, &files, &config, shipped, &pinned) {
         Ok(extensions) => extensions,
         Err(error) => {
             problems.insert(0, said(FILE, None, &error.to_string()));

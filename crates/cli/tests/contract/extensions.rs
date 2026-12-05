@@ -2,15 +2,21 @@
 //! and `urepo run`. They belong to track X.
 
 use super::*;
+use crate::support::stand_ins::tools::serve;
 
 /// `acme` with the Go project `e`, from `[lang.go]`, and the Zig project
-/// `f`, from the pinned program `urepo-lang-zig`.
+/// `f`, from the pinned program `urepo-lang-zig`, a made-up tool with a
+/// local address.
 fn with_extensions() -> Repo {
     let mut repo = Repo::acme();
     repo.replace(
         "urepo.toml",
         "[tools]\n",
         "[tools]\nurepo-lang-zig = \"1.0.0\"\n",
+    );
+    repo.append(
+        "urepo.toml",
+        &serve(&repo, "urepo-lang-zig", &["urepo-lang-zig"]),
     );
     repo.append(
         "urepo.toml",
@@ -49,6 +55,31 @@ fn list_shows_the_projects_of_the_file_and_of_a_program() {
         "{}",
         run.out
     );
+}
+
+/// The program of an extension is a pinned tool: the lock holds its
+/// archive, and urepo installs it in the tools of the home.
+#[test]
+fn an_extension_program_installs_as_a_pinned_tool() {
+    let repo = with_extensions();
+    let run = repo.urepo(&["list"]);
+    assert_eq!(run.status, 0, "{}", run.both());
+    assert!(
+        repo.read("urepo.lock").contains("urepo-lang-zig"),
+        "{}",
+        repo.read("urepo.lock")
+    );
+    let tools = repo.outside().join("home/.urepo/tools");
+    let installed = std::fs::read_dir(&tools)
+        .expect("the tools are installed")
+        .any(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .starts_with("urepo-lang-zig-1.0.0-")
+        });
+    assert!(installed, "urepo-lang-zig is installed from its archive");
 }
 
 #[test]

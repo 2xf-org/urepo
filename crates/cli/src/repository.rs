@@ -1,13 +1,15 @@
 //! The repository that the command works on, read once for each command.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use urepo_api::{Config, Extensions, FILE, Project};
+use urepo_api::{Config, ExtensionError, Extensions, FILE, Job, Project};
 use urepo_core::checkout::Checkout;
 use urepo_core::config::{self, ConfigError};
 use urepo_core::task::run::Runner;
 use urepo_core::{extension, git, project, service, task, tool};
-use urepo_sys::Sys;
+use urepo_sys::{BoxFuture, Sys};
 
 use crate::extensions;
 use crate::failure::Failure;
@@ -61,7 +63,8 @@ impl Repository {
         let git = git::Repository::new(sys, root.clone());
         let files = git.files().await?;
         let tracked = git.tracked().await?;
-        let extensions = extension::load(sys, &root, &files, &config, shipped)
+        let pinned = pinned_programs(sys, &root, &config, &shipped)?;
+        let extensions = extension::load(sys, &root, &files, &config, shipped, &pinned)
             .map_err(|error| Failure::usage(error.to_string()))?;
         let projects = project::find(sys, &root, &config, &extensions.languages, &files).await?;
         config::check_files(&files, &projects)?;
@@ -125,4 +128,50 @@ pub(crate) fn root(sys: &dyn Sys, started: &Path, top: &Path) -> Result<PathBuf,
         }
     }
     found.ok_or_else(|| ConfigError::Missing.into())
+}
+
+/// The pinned tools of one repository, as its extension programs get them.
+struct PinnedTools {
+    root: PathBuf,
+    home: PathBuf,
+    config: Config,
+    ci: bool,
+    /// The path of each program that was asked for in this command.
+    found: Mutex<BTreeMap<String, PathBuf>>,
+}
+
+impl extension::PinnedPrograms for PinnedTools {
+    fn program<'a>(
+        &'a self,
+        sys: &'a dyn Sys,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<PathBuf, ExtensionError>> {
+        Box::pin(async move {
+            let found = || self.found.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(path) = found().get(name) {
+                return Ok(path.clone());
+            }
+            let path =
+                tool::program(sys, &self.root, &self.home, &self.config, self.ci, name).await?;
+            found().insert(name.to_owned(), path.clone());
+            Ok(path)
+        })
+    }
+}
+
+/// The pinned tools of the repository at `root`, for the extension programs
+/// that `config` pins.
+pub(crate) fn pinned_programs(
+    sys: &dyn Sys,
+    root: &Path,
+    config: &Config,
+    shipped: &Extensions,
+) -> Result<Arc<dyn extension::PinnedPrograms>, Failure> {
+    Ok(Arc::new(PinnedTools {
+        root: root.to_path_buf(),
+        home: sys.home_folder()?.join(".urepo"),
+        config: config.clone(),
+        ci: matches!(shipped.forge.job(sys), Job::Ci { .. }),
+        found: Mutex::new(BTreeMap::new()),
+    }))
 }

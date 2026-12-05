@@ -33,8 +33,12 @@ pub(crate) struct ProgramLanguage {
 
 impl ProgramLanguage {
     /// What the answers of the program to `question` hold for.
-    fn asked(&self, sys: &dyn Sys, question: &FindQuestion) -> Result<String, ExtensionError> {
-        let path = self.program.locate(sys)?;
+    async fn asked(
+        &self,
+        sys: &dyn Sys,
+        question: &FindQuestion,
+    ) -> Result<String, ExtensionError> {
+        let path = self.program.locate(sys).await?;
         let program = match sys.metadata(&path) {
             Ok(Some(metadata)) => {
                 format!("{} {} {}", path.display(), metadata.size, metadata.modified)
@@ -105,7 +109,7 @@ impl Language for ProgramLanguage {
         question: &'a FindQuestion,
     ) -> BoxFuture<'a, Result<FindAnswer, ExtensionError>> {
         Box::pin(async move {
-            let asked = self.asked(sys, question)?;
+            let asked = self.asked(sys, question).await?;
             let found = self
                 .kept_at
                 .as_ref()

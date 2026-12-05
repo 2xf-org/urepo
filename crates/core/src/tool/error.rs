@@ -43,6 +43,16 @@ pub enum ToolError {
         /// The platform, such as `linux-riscv64`.
         platform: String,
     },
+    /// The archive of a pin has no program of the name of the pin.
+    #[error(
+        "the archive of {tool} {version} has no program {tool}\n  fix: correct url or programs in [tool.{tool}] of urepo.toml"
+    )]
+    NoProgram {
+        /// The tool.
+        tool: String,
+        /// Its version.
+        version: String,
+    },
     /// A file of a tool cannot be downloaded.
     #[error(
         "cannot download {tool} {version} from {url}: {reason}\n  fix: check the version and the network, then run urepo install"

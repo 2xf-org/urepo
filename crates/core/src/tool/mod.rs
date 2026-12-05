@@ -24,7 +24,7 @@ pub mod name;
 pub mod urepo;
 mod vendor;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use futures::lock::Mutex;
 use urepo_api::{Config, ExtensionError, Job, Pinned, Programs, Project, Task, Tool, Tools};
@@ -153,6 +153,51 @@ pub async fn install(checkout: &Checkout<'_>) -> Result<Install, ToolError> {
     })
 }
 
+/// The path of the program `name` of the pin of the same name in `[tools]`,
+/// such as an extension program: its lock updated, its archive installed
+/// the first time, and the program found in the folders of the archive. It
+/// never looks on `PATH`.
+///
+/// # Errors
+///
+/// When `[tools]` does not pin `name`, when the lock is behind in CI, when
+/// the archive cannot be installed, and when the archive has no program
+/// `name`.
+pub async fn program(
+    sys: &dyn Sys,
+    root: &Path,
+    home: &Path,
+    config: &Config,
+    ci: bool,
+    name: &str,
+) -> Result<PathBuf, ToolError> {
+    let pin = config
+        .tools
+        .iter()
+        .find(|pin| pin.name == name)
+        .ok_or_else(|| ToolError::Unknown {
+            tool: name.to_owned(),
+        })?;
+    known::source(config, name)?;
+    let (lock, _) = lock::update(sys, root, config, ci).await?;
+    let platform = sys.platform();
+    let locked = lock
+        .archive(name, &pin.version, platform)
+        .ok_or_else(|| ToolError::NoBuild {
+            tool: name.to_owned(),
+            version: pin.version.clone(),
+            platform: platform.to_string(),
+        })?;
+    installed::install(sys, home, locked).await?;
+    installed::bin(sys, config, home, locked)?
+        .iter()
+        .find_map(|folder| installed::program_in(sys, folder, name))
+        .ok_or_else(|| ToolError::NoProgram {
+            tool: name.to_owned(),
+            version: pin.version.clone(),
+        })
+}
+
 impl Shell<'_> {
     /// The programs of `task` of `project`, with the lock held.
     async fn programs_of(&self, project: &Project, task: &Task) -> Result<Programs, ToolError> {
@@ -272,5 +317,93 @@ impl Tools for Shell<'_> {
         task: &'a Task,
     ) -> urepo_sys::BoxFuture<'a, Result<Programs, ExtensionError>> {
         Box::pin(async move { Ok(self.programs_of(project, task).await?) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use urepo_api::ToolSource;
+    use urepo_sys::sim::World;
+
+    use super::*;
+
+    const HOME: &str = "/home/.urepo";
+    const ZIG: &str = "urepo-lang-zig";
+
+    fn config() -> Config {
+        let mut config = Config {
+            name: "acme".to_owned(),
+            tools: vec![Tool {
+                name: ZIG.to_owned(),
+                version: "1.0.0".to_owned(),
+            }],
+            ..Config::default()
+        };
+        config.sources.insert(
+            ZIG.to_owned(),
+            ToolSource {
+                url: "file:///archives/zig.zip".to_owned(),
+                programs: vec![ZIG.to_owned()],
+            },
+        );
+        config
+    }
+
+    fn zip() -> Vec<u8> {
+        use std::io::Write as _;
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        let mut writer = zip::ZipWriter::new(&mut bytes);
+        let options = zip::write::SimpleFileOptions::default().unix_permissions(0o755);
+        writer
+            .start_file(format!("bin/{ZIG}"), options)
+            .expect("an entry starts");
+        writer
+            .write_all(b"#!/bin/sh\n")
+            .expect("an entry is written");
+        writer.finish().expect("the archive ends");
+        bytes.into_inner()
+    }
+
+    fn program_of(world: &mut World, config: &Config, ci: bool) -> Result<PathBuf, ToolError> {
+        world
+            .run(async |sys| {
+                program(sys, Path::new("/repo"), Path::new(HOME), config, ci, ZIG).await
+            })
+            .finished()
+            .expect("it ends")
+    }
+
+    #[test]
+    fn an_extension_program_is_a_pinned_tool_and_never_the_one_on_path() {
+        let mut world = World::new(5);
+        world.files_mut().write("/archives/zig.zip", zip());
+        world
+            .files_mut()
+            .write("/repo/urepo.toml", "name = \"acme\"\n");
+        world
+            .files_mut()
+            .write(format!("/usr/bin/{ZIG}"), "the program on PATH");
+        world.set_variable("PATH", "/usr/bin");
+        let config = config();
+        let refused = program_of(&mut world, &config, /* ci */ true);
+        assert!(
+            matches!(refused, Err(ToolError::Behind { .. })),
+            "{refused:?}"
+        );
+        let found = program_of(&mut world, &config, /* ci */ false).expect("it installs");
+        assert!(
+            found.starts_with(format!("{HOME}/tools")) && found.ends_with(format!("bin/{ZIG}")),
+            "{}",
+            found.display()
+        );
+        assert!(
+            world.files().metadata("/repo/urepo.lock").is_some(),
+            "the lock holds its checksum"
+        );
+        assert_eq!(
+            program_of(&mut world, &config, /* ci */ true),
+            Ok(found),
+            "CI reads the lock"
+        );
     }
 }

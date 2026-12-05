@@ -3,8 +3,10 @@
 //!
 //! The repository gives a language in the file, as `[lang.<name>]` with
 //! `detect`. It gives a language or a deploy as a program when `[tools]`
-//! pins a program named `urepo-lang-<name>` or `urepo-deploy-<name>`.
-//! urepo asks such a program each question in JSON, and reads one answer.
+//! pins a program named `urepo-lang-<name>` or `urepo-deploy-<name>`. Such
+//! a program is a pinned tool: [`PinnedPrograms`] installs it and gives its
+//! path, and urepo never looks for it on `PATH`. urepo asks such a program
+//! each question in JSON, and reads one answer.
 
 mod file_language;
 mod kept;
@@ -14,12 +16,12 @@ mod program_language;
 #[cfg(test)]
 mod tests;
 
-use std::path::Path;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use urepo_api::{Config, Deploy, ExtensionError, Extensions, FILE, Language};
-use urepo_sys::Sys;
+use urepo_sys::{BoxFuture, Sys};
 
 use crate::extension::file_language::FileLanguage;
 use crate::extension::program::{Program, Seen};
@@ -39,8 +41,20 @@ const LANGUAGE_LIMIT: Duration = Duration::from_secs(5 * 60);
 /// How long urepo waits for the answer of a deploy program.
 const DEPLOY_LIMIT: Duration = Duration::from_secs(60 * 60);
 
+/// The pinned tools, as an extension program gets them.
+pub trait PinnedPrograms: Send + Sync {
+    /// The path of the program `name`, which `[tools]` pins: installed the
+    /// first time, from its archive in the lock.
+    fn program<'a>(
+        &'a self,
+        sys: &'a dyn Sys,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<PathBuf, ExtensionError>>;
+}
+
 /// The extensions of the repository at `root`, with `files` and `config`:
-/// `shipped`, with what the repository adds.
+/// `shipped`, with what the repository adds. `pinned` gives the path of
+/// each extension program.
 ///
 /// # Errors
 ///
@@ -54,12 +68,14 @@ pub fn load(
     files: &[String],
     config: &Config,
     mut shipped: Extensions,
+    pinned: &Arc<dyn PinnedPrograms>,
 ) -> Result<Extensions, ExtensionError> {
     add_programs(
         sys,
         root,
         files,
         config,
+        pinned,
         &mut shipped.languages,
         &mut shipped.deploys,
     )?;
@@ -75,6 +91,7 @@ fn add_programs(
     root: &Path,
     files: &[String],
     config: &Config,
+    pinned: &Arc<dyn PinnedPrograms>,
     languages: &mut Vec<Box<dyn Language>>,
     deploys: &mut Vec<Box<dyn Deploy>>,
 ) -> Result<(), ExtensionError> {
@@ -83,6 +100,7 @@ fn add_programs(
         root: root.to_path_buf(),
         seen,
         limit,
+        pinned: Arc::clone(pinned),
     };
     for tool in &config.tools {
         if let Some(rest) = tool.name.strip_prefix(LANG) {
