@@ -20,8 +20,9 @@ pub trait Deploy: Send + Sync {
     /// `build`: make a build of this project at this commit.
     ///
     /// It runs the tasks that it needs through `tasks`, and answers with the
-    /// files to keep. A program that answers this question runs
-    /// `urepo run <project>:<task>` for the same effect.
+    /// files to keep, or the image that it pushed. The core makes the
+    /// [`Build`] from the answer: the digest of an image, or of the kept
+    /// files.
     fn build<'a>(
         &'a self,
         sys: &'a dyn Sys,
@@ -30,18 +31,29 @@ pub trait Deploy: Send + Sync {
     ) -> BoxFuture<'a, Result<BuildAnswer, ExtensionError>>;
 
     /// `run`: make this environment run this build. It returns when the host
-    /// reports the deploy as done.
+    /// reports the deploy as healthy.
     fn run<'a>(
         &'a self,
         sys: &'a dyn Sys,
         question: &'a RunQuestion,
     ) -> BoxFuture<'a, Result<RunAnswer, ExtensionError>>;
+
+    /// `verify`: check that the environment works after `run`. When it
+    /// fails, the deploy fails. An extension that has no check of its own
+    /// passes.
+    fn verify<'a>(
+        &'a self,
+        _sys: &'a dyn Sys,
+        _question: &'a RunQuestion,
+    ) -> BoxFuture<'a, Result<RunAnswer, ExtensionError>> {
+        Box::pin(async { Ok(RunAnswer {}) })
+    }
 }
 
 /// A project, as a deploy extension sees it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectPlace {
-    /// The name.
+    /// The name, as `urepo list` shows it.
     pub name: String,
     /// The folder, from the root of the repository.
     pub path: String,
@@ -50,11 +62,15 @@ pub struct ProjectPlace {
 /// The question `build`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildQuestion {
-    /// The root of the repository, checked out at `commit`.
+    /// The root of the repository, which holds `commit`.
     pub root: PathBuf,
-    /// The project.
+    /// `{context}`: a folder that holds the project, the projects that it
+    /// needs, and the root files of their workspace, each at its path from
+    /// the root of the repository.
+    pub context: PathBuf,
+    /// The project to build.
     pub project: ProjectPlace,
-    /// The commit.
+    /// The commit to build.
     pub commit: Commit,
 }
 
@@ -64,19 +80,24 @@ pub struct BuildAnswer {
     /// The files and folders to keep with the build, from the root of the
     /// repository.
     pub keep: Vec<String>,
+    /// The image that the build pushed, with its digest, such as
+    /// `ghcr.io/acme/a@sha256:5b0e`, or `None` when it pushed no image.
+    pub image: Option<String>,
 }
 
-/// The question `run`.
+/// The question `run`, and the question `verify` after it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunQuestion {
     /// The root of the repository.
     pub root: PathBuf,
-    /// The project.
+    /// `{context}`, as in [`BuildQuestion::context`].
+    pub context: PathBuf,
+    /// The project to deploy.
     pub project: ProjectPlace,
     /// The environment, such as `qa`.
     pub environment: String,
-    /// The commit that the environment runs before, or `None` when it runs
-    /// no build of the project.
+    /// `{from}`: the commit that the environment runs before, or `None` when
+    /// it runs no build of the project.
     pub from: Option<Commit>,
     /// The build to run.
     pub build: Build,
@@ -85,6 +106,6 @@ pub struct RunQuestion {
     pub files: PathBuf,
 }
 
-/// The answer to `run`.
+/// The answer to `run` and to `verify`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunAnswer {}

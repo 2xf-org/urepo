@@ -1,13 +1,14 @@
 //! The forge extension of urepo for GitHub.
 //!
 //! - `checks` writes `.github/workflows/check.yml` and
-//!   `.github/workflows/deploy.yml`, with the steps of `.urepo/steps.yml` in
-//!   each job that runs tasks.
+//!   `.github/workflows/deploy.yml`. The check keeps `~/.urepo/cache`
+//!   between runs of `main`, without what stays on one machine.
 //! - The marks of a commit are the artifact `urepo-marks` of a run on `main`
 //!   for that commit, started by a push or a dispatch. Only such a run can
 //!   write it.
-//! - Each deploy is a GitHub deployment with the task `urepo:<project>`, and
-//!   its state is the newest status of that deployment.
+//! - The record of each deploy is a GitHub deployment with the task
+//!   `urepo:<project>` and the build in its payload, and its state is the
+//!   newest status of that deployment.
 //! - A request is a `repository_dispatch` event, `urepo-deploy`, which runs
 //!   the deploy workflow of `main`.
 //!
@@ -26,7 +27,8 @@ use std::sync::OnceLock;
 
 use serde_json::json;
 use urepo_api::{
-    Commit, Config, DeployState, Deployment, ExtensionError, Forge, ForgeFile, Marks, Request,
+    Build, Commit, Config, DeployState, Deployment, ExtensionError, Forge, ForgeFile, Marks,
+    Request,
 };
 use urepo_sys::{BoxFuture, Method, Sys};
 
@@ -68,16 +70,8 @@ impl Forge for GitHub {
         "github"
     }
 
-    fn checks(&self, sys: &dyn Sys, config: &Config) -> Result<Vec<ForgeFile>, ExtensionError> {
-        let path = self.root.join(workflows::STEPS);
-        let steps = match sys.read(&path) {
-            Ok(bytes) => Some(String::from_utf8(bytes).map_err(|_| {
-                ExtensionError::new(format!("{} is not UTF-8 text", workflows::STEPS))
-            })?),
-            Err(urepo_sys::Error::NotFound { .. }) => None,
-            Err(error) => return Err(ExtensionError::new(error.to_string())),
-        };
-        Ok(workflows::files(config, steps.as_deref()))
+    fn checks(&self, _sys: &dyn Sys, config: &Config) -> Result<Vec<ForgeFile>, ExtensionError> {
+        Ok(workflows::files(config))
     }
 
     fn marks<'a>(
@@ -88,7 +82,7 @@ impl Forge for GitHub {
         Box::pin(async move { marks::read(&self.api(sys).await?, commit).await })
     }
 
-    fn deployments<'a>(
+    fn record<'a>(
         &'a self,
         sys: &'a dyn Sys,
         project: &'a str,
@@ -99,12 +93,16 @@ impl Forge for GitHub {
         )
     }
 
-    fn add_deployment<'a>(
+    fn add_record<'a>(
         &'a self,
         sys: &'a dyn Sys,
-        deployment: &'a Deployment,
+        environment: &'a str,
+        build: &'a Build,
+        state: DeployState,
     ) -> BoxFuture<'a, Result<String, ExtensionError>> {
-        Box::pin(async move { deployments::add(&self.api(sys).await?, deployment).await })
+        Box::pin(
+            async move { deployments::add(&self.api(sys).await?, environment, build, state).await },
+        )
     }
 
     fn set_state<'a>(

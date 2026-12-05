@@ -2,30 +2,16 @@
 //! such as `deploy/`.
 
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 use urepo_sys::BoxFuture;
 
-use crate::error::ExtensionError;
 use crate::task::TaskName;
 
 /// Runs one task, with the tasks that it waits for, and skips what is
 /// cached.
 pub trait Tasks: Send + Sync {
-    /// Runs the task of `request`, or puts back its result from the cache.
-    fn run<'a>(
-        &'a self,
-        request: &'a TaskRequest,
-    ) -> BoxFuture<'a, Result<TaskOutcome, ExtensionError>>;
-}
-
-/// A task to run.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TaskRequest {
-    /// The task.
-    pub task: TaskName,
-    /// Files that the task writes, from the folder of the project, in
-    /// addition to its own `outputs`. urepo keeps them with the result and
-    /// puts them back when the task is cached.
-    pub outputs: Vec<String>,
+    /// Runs `task`, or puts back its result and its outputs from the cache.
+    fn run<'a>(&'a self, task: &'a TaskName) -> BoxFuture<'a, Result<TaskOutcome, TasksError>>;
 }
 
 /// How a task ended.
@@ -46,4 +32,13 @@ pub enum TaskOutcome {
         /// The task that failed.
         failed: TaskName,
     },
+}
+
+/// Why a task cannot be run at all, such as a task that does not exist. A
+/// task that runs and fails is a [`TaskOutcome::Failed`].
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+#[error("{message}")]
+pub struct TasksError {
+    /// What is wrong, and what corrects it.
+    pub message: String,
 }

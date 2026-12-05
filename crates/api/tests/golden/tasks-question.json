@@ -2,12 +2,11 @@
   "ask": "tasks",
   "root": "/work/acme",
   "project": {
-    "name": "a",
     "path": "a",
     "workspace": "a",
     "needs": [
       {
-        "name": "d",
+        "path": "d",
         "from": "a/pyproject.toml"
       }
     ],

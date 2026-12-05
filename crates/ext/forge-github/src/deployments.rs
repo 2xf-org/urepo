@@ -1,9 +1,10 @@
 //! Deploys as GitHub deployments: the task `urepo:<project>`, the build in
 //! the payload, and the state as the newest status.
 
+use futures::future;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use urepo_api::{DeployState, Deployment, ExtensionError};
+use urepo_api::{Build, DeployState, Deployment, ExtensionError};
 
 use crate::api::Api;
 
@@ -30,7 +31,8 @@ fn task(project: &str) -> String {
     format!("urepo:{project}")
 }
 
-/// The deploys of `project` to `environment`, newest first.
+/// The deploys of `project` to `environment`, newest first. The statuses of
+/// the deployments are read together.
 ///
 /// A deployment whose payload has no `build` is the deploy of another tool
 /// with the same task, such as an older urepo, and is left out. Leaving one
@@ -47,74 +49,101 @@ pub(crate) async fn list(
             task(project)
         ))
         .await?;
-    let mut deployments = Vec::with_capacity(listed.len());
-    for deployment in listed {
-        if deployment.payload.get("build").is_none() {
-            continue;
-        }
+    let ours: Vec<Listed> = listed
+        .into_iter()
+        .filter(|deployment| deployment.payload.get("build").is_some())
+        .collect();
+    let states = future::try_join_all(ours.iter().map(|deployment| async move {
         let statuses: Vec<Status> = api
             .get(&format!(
                 "{}?per_page=1",
                 api.repository(&format!("/deployments/{}/statuses", deployment.id))
             ))
             .await?;
-        let state = statuses
-            .first()
-            .map_or(DeployState::Waiting, |status| state_of(&status.state));
-        let commit = deployment.sha.parse().map_err(|_| {
-            ExtensionError::new(format!(
-                "GitHub gave {} where a commit was expected",
-                deployment.sha
-            ))
-        })?;
-        let malformed = || {
-            ExtensionError::new(format!(
-                "the GitHub deployment {} of {project} to {environment} names no build, so urepo trusts no deploy of it\n  fix: remove that deployment on GitHub",
-                deployment.id
-            ))
-        };
-        let build = deployment
-            .payload
-            .get("build")
-            .and_then(Value::as_str)
-            .filter(|build| !build.is_empty())
-            .ok_or_else(malformed)?;
-        let keep = deployment
-            .payload
-            .get("keep")
-            .and_then(Value::as_array)
-            .filter(|keep| !keep.is_empty())
-            .ok_or_else(malformed)?
-            .iter()
-            .map(|kept| kept.as_str().map(str::to_owned).ok_or_else(malformed))
-            .collect::<Result<Vec<String>, ExtensionError>>()?;
-        deployments.push(Deployment {
-            project: project.to_owned(),
-            environment: environment.to_owned(),
-            commit,
-            build: build.to_owned(),
-            keep,
-            state,
-        });
-    }
-    Ok(deployments)
+        Ok::<DeployState, ExtensionError>(
+            statuses
+                .first()
+                .map_or(DeployState::Waiting, |status| state_of(&status.state)),
+        )
+    }))
+    .await?;
+    ours.into_iter()
+        .zip(states)
+        .map(|(deployment, state)| read(project, environment, deployment, state))
+        .collect()
 }
 
-/// Creates a deployment for `deployment`, with its state as the first
-/// status, and returns its id.
-pub(crate) async fn add(api: &Api<'_>, deployment: &Deployment) -> Result<String, ExtensionError> {
+/// The deploy that `deployment` records, or why urepo does not trust it.
+fn read(
+    project: &str,
+    environment: &str,
+    deployment: Listed,
+    state: DeployState,
+) -> Result<Deployment, ExtensionError> {
+    let malformed = || {
+        ExtensionError::new(format!(
+            "the GitHub deployment {} of {project} to {environment} names no build, so urepo trusts no deploy of it\n  fix: remove that deployment on GitHub",
+            deployment.id
+        ))
+    };
+    let commit = deployment.sha.parse().map_err(|_| {
+        ExtensionError::new(format!(
+            "GitHub gave {} where a commit was expected",
+            deployment.sha
+        ))
+    })?;
+    let payload = &deployment.payload;
+    let digest = payload
+        .get("build")
+        .and_then(Value::as_str)
+        .filter(|build| !build.is_empty())
+        .ok_or_else(malformed)?;
+    let image = match payload.get("image") {
+        None | Some(Value::Null) => None,
+        Some(image) => Some(image.as_str().ok_or_else(malformed)?.to_owned()),
+    };
+    let keep = payload
+        .get("keep")
+        .and_then(Value::as_array)
+        .filter(|keep| !keep.is_empty() || image.is_some())
+        .ok_or_else(malformed)?
+        .iter()
+        .map(|kept| kept.as_str().map(str::to_owned).ok_or_else(malformed))
+        .collect::<Result<Vec<String>, ExtensionError>>()?;
+    Ok(Deployment {
+        id: deployment.id.to_string(),
+        environment: environment.to_owned(),
+        build: Build {
+            project: project.to_owned(),
+            commit,
+            digest: digest.to_owned(),
+            keep,
+            image,
+        },
+        state,
+    })
+}
+
+/// Creates a deployment of `build` to `environment`, with `state` as its
+/// first status, and returns its id.
+pub(crate) async fn add(
+    api: &Api<'_>,
+    environment: &str,
+    build: &Build,
+    state: DeployState,
+) -> Result<String, ExtensionError> {
     let body = json!({
-        "ref": deployment.commit.as_str(),
-        "task": task(&deployment.project),
-        "environment": deployment.environment,
-        "payload": {"build": deployment.build, "keep": deployment.keep},
-        "description": format!("urepo deploys {}", deployment.project),
+        "ref": build.commit.as_str(),
+        "task": task(&build.project),
+        "environment": environment,
+        "payload": {"build": build.digest, "keep": build.keep, "image": build.image},
+        "description": format!("urepo deploys {}", build.project),
         "auto_merge": false,
         "required_contexts": [],
     });
     let created: Created = api.post(&api.repository("/deployments"), &body).await?;
     let id = created.id.to_string();
-    set_state(api, &id, deployment.state).await?;
+    set_state(api, &id, state).await?;
     Ok(id)
 }
 

@@ -8,6 +8,10 @@ use serde::{Deserialize, Serialize};
 use crate::environment::Environment;
 use crate::tool::Tool;
 
+/// The name of the file that holds what a repository decides. Only the one
+/// at the root of the repository is read.
+pub const FILE: &str = "urepo.toml";
+
 /// The root `urepo.toml` of a repository, read.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
@@ -87,15 +91,15 @@ pub struct ProjectConfig {
 /// gives.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskConfig {
-    /// `run`.
+    /// The commands.
     pub run: Option<Vec<String>>,
-    /// `after`.
+    /// The tasks that finish first.
     pub after: Option<Vec<String>>,
-    /// `outputs`.
+    /// The files that the task writes, from the folder of the project.
     pub outputs: Option<Vec<String>>,
-    /// `env`.
+    /// The variables of the shell whose values the task reads.
     pub env: Option<Vec<String>>,
-    /// `secrets`.
+    /// The variables of the shell that the task gets, hidden in the output.
     pub secrets: Option<Vec<String>>,
     /// The keys that the file sets and that this urepo cannot run, such as
     /// `project.a.task.test.shards`.

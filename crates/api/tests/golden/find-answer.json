@@ -4,22 +4,24 @@
     {
       "path": "a",
       "files": [
-        "pyproject.toml"
+        "pyproject.toml",
+        "uv.lock"
       ],
+      "lockfile": "uv.lock",
       "stub": [],
       "keep": [
         "~/.cache/uv"
-      ]
+      ],
+      "install": "uv sync --frozen"
     }
   ],
   "projects": [
     {
-      "name": "a",
       "path": "a",
       "workspace": "a",
       "needs": [
         {
-          "name": "d",
+          "path": "d",
           "from": "a/pyproject.toml"
         }
       ],

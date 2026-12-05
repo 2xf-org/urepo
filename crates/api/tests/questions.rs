@@ -22,6 +22,7 @@ fn golden(name: &str) -> String {
         "build-answer" => include_str!("golden/build-answer.json"),
         "run-question" => include_str!("golden/run-question.json"),
         "run-answer" => include_str!("golden/run-answer.json"),
+        "verify-question" => include_str!("golden/verify-question.json"),
         _ => panic!("no golden file {name}"),
     };
     text.trim_end().to_owned()
@@ -33,14 +34,31 @@ fn root() -> PathBuf {
 
 fn project_a() -> FoundProject {
     FoundProject {
-        name: "a".to_owned(),
         path: "a".to_owned(),
         workspace: "a".to_owned(),
         needs: vec![FoundLink {
-            name: "d".to_owned(),
+            path: "d".to_owned(),
             from: "a/pyproject.toml".to_owned(),
         }],
         locked: None,
+    }
+}
+
+fn run_question() -> RunQuestion {
+    RunQuestion {
+        root: root(),
+        context: root(),
+        project: project_c(),
+        environment: "qa".to_owned(),
+        from: Some("8d2c7f0".parse().expect("a commit")),
+        build: Build {
+            project: "c".to_owned(),
+            commit: "3e1f0c2".parse().expect("a commit"),
+            digest: "5b0e9c".to_owned(),
+            keep: vec!["c/dist".to_owned()],
+            image: None,
+        },
+        files: PathBuf::from("/home/user/.urepo/cache/builds/5b0e9c"),
     }
 }
 
@@ -85,9 +103,11 @@ fn find() {
         FindAnswer {
             workspaces: vec![Workspace {
                 path: "a".to_owned(),
-                files: vec!["pyproject.toml".to_owned()],
+                files: vec!["pyproject.toml".to_owned(), "uv.lock".to_owned()],
+                lockfile: Some("uv.lock".to_owned()),
                 stub: Vec::new(),
                 keep: vec!["~/.cache/uv".to_owned()],
+                install: Some("uv sync --frozen".to_owned()),
             }],
             projects: vec![project_a()],
             read: vec!["a/pyproject.toml".to_owned()],
@@ -110,6 +130,8 @@ fn tasks() {
             tasks: vec![FoundTask {
                 name: "test".to_owned(),
                 run: vec!["uv run --locked pytest".to_owned()],
+                after: vec!["^test".to_owned()],
+                outputs: Vec::new(),
                 from: "python".to_owned(),
             }],
         },
@@ -122,6 +144,7 @@ fn build() {
         "build-question",
         Question::Build(BuildQuestion {
             root: root(),
+            context: root(),
             project: project_c(),
             commit: "3e1f0c2".parse().unwrap(),
         }),
@@ -130,38 +153,39 @@ fn build() {
         "build-answer",
         BuildAnswer {
             keep: vec!["c/dist".to_owned()],
+            image: None,
         },
     );
 }
 
 #[test]
 fn run() {
-    assert_question(
-        "run-question",
-        Question::Run(RunQuestion {
-            root: root(),
-            project: project_c(),
-            environment: "qa".to_owned(),
-            from: Some("8d2c7f0".parse().unwrap()),
-            build: Build {
-                project: "c".to_owned(),
-                commit: "3e1f0c2".parse().unwrap(),
-                digest: "5b0e9c".to_owned(),
-                keep: vec!["c/dist".to_owned()],
-            },
-            files: PathBuf::from("/home/user/.urepo/cache/builds/5b0e9c"),
-        }),
-    );
+    assert_question("run-question", Question::Run(run_question()));
     assert_answer("run-answer", RunAnswer {});
 }
 
 #[test]
-fn an_answer_of_another_version_is_refused() {
-    let text = format!(r#"{{"version": {}, "keep": []}}"#, VERSION + 1);
-    assert_eq!(
-        Answered::<BuildAnswer>::read(&text),
-        Err(QuestionError::Version { found: VERSION + 1 })
-    );
+fn verify() {
+    assert_question("verify-question", Question::Verify(run_question()));
+}
+
+#[test]
+fn an_answer_of_this_version_or_an_older_one_is_read() {
+    for version in 1..=VERSION {
+        let text = format!(r#"{{"version": {version}, "keep": ["c/dist"], "image": null}}"#);
+        assert!(Answered::<BuildAnswer>::read(&text).is_ok(), "{version}");
+    }
+}
+
+#[test]
+fn an_answer_of_a_newer_version_or_of_none_is_refused() {
+    for found in [0, VERSION + 1] {
+        let text = format!(r#"{{"version": {found}, "keep": [], "image": null}}"#);
+        assert_eq!(
+            Answered::<BuildAnswer>::read(&text),
+            Err(QuestionError::Version { found })
+        );
+    }
     assert!(matches!(
         Answered::<BuildAnswer>::read(r#"{"keep": []}"#),
         Err(QuestionError::Malformed { .. })

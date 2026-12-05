@@ -2,18 +2,25 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::language::Workspace;
 use crate::task::Task;
 
 /// A folder that you test or deploy as one unit, with what urepo found and
 /// what the file decides about it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
-    /// The name, such as `a`.
+    /// The name, such as `a`: the name of its folder, or the shortest end of
+    /// its path that no other project shares, such as `service/web`.
     pub name: String,
     /// The folder, from the root of the repository, with `/` between names.
     pub path: String,
     /// The language, such as `python`.
     pub lang: String,
+    /// The workspace that holds it, as its language gave it.
+    pub workspace: Workspace,
+    /// What stands for the locked packages that it uses, or `None` when its
+    /// language cannot tell.
+    pub locked: Option<String>,
     /// The projects that it needs, by name, with where each link comes from.
     pub needs: Vec<Link>,
     /// The deploy extension that deploys it, such as `wrangler`, or `None`
@@ -38,7 +45,7 @@ impl Project {
 /// That one project needs another.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Link {
-    /// The project that is needed.
+    /// The name of the project that is needed.
     pub project: String,
     /// The file that states the link, such as `a/pyproject.toml`, or
     /// `urepo.toml` for `needs`.

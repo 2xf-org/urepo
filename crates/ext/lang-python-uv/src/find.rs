@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 
+use urepo_api::path as folder;
 use urepo_api::{ExtensionError, FindAnswer, FindQuestion, FoundLink, FoundProject, Workspace};
 use urepo_sys::{Error, Sys};
 
-use crate::folder;
 use crate::pyproject::{Pyproject, PythonProject, Source, normalized};
 
 /// The manifest of a project.
@@ -13,6 +13,12 @@ const MANIFEST: &str = "pyproject.toml";
 
 /// The root files of a workspace that a build needs, when they are there.
 const ROOT_FILES: [&str; 4] = ["pyproject.toml", "uv.lock", ".python-version", "uv.toml"];
+
+/// The lockfile of a workspace.
+const LOCKFILE: &str = "uv.lock";
+
+/// The command that installs the dependencies of a workspace.
+const INSTALL: &str = "uv sync --frozen";
 
 /// The folder that keeps the downloads of uv between CI runs.
 const KEEP: &str = "~/.cache/uv";
@@ -22,6 +28,8 @@ struct Member {
     folder: String,
     workspace: String,
     project: PythonProject,
+    /// `[dependency-groups]` and `[tool.uv] dev-dependencies`.
+    groups: Vec<String>,
     /// `[tool.uv.sources]` of its workspace root, then its own, by normalized
     /// name, each with the folder of the file that writes it.
     sources: BTreeMap<String, (String, Source)>,
@@ -49,9 +57,12 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
     let members = members(&question.folders, manifests)?;
     let mut workspaces: BTreeMap<String, Workspace> = BTreeMap::new();
     for member in &members {
+        let shared = members
+            .iter()
+            .any(|other| other.workspace == member.workspace && other.folder != member.workspace);
         workspaces
             .entry(member.workspace.clone())
-            .or_insert_with(|| workspace(sys, question, &member.workspace));
+            .or_insert_with(|| workspace(sys, question, &member.workspace, shared));
     }
     for workspace in workspaces.values() {
         if workspace.files.iter().any(|file| file == "uv.lock") {
@@ -62,7 +73,6 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
     let projects = members
         .iter()
         .map(|member| FoundProject {
-            name: member.project.name.clone(),
             path: member.folder.clone(),
             workspace: member.workspace.clone(),
             needs: links(member, &members),
@@ -104,6 +114,7 @@ fn members(
     }
     let mut members = Vec::new();
     for (folder, pyproject) in manifests {
+        let groups = pyproject.group_requirements();
         let Some(project) = pyproject.project else {
             continue;
         };
@@ -122,6 +133,7 @@ fn members(
             folder,
             workspace,
             project,
+            groups,
             sources,
         });
     }
@@ -129,12 +141,21 @@ fn members(
     Ok(members)
 }
 
+impl Member {
+    /// The normalized names that each table of the manifest requires.
+    fn requirements(&self) -> Vec<String> {
+        let mut requirements = self.project.requirements();
+        requirements.extend(self.groups.iter().cloned());
+        requirements
+    }
+}
+
 /// The links of `member`: each requirement with a source that names another
 /// project.
 fn links(member: &Member, members: &[Member]) -> Vec<FoundLink> {
     let from = folder::join(&member.folder, MANIFEST);
     let mut links: Vec<FoundLink> = Vec::new();
-    for requirement in member.project.requirements() {
+    for requirement in member.requirements() {
         let Some((written_in, source)) = member.sources.get(&requirement) else {
             continue;
         };
@@ -151,22 +172,24 @@ fn links(member: &Member, members: &[Member]) -> Vec<FoundLink> {
             }
         }
         for target in targets {
-            let name = &target.project.name;
-            if target.folder != member.folder && !links.iter().any(|link| &link.name == name) {
+            let path = &target.folder;
+            if target.folder != member.folder && !links.iter().any(|link| &link.path == path) {
                 links.push(FoundLink {
-                    name: name.clone(),
+                    path: path.clone(),
                     from: from.clone(),
                 });
             }
         }
     }
-    links.sort_by(|left, right| left.name.cmp(&right.name));
+    links.sort_by(|left, right| left.path.cmp(&right.path));
     links
 }
 
-/// The workspace at `path`, with the root files that it has.
-fn workspace(sys: &dyn Sys, question: &FindQuestion, path: &str) -> Workspace {
-    let files = ROOT_FILES
+/// The workspace at `path`, with the root files that it has. A workspace
+/// that `shared` says has members in other folders holds the manifest of
+/// each member as a stub.
+fn workspace(sys: &dyn Sys, question: &FindQuestion, path: &str, shared: bool) -> Workspace {
+    let files: Vec<String> = ROOT_FILES
         .iter()
         .filter(|file| {
             let full = question.root.join(folder::join(path, file));
@@ -176,9 +199,18 @@ fn workspace(sys: &dyn Sys, question: &FindQuestion, path: &str) -> Workspace {
         .collect();
     Workspace {
         path: path.to_owned(),
+        lockfile: files
+            .iter()
+            .any(|file| file == LOCKFILE)
+            .then(|| LOCKFILE.to_owned()),
         files,
-        stub: Vec::new(),
+        stub: if shared {
+            vec![MANIFEST.to_owned()]
+        } else {
+            Vec::new()
+        },
         keep: vec![KEEP.to_owned()],
+        install: Some(INSTALL.to_owned()),
     }
 }
 
@@ -235,7 +267,7 @@ mod tests {
                     .iter()
                     .map(|link| link.from.as_str())
                     .collect();
-                (project.name.as_str(), project.workspace.as_str(), needs)
+                (project.path.as_str(), project.workspace.as_str(), needs)
             })
             .collect();
         assert_eq!(
@@ -246,9 +278,15 @@ mod tests {
                 ("d", "d", vec![]),
             ]
         );
-        assert_eq!(answer.projects[0].needs[0].name, "d");
+        assert_eq!(answer.projects[0].needs[0].path, "d");
         assert_eq!(answer.workspaces.len(), 3);
         assert_eq!(answer.workspaces[0].files, ["pyproject.toml"]);
+        assert_eq!(answer.workspaces[0].lockfile, None);
+        assert!(answer.workspaces[0].stub.is_empty());
+        assert_eq!(
+            answer.workspaces[0].install.as_deref(),
+            Some("uv sync --frozen")
+        );
         assert_eq!(
             answer.read,
             ["a/pyproject.toml", "b/pyproject.toml", "d/pyproject.toml"]
@@ -279,8 +317,10 @@ mod tests {
         .unwrap();
         assert_eq!(answer.projects.len(), 2);
         assert_eq!(answer.projects[0].workspace, ".");
-        assert_eq!(answer.projects[0].needs[0].name, "models");
+        assert_eq!(answer.projects[0].needs[0].path, "packages/models");
         assert_eq!(answer.workspaces[0].files, ["pyproject.toml", "uv.lock"]);
+        assert_eq!(answer.workspaces[0].lockfile.as_deref(), Some("uv.lock"));
+        assert_eq!(answer.workspaces[0].stub, ["pyproject.toml"]);
         assert_eq!(
             answer.read,
             [
@@ -290,6 +330,44 @@ mod tests {
                 "uv.lock"
             ]
         );
+    }
+
+    #[test]
+    fn a_link_in_any_table_of_the_manifest_is_a_link() {
+        for table in [
+            "dependencies = [\"models\"]",
+            "optional-dependencies = { extra = [\"models\"] }",
+            "\n[dependency-groups]\ndev = [\"models\"]",
+            "\n[tool.uv]\ndev-dependencies = [\"models\"]",
+        ] {
+            let mut world = World::new(1);
+            let files = world.files_mut();
+            files.write(
+                "/work/acme/pyproject.toml",
+                "[tool.uv.workspace]\nmembers = [\"packages/*\"]\n",
+            );
+            files.write(
+                "/work/acme/packages/api/pyproject.toml",
+                format!(
+                    "[project]\nname = \"api\"\n{table}\n\n[tool.uv.sources]\nmodels = {{ workspace = true }}\n"
+                ),
+            );
+            files.write(
+                "/work/acme/packages/models/pyproject.toml",
+                "[project]\nname = \"models\"\n",
+            );
+            let answer = answer(
+                &mut world,
+                &[".", "packages", "packages/api", "packages/models"],
+            )
+            .unwrap();
+            let needs: Vec<&str> = answer.projects[0]
+                .needs
+                .iter()
+                .map(|link| link.path.as_str())
+                .collect();
+            assert_eq!(needs, ["packages/models"], "{table}");
+        }
     }
 
     #[test]

@@ -151,7 +151,8 @@ fn refusal(shown: &str, response: &Response) -> ExtensionError {
         403 | 404 => {
             "\n  fix: give the token the repo scope, or the permission that this call needs"
         }
-        _ => "",
+        500.. => "\n  fix: try again, and see https://www.githubstatus.com when it fails again",
+        _ => "\n  fix: report it with the command that you ran",
     };
     ExtensionError::new(format!(
         "GitHub refused {shown} with status {}: {message}{fix}",

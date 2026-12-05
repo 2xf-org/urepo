@@ -10,6 +10,7 @@ categories.workspace = true
 description = "The six primitives of urepo, the questions of its four extension points, and the seams between the folders of its core"
 
 [dependencies]
+globset.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

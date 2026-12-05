@@ -6,6 +6,10 @@
       "run": [
         "uv run --locked pytest"
       ],
+      "after": [
+        "^test"
+      ],
+      "outputs": [],
       "from": "python"
     }
   ]

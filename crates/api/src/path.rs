@@ -1,10 +1,11 @@
-//! Folders from the root of the repository, with `/` between names and `.`
-//! for the root.
+//! Paths from the root of the repository, with `/` between names and `.` for
+//! the root.
 
 use globset::GlobBuilder;
 
 /// `name` in `folder`.
-pub(crate) fn join(folder: &str, name: &str) -> String {
+#[must_use]
+pub fn join(folder: &str, name: &str) -> String {
     if folder == "." {
         name.to_owned()
     } else {
@@ -12,9 +13,26 @@ pub(crate) fn join(folder: &str, name: &str) -> String {
     }
 }
 
+/// Whether `path` is `folder` or below it.
+#[must_use]
+pub fn inside(path: &str, folder: &str) -> bool {
+    let folder = folder.trim_end_matches('/');
+    folder == "." || path == folder || path.starts_with(&format!("{folder}/"))
+}
+
+/// `path` from `folder`, when `path` is below it.
+#[must_use]
+pub fn below<'path>(path: &'path str, folder: &str) -> Option<&'path str> {
+    if folder == "." {
+        return Some(path);
+    }
+    path.strip_prefix(folder)?.strip_prefix('/')
+}
+
 /// The folder that `target`, a relative path written in `folder`, names, or
 /// `None` when it leaves the repository or is absolute.
-pub(crate) fn resolve(folder: &str, target: &str) -> Option<String> {
+#[must_use]
+pub fn resolve(folder: &str, target: &str) -> Option<String> {
     let target = target.trim();
     if target.is_empty() || target.starts_with(['/', '\\']) || target.get(1..2) == Some(":") {
         return None;
@@ -42,7 +60,7 @@ pub(crate) fn resolve(folder: &str, target: &str) -> Option<String> {
 /// # Errors
 ///
 /// The first glob that is not a glob, with why.
-pub(crate) fn members(
+pub fn members(
     base: &str,
     folders: &[String],
     members: &[String],
@@ -91,6 +109,21 @@ pub(crate) fn members(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_is_inside_its_folders_and_not_a_sibling() {
+        assert!(inside("a/b", "a"));
+        assert!(inside("a", "a"));
+        assert!(inside("a", "."));
+        assert!(!inside("ab", "a"));
+    }
+
+    #[test]
+    fn a_path_below_a_folder_loses_its_prefix() {
+        assert_eq!(below("c/index.html", "c"), Some("index.html"));
+        assert_eq!(below("c/index.html", "."), Some("c/index.html"));
+        assert_eq!(below("cd/index.html", "c"), None);
+    }
 
     #[test]
     fn a_relative_path_resolves_from_its_folder() {

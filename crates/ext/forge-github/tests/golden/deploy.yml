@@ -56,7 +56,7 @@ jobs:
       name: ${{ needs.plan.outputs.environment }}
       deployment: false
     concurrency:
-      group: deploy-${{ needs.plan.outputs.environment }}
+      group: deploy-${{ needs.plan.outputs.project }}-${{ needs.plan.outputs.environment }}
       cancel-in-progress: false
       queue: max
     permissions:

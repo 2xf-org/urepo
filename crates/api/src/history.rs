@@ -30,7 +30,7 @@ pub trait History: Send + Sync {
 /// One commit, and the files that it changed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
-    /// The commit.
+    /// A commit of `main`.
     pub commit: Commit,
     /// The files that it added, changed, or removed, from the root of the
     /// repository.

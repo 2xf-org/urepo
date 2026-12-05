@@ -37,9 +37,9 @@ pub struct Task {
 /// The name of a task of one project, written `project:task`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct TaskName {
-    /// The project.
+    /// The name of the project.
     pub project: String,
-    /// The task.
+    /// The name of the task in the project.
     pub task: String,
 }
 

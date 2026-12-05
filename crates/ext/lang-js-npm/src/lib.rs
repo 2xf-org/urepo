@@ -4,10 +4,13 @@
 //! `workspaces` of a root `package.json` make the folders that its globs name
 //! members of one workspace, and the root itself is no project. A link is a
 //! dependency of any kind on another member, or a `file:` dependency on a
-//! project. Every script of `package.json` is a task.
+//! project. Every script of `package.json` is a task. The script `build`
+//! writes `dist`, and waits for the `build` of each project that it needs.
+//! The script `test` waits for the `test` of each project that it needs.
+//! `npm ci` installs the dependencies of a workspace with a
+//! `package-lock.json`, and `npm install` the dependencies of one without.
 
 mod find;
-mod folder;
 mod package;
 
 use urepo_api::{
@@ -15,7 +18,16 @@ use urepo_api::{
 };
 use urepo_sys::{BoxFuture, Sys};
 
+use urepo_api::path as folder;
+
 use crate::package::Package;
+
+/// The script that makes the files of a project, and the folder that it
+/// writes.
+const BUILD: (&str, &str) = ("build", "dist");
+
+/// The script that runs the tests of a project.
+const TEST: &str = "test";
 
 /// The language extension for npm.
 #[derive(Clone, Copy, Debug, Default)]
@@ -50,6 +62,16 @@ impl Language for Npm {
                 .map(|script| FoundTask {
                     name: script.clone(),
                     run: vec![format!("npm run {script}")],
+                    after: if script == BUILD.0 || script == TEST {
+                        vec![format!("^{script}")]
+                    } else {
+                        Vec::new()
+                    },
+                    outputs: if script == BUILD.0 {
+                        vec![BUILD.1.to_owned()]
+                    } else {
+                        Vec::new()
+                    },
                     from: path.clone(),
                 })
                 .collect();

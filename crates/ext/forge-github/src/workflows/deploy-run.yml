@@ -13,7 +13,7 @@
       name: ${{ needs.plan.outputs.environment }}
       deployment: false
     concurrency:
-      group: deploy-${{ needs.plan.outputs.environment }}
+      group: deploy-${{ needs.plan.outputs.project }}-${{ needs.plan.outputs.environment }}
       cancel-in-progress: false
       queue: max
     permissions:
@@ -30,7 +30,7 @@
         run: |
           curl -fsSL https://github.com/2xf-org/urepo/releases/download/v@VERSION@/install.sh | UREPO_VERSION=@VERSION@ sh
           echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
-@STEPS@      - name: Deploy
+      - name: Deploy
         env:
           PROJECT: ${{ needs.plan.outputs.project }}
           ENVIRONMENT: ${{ needs.plan.outputs.environment }}

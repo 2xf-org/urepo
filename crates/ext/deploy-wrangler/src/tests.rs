@@ -15,19 +15,19 @@ type Started = Arc<Mutex<Vec<(String, Vec<String>, PathBuf)>>>;
 /// Tasks that answer each request with one outcome, and keep the requests.
 struct Answering {
     outcome: TaskOutcome,
-    asked: Mutex<Vec<TaskRequest>>,
+    asked: Mutex<Vec<TaskName>>,
 }
 
 impl Tasks for Answering {
     fn run<'a>(
         &'a self,
-        request: &'a TaskRequest,
-    ) -> BoxFuture<'a, Result<TaskOutcome, ExtensionError>> {
+        task: &'a TaskName,
+    ) -> BoxFuture<'a, Result<TaskOutcome, urepo_api::TasksError>> {
         Box::pin(async move {
             self.asked
                 .lock()
                 .expect("no test panics while it holds the lock")
-                .push(request.clone());
+                .push(task.clone());
             Ok(self.outcome.clone())
         })
     }
@@ -49,18 +49,26 @@ fn world() -> World {
     world
 }
 
+fn build_question() -> BuildQuestion {
+    BuildQuestion {
+        root: PathBuf::from("/work/acme"),
+        context: PathBuf::from("/work/acme"),
+        project: place(),
+        commit: "3e1f0c2".parse().unwrap(),
+    }
+}
+
 #[test]
 fn a_build_runs_the_build_task_and_keeps_the_assets() {
     let mut world = world();
+    world
+        .files_mut()
+        .write("/work/acme/c/dist/index.html", "<h1>");
     let tasks = Answering {
-        outcome: TaskOutcome::Ran,
+        outcome: TaskOutcome::Cached,
         asked: Mutex::new(Vec::new()),
     };
-    let question = BuildQuestion {
-        root: PathBuf::from("/work/acme"),
-        project: place(),
-        commit: "3e1f0c2".parse().unwrap(),
-    };
+    let question = build_question();
     let answer = world
         .run(async |sys| Wrangler.build(sys, &question, &tasks).await)
         .finished()
@@ -68,8 +76,26 @@ fn a_build_runs_the_build_task_and_keeps_the_assets() {
         .unwrap();
     assert_eq!(answer.keep, ["c/dist"]);
     let asked = tasks.asked.lock().unwrap();
-    assert_eq!(asked[0].task.to_string(), "c:build");
-    assert_eq!(asked[0].outputs, ["dist"]);
+    assert_eq!(asked[0].to_string(), "c:build");
+}
+
+#[test]
+fn a_build_task_that_does_not_write_the_assets_names_the_fix() {
+    let mut world = world();
+    let tasks = Answering {
+        outcome: TaskOutcome::Cached,
+        asked: Mutex::new(Vec::new()),
+    };
+    let question = build_question();
+    let error = world
+        .run(async |sys| Wrangler.build(sys, &question, &tasks).await)
+        .finished()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        error.message,
+        "c:build wrote no c/dist, the assets.directory of the wrangler config\n  fix: add outputs = [\"dist\"] to [project.c.task.build] in urepo.toml"
+    );
 }
 
 #[test]
@@ -81,22 +107,22 @@ fn a_build_whose_task_fails_says_so() {
         },
         asked: Mutex::new(Vec::new()),
     };
-    let question = BuildQuestion {
-        root: PathBuf::from("/work/acme"),
-        project: place(),
-        commit: "3e1f0c2".parse().unwrap(),
-    };
+    let question = build_question();
     let error = world
         .run(async |sys| Wrangler.build(sys, &question, &tasks).await)
         .finished()
         .unwrap()
         .unwrap_err();
-    assert_eq!(error.message, "c:build failed:\nvite: not found");
+    assert_eq!(
+        error.message,
+        "c:build failed:\nvite: not found\n  fix: urepo run c:build, and correct what fails"
+    );
 }
 
 fn run_question() -> RunQuestion {
     RunQuestion {
         root: PathBuf::from("/work/acme"),
+        context: PathBuf::from("/work/acme"),
         project: place(),
         environment: "qa".to_owned(),
         from: Some("8d2c7f0".parse().unwrap()),
@@ -105,6 +131,7 @@ fn run_question() -> RunQuestion {
             commit: "3e1f0c2aa".parse().unwrap(),
             digest: "5b0e".to_owned(),
             keep: vec!["c/dist".to_owned()],
+            image: None,
         },
         files: PathBuf::from("/home/user/.urepo/cache/builds/5b0e"),
     }
@@ -163,7 +190,7 @@ fn a_run_that_fails_shows_what_wrangler_said() {
         .unwrap_err();
     assert_eq!(
         error.message,
-        "wrangler deploy --env qa exited with status 1:\nAuthentication error"
+        "wrangler deploy --env qa exited with status 1:\nAuthentication error\n  fix: correct what wrangler reports, then deploy again"
     );
 }
 

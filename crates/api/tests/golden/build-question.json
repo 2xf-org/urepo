@@ -1,6 +1,7 @@
 {
   "ask": "build",
   "root": "/work/acme",
+  "context": "/work/acme",
   "project": {
     "name": "c",
     "path": "c"

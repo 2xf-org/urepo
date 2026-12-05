@@ -34,7 +34,7 @@ jobs:
         run: |
           urepo run --dry-run --json > plan.json
           echo "jobs=$(jq -c '[.tasks[] | select(.reason != null) | .task | split(":")[0]] | unique | map({project: .})' plan.json)" >> "$GITHUB_OUTPUT"
-          echo "projects=$(urepo list --json | jq -c '[.projects[].name]')" >> "$GITHUB_OUTPUT"
+          echo "projects=$(urepo list --json | jq -c '[.projects[].project]')" >> "$GITHUB_OUTPUT"
 
   run:
     needs: plan
@@ -57,7 +57,9 @@ jobs:
           echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
       - uses: actions/cache/restore@v4
         with:
-          path: ~/.urepo/cache
+          path: |
+            ~/.urepo/cache
+            !~/.urepo/cache/machine
           key: urepo-${{ runner.os }}-${{ matrix.project }}-${{ github.sha }}
           restore-keys: urepo-${{ runner.os }}-${{ matrix.project }}-
       - name: Run the check tasks
@@ -80,7 +82,9 @@ jobs:
       - uses: actions/cache/save@v4
         if: github.ref == 'refs/heads/main'
         with:
-          path: ~/.urepo/cache
+          path: |
+            ~/.urepo/cache
+            !~/.urepo/cache/machine
           key: urepo-${{ runner.os }}-${{ matrix.project }}-${{ github.sha }}
 
   result:

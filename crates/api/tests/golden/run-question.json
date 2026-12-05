@@ -1,6 +1,7 @@
 {
   "ask": "run",
   "root": "/work/acme",
+  "context": "/work/acme",
   "project": {
     "name": "c",
     "path": "c"
@@ -13,7 +14,8 @@
     "digest": "5b0e9c",
     "keep": [
       "c/dist"
-    ]
+    ],
+    "image": null
   },
   "files": "/home/user/.urepo/cache/builds/5b0e9c",
   "version": 1

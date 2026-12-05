@@ -5,7 +5,7 @@ use std::io::{Cursor, Write};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use urepo_api::{Environment, Mark};
+use urepo_api::{Build, Environment, Mark};
 use urepo_sys::sim::{Behaviour, World};
 use urepo_sys::{Request as HttpRequest, Response, Timestamp};
 use zip::write::SimpleFileOptions;
@@ -146,16 +146,17 @@ fn deployments_read_with_their_newest_state_and_build() {
     let (mut world, _) = world(answers);
     let forge = GitHub::new(Path::new("/work/acme"));
     let deployments = world
-        .run(async |sys| forge.deployments(sys, "c", "qa").await)
+        .run(async |sys| forge.record(sys, "c", "qa").await)
         .finished()
         .unwrap()
         .unwrap();
-    let found: Vec<(&str, &str, DeployState)> = deployments
+    let found: Vec<(&str, &str, &str, DeployState)> = deployments
         .iter()
         .map(|deployment| {
             (
-                deployment.commit.as_str(),
-                deployment.build.as_str(),
+                deployment.id.as_str(),
+                deployment.build.commit.as_str(),
+                deployment.build.digest.as_str(),
                 deployment.state,
             )
         })
@@ -163,11 +164,13 @@ fn deployments_read_with_their_newest_state_and_build() {
     assert_eq!(
         found,
         [
-            ("3e1f0c2", "b2", DeployState::Failed),
-            ("8d2c7f0", "b1", DeployState::Succeeded)
+            ("2", "3e1f0c2", "b2", DeployState::Failed),
+            ("1", "8d2c7f0", "b1", DeployState::Succeeded)
         ]
     );
-    assert_eq!(deployments[0].keep, ["c/dist"]);
+    assert_eq!(deployments[0].build.keep, ["c/dist"]);
+    assert_eq!(deployments[0].build.project, "c");
+    assert_eq!(deployments[0].environment, "qa");
 }
 
 #[test]
@@ -178,6 +181,7 @@ fn a_deploy_record_without_a_build_is_refused() {
         json!({"build": "b2"}),
         json!({"build": "b2", "keep": []}),
         json!({"build": "b2", "keep": [3]}),
+        json!({"build": "b2", "keep": [], "image": 3}),
     ] {
         let answers = BTreeMap::from([
             json_answer(
@@ -192,7 +196,7 @@ fn a_deploy_record_without_a_build_is_refused() {
         let (mut world, _) = world(answers);
         let forge = GitHub::new(Path::new("/work/acme"));
         let error = world
-            .run(async |sys| forge.deployments(sys, "c", "qa").await)
+            .run(async |sys| forge.record(sys, "c", "qa").await)
             .finished()
             .unwrap()
             .unwrap_err();
@@ -214,7 +218,7 @@ fn a_deployment_of_another_tool_is_left_out() {
     let (mut world, seen) = world(answers);
     let forge = GitHub::new(Path::new("/work/acme"));
     let deployments = world
-        .run(async |sys| forge.deployments(sys, "c", "qa").await)
+        .run(async |sys| forge.record(sys, "c", "qa").await)
         .finished()
         .unwrap()
         .unwrap();
@@ -233,17 +237,19 @@ fn a_deploy_is_a_deployment_with_its_states() {
     ]);
     let (mut world, seen) = world(answers);
     let forge = GitHub::new(Path::new("/work/acme"));
-    let deployment = Deployment {
+    let build = Build {
         project: "c".to_owned(),
-        environment: "dev".to_owned(),
         commit: commit(),
-        build: "b2".to_owned(),
+        digest: "b2".to_owned(),
         keep: vec!["c/dist".to_owned()],
-        state: DeployState::Running,
+        image: None,
     };
     world
         .run(async |sys| {
-            let id = forge.add_deployment(sys, &deployment).await.unwrap();
+            let id = forge
+                .add_record(sys, "dev", &build, DeployState::Running)
+                .await
+                .unwrap();
             assert_eq!(id, "42");
             forge
                 .set_state(sys, &id, DeployState::Succeeded)
@@ -259,7 +265,7 @@ fn a_deploy_is_a_deployment_with_its_states() {
     assert_eq!(seen[0].1["environment"], "dev");
     assert_eq!(
         seen[0].1["payload"],
-        json!({"build": "b2", "keep": ["c/dist"]})
+        json!({"build": "b2", "keep": ["c/dist"], "image": null})
     );
     assert_eq!(seen[0].1["required_contexts"], json!([]));
     assert_eq!(seen[1].1, json!({"state": "in_progress"}));
@@ -406,7 +412,7 @@ fn checks(world: &mut World, config: &Config) -> Vec<ForgeFile> {
 }
 
 #[test]
-fn each_job_that_runs_tasks_runs_the_steps_of_the_repository_and_the_pinned_urepo() {
+fn each_job_installs_the_pinned_urepo_and_no_steps_of_the_repository() {
     let mut world = World::new(5);
     world.files_mut().write(
         "/work/acme/.urepo/steps.yml",
@@ -417,15 +423,8 @@ fn each_job_that_runs_tasks_runs_the_steps_of_the_repository_and_the_pinned_urep
         ..Config::default()
     };
     let files = checks(&mut world, &config);
-    for (file, jobs) in files.iter().zip([1, 1]) {
-        assert_eq!(
-            file.text
-                .matches("      - name: Install the dependencies\n        run: npm ci\n")
-                .count(),
-            jobs,
-            "{}",
-            file.path
-        );
+    for file in &files {
+        assert!(!file.text.contains("npm ci"), "{}", file.path);
         assert!(
             file.text
                 .contains("releases/download/v202701.1.0/install.sh | UREPO_VERSION=202701.1.0 sh"),
@@ -453,6 +452,26 @@ fn the_workflows_of_acme_are_their_golden_files() {
     assert_eq!(files[0].text, include_str!("../tests/golden/check.yml"));
     assert_eq!(files[1].path, ".github/workflows/deploy.yml");
     assert_eq!(files[1].text, include_str!("../tests/golden/deploy.yml"));
+}
+
+#[test]
+fn one_deploy_job_of_a_project_runs_in_an_environment_at_a_time() {
+    let files = checks(&mut World::new(5), &Config::default());
+    assert!(files[1].text.contains(
+        "group: deploy-${{ needs.plan.outputs.project }}-${{ needs.plan.outputs.environment }}\n"
+    ));
+}
+
+#[test]
+fn the_check_keeps_the_cache_without_what_stays_on_one_machine() {
+    let files = checks(&mut World::new(5), &Config::default());
+    assert_eq!(
+        files[0]
+            .text
+            .matches("            ~/.urepo/cache\n            !~/.urepo/cache/machine\n")
+            .count(),
+        2
+    );
 }
 
 #[test]

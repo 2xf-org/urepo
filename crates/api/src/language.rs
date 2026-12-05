@@ -47,7 +47,7 @@ pub struct FindQuestion {
 pub struct FindAnswer {
     /// The workspaces that hold the projects.
     pub workspaces: Vec<Workspace>,
-    /// The projects.
+    /// The projects that it found.
     pub projects: Vec<FoundProject>,
     /// The files that the answer came from. The answer holds until one of
     /// them changes.
@@ -55,39 +55,53 @@ pub struct FindAnswer {
 }
 
 /// A group of projects that share their root files, such as a uv workspace.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A project that is in no workspace is its own.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Workspace {
     /// The folder, from the root of the repository.
     pub path: String,
-    /// The root files that `{context}` holds, from the folder.
+    /// The root files that `{context}` holds, and that each task of a
+    /// member reads, from the folder, such as `pyproject.toml` and
+    /// `uv.lock`.
     pub files: Vec<String>,
-    /// The files that `{context}` holds of each other member.
+    /// The one of `files` that locks the versions of the packages, or `None`
+    /// when the workspace has no lockfile. A member whose `locked` is given
+    /// reads that in place of the whole lockfile.
+    pub lockfile: Option<String>,
+    /// The files that `{context}` holds of each other member, from the
+    /// folder of the member, such as `package.json`.
     pub stub: Vec<String>,
-    /// The folders that a CI job keeps between runs.
+    /// The folders that a CI job keeps between runs, such as `~/.npm`.
     pub keep: Vec<String>,
+    /// The command that installs the dependencies of the workspace in its
+    /// folder, such as `npm ci`, or `None` when the tasks install what they
+    /// need.
+    pub install: Option<String>,
 }
 
-/// A project that a language extension found.
+/// A project that a language extension found. The core names it by its
+/// folder.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FoundProject {
-    /// The name, from its manifest.
-    pub name: String,
     /// The folder, from the root of the repository.
     pub path: String,
-    /// The folder of its workspace.
+    /// The folder of its workspace, one of the [`Workspace::path`] of the
+    /// answer.
     pub workspace: String,
     /// The projects that its manifest says it needs.
     pub needs: Vec<FoundLink>,
     /// What stands for the locked packages that it uses, or `None` when the
-    /// extension cannot tell.
+    /// extension cannot tell. Then each task of the project reads the whole
+    /// lockfile.
     pub locked: Option<String>,
 }
 
 /// A link that a manifest states.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FoundLink {
-    /// The name of the project that is needed.
-    pub name: String,
+    /// The folder of the project that is needed, from the root of the
+    /// repository.
+    pub path: String,
     /// The manifest that states it, from the root of the repository.
     pub from: String,
 }
@@ -113,8 +127,15 @@ pub struct TasksAnswer {
 pub struct FoundTask {
     /// The name, such as `test`.
     pub name: String,
-    /// The commands.
+    /// The commands, which run one after another in the folder of the
+    /// project.
     pub run: Vec<String>,
+    /// The tasks that finish first, as [`Task::after`](crate::Task::after)
+    /// writes them, such as `^build`.
+    pub after: Vec<String>,
+    /// The files that the task writes, from the folder of the project, such
+    /// as `dist`.
+    pub outputs: Vec<String>,
     /// Where it comes from: a file, such as `c/package.json`, or the
     /// language, such as `python`.
     pub from: String,

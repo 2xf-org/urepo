@@ -1,7 +1,8 @@
 //! The deploy extension of urepo for Cloudflare Workers: `deploy = "wrangler"`.
 //!
-//! - `build` runs the `build` task of the project, and keeps the folder that
-//!   `assets.directory` of its wrangler config names.
+//! - `build` runs the `build` task of the project, or puts back its cached
+//!   outputs, and keeps the folder that `assets.directory` of its wrangler
+//!   config names. That folder must be one of the outputs of the task.
 //! - `run` runs `wrangler deploy --env <environment>` in the folder of the
 //!   project, with the kept files as its assets. It does not build again.
 //!   It then waits until each host of the routes of the environment answers
@@ -19,9 +20,10 @@ use std::pin::pin;
 use std::time::Duration;
 
 use futures::future::{self, Either};
+use urepo_api::path::join;
 use urepo_api::{
     BuildAnswer, BuildQuestion, Deploy, ExtensionError, RunAnswer, RunQuestion, TaskName,
-    TaskOutcome, TaskRequest, Tasks,
+    TaskOutcome, Tasks,
 };
 use urepo_sys::{BoxFuture, Command, Input, Method, Output, Request, Sys, Variables};
 
@@ -57,27 +59,36 @@ impl Deploy for Wrangler {
         Box::pin(async move {
             let folder = question.root.join(&question.project.path);
             let config = WranglerConfig::read(sys, &folder, &question.project.path)?;
-            let request = TaskRequest {
-                task: TaskName::new(&question.project.name, BUILD_TASK),
-                outputs: vec![config.assets.clone()],
-            };
-            match tasks.run(&request).await? {
+            let task = TaskName::new(&question.project.name, BUILD_TASK);
+            let outcome = tasks
+                .run(&task)
+                .await
+                .map_err(|error| ExtensionError::new(error.message))?;
+            match outcome {
                 TaskOutcome::Ran | TaskOutcome::Cached => {}
                 TaskOutcome::Failed { output } => {
                     return Err(ExtensionError::new(format!(
-                        "{} failed:\n{output}",
-                        request.task
+                        "{task} failed:\n{output}\n  fix: urepo run {task}, and correct what fails"
                     )));
                 }
                 TaskOutcome::Skipped { failed } => {
                     return Err(ExtensionError::new(format!(
-                        "{} did not run, because {failed} failed",
-                        request.task
+                        "{task} did not run, because {failed} failed\n  fix: urepo run {failed}, and correct what fails"
                     )));
                 }
             }
+            let assets = folder.join(&config.assets);
+            if sys.metadata(&assets).ok().flatten().is_none() {
+                return Err(ExtensionError::new(format!(
+                    "{task} wrote no {}, the assets.directory of the wrangler config\n  fix: add outputs = [\"{}\"] to [project.{}.task.{BUILD_TASK}] in urepo.toml",
+                    join(&question.project.path, &config.assets),
+                    config.assets,
+                    question.project.name
+                )));
+            }
             Ok(BuildAnswer {
                 keep: vec![join(&question.project.path, &config.assets)],
+                image: None,
             })
         })
     }
@@ -123,7 +134,7 @@ impl Deploy for Wrangler {
                 .trim()
                 .to_owned();
             Err(ExtensionError::new(format!(
-                "wrangler deploy --env {} {}:\n{output}",
+                "wrangler deploy --env {} {}:\n{output}\n  fix: correct what wrangler reports, then deploy again",
                 question.environment, finished.exit
             )))
         })
@@ -201,15 +212,6 @@ fn deploy_command(
         variables: variables.into(),
         input: Input::Closed,
         output: Output::Captured,
-    }
-}
-
-/// `path` below the folder of a project.
-fn join(project: &str, path: &str) -> String {
-    if project == "." {
-        path.to_owned()
-    } else {
-        format!("{project}/{path}")
     }
 }
 

@@ -1,16 +1,22 @@
-//! The Forge extension point: where the checks run, and where the facts of
-//! each deploy live.
+//! The Forge extension point: where the checks run, and where the record of
+//! what each environment runs lives.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use urepo_sys::{BoxFuture, Sys};
 
+use crate::build::Build;
 use crate::commit::Commit;
 use crate::config::Config;
 use crate::error::ExtensionError;
 
 /// An extension that knows one forge, such as `urepo-forge-github`.
+///
+/// Its questions are those of the design: `checks`, the marks that a check
+/// leaves, the `record` of each deploy, and a `request` for a deploy. The
+/// forge keeps task results between runs in the workflows that `checks`
+/// writes.
 pub trait Forge: Send + Sync {
     /// The name of the forge, such as `github`.
     fn name(&self) -> &'static str;
@@ -20,34 +26,36 @@ pub trait Forge: Send + Sync {
     ///
     /// # Errors
     ///
-    /// When a file of the repository that the workflows copy cannot be read.
+    /// When the file cannot be written as workflows of the forge.
     fn checks(&self, sys: &dyn Sys, config: &Config) -> Result<Vec<ForgeFile>, ExtensionError>;
 
-    /// The marks of the check of `commit` on `main`, or `None` when no check
-    /// of it on `main` left marks.
+    /// The marks that the check of `commit` on `main` left, or `None` when
+    /// no check of it on `main` left marks.
     fn marks<'a>(
         &'a self,
         sys: &'a dyn Sys,
         commit: &'a Commit,
     ) -> BoxFuture<'a, Result<Option<Marks>, ExtensionError>>;
 
-    /// The deploys of `project` to `environment`, newest first.
-    fn deployments<'a>(
+    /// `record`: each deploy of `project` to `environment`, newest first.
+    fn record<'a>(
         &'a self,
         sys: &'a dyn Sys,
         project: &'a str,
         environment: &'a str,
     ) -> BoxFuture<'a, Result<Vec<Deployment>, ExtensionError>>;
 
-    /// Saves a new deploy, and returns what names it for
-    /// [`set_state`](Self::set_state).
-    fn add_deployment<'a>(
+    /// Adds a deploy of `build` to `environment`, in `state`, to the record,
+    /// and returns the id of the new [`Deployment`].
+    fn add_record<'a>(
         &'a self,
         sys: &'a dyn Sys,
-        deployment: &'a Deployment,
+        environment: &'a str,
+        build: &'a Build,
+        state: DeployState,
     ) -> BoxFuture<'a, Result<String, ExtensionError>>;
 
-    /// Sets the state of the deploy that `id` names.
+    /// Sets the state of the deploy with the id `id`.
     fn set_state<'a>(
         &'a self,
         sys: &'a dyn Sys,
@@ -72,7 +80,7 @@ pub trait Forge: Send + Sync {
 pub struct ForgeFile {
     /// The path, from the root of the repository.
     pub path: String,
-    /// The text.
+    /// The whole text of the file.
     pub text: String,
 }
 
@@ -93,19 +101,17 @@ pub enum Mark {
     Failed,
 }
 
-/// One deploy of a build of a project to an environment.
+/// One deploy of a build to an environment, as the record of the forge
+/// holds it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Deployment {
-    /// The project.
-    pub project: String,
-    /// The environment.
+    /// What the forge names the deploy by. Ids grow, so a deploy with a
+    /// smaller id started earlier.
+    pub id: String,
+    /// The environment that it deploys to.
     pub environment: String,
-    /// The commit of the build.
-    pub commit: Commit,
-    /// The digest of the build.
-    pub build: String,
-    /// The files that the build keeps, from the root of the repository.
-    pub keep: Vec<String>,
+    /// The build that it deploys.
+    pub build: Build,
     /// How far it got.
     pub state: DeployState,
 }
@@ -116,20 +122,21 @@ pub struct Deployment {
 pub enum DeployState {
     /// It waits to start.
     Waiting,
-    /// It runs.
+    /// It runs, or waits for the deploy before it to end.
     Running,
     /// The environment runs the build.
     Succeeded,
-    /// It stopped before the environment ran the build.
+    /// It stopped before the environment ran the build, or its `verify`
+    /// failed.
     Failed,
 }
 
 /// A request to deploy a project to an environment.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Request {
-    /// The project.
+    /// The name of the project to deploy.
     pub project: String,
-    /// The environment.
+    /// The environment to deploy it to.
     pub environment: String,
     /// The commit that the person was shown. The deploy job deploys it, or
     /// refuses.

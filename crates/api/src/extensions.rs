@@ -3,18 +3,15 @@
 use crate::deploy::Deploy;
 use crate::forge::Forge;
 use crate::language::Language;
-use crate::services::Services;
 
 /// The extensions that the command gives the core.
 pub struct Extensions {
-    /// The language extensions.
+    /// Each language extension, in the order that `find` asks them.
     pub languages: Vec<Box<dyn Language>>,
-    /// The deploy extensions.
+    /// Each deploy extension, by the name that `deploy` writes.
     pub deploys: Vec<Box<dyn Deploy>>,
-    /// The forge.
+    /// The one forge of the repository.
     pub forge: Box<dyn Forge>,
-    /// The extensions that start and stop local services.
-    pub services: Vec<Box<dyn Services>>,
 }
 
 impl Extensions {

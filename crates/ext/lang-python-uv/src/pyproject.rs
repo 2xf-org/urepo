@@ -10,9 +10,23 @@ use serde::de::IgnoredAny;
 pub(crate) struct Pyproject {
     /// `[project]`.
     pub(crate) project: Option<PythonProject>,
+    /// `[dependency-groups]`: each group is a list of requirements and of
+    /// tables such as `{include-group = "test"}`.
+    #[serde(default, rename = "dependency-groups")]
+    pub(crate) dependency_groups: BTreeMap<String, Vec<GroupEntry>>,
     /// `[tool]`.
     #[serde(default)]
     pub(crate) tool: ToolTable,
+}
+
+/// One entry of a dependency group.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum GroupEntry {
+    /// A requirement.
+    Requirement(String),
+    /// A table, such as `{include-group = "test"}`, which names no package.
+    Other(IgnoredAny),
 }
 
 /// `[project]`.
@@ -44,6 +58,9 @@ pub(crate) struct UvTable {
     /// `[tool.uv.sources]`.
     #[serde(default)]
     pub(crate) sources: BTreeMap<String, Source>,
+    /// `dev-dependencies`, the older form of the group `dev`.
+    #[serde(default, rename = "dev-dependencies")]
+    pub(crate) dev_dependencies: Vec<String>,
 }
 
 /// `[tool.uv.workspace]`.
@@ -95,6 +112,23 @@ impl Source {
             Self::Entry { path: None, .. } | Self::Other(_) => Vec::new(),
             Self::List(list) => list.iter().flat_map(Self::paths).collect(),
         }
+    }
+}
+
+impl Pyproject {
+    /// The normalized names that `[dependency-groups]` and
+    /// `dev-dependencies` require.
+    pub(crate) fn group_requirements(&self) -> Vec<String> {
+        self.dependency_groups
+            .values()
+            .flatten()
+            .filter_map(|entry| match entry {
+                GroupEntry::Requirement(requirement) => Some(requirement.as_str()),
+                GroupEntry::Other(_) => None,
+            })
+            .chain(self.tool.uv.dev_dependencies.iter().map(String::as_str))
+            .map(|requirement| normalized(requirement_name(requirement)))
+            .collect()
     }
 }
 
@@ -153,6 +187,13 @@ mod tests {
         );
         assert_eq!(requirement_name(" d "), "d");
         assert_eq!(normalized("My__Package.x"), "my-package-x");
+    }
+
+    #[test]
+    fn groups_require_their_packages_and_include_others() {
+        let text = "[dependency-groups]\ndev = [\"Models>=1\", {include-group = \"test\"}]\ntest = [\"pytest\"]\n\n[tool.uv]\ndev-dependencies = [\"core\"]\n";
+        let pyproject: Pyproject = toml_edit::de::from_str(text).unwrap();
+        assert_eq!(pyproject.group_requirements(), ["models", "pytest", "core"]);
     }
 
     #[test]

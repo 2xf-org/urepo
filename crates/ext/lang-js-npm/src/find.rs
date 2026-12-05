@@ -2,14 +2,17 @@
 
 use std::collections::BTreeMap;
 
+use urepo_api::path as folder;
 use urepo_api::{ExtensionError, FindAnswer, FindQuestion, FoundLink, FoundProject, Workspace};
 use urepo_sys::Sys;
 
-use crate::folder;
 use crate::package::{MANIFEST, Package};
 
 /// The root files of a workspace that a build needs, when they are there.
 const ROOT_FILES: [&str; 3] = ["package.json", "package-lock.json", ".npmrc"];
+
+/// The lockfile of a workspace.
+const LOCKFILE: &str = "package-lock.json";
 
 /// The folder that keeps the downloads of npm between CI runs.
 const KEEP: &str = "~/.npm";
@@ -18,7 +21,6 @@ const KEEP: &str = "~/.npm";
 struct Member {
     folder: String,
     workspace: String,
-    name: String,
     package: Package,
 }
 
@@ -54,7 +56,6 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
         .into_iter()
         .filter(|(folder, _)| !roots.contains(folder))
         .map(|(folder, package)| Member {
-            name: name_of(&folder, &package),
             workspace: workspace_of
                 .get(&folder)
                 .cloned()
@@ -82,7 +83,6 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
     let projects = members
         .iter()
         .map(|member| FoundProject {
-            name: member.name.clone(),
             path: member.folder.clone(),
             workspace: member.workspace.clone(),
             needs: links(member, &members),
@@ -94,17 +94,6 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
         projects,
         read,
     })
-}
-
-/// The name of the project in `folder`: the name of the folder. The name of
-/// a package can hold a scope, as in `@acme/ui`, and its `@` and `/` cannot
-/// be part of a name such as `ui@qa`. The root folder takes the name of its
-/// package.
-fn name_of(folder: &str, package: &Package) -> String {
-    if folder == "." {
-        return package.name.clone().unwrap_or_else(|| folder.to_owned());
-    }
-    folder.rsplit('/').next().unwrap_or(folder).to_owned()
 }
 
 /// The links of `member`: a dependency on another member of its workspace,
@@ -124,22 +113,22 @@ fn links(member: &Member, members: &[Member]) -> Vec<FoundLink> {
         };
         if let Some(target) = target
             && target.folder != member.folder
-            && !links.iter().any(|link| link.name == target.name)
+            && !links.iter().any(|link| link.path == target.folder)
         {
             links.push(FoundLink {
-                name: target.name.clone(),
+                path: target.folder.clone(),
                 from: from.clone(),
             });
         }
     }
-    links.sort_by(|left, right| left.name.cmp(&right.name));
+    links.sort_by(|left, right| left.path.cmp(&right.path));
     links
 }
 
 /// The workspace at `path`, with the root files that it has. A project that
 /// is its own workspace has the root files of its own folder.
 fn workspace(sys: &dyn Sys, question: &FindQuestion, path: &str, member: &str) -> Workspace {
-    let files = ROOT_FILES
+    let files: Vec<String> = ROOT_FILES
         .iter()
         .filter(|file| {
             let full = question.root.join(folder::join(path, file));
@@ -152,11 +141,14 @@ fn workspace(sys: &dyn Sys, question: &FindQuestion, path: &str, member: &str) -
     } else {
         vec![MANIFEST.to_owned()]
     };
+    let locked = files.iter().any(|file| file == LOCKFILE);
     Workspace {
         path: path.to_owned(),
+        lockfile: locked.then(|| LOCKFILE.to_owned()),
         files,
         stub,
         keep: vec![KEEP.to_owned()],
+        install: Some(if locked { "npm ci" } else { "npm install" }.to_owned()),
     }
 }
 
@@ -202,21 +194,32 @@ mod tests {
             .finished()
             .unwrap();
         assert_eq!(answer.projects.len(), 1);
-        assert_eq!(answer.projects[0].name, "c");
+        assert_eq!(answer.projects[0].path, "c");
+        assert_eq!(answer.workspaces[0].install.as_deref(), Some("npm install"));
         assert!(answer.projects[0].needs.is_empty());
         assert_eq!(answer.read, ["c/package.json"]);
-        let tasks: Vec<(&str, &str, &str)> = tasks
+        let tasks: Vec<(&str, &str, String, String)> = tasks
             .tasks
             .iter()
-            .map(|task| (task.name.as_str(), task.run[0].as_str(), task.from.as_str()))
+            .map(|task| {
+                (
+                    task.name.as_str(),
+                    task.run[0].as_str(),
+                    task.after.join(" "),
+                    task.outputs.join(" "),
+                )
+            })
             .collect();
+        let shown = |name, run, after: &str, outputs: &str| {
+            (name, run, after.to_owned(), outputs.to_owned())
+        };
         assert_eq!(
             tasks,
             [
-                ("build", "npm run build", "c/package.json"),
-                ("dev", "npm run dev", "c/package.json"),
-                ("lint", "npm run lint", "c/package.json"),
-                ("test", "npm run test", "c/package.json"),
+                shown("build", "npm run build", "^build", "dist"),
+                shown("dev", "npm run dev", "", ""),
+                shown("lint", "npm run lint", "", ""),
+                shown("test", "npm run test", "^test", ""),
             ]
         );
     }
@@ -245,23 +248,28 @@ mod tests {
             .finished()
             .unwrap()
             .unwrap();
-        let names: Vec<&str> = answer
+        let paths: Vec<&str> = answer
             .projects
             .iter()
-            .map(|project| project.name.as_str())
+            .map(|project| project.path.as_str())
             .collect();
-        assert_eq!(names, ["web", "ui"]);
-        assert_eq!(answer.projects[0].needs[0].name, "ui");
+        assert_eq!(paths, ["apps/web", "libs/ui"]);
+        assert_eq!(answer.projects[0].needs[0].path, "libs/ui");
         assert_eq!(answer.projects[0].workspace, ".");
         assert_eq!(
             answer.workspaces[0].files,
             ["package.json", "package-lock.json"]
         );
         assert_eq!(answer.workspaces[0].stub, ["package.json"]);
+        assert_eq!(
+            answer.workspaces[0].lockfile.as_deref(),
+            Some("package-lock.json")
+        );
+        assert_eq!(answer.workspaces[0].install.as_deref(), Some("npm ci"));
     }
 
     #[test]
-    fn a_project_has_the_name_of_its_folder_and_links_by_file() {
+    fn a_project_links_by_file() {
         let mut world = World::new(1);
         let files = world.files_mut();
         files.write(
@@ -282,12 +290,7 @@ mod tests {
             .finished()
             .unwrap()
             .unwrap();
-        let names: Vec<&str> = answer
-            .projects
-            .iter()
-            .map(|project| project.name.as_str())
-            .collect();
-        assert_eq!(names, ["site.org", "design"]);
-        assert_eq!(answer.projects[0].needs[0].name, "design");
+        assert_eq!(answer.projects[0].path, "apps/site.org");
+        assert_eq!(answer.projects[0].needs[0].path, "libs/design");
     }
 }
