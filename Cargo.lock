@@ -1699,6 +1699,9 @@ dependencies = [
 name = "urepo-lang-rust-cargo"
 version = "202612.4.7"
 dependencies = [
+ "blake3",
+ "serde",
+ "toml_edit",
  "urepo-api",
  "urepo-sys",
 ]
