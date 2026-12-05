@@ -3,8 +3,9 @@
 //!   tests.
 //! - The new packages use no word of the old design in a name or a string.
 //!
-//! A word is a part of an identifier between `_` or a change of case, or a
-//! word of a string or a doc comment.
+//! A word is a part of an identifier between `_` or a change of case, each
+//! run of such parts joined, such as `github` in `GitHubForge`, or a word of
+//! a string or a doc comment.
 
 use std::path::Path;
 
@@ -33,9 +34,12 @@ const OUTSIDE_WORDS: [&str; 17] = [
     "pytest",
 ];
 
-/// The words of the old design. `workspace` is not here: the design names
-/// the workspaces of a language in the answer to `find`.
-const OLD_WORDS: [&str; 6] = ["store", "stack", "release", "record", "current", "stale"];
+/// The words of the old design. `workspace` and `record` are not here: the
+/// design names the workspaces of a language in the answer to `find`, and the
+/// record of the deploys as a question of the forge.
+const OLD_WORDS: [&str; 7] = [
+    "store", "stack", "release", "current", "stale", "exec", "activate",
+];
 
 /// Identifiers that other packages name, such as a method of `urepo-sys`.
 const FOREIGN: [&str; 1] = ["current_folder"];
@@ -57,17 +61,24 @@ struct Words {
 
 impl Words {
     fn add_identifier(&mut self, identifier: &str) {
+        let mut parts: Vec<String> = Vec::new();
         let mut word = String::new();
         for character in identifier.chars() {
-            if character == '_' || character.is_ascii_uppercase() {
-                self.push(&word);
-                word.clear();
+            if (character == '_' || character.is_ascii_uppercase()) && !word.is_empty() {
+                parts.push(std::mem::take(&mut word));
             }
             if character != '_' {
                 word.push(character.to_ascii_lowercase());
             }
         }
-        self.push(&word);
+        if !word.is_empty() {
+            parts.push(word);
+        }
+        for start in 0..parts.len() {
+            for end in start + 1..=parts.len() {
+                self.push(&parts[start..end].concat());
+            }
+        }
     }
 
     fn add_text(&mut self, text: &str) {
@@ -179,7 +190,7 @@ fn the_new_packages_use_no_word_of_the_old_design() {
 fn words_come_from_identifiers_strings_and_docs_and_not_from_tests() {
     let text = "/// Reads the uv lock.\nfn read_cargo_lock() { let x = \"npm run\"; }\n#[cfg(test)]\nmod tests { fn python() {} }\nstruct GitHubForge;\n";
     let found = words(text);
-    for word in ["uv", "cargo", "npm", "git", "hub", "forge"] {
+    for word in ["uv", "cargo", "npm", "git", "hub", "forge", "github"] {
         assert!(
             found.contains(&word.to_owned()),
             "{word} is missing from {found:?}"
