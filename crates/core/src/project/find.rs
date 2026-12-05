@@ -12,7 +12,6 @@ use urepo_sys::Sys;
 
 use crate::project::error::ProjectError;
 use crate::project::folders;
-use crate::project::kept;
 use crate::project::rings;
 use crate::project::tasks;
 use crate::words;
@@ -56,9 +55,7 @@ pub async fn find(
             lang: language.name().to_owned(),
             source,
         };
-        let answer = kept::find(sys, language.as_ref(), &question, files)
-            .await
-            .map_err(failed)?;
+        let answer = language.find(sys, &question).await.map_err(failed)?;
         for project in answer.projects {
             if config
                 .ignore
