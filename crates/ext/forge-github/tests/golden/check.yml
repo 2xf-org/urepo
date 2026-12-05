@@ -3,11 +3,12 @@ name: Check
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -19,6 +20,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
+      failed: ${{ steps.plan.outputs.failed }}
       projects: ${{ steps.plan.outputs.projects }}
     steps:
       - uses: actions/checkout@v5
@@ -29,17 +31,70 @@ jobs:
         run: |
           curl -fsSL https://github.com/2xf-org/urepo/releases/download/v202701.1.0/install.sh | UREPO_VERSION=202701.1.0 sh
           echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
+      - name: Put back the task results of main
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.urepo/cache
+            !~/.urepo/cache/machine
+          key: urepo-results-${{ runner.os }}-${{ github.sha }}
+          restore-keys: urepo-results-${{ runner.os }}-
       - id: plan
-        name: Find the projects with work
+        name: Find the jobs with work
+        env:
+          RUNNER: ubuntu-latest
+          RUNNERS: '{}'
+          WORKSPACES: '{}'
         run: |
-          urepo run --dry-run --json > plan.json
-          echo "jobs=$(jq -c '[.tasks[] | select(.reason != null) | .task | split(":")[0]] | unique | map({project: .})' plan.json)" >> "$GITHUB_OUTPUT"
+          urepo run --dry-run --json > plan.json || true
+          jq -e .tasks plan.json > /dev/null
+          jq -c --arg runner "$RUNNER" --argjson runners "$RUNNERS" --argjson workspaces "$WORKSPACES" '
+            [.tasks[] | . + {project: (.task | split(":")[0]), runner: ($runners[.task] // $runner)}] as $all
+            | ([$all[] | select(.state != "cached" and .state != "would run") | .project] | unique) as $failed
+            | [$all[] | select(.project as $project | $failed | index($project) | not)] as $tasks
+            | [$tasks[] | select(.reason != null)] as $work
+            | ([$work[] | select(.shard == null) | {workspace, runner}] | unique | map(
+                . as $job
+                | [$tasks[] | select(.shard == null and .workspace == $job.workspace and .runner == $job.runner)] as $mine
+                | $job + {
+                    job: (if $job.runner == $runner then $job.workspace else "\($job.workspace) on \($job.runner)" end),
+                    tasks: ($mine | map(.task) | unique | join(" ")),
+                    projects: ($mine | map(.project) | unique),
+                    shard: ""
+                  }))
+              + [$work[] | select(.shard != null) | {workspace, runner, job: "\(.task) \(.shard)", tasks: .task, projects: [.project], shard}]
+            | map(. + ($workspaces[.workspace] // {keep: "", lock: ""}))
+            | if length <= 256 then . else
+                [.[] | select(.shard != "")] as $shards
+                | [.[] | select(.shard == "")] as $whole
+                | (256 - ($shards | length)) as $room
+                | $shards + ($whole | group_by(.runner) | map(
+                    . as $group
+                    | ([($room * ($group | length) / ($whole | length)) | floor, 1] | max) as $count
+                    | [range(0; $count) as $part
+                        | [$group | to_entries[] | select(.key % $count == $part) | .value]
+                        | select(length > 0)
+                        | {
+                            job: "\(.[0].job) and \(length - 1) more",
+                            workspace: "",
+                            runner: .[0].runner,
+                            tasks: (map(.tasks) | join(" ")),
+                            projects: (map(.projects[]) | unique),
+                            shard: "",
+                            keep: "",
+                            lock: ""
+                          }]) | add)
+              end
+            | {jobs: ., failed: $failed}
+          ' plan.json > jobs.json
+          echo "jobs=$(jq -c .jobs jobs.json)" >> "$GITHUB_OUTPUT"
+          echo "failed=$(jq -c .failed jobs.json)" >> "$GITHUB_OUTPUT"
           echo "projects=$(urepo list --json | jq -c '[.projects[].project]')" >> "$GITHUB_OUTPUT"
 
   run:
     needs: plan
     if: needs.plan.outputs.jobs != '[]'
-    name: ${{ matrix.project }}
+    name: check ${{ matrix.job }}
     strategy:
       fail-fast: false
       matrix:
@@ -55,71 +110,137 @@ jobs:
         run: |
           curl -fsSL https://github.com/2xf-org/urepo/releases/download/v202701.1.0/install.sh | UREPO_VERSION=202701.1.0 sh
           echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache/restore@v4
+      - name: Put back the task results of main
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.urepo/cache
             !~/.urepo/cache/machine
-          key: urepo-${{ runner.os }}-${{ matrix.project }}-${{ github.sha }}
-          restore-keys: urepo-${{ runner.os }}-${{ matrix.project }}-
-      - name: Run the check tasks
+          key: urepo-results-${{ runner.os }}-${{ github.sha }}
+          restore-keys: urepo-results-${{ runner.os }}-
+      - id: keep
+        name: Put back the folders that the language keeps
+        if: matrix.keep != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ matrix.keep }}
+          key: urepo-keep-${{ runner.os }}-${{ matrix.workspace }}-${{ hashFiles(matrix.lock) }}
+          restore-keys: urepo-keep-${{ runner.os }}-${{ matrix.workspace }}-
+      - name: Run the tasks
         env:
-          PROJECT: ${{ matrix.project }}
-        run: urepo run "$PROJECT:"
-      - name: Keep the result
-        if: always()
-        env:
-          PROJECT: ${{ matrix.project }}
-          MARK: ${{ job.status == 'success' && 'passed' || 'failed' }}
+          TASKS: ${{ matrix.tasks }}
+          UREPO_SHARD: ${{ matrix.shard }}
         run: |
-          mkdir -p urepo-result
-          jq -n --arg project "$PROJECT" --arg mark "$MARK" '{($project): $mark}' > "urepo-result/$PROJECT.json"
+          set -o pipefail
+          read -ra tasks <<< "$TASKS"
+          status=0
+          urepo run "${tasks[@]}" 2>&1 | tee run.txt || status=$?
+          { echo '```text'; cat run.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: Keep the mark of each project of the job
+        if: always() && github.ref == 'refs/heads/main'
+        env:
+          PROJECTS: ${{ toJSON(matrix.projects) }}
+          MARK: ${{ job.status == 'success' && 'passed' || 'failed' }}
+          JOB: ${{ strategy.job-index }}
+        run: |
+          mkdir -p urepo-mark
+          jq -n --argjson projects "$PROJECTS" --arg mark "$MARK" '$projects | map({(.): $mark}) | add // {}' > "urepo-mark/$JOB.json"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && github.ref == 'refs/heads/main'
         with:
-          name: urepo-result-${{ matrix.project }}
-          path: urepo-result
-      - uses: actions/cache/save@v4
-        if: github.ref == 'refs/heads/main'
+          name: urepo-mark-${{ strategy.job-index }}
+          path: urepo-mark
+          retention-days: 1
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        if: always() && github.ref == 'refs/heads/main'
         with:
+          name: urepo-results-${{ strategy.job-index }}
           path: |
             ~/.urepo/cache
             !~/.urepo/cache/machine
-          key: urepo-${{ runner.os }}-${{ matrix.project }}-${{ github.sha }}
+          include-hidden-files: true
+          retention-days: 1
+          overwrite: true
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main' && matrix.keep != '' && steps.keep.outputs.cache-hit != 'true'
+        with:
+          path: ${{ matrix.keep }}
+          key: urepo-keep-${{ runner.os }}-${{ matrix.workspace }}-${{ hashFiles(matrix.lock) }}
 
   result:
     needs: [plan, run]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: write
     steps:
       - name: Check that every job passed
         env:
           PLAN: ${{ needs.plan.result }}
           RUN: ${{ needs.run.result }}
           JOBS: ${{ needs.plan.outputs.jobs }}
-        run: '[ "$PLAN" = success ] && { [ "$RUN" = success ] || { [ "$RUN" = skipped ] && [ "$JOBS" = "[]" ]; }; }'
+          FAILED: ${{ needs.plan.outputs.failed }}
+        run: '[ "$PLAN" = success ] && [ "$FAILED" = "[]" ] && { [ "$RUN" = success ] || { [ "$RUN" = skipped ] && [ "$JOBS" = "[]" ]; }; }'
       - uses: actions/download-artifact@v5
         if: always() && github.ref == 'refs/heads/main' && needs.plan.result == 'success'
         with:
-          pattern: urepo-result-*
-          path: urepo-result
+          pattern: urepo-mark-*
+          path: urepo-mark
           merge-multiple: true
       - name: Mark each project
         if: always() && github.ref == 'refs/heads/main' && needs.plan.result == 'success'
         env:
           PROJECTS: ${{ needs.plan.outputs.projects }}
           JOBS: ${{ needs.plan.outputs.jobs }}
+          FAILED: ${{ needs.plan.outputs.failed }}
         run: |
           shopt -s nullglob
           mkdir -p urepo-marks
-          jq -n --argjson projects "$PROJECTS" --argjson jobs "$JOBS" \
-            '[$jobs[].project] as $work | $projects | map(. as $p | {($p): (if ($work | any(. == $p)) then "failed" else "passed" end)}) | add // {}' \
-            > defaults.json
-          jq -s 'add' defaults.json urepo-result/*.json > urepo-marks/marks.json
+          jq -n --argjson projects "$PROJECTS" --argjson jobs "$JOBS" --argjson failed "$FAILED" '
+            [inputs] as $marks
+            | [$jobs[].projects[]] as $work
+            | $projects
+            | map(. as $project | [$marks[] | .[$project] // empty] as $mine | {($project): (
+                if $failed | index($project) then "failed"
+                elif $mine == [] then (if $work | index($project) then "failed" else "passed" end)
+                elif all($mine[]; . == "passed") then "passed"
+                else "failed" end)})
+            | add // {}
+          ' urepo-mark/*.json < /dev/null > urepo-marks/marks.json
       - uses: actions/upload-artifact@v4
         if: always() && github.ref == 'refs/heads/main' && needs.plan.result == 'success'
         with:
           name: urepo-marks
           path: urepo-marks/marks.json
           retention-days: 90
+          overwrite: true
+      - name: Show the mark of each project on the commit
+        if: always() && github.ref == 'refs/heads/main' && needs.plan.result == 'success'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          jq -r 'to_entries[] | "\(.key) \(.value)"' urepo-marks/marks.json | while read -r project mark; do
+            state=failure
+            [ "$mark" = passed ] && state=success
+            jq -n --arg state "$state" --arg project "$project" --arg mark "$mark" \
+              '{state: $state, context: "urepo/\($project)", description: "The check of \($project) \($mark)"}' |
+              curl -fsS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -d @- > /dev/null
+          done
+      - uses: actions/download-artifact@v5
+        if: always() && github.ref == 'refs/heads/main' && needs.plan.result == 'success' && needs.plan.outputs.jobs != '[]'
+        with:
+          pattern: urepo-results-*
+          path: ~/.urepo/cache
+          merge-multiple: true
+      - uses: actions/cache/save@v4
+        if: always() && github.ref == 'refs/heads/main' && needs.plan.result == 'success' && needs.plan.outputs.jobs != '[]'
+        with:
+          path: |
+            ~/.urepo/cache
+            !~/.urepo/cache/machine
+          key: urepo-results-${{ runner.os }}-${{ github.sha }}

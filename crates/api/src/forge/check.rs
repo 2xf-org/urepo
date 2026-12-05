@@ -34,6 +34,31 @@ pub trait ForgeChecks: Send + Sync {
         sys: &'a dyn Sys,
         commit: &'a Commit,
     ) -> BoxFuture<'a, Result<Option<Marks>, ExtensionError>>;
+
+    /// What a person sets on the forge so that only `main` deploys to the
+    /// environments of `config`, or `None` when there is nothing to set.
+    fn rules(&self, _config: &Config) -> Option<ForgeRules> {
+        None
+    }
+}
+
+/// The settings of a forge that let only `main` deploy.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgeRules {
+    /// The sentence before the rules, such as `Only main deploys when
+    /// GitHub holds two rules:`.
+    pub heading: String,
+    /// Each rule, in the order to set them.
+    pub rules: Vec<ForgeRule>,
+}
+
+/// One setting of a forge, and where a person sets it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgeRule {
+    /// What must hold, such as `main is protected`.
+    pub rule: String,
+    /// Where a person sets it, such as `Settings, Branches`.
+    pub place: String,
 }
 
 /// A file that a forge reads, such as a workflow.
