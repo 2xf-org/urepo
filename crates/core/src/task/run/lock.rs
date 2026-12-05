@@ -27,6 +27,8 @@ pub(crate) struct Locks<'locks> {
     sys: &'locks dyn Sys,
     folder: PathBuf,
     held: Arc<Mutex<BTreeSet<PathBuf>>>,
+    /// What this run writes in each lock that it holds, and no other run.
+    stamp: Arc<Vec<u8>>,
 }
 
 /// A lock that this run holds. It is given back when it is dropped.
@@ -43,6 +45,7 @@ impl<'locks> Locks<'locks> {
             sys,
             folder: home.join("locks").join(&checkout[..16.min(checkout.len())]),
             held: Arc::default(),
+            stamp: Arc::new(format!("{:016x}{:016x}\n", sys.random(), sys.random()).into_bytes()),
         }
     }
 
@@ -78,7 +81,9 @@ impl<'locks> Locks<'locks> {
             self.sys.sleep(BEAT).await;
             let held: Vec<PathBuf> = lock(&self.held).iter().cloned().collect();
             for path in held {
-                let _ = urepo_sys::replace(self.sys, &path, &self.stamp());
+                if self.sys.read(&path).is_ok_and(|stamp| stamp == *self.stamp) {
+                    let _ = urepo_sys::replace(self.sys, &path, &self.stamp());
+                }
             }
         }
     }
@@ -124,14 +129,35 @@ impl<'locks> Locks<'locks> {
     }
 
     fn stamp(&self) -> Vec<u8> {
-        format!("{}\n", self.sys.random()).into_bytes()
+        self.stamp.to_vec()
+    }
+}
+
+impl Held<'_> {
+    /// Whether this run still holds the lock: no other run took it over,
+    /// such as while a long save kept the beat from writing its time.
+    pub(crate) fn still_held(&self) -> bool {
+        self.locks
+            .sys
+            .read(&self.path)
+            .is_ok_and(|stamp| stamp == *self.locks.stamp)
+    }
+
+    /// Writes the time into the lock now, when this run still holds it, and
+    /// says whether it does.
+    pub(crate) fn refresh(&self) -> bool {
+        self.still_held()
+            && urepo_sys::replace(self.locks.sys, &self.path, &self.locks.stamp).is_ok()
     }
 }
 
 impl Drop for Held<'_> {
+    /// Gives the lock back, unless another run took it over.
     fn drop(&mut self) {
         lock(&self.locks.held).remove(&self.path);
-        let _ = self.locks.sys.remove(&self.path);
+        if self.still_held() {
+            let _ = self.locks.sys.remove(&self.path);
+        }
     }
 }
 
@@ -203,6 +229,30 @@ mod tests {
                 .finished()
                 .unwrap();
             assert_eq!(held, (true, true, false));
+        });
+    }
+
+    /// FILES2-3: a run whose beat stopped, such as during a long save,
+    /// loses its lock to another run, knows that it lost it, and never
+    /// removes the lock of the other run.
+    #[test]
+    fn a_run_that_lost_its_lock_knows_it_and_leaves_the_lock_of_the_other() {
+        sim::check(|world| {
+            let seen = world
+                .run(async |sys| {
+                    let slow = Locks::new(sys, Path::new("/home"), Path::new("/repo"));
+                    let held = slow.take("a:test").await.unwrap();
+                    let before = held.refresh();
+                    sys.sleep(GONE + BEAT).await;
+                    let other = Locks::new(sys, Path::new("/home"), Path::new("/repo"));
+                    let taken = other.take("a:test").await.unwrap();
+                    let lost = !held.still_held() && !held.refresh();
+                    drop(held);
+                    (before, lost, taken.still_held())
+                })
+                .finished()
+                .unwrap();
+            assert_eq!(seen, (true, true, true));
         });
     }
 

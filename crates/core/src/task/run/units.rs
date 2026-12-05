@@ -57,12 +57,19 @@ pub(crate) fn units(
     alone: &BTreeSet<TaskName>,
 ) -> Vec<Unit> {
     let asked = Asked { only, named, alone };
-    let grouped = build(projects, order, &asked, true);
+    let grouped = build(projects, order, &asked, Grouping::Together);
     if acyclic(&grouped) {
         grouped
     } else {
-        build(projects, order, &asked, false)
+        build(projects, order, &asked, Grouping::Alone)
     }
+}
+
+/// Whether the rows that one command can run share a unit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Grouping {
+    Together,
+    Alone,
 }
 
 /// What a run asks of its units.
@@ -72,12 +79,12 @@ struct Asked<'asked> {
     alone: &'asked BTreeSet<TaskName>,
 }
 
-fn build(projects: &ByName<'_>, order: &Order, asked: &Asked<'_>, together: bool) -> Vec<Unit> {
+fn build(projects: &ByName<'_>, order: &Order, asked: &Asked<'_>, grouping: Grouping) -> Vec<Unit> {
     let mut units: Vec<Vec<Row>> = Vec::new();
     let mut groups: BTreeMap<String, usize> = BTreeMap::new();
     let mut of_task: BTreeMap<&TaskName, Vec<usize>> = BTreeMap::new();
     for task in &order.tasks {
-        let group = together
+        let group = (grouping == Grouping::Together)
             .then(|| group_of(projects, task, asked.alone))
             .flatten();
         let only = asked.only.filter(|_| asked.named.contains(task));

@@ -88,7 +88,7 @@ struct Due<'due> {
     reason: Reason,
     /// The files of its outputs before it runs, when it is cached.
     before: Option<Listing>,
-    _held: Option<Held<'due>>,
+    held: Option<Held<'due>>,
 }
 
 /// How a row of a unit ended, with its key when it has one.
@@ -338,6 +338,29 @@ impl<'runner> Runner<'runner> {
             installs: &installs,
             shards: &shards,
         };
+        let mut finished = self.schedule(&units, &asking).await;
+        let rows: Vec<Row> = units
+            .iter()
+            .flat_map(|unit| unit.rows.iter().cloned())
+            .collect();
+        let (mut shown, mut cached): (Vec<Finished>, Vec<Finished>) = rows
+            .iter()
+            .filter_map(|row| finished.remove(row))
+            .partition(|finished| finished.state != State::Cached);
+        cached.sort_by_key(Finished::row);
+        shown.append(&mut cached);
+        Ok(shown)
+    }
+
+    /// Runs `units`, each when the units that it waits for ended, at most
+    /// as many at a time as the machine has processors, and says how each
+    /// row ended.
+    async fn schedule<'installs>(
+        &'installs self,
+        units: &[Unit],
+        asking: &Asking<'_, 'installs>,
+    ) -> BTreeMap<Row, Finished> {
+        let order = asking.order;
         let limit = self.sys.processors().max(1);
         let mut waiting: Vec<usize> = units.iter().map(|unit| unit.waits.len()).collect();
         let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); units.len()];
@@ -356,7 +379,7 @@ impl<'runner> Runner<'runner> {
         loop {
             while let Some(index) = ready.pop_front() {
                 let unit = &units[index];
-                let (skipped, rows) = self.skipped(&order, unit, &finished);
+                let (skipped, rows) = self.skipped(order, unit, &finished);
                 if rows.is_empty() || running.len() < limit {
                     for done in skipped {
                         finished.insert(done.row(), done);
@@ -366,7 +389,6 @@ impl<'runner> Runner<'runner> {
                         continue;
                     }
                     let keys = keys.clone();
-                    let asking = &asking;
                     running.push(Box::pin(async move {
                         (index, self.unit(rows, keys, asking).await)
                     }));
@@ -387,17 +409,7 @@ impl<'runner> Runner<'runner> {
             }
             unblock(index, &dependents, &mut waiting, &mut ready);
         }
-        let rows: Vec<Row> = units
-            .iter()
-            .flat_map(|unit| unit.rows.iter().cloned())
-            .collect();
-        let (mut shown, mut cached): (Vec<Finished>, Vec<Finished>) = rows
-            .iter()
-            .filter_map(|row| finished.remove(row))
-            .partition(|finished| finished.state != State::Cached);
-        cached.sort_by_key(Finished::row);
-        shown.append(&mut cached);
-        Ok(shown)
+        finished
     }
 
     /// The rows of `unit` that are skipped, because their project needs a
@@ -437,49 +449,14 @@ impl<'runner> Runner<'runner> {
     async fn unit<'installs>(
         &'installs self,
         rows: Vec<Row>,
-        mut keys: BTreeMap<Row, String>,
+        keys: BTreeMap<Row, String>,
         asking: &Asking<'_, 'installs>,
     ) -> Vec<Done> {
-        let mut done = Vec::new();
-        let mut due = Vec::new();
-        let mut waits: BTreeMap<Row, BTreeMap<TaskName, String>> = BTreeMap::new();
-        for row in rows {
-            let row_waits = waits_of(&self.projects, asking.order, &keys, &row.task);
-            if let Some(failed) = failed_wait(asking.order, &row.task, &done) {
-                done.push(Done {
-                    finished: Finished::quiet(row, State::Skipped { failed }),
-                    key: None,
-                });
-                continue;
-            }
-            if let Some(output) = self
-                .output_problem(&row.task)
-                .unwrap_or_else(|error| Some(error.to_string()))
-            {
-                // The failure says what holds the task, so the row has no reason.
-                done.push(failed(row, output, None));
-                continue;
-            }
-            let held = if self.caches(&row.task) {
-                self.locks.take(&row.to_string()).await
-            } else {
-                None
-            };
-            match self.due(row.clone(), &row_waits, asking, held).await {
-                Ok(Either::Left(cached)) => {
-                    if let Some(key) = &cached.key {
-                        keys.insert(row.clone(), key.clone());
-                    }
-                    done.push(cached);
-                }
-                Ok(Either::Right(found)) => {
-                    keys.insert(row.clone(), found.key.key.clone());
-                    due.push(found);
-                }
-                Err(error) => done.push(failed(row.clone(), error.to_string(), None)),
-            }
-            waits.insert(row, row_waits);
-        }
+        let Keyed {
+            mut done,
+            due,
+            waits,
+        } = self.keyed(rows, keys, asking).await;
         let mut ready = Vec::new();
         for found in due {
             match self.install(&found, asking).await {
@@ -527,6 +504,58 @@ impl<'runner> Runner<'runner> {
             done.push(self.ended(found, &ended, passed, &waits, asking).await);
         }
         done
+    }
+
+    /// Keys `rows` of one unit in order, each after the rows of the unit
+    /// that it waits for, from `keys` of the rows that ended before the
+    /// unit: each row is cached, skipped, failed before it runs, or due.
+    async fn keyed<'installs>(
+        &'installs self,
+        rows: Vec<Row>,
+        mut keys: BTreeMap<Row, String>,
+        asking: &Asking<'_, 'installs>,
+    ) -> Keyed<'installs> {
+        let mut done = Vec::new();
+        let mut due = Vec::new();
+        let mut waits: BTreeMap<Row, BTreeMap<TaskName, String>> = BTreeMap::new();
+        for row in rows {
+            let row_waits = waits_of(&self.projects, asking.order, &keys, &row.task);
+            if let Some(failed) = failed_wait(asking.order, &row.task, &done) {
+                done.push(Done {
+                    finished: Finished::quiet(row, State::Skipped { failed }),
+                    key: None,
+                });
+                continue;
+            }
+            if let Some(output) = self
+                .output_problem(&row.task)
+                .unwrap_or_else(|error| Some(error.to_string()))
+            {
+                // The failure says what holds the task, so the row has no reason.
+                done.push(failed(row, output, None));
+                continue;
+            }
+            let held = if self.caches(&row.task) {
+                self.locks.take(&row.to_string()).await
+            } else {
+                None
+            };
+            match self.due(row.clone(), &row_waits, asking, held).await {
+                Ok(Either::Left(cached)) => {
+                    if let Some(key) = &cached.key {
+                        keys.insert(row.clone(), key.clone());
+                    }
+                    done.push(cached);
+                }
+                Ok(Either::Right(found)) => {
+                    keys.insert(row.clone(), found.key.key.clone());
+                    due.push(found);
+                }
+                Err(error) => done.push(failed(row.clone(), error.to_string(), None)),
+            }
+            waits.insert(row, row_waits);
+        }
+        Keyed { done, due, waits }
     }
 
     /// The rows of `due` that failed, after their one process `ended`.
@@ -618,7 +647,7 @@ impl<'runner> Runner<'runner> {
             key,
             reason,
             before: None,
-            _held: held,
+            held,
         }))
     }
 
@@ -774,7 +803,10 @@ impl<'runner> Runner<'runner> {
             && let Ok(result) = self.result(&due.row.task, &due.key.key)
         {
             let results = self.parts.results;
+            // A run that lost its lock to another run keeps nothing.
+            let ours = due.held.as_ref().is_none_or(Held::refresh);
             let same = passed
+                && ours
                 && self
                     .key(&due.row, &waits[&due.row], asking)
                     .await
@@ -1062,6 +1094,16 @@ fn unblock(
             ready.push_back(*dependent);
         }
     }
+}
+
+/// The rows of one unit after they were keyed.
+struct Keyed<'held> {
+    /// The rows that ended before they run.
+    done: Vec<Done>,
+    /// The rows that run.
+    due: Vec<Due<'held>>,
+    /// What each row waits for, with the keys that it was keyed with.
+    waits: BTreeMap<Row, BTreeMap<TaskName, String>>,
 }
 
 /// The order and the units of one run.
