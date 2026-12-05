@@ -1,14 +1,12 @@
 //! One deploy of a project to an environment: requested from a laptop, and
 //! run in the deploy job of the forge, with approvals and `--force`.
 
-use futures::future;
 use serde::Serialize;
 use urepo_api::{Commit, Deploy, DeployRecord, DeployState, Job, Person, Project, Request};
 
 use crate::deploy::commands::Commands;
 use crate::deploy::deployer::{Deployer, Live};
 use crate::deploy::error::DeployError;
-use crate::links;
 
 /// What a deploy of a project to an environment did.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -207,7 +205,10 @@ impl Deployer<'_> {
     /// project, when a rule holds the deploy, and when the forge, the deploy
     /// extension, git, or a task fails before `run`.
     pub async fn deploy(&self, address: &str, options: &Options) -> Result<Deploys, DeployError> {
-        let Some((project, environment)) = address.split_once('@') else {
+        let Some((project, environment)) = address
+            .split_once('@')
+            .filter(|(project, environment)| !project.is_empty() && !environment.is_empty())
+        else {
             return Err(DeployError::Address {
                 text: address.to_owned(),
             });
@@ -223,176 +224,40 @@ impl Deployer<'_> {
             });
         }
         let job = self.extensions.forge.job(self.sys);
-        if project != "all" {
-            let project = self.project(project)?;
-            let step = self.step(project, index, options, &job, None, true).await?;
-            return Ok(Deploys {
-                steps: vec![step],
-                held: Vec::new(),
-            });
+        if project == "all" {
+            return self.deploy_all(index, options, &job).await;
         }
-        if options.commit.is_some() && !matches!(job, Job::Ci { deploys: true, .. }) {
-            return Err(DeployError::Address {
-                text: format!("{address} --commit"),
-            });
-        }
-        let bound = options.commit.as_ref();
-        let options = &Options {
-            commit: None,
-            ..options.clone()
-        };
-        let by_name = links::by_name(self.projects);
-        let mut left: Vec<&Project> = self.deployed();
-        let mut decided: Vec<(String, Result<Step, Why>)> = Vec::new();
-        while !left.is_empty() {
-            let waits_for = |project: &Project| {
-                first(&by_name, project)
-                    .into_iter()
-                    .any(|name| left.iter().any(|other| other.name == name))
-            };
-            let (mut wave, mut later): (Vec<&Project>, Vec<&Project>) =
-                left.iter().partition(|project| !waits_for(project));
-            if wave.is_empty() {
-                wave = std::mem::take(&mut later);
-            }
-            let stopped = |name: &str| {
-                decided.iter().any(|(decided, result)| {
-                    decided == name
-                        && match result {
-                            Ok(step) => step.action == Action::Failed,
-                            Err(Why::Failed(DeployError::NothingToTake { .. })) => false,
-                            Err(_) => true,
-                        }
-                })
-            };
-            let job = &job;
-            let steps = wave.iter().map(|project| {
-                let waits = first(&by_name, project)
-                    .into_iter()
-                    .find(|name| stopped(name));
-                async move {
-                    if let Some(waits) = waits {
-                        return Err(Why::Waits(waits));
-                    }
-                    self.step(project, index, options, job, bound, false)
-                        .await
-                        .map_err(|error| match error {
-                            DeployError::Unchecked { commit, .. } if index == 0 => {
-                                Why::Checking(commit)
-                            }
-                            error => Why::Failed(error),
-                        })
-                }
-            });
-            let results = future::join_all(steps).await;
-            decided.extend(wave.iter().map(|project| project.name.clone()).zip(results));
-            left = later;
-        }
-        let order: Vec<String> = self
-            .deployed()
-            .iter()
-            .map(|project| project.name.clone())
-            .collect();
-        decided.sort_by_key(|(name, _)| order.iter().position(|ordered| ordered == name));
-        let mut deploys = Deploys::default();
-        let asked = decided.iter().any(|(_, result)| {
-            result.as_ref().is_ok_and(|step| {
-                matches!(
-                    step.action,
-                    Action::Requested | Action::Waiting | Action::Approved
-                )
-            })
-        });
-        if asked {
-            let request = Request {
-                project: "all".to_owned(),
-                environment: environment.to_owned(),
-                commit: self.history.main().await?,
-                approve: options.approve,
-                force: None,
-                by: None,
-            };
-            self.extensions.forge.request(self.sys, &request).await?;
-        }
-        for (project, result) in decided {
-            match result {
-                Ok(step) if step.action == Action::Runs => {}
-                Err(Why::Failed(DeployError::NothingToTake { .. })) => {}
-                Ok(step) => deploys.steps.push(step),
-                Err(why) => deploys.held.push(Held {
-                    project,
-                    environment: environment.to_owned(),
-                    why,
-                }),
-            }
-        }
-        Ok(deploys)
+        let project = self.project(project)?;
+        let step = self
+            .step(project, index, options, &job, None, Asks::Now)
+            .await?;
+        Ok(Deploys {
+            steps: vec![step],
+            held: Vec::new(),
+        })
     }
 
     /// Deploys `project` to the environment at `index` in the deploy job of
-    /// `main`, or else asks the forge to, when `ask` says so. A job of the
-    /// forge for another branch is refused, and a request goes only to an
-    /// environment that accepts only `main`. In the job of a request of
-    /// `all`, a later environment takes no commit after `bound`.
-    async fn step(
+    /// `main`, or else asks the forge to, now or through the caller, as
+    /// `asks` says. A job of the forge for another branch is refused, and a
+    /// request goes only to an environment that accepts only `main`. In the
+    /// job of a request of `all`, a later environment takes no commit after
+    /// `bound`.
+    pub(crate) async fn step(
         &self,
         project: &Project,
         index: usize,
         options: &Options,
         job: &Job,
         bound: Option<&Commit>,
-        ask: bool,
+        asks: Asks,
     ) -> Result<Step, DeployError> {
         let using = self.using(project)?;
         let environment = &self.config.environments[index];
         let live = self.live(&project.name, &environment.name).await?;
-        if let Job::Ci { branch, .. } = job
-            && branch != "main"
-            && !options.dry_run
-        {
-            let shown = match &options.commit {
-                Some(commit) => commit.short().to_owned(),
-                None => self
-                    .target(project, index, &live)
-                    .await?
-                    .0
-                    .short()
-                    .to_owned(),
-            };
-            return Err(DeployError::Refused {
-                project: project.name.clone(),
-                environment: environment.name.clone(),
-                commit: format!("{shown} from the branch {branch}"),
-                rule: "only main deploys".to_owned(),
-                fix: format!(
-                    "merge {branch} into main, and run urepo deploy {}@{}",
-                    project.name, environment.name
-                ),
-            });
-        }
-        let (to, source) = match &options.commit {
-            Some(commit) => {
-                let commit = self.whole(commit).await?;
-                self.named(project, index, &commit, options.force.as_deref(), &live)
-                    .await?
-            }
-            None => self.target(project, index, &live).await?,
-        };
-        if let Some(bound) = bound.filter(|_| index > 0)
-            && !self.history.changes(Some(bound), &to).await?.is_empty()
-        {
-            let before = &self.config.environments[index - 1].name;
-            return Err(DeployError::Refused {
-                project: project.name.clone(),
-                environment: environment.name.clone(),
-                commit: to.short().to_owned(),
-                rule: format!(
-                    "the request showed what {before} ran at {}, and {before} runs a newer commit now",
-                    bound.short()
-                ),
-                fix: format!("urepo deploy all@{}", environment.name),
-            });
-        }
+        self.refuse_branch(project, index, options, job, &live)
+            .await?;
+        let (to, source) = self.choose(project, index, options, bound, &live).await?;
         let mut step = Step {
             project: project.name.clone(),
             environment: environment.name.clone(),
@@ -410,17 +275,8 @@ impl Deployer<'_> {
             failure: None,
         };
         if step.from.as_ref() == Some(&to) && !live.failed {
-            if index > 0 && options.commit.is_none() {
-                let before = &self.config.environments[index - 1].name;
-                if self.live(&project.name, before).await?.failed {
-                    return Err(DeployError::BeforeFailed {
-                        project: project.name.clone(),
-                        environment: environment.name.clone(),
-                        commit: to.short().to_owned(),
-                        before: before.clone(),
-                    });
-                }
-            }
+            self.refuse_after_failure(project, index, options, &to)
+                .await?;
             return Ok(step);
         }
         if let Some(from) = &step.from {
@@ -451,13 +307,135 @@ impl Deployer<'_> {
                 .await?;
             return Ok(step);
         }
-        let login = person
-            .as_ref()
-            .map(|person| person.again.clone().unwrap_or_else(|| person.login.clone()));
+        let mark = self.mark(index, options, person.as_ref(), &mut step);
+        if here {
+            self.run_here(project, &using, index, source, &mark, &mut step)
+                .await?;
+        } else {
+            self.ask(options, &mark, asks, &mut step).await?;
+        }
+        Ok(step)
+    }
+
+    /// Refuses a deploy job of the forge for a branch other than `main`,
+    /// unless it only checks the rules.
+    async fn refuse_branch(
+        &self,
+        project: &Project,
+        index: usize,
+        options: &Options,
+        job: &Job,
+        live: &Live,
+    ) -> Result<(), DeployError> {
+        let Job::Ci { branch, .. } = job else {
+            return Ok(());
+        };
+        if branch == "main" || options.dry_run {
+            return Ok(());
+        }
+        let environment = &self.config.environments[index].name;
+        let shown = match &options.commit {
+            Some(commit) => commit.short().to_owned(),
+            None => self
+                .target(project, index, live)
+                .await?
+                .0
+                .short()
+                .to_owned(),
+        };
+        Err(DeployError::Refused {
+            project: project.name.clone(),
+            environment: environment.clone(),
+            commit: format!("{shown} from the branch {branch}"),
+            rule: "only main deploys".to_owned(),
+            fix: format!(
+                "merge {branch} into main, and run urepo deploy {}@{environment}",
+                project.name
+            ),
+        })
+    }
+
+    /// The commit that the deploy takes, with the deploy of the environment
+    /// before whose build it takes: the commit of `--commit`, or what the
+    /// environment takes by itself. A later environment takes no commit
+    /// after `bound`.
+    async fn choose(
+        &self,
+        project: &Project,
+        index: usize,
+        options: &Options,
+        bound: Option<&Commit>,
+        live: &Live,
+    ) -> Result<(Commit, Option<DeployRecord>), DeployError> {
+        let (to, source) = match &options.commit {
+            Some(commit) => {
+                let commit = self.whole(commit).await?;
+                self.named(project, index, &commit, options.force.as_deref(), live)
+                    .await?
+            }
+            None => self.target(project, index, live).await?,
+        };
+        if let Some(bound) = bound.filter(|_| index > 0)
+            && !self.history.changes(Some(bound), &to).await?.is_empty()
+        {
+            let environment = &self.config.environments[index].name;
+            let before = &self.config.environments[index - 1].name;
+            return Err(DeployError::Refused {
+                project: project.name.clone(),
+                environment: environment.clone(),
+                commit: to.short().to_owned(),
+                rule: format!(
+                    "the request showed what {before} ran at {}, and {before} runs a newer commit now",
+                    bound.short()
+                ),
+                fix: format!("urepo deploy all@{environment}"),
+            });
+        }
+        Ok((to, source))
+    }
+
+    /// Refuses a deploy to a later environment that already runs `to`, what
+    /// the environment before runs, when the newest deploy to the one
+    /// before failed: it has no newer build to take.
+    async fn refuse_after_failure(
+        &self,
+        project: &Project,
+        index: usize,
+        options: &Options,
+        to: &Commit,
+    ) -> Result<(), DeployError> {
+        if index == 0 || options.commit.is_some() {
+            return Ok(());
+        }
+        let before = &self.config.environments[index - 1].name;
+        if !self.live(&project.name, before).await?.failed {
+            return Ok(());
+        }
+        Err(DeployError::BeforeFailed {
+            project: project.name.clone(),
+            environment: self.config.environments[index].name.clone(),
+            commit: to.short().to_owned(),
+            before: before.clone(),
+        })
+    }
+
+    /// Who asked, the reason of `--force`, and whether the deploy waits for
+    /// an approval, as the record keeps them. It sets `by` of `step`: the
+    /// people who can approve a deploy that waits, or the person who
+    /// approved or forced it. The person of a job that someone started
+    /// again is the one who started it again.
+    fn mark(
+        &self,
+        index: usize,
+        options: &Options,
+        person: Option<&Person>,
+        step: &mut Step,
+    ) -> Mark {
+        let environment = &self.config.environments[index];
+        let login =
+            person.map(|person| person.again.clone().unwrap_or_else(|| person.login.clone()));
         let waits = !environment.approve.is_empty()
-            && !person
-                .as_ref()
-                .is_some_and(|person| person.is_one_of(&environment.approve));
+            && !person.is_some_and(|person| person.is_one_of(&environment.approve));
         step.by = if waits {
             environment.approve.clone()
         } else if options.approve || options.force.is_some() {
@@ -465,35 +443,41 @@ impl Deployer<'_> {
         } else {
             Vec::new()
         };
-        if !here {
-            let request = Request {
-                project: project.name.clone(),
-                environment: environment.name.clone(),
-                commit: to.clone(),
-                approve: options.approve,
-                force: options.force.clone(),
-                by: login,
-            };
-            if ask {
-                self.extensions.forge.request(self.sys, &request).await?;
-            }
-            step.action = if waits {
-                Action::Waiting
-            } else if options.approve {
-                Action::Approved
-            } else {
-                Action::Requested
-            };
-            return Ok(step);
-        }
-        let mark = Mark {
+        Mark {
             by: login,
             force: options.force.clone(),
             waits,
+        }
+    }
+
+    /// Asks the forge for the deploy of `step`, now or through the caller,
+    /// and sets its action.
+    async fn ask(
+        &self,
+        options: &Options,
+        mark: &Mark,
+        asks: Asks,
+        step: &mut Step,
+    ) -> Result<(), DeployError> {
+        if asks == Asks::Now {
+            let request = Request {
+                project: step.project.clone(),
+                environment: step.environment.clone(),
+                commit: step.to.clone(),
+                approve: options.approve,
+                force: options.force.clone(),
+                by: mark.by.clone(),
+            };
+            self.extensions.forge.request(self.sys, &request).await?;
+        }
+        step.action = if mark.waits {
+            Action::Waiting
+        } else if options.approve {
+            Action::Approved
+        } else {
+            Action::Requested
         };
-        self.run_here(project, &using, index, source, &mark, &mut step)
-            .await?;
-        Ok(step)
+        Ok(())
     }
 
     /// The person who asks, when the environment at `index` names people
@@ -739,18 +723,14 @@ impl Deployer<'_> {
     }
 }
 
-/// The names of the projects whose deploy goes before the deploy of
-/// `project` in one wave: the projects that it needs, and those that
-/// `after` of its deploy table names.
-fn first(by_name: &links::ByName<'_>, project: &Project) -> Vec<String> {
-    let mut names: Vec<String> = links::needed(by_name, project)
-        .into_iter()
-        .map(|needed| needed.name.clone())
-        .collect();
-    if let Some(deploy) = &project.deploy {
-        names.extend(deploy.after.iter().cloned());
-    }
-    names
+/// Whether a request of a deploy goes to the forge now, or the caller
+/// sends one request for several deploys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Asks {
+    /// The request goes now.
+    Now,
+    /// The caller sends it.
+    Later,
 }
 
 /// Who asked for a deploy, and the reason of `--force`, as the record

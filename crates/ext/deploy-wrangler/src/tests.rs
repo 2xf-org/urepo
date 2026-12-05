@@ -114,7 +114,7 @@ fn a_build_task_that_does_not_write_the_assets_names_the_fix() {
         .unwrap_err();
     assert_eq!(
         error.to_string(),
-        "c:build wrote no c/dist, the assets.directory of the wrangler config\n  fix: add outputs = [\"dist\"] to [project.c.task.build] in urepo.toml"
+        "c:build wrote no c/dist, the assets.directory of the wrangler config\n  fix: make c:build write c/dist, or set assets.directory in the wrangler config of c to what c:build writes"
     );
 }
 
@@ -276,11 +276,14 @@ fn a_run_fails_when_the_host_never_answers() {
 }
 
 #[test]
-fn a_run_uses_the_wrangler_that_npm_installed() {
+fn a_run_uses_the_wrangler_that_npm_installed_in_the_folder_of_the_build() {
     let mut world = world();
     world
         .files_mut()
         .write("/work/acme/node_modules/.bin/wrangler", "#!/bin/sh\n");
+    world
+        .files_mut()
+        .write("/work/build/node_modules/.bin/wrangler", "#!/bin/sh\n");
     let seen: Started = Arc::default();
     let kept = Arc::clone(&seen);
     world.process(move |invocation| {
@@ -300,7 +303,8 @@ fn a_run_uses_the_wrangler_that_npm_installed() {
         .unwrap();
     assert_eq!(
         seen.lock().unwrap()[0].0,
-        "/work/acme/node_modules/.bin/wrangler"
+        "/work/build/node_modules/.bin/wrangler",
+        "never the wrangler of the checkout"
     );
 }
 
@@ -598,4 +602,71 @@ fn every_error_of_a_run_names_its_fix() {
         .unwrap()
         .unwrap_err();
     assert!(error.to_string().contains("\n  fix: "), "{error}");
+}
+
+/// A Worker with a script: the build keeps the script that `main` names,
+/// which must lie in an output of the build task, and `run` deploys it
+/// with no assets.
+#[test]
+fn a_worker_with_a_script_keeps_its_script_and_deploys_it() {
+    let worker = r#"{"main": "./dist/worker.js", "env": {"qa": {}}}"#;
+    let mut world = World::new(3);
+    world
+        .files_mut()
+        .write("/work/acme/c/wrangler.json", worker);
+    world
+        .files_mut()
+        .write("/work/build/c/wrangler.json", worker);
+    world
+        .files_mut()
+        .write("/work/acme/c/dist/worker.js", "export default {}");
+    let tasks = Answering {
+        outcome: TaskOutcome::Ran,
+        asked: Mutex::new(Vec::new()),
+    };
+    let question = build_question();
+    let answer = world
+        .run(async |sys| Wrangler.build(sys, &question, &tasks).await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(answer.keep, ["c/dist/worker.js"]);
+    let seen: Started = Arc::default();
+    let kept = Arc::clone(&seen);
+    world.process(move |invocation| {
+        kept.lock().unwrap().push((
+            invocation.command.program.clone(),
+            invocation.command.arguments.clone(),
+            invocation.command.folder.clone(),
+        ));
+        Some(Behaviour::exit(0))
+    });
+    let mut question = run_question();
+    question.build.keep = answer.keep;
+    world
+        .run(async |sys| Wrangler.run(sys, &question).await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        seen.lock().unwrap()[0].1,
+        [
+            "deploy",
+            "--env",
+            "qa",
+            "--message",
+            "urepo deploys 3e1f0c2"
+        ]
+    );
+    let mut question = build_question();
+    question.project.outputs.clear();
+    let refused = world
+        .run(async |sys| Wrangler.build(sys, &question, &tasks).await)
+        .finished()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "c:build does not name c/dist/worker.js, the main of the wrangler config, in its outputs\n  fix: add outputs = [\"dist\"] to [project.c.task.build] in urepo.toml"
+    );
 }

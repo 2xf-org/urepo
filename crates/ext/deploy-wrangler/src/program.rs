@@ -13,10 +13,11 @@ const NEEDED: [&str; 2] = ["PATH", "HOME"];
 /// Cloudflare API, and the account when the wrangler config does not name it.
 pub(crate) const SECRETS: [&str; 2] = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"];
 
-/// Runs `wrangler deploy` of the kept files of `question` to the Worker of
-/// its environment, in the folder of the project in `{context}`, which holds
-/// the project at the commit of the build, with `extra` arguments
-/// after the others.
+/// Runs `wrangler deploy` of the build of `question` to the Worker of its
+/// environment, in the folder of the project in `{context}`, which holds
+/// the project at the commit of the build, with the folder `assets` below
+/// the folder of the project when the config names one, and with `extra`
+/// arguments after the others.
 ///
 /// It answers with what `wrangler` printed.
 ///
@@ -27,22 +28,25 @@ pub(crate) const SECRETS: [&str; 2] = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOU
 pub(crate) async fn deploy(
     sys: &dyn Sys,
     question: &RunQuestion,
-    kept: &str,
+    assets: Option<&str>,
     extra: &[&str],
 ) -> Result<String, ExtensionError> {
     let folder = question.context.join(&question.project.path);
     let program = program(sys, question);
-    let assets = question.files.join(kept).to_string_lossy().into_owned();
+    let assets = assets.map(|assets| {
+        question
+            .files
+            .join(&question.project.path)
+            .join(assets)
+            .to_string_lossy()
+            .into_owned()
+    });
     let message = format!("urepo deploys {}", question.build.commit.short());
-    let mut arguments = vec![
-        "deploy",
-        "--env",
-        &question.environment,
-        "--assets",
-        &assets,
-        "--message",
-        &message,
-    ];
+    let mut arguments = vec!["deploy", "--env", &question.environment];
+    if let Some(assets) = &assets {
+        arguments.extend(["--assets", assets.as_str()]);
+    }
+    arguments.extend(["--message", &message]);
     arguments.extend_from_slice(extra);
     let command = Command {
         program: program.to_string_lossy().into_owned(),
@@ -85,18 +89,14 @@ pub(crate) async fn deploy(
 }
 
 /// The `wrangler` that npm installed for the project of `question`: in
-/// `node_modules/.bin` of its folder or of a folder above it, first in
-/// `{context}` and then in the repository, or else `wrangler` from `PATH`.
+/// `node_modules/.bin` of its folder or of a folder above it, in the folder
+/// of the build, or else `wrangler` from `PATH`.
 fn program(sys: &dyn Sys, question: &RunQuestion) -> PathBuf {
-    [&question.context, &question.root]
-        .into_iter()
-        .flat_map(|base| {
-            base.join(&question.project.path)
-                .ancestors()
-                .take_while(|above| above.starts_with(base))
-                .map(|above| above.join("node_modules").join(".bin").join("wrangler"))
-                .collect::<Vec<_>>()
-        })
+    let base = &question.context;
+    base.join(&question.project.path)
+        .ancestors()
+        .take_while(|above| above.starts_with(base))
+        .map(|above| above.join("node_modules").join(".bin").join("wrangler"))
         .find(|installed| sys.metadata(installed).is_ok_and(|found| found.is_some()))
         .unwrap_or_else(|| PathBuf::from("wrangler"))
 }

@@ -199,6 +199,14 @@ pub enum DeployError {
         /// The commit, short.
         commit: String,
     },
+    /// `--commit` with `all`, outside the deploy job.
+    #[error(
+        "all@{environment} takes no --commit: urepo chooses the commit of each project\n  fix: urepo deploy all@{environment}"
+    )]
+    AllCommit {
+        /// The name of the environment.
+        environment: String,
+    },
     /// `--force` with no reason.
     #[error(
         "--force needs a reason, which the record keeps\n  fix: urepo deploy {address} --force \"the reason\""

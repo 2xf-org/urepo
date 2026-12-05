@@ -4,6 +4,7 @@
 //! [`Builds`](urepo_api::Builds), and the rest of `deploy/` reaches it only
 //! through that seam.
 
+mod all;
 pub mod build;
 mod commands;
 mod deployer;

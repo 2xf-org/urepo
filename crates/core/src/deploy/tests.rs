@@ -876,7 +876,10 @@ fn a_job_of_the_forge_for_a_branch_deploys_nothing_and_requests_nothing() {
                 results[0].as_ref().unwrap_err().to_string(),
                 "c@qa cannot take 7b9d4a5 from the branch feature: only main deploys\n  fix: merge feature into main, and run urepo deploy c@qa"
             );
-            assert!(results[1].is_err());
+            assert_eq!(
+                results[1].as_ref().unwrap_err().to_string(),
+                "c@dev cannot take 7b9d4a5 from the branch feature: only main deploys\n  fix: merge feature into main, and run urepo deploy c@dev"
+            );
             let held = held.lock().unwrap();
             assert!(held.requests.is_empty());
             assert_eq!(held.deployments.len(), start);
@@ -994,22 +997,82 @@ fn rule_two_refuses_a_commit_that_the_environment_before_never_ran() {
 #[test]
 fn a_later_environment_takes_the_build_that_the_one_before_runs() {
     sim::check(|world| {
-        let extensions = extensions(forge(true, &["a", "c", "d"]), None);
+        let forge = forge(true, &["a", "c", "d"]);
+        let held = Arc::clone(&forge.held);
+        let extensions = extensions(forge, None);
         let tasks = TestTasks::default();
         let results = deploy(
             world,
             &config(false),
             &extensions,
             &tasks,
-            &["c@qa", "c@prod"],
+            &["c@dev", "c@qa", "c@prod"],
         );
+        let shown: Vec<Vec<String>> = results
+            .iter()
+            .map(|result| shown(result.as_ref().unwrap()))
+            .collect();
         assert_eq!(
-            shown(results[0].as_ref().unwrap()),
-            ["c@qa 8d2c7f0 to 8d2c7f0 Runs"]
+            shown,
+            [
+                ["c@dev 8d2c7f0 to 7b9d4a5 Deployed"],
+                ["c@qa 8d2c7f0 to 7b9d4a5 Deployed"],
+                ["c@prod 8d2c7f0 to 7b9d4a5 Deployed"]
+            ]
         );
-        assert_eq!(
-            shown(results[1].as_ref().unwrap()),
-            ["c@prod 8d2c7f0 to 8d2c7f0 Runs"]
+        assert_eq!(tasks.ran.lock().unwrap().len(), 1, "one build");
+        let held = held.lock().unwrap();
+        let builds: Vec<&Build> = held
+            .deployments
+            .iter()
+            .filter(|deployment| deployment.build.commit == commit(CHANGE_D))
+            .map(|deployment| &deployment.build)
+            .collect();
+        assert_eq!(builds.len(), 3);
+        assert!(builds.iter().all(|build| *build == builds[0]), "{builds:?}");
+    });
+}
+
+/// `run` reads the folder of the build: the repository at the commit of
+/// the build, with its kept files, in a folder of its own that is removed
+/// after, and never the checkout.
+#[test]
+fn a_run_uses_the_folder_of_the_build_and_never_the_checkout() {
+    sim::check(|world| {
+        let deploy = Arc::new(test_deploy(None, None));
+        let extensions = Extensions {
+            languages: Vec::new(),
+            deploys: vec![Box::new(Shared(Arc::clone(&deploy)))],
+            forge: Box::new(forge(true, &["a", "c", "d"])),
+            services: Box::new(NoServices),
+        };
+        let tasks = TestTasks::default();
+        let results = deploy_all(
+            world,
+            &TestHistory::default(),
+            &projects(),
+            &config(false),
+            &extensions,
+            &tasks,
+            &["c@dev", "c@qa"],
+        );
+        assert!(results.iter().all(Result::is_ok), "{results:?}");
+        let runs = deploy.runs.lock().unwrap();
+        assert_eq!(runs.len(), 2);
+        for run in runs.iter() {
+            let (_, folder) = run.split_once(" from ").unwrap();
+            assert!(
+                folder.starts_with("/home/cache/trees/") && folder.ends_with("/repo"),
+                "{run}"
+            );
+        }
+        assert!(
+            !world
+                .files()
+                .paths()
+                .any(|path| path.starts_with("/home/cache/trees")
+                    && path != Path::new("/home/cache/trees")),
+            "the folder of the build is removed"
         );
     });
 }

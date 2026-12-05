@@ -149,7 +149,10 @@ fn a_person_that_cannot_be_told_is_refused_where_someone_approves() {
             "c@prod",
             &Options::default(),
         );
-        assert!(refused.is_err());
+        assert_eq!(
+            refused.unwrap_err().to_string(),
+            "the forge cannot tell who asks\n  fix: log in"
+        );
         assert!(held.lock().unwrap().requests.is_empty());
     });
 }
@@ -323,5 +326,113 @@ fn all_deploys_each_project_after_the_projects_that_it_needs_and_the_others_toge
         let (c_start, c_end) = span("c@dev");
         assert!(b_start >= a_end, "b goes after a, which it needs");
         assert!(c_start < a_end && a_start < c_end, "a and c go together");
+    });
+}
+
+/// `--commit` names one whole commit of the repository, or is refused: a
+/// commit that is not there with one error and one fix, and digits that
+/// name two commits with both to choose from.
+#[test]
+fn a_commit_is_one_whole_commit_of_the_repository_or_is_refused() {
+    sim::check(|world| {
+        let extensions = extensions(forge(true, &["a", "c", "d"]), None);
+        let tasks = TestTasks::default();
+        let history = TestHistory {
+            more: vec![Change {
+                commit: commit("3e1f9aa"),
+                parent: None,
+                files: vec!["d/prices.py".to_owned()],
+            }],
+            ..TestHistory::default()
+        };
+        let named = |world: &mut World, digits: &str| {
+            deploy_with(
+                world,
+                &history,
+                &projects(),
+                &config(false),
+                &extensions,
+                &tasks,
+                "c@qa",
+                &Options {
+                    commit: Some(commit(digits)),
+                    ..Options::default()
+                },
+            )
+            .unwrap_err()
+            .to_string()
+        };
+        assert_eq!(
+            named(world, "0000000000000000000000000000000000000000"),
+            "0000000000000000000000000000000000000000 names no commit of this repository\n  fix: git fetch origin main, and give a commit of main"
+        );
+        assert_eq!(
+            named(world, "3e1f"),
+            "3e1f names more than one commit: 3e1f0c2, 3e1f9aa\n  fix: give more digits, such as 3e1f0c2"
+        );
+    });
+}
+
+/// In the job of a request of `all`, a project whose environment before
+/// runs a newer commit than the request showed is refused, and the others
+/// go.
+#[test]
+fn the_job_of_all_deploys_only_what_the_request_showed() {
+    sim::check(|world| {
+        let forge = forge(true, &["a", "c", "d"]);
+        let extensions = extensions(forge, None);
+        let tasks = TestTasks::default();
+        deploy(world, &config(false), &extensions, &tasks, &["c@dev"])[0]
+            .as_ref()
+            .unwrap();
+        let results = deploy_all(
+            world,
+            &TestHistory::default(),
+            &projects(),
+            &config(false),
+            &extensions,
+            &tasks,
+            &[&format!("all@qa {START}")],
+        );
+        let deploys = results[0].as_ref().unwrap();
+        assert!(deploys.steps.is_empty(), "{:?}", deploys.steps);
+        let held: Vec<String> = deploys
+            .held
+            .iter()
+            .map(|held| match &held.why {
+                Why::Failed(error) => format!("{} {error}", held.project),
+                why => format!("{} {why:?}", held.project),
+            })
+            .collect();
+        assert_eq!(
+            held,
+            [
+                "c c@qa cannot take 7b9d4a5: the request showed what dev ran at 8d2c7f0, and dev runs a newer commit now\n  fix: urepo deploy all@qa"
+            ]
+        );
+    });
+}
+
+/// A project that no environment runs yet is not behind in a later
+/// environment: `all@qa` deploys the others, and fails for nothing.
+#[test]
+fn all_at_a_later_environment_skips_a_project_that_is_new() {
+    sim::check(|world| {
+        let mut projects = projects();
+        projects.push(project("e", &[], /* deployed */ true));
+        let extensions = extensions(forge(true, &["a", "c", "d", "e"]), None);
+        let tasks = TestTasks::default();
+        let results = deploy_all(
+            world,
+            &TestHistory::default(),
+            &projects,
+            &config(false),
+            &extensions,
+            &tasks,
+            &["all@qa"],
+        );
+        let deploys = results[0].as_ref().unwrap();
+        assert!(deploys.held.is_empty(), "{:?}", deploys.held);
+        assert!(!deploys.failed());
     });
 }

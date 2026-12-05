@@ -23,11 +23,32 @@ pub(crate) const REPOSITORY: &str = "acme/acme";
 /// The status, the body, and the content type of the answer to one call.
 type Answer = (u16, Vec<u8>, &'static str);
 
-/// What the simulated GitHub holds, for each side.
+/// What the simulated GitHub holds, for each side, and the faults that it
+/// plays.
 #[derive(Default)]
 struct State {
     check: check::Held,
     deploy: deploy::Held,
+    faults: Vec<Fault>,
+}
+
+/// A fault of the calls whose path holds `part`: a slow answer, or an
+/// answer with a status that is not a success, `times` times, or for good
+/// when `times` is `None`.
+struct Fault {
+    part: String,
+    kind: Kind,
+    times: Option<usize>,
+}
+
+/// What a fault does to a call.
+#[derive(Clone, Copy)]
+enum Kind {
+    /// The answer comes after this long.
+    Slow(std::time::Duration),
+    /// The answer is this status, such as 502, or 410 for an artifact that
+    /// expired.
+    Status(u16),
 }
 
 /// A simulated GitHub that serves until the test ends.
@@ -58,6 +79,31 @@ impl GitHub {
     /// The address of the API.
     pub(crate) fn address(&self) -> &str {
         &self.address
+    }
+
+    /// Answers the next `times` calls whose path holds `part` with `status`,
+    /// such as 502 for a GitHub that fails.
+    pub(crate) fn fail_next(&self, part: &str, status: u16, times: usize) {
+        self.fault(part, Kind::Status(status), Some(times));
+    }
+
+    /// Answers each call whose path holds `part` after `delay`.
+    pub(crate) fn slow(&self, part: &str, delay: std::time::Duration) {
+        self.fault(part, Kind::Slow(delay), None);
+    }
+
+    /// Answers each download of an artifact with 410, as GitHub does when
+    /// the artifact expired.
+    pub(crate) fn expire_artifacts(&self) {
+        self.fault("/zip", Kind::Status(410), None);
+    }
+
+    fn fault(&self, part: &str, kind: Kind, times: Option<usize>) {
+        self.state().faults.push(Fault {
+            part: part.to_owned(),
+            kind,
+            times,
+        });
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
@@ -94,11 +140,27 @@ fn serve(stream: TcpStream, state: &Mutex<State>, base: &str) {
         return;
     }
     let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-    let (status, answer, kind) = {
+    let fault = {
         let mut state = state
             .lock()
             .expect("the simulated GitHub never panics while it holds its state");
-        answer(&mut state, &method, &target, &body, base)
+        played(&mut state.faults, &target)
+    };
+    if let Some(Kind::Slow(delay)) = fault {
+        thread::sleep(delay);
+    }
+    let (status, answer, kind) = match fault {
+        Some(Kind::Status(status)) => (
+            status,
+            br#"{"message": "the simulated GitHub fails this call"}"#.to_vec(),
+            "application/json",
+        ),
+        _ => {
+            let mut state = state
+                .lock()
+                .expect("the simulated GitHub never panics while it holds its state");
+            answer(&mut state, &method, &target, &body, base)
+        }
     };
     let mut stream = stream;
     let head = format!(
@@ -107,6 +169,21 @@ fn serve(stream: TcpStream, state: &Mutex<State>, base: &str) {
     );
     let _ = stream.write_all(head.as_bytes());
     let _ = stream.write_all(&answer);
+}
+
+/// The fault that the call to `target` plays, if one matches, counted.
+fn played(faults: &mut Vec<Fault>, target: &str) -> Option<Kind> {
+    let place = faults
+        .iter()
+        .position(|fault| target.contains(&fault.part))?;
+    let kind = faults[place].kind;
+    if let Some(times) = &mut faults[place].times {
+        *times -= 1;
+        if *times == 0 {
+            faults.remove(place);
+        }
+    }
+    Some(kind)
 }
 
 /// The answer to one call.

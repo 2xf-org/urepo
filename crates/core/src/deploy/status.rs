@@ -29,7 +29,7 @@ pub struct Cell {
     pub behind: usize,
     /// Whether the newest deploy after that commit failed.
     pub failed: bool,
-    /// Whether a deploy after that commit waits for an approval.
+    /// Whether the newest deploy waits for an approval.
     pub waiting: bool,
     /// Why urepo cannot tell what the environment runs, with the fix, or
     /// `None` when it can.
@@ -78,6 +78,13 @@ impl Deployer<'_> {
     ) -> Result<Cell, DeployError> {
         let live = self.live(&project.name, &environment.name).await?;
         let behind = match live.commit() {
+            Some(commit) if !self.history.on_main(commit).await? => {
+                return Err(DeployError::Behind {
+                    project: project.name.clone(),
+                    environment: environment.name.clone(),
+                    commit: commit.short().to_owned(),
+                });
+            }
             Some(commit) => self.changes(project, Some(commit), main).await?.len(),
             None => 0,
         };

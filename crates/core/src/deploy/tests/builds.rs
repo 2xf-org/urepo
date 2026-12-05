@@ -548,3 +548,31 @@ fn a_run_is_never_stopped_halfway_however_long_it_takes() {
         assert_eq!(deploys.steps[0].action, Action::Deployed);
     });
 }
+
+/// A build that this machine kept longer than two weeks goes when it makes
+/// another build: the bucket keeps the builds for the other machines.
+#[test]
+fn an_old_build_on_this_machine_is_trimmed() {
+    sim::check(|world| {
+        let tracked = tracked();
+        write_tracked(world, &tracked);
+        world.files_mut().write("/repo/c/dist/index.html", "page");
+        let deploy = Keeping::new(&["c/dist"]);
+        let projects = workspace();
+        let (_, old) = make(
+            world, "/home", &projects, &tracked, &deploy, "c", None, None,
+        )
+        .unwrap();
+        let old = old.expect("the build is kept");
+        world.advance(Duration::from_secs(15 * 24 * 60 * 60));
+        world
+            .files_mut()
+            .write("/repo/c/dist/index.html", "new page");
+        let (_, new) = make(
+            world, "/home", &projects, &tracked, &deploy, "c", None, None,
+        )
+        .unwrap();
+        assert!(new.is_some());
+        assert!(world.files().read(old.join("c/dist/index.html")).is_none());
+    });
+}

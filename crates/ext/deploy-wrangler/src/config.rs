@@ -15,8 +15,12 @@ const FILES: [&str; 3] = ["wrangler.jsonc", "wrangler.json", "wrangler.toml"];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct WranglerConfig {
     /// `assets.directory`, as names below the folder of the project, such
-    /// as `dist`.
-    pub(crate) assets: String,
+    /// as `dist`, or `None` for a Worker with no assets.
+    pub(crate) assets: Option<String>,
+    /// `main`, the script of the Worker, as names below the folder of the
+    /// project, such as `dist/index.js`, or `None` for a site of assets
+    /// only.
+    pub(crate) main: Option<String>,
     /// The hosts of the routes of each environment, from `env.<name>.routes`
     /// and `env.<name>.route`. A pattern with a `*` names no one host, and is
     /// left out.
@@ -29,8 +33,9 @@ impl WranglerConfig {
     /// # Errors
     ///
     /// When the project has no config, when it cannot be read, when it has
-    /// no `assets.directory`, and when it has a `main` script or a
-    /// `build.command`, which `wrangler deploy` would build again.
+    /// neither `assets.directory` nor `main`, when one of them lies outside
+    /// the folder of the project, and when it has a `build.command`, which
+    /// `wrangler deploy` would build again.
     pub(crate) fn read(sys: &dyn Sys, folder: &Path, path: &str) -> Result<Self, ExtensionError> {
         for name in FILES {
             let bytes = match sys.read(&folder.join(name)) {
@@ -63,26 +68,36 @@ impl WranglerConfig {
     }
 
     fn from_value(value: &Value, shown: &str) -> Result<Self, ExtensionError> {
-        if value.get("main").is_some() {
-            return Err(ExtensionError::new(format!(
-                "{shown} names a main script, and a deploy of a Worker script is not built yet in this urepo\n  fix: remove main from {shown}, or use a urepo that deploys a Worker script"
-            )));
-        }
         if value.pointer("/build/command").is_some() {
             return Err(ExtensionError::new(format!(
                 "{shown} has build.command, so wrangler deploy would build again\n  fix: remove build.command, and let the build task make the files"
             )));
         }
-        let Some(directory) = value.pointer("/assets/directory").and_then(Value::as_str) else {
+        let directory = value.pointer("/assets/directory").and_then(Value::as_str);
+        let script = value.get("main").and_then(Value::as_str);
+        if directory.is_none() && script.is_none() {
             return Err(ExtensionError::new(format!(
-                "{shown} has no assets.directory\n  fix: add \"assets\": {{ \"directory\": \"./dist\" }}"
+                "{shown} has no assets.directory and no main\n  fix: add \"assets\": {{ \"directory\": \"./dist\" }}"
             )));
-        };
-        let Some(assets) = inside(directory) else {
-            return Err(ExtensionError::new(format!(
-                "{shown} has assets.directory {directory}, outside the folder of the project\n  fix: set assets.directory in {shown} to a folder of the project, such as dist"
-            )));
-        };
+        }
+        let assets = directory
+            .map(|directory| {
+                inside(directory).ok_or_else(|| {
+                    ExtensionError::new(format!(
+                        "{shown} has assets.directory {directory}, outside the folder of the project\n  fix: set assets.directory in {shown} to a folder of the project, such as dist"
+                    ))
+                })
+            })
+            .transpose()?;
+        let main = script
+            .map(|script| {
+                inside(script).ok_or_else(|| {
+                    ExtensionError::new(format!(
+                        "{shown} has main {script}, outside the folder of the project\n  fix: set main in {shown} to a file that the build task writes, such as dist/index.js"
+                    ))
+                })
+            })
+            .transpose()?;
         let hosts = value
             .get("env")
             .and_then(Value::as_object)
@@ -93,7 +108,26 @@ impl WranglerConfig {
                     .collect()
             })
             .unwrap_or_default();
-        Ok(Self { assets, hosts })
+        Ok(Self {
+            assets,
+            main,
+            hosts,
+        })
+    }
+}
+
+impl WranglerConfig {
+    /// What the build keeps, each with its key: the assets folder and the
+    /// script of the Worker, as paths below the folder of the project.
+    pub(crate) fn kept(&self) -> Vec<(&'static str, &str)> {
+        let mut kept = Vec::new();
+        if let Some(assets) = &self.assets {
+            kept.push(("assets.directory", assets.as_str()));
+        }
+        if let Some(main) = &self.main {
+            kept.push(("main", main.as_str()));
+        }
+        kept
     }
 }
 
@@ -227,8 +261,9 @@ mod tests {
         assert_eq!(
             WranglerConfig::from_value(&value, "c/wrangler.jsonc")
                 .unwrap()
-                .assets,
-            "dist"
+                .assets
+                .as_deref(),
+            Some("dist")
         );
     }
 
@@ -258,11 +293,20 @@ mod tests {
         .unwrap();
         let error = WranglerConfig::from_value(&value, "c/wrangler.json").unwrap_err();
         assert!(error.to_string().contains("build.command"), "{error}");
-        let value: Value =
-            serde_json::from_str(r#"{"main": "src/index.ts", "assets": {"directory": "dist"}}"#)
-                .unwrap();
+        let value: Value = serde_json::from_str(r#"{"main": "../index.js"}"#).unwrap();
         let error = WranglerConfig::from_value(&value, "c/wrangler.json").unwrap_err();
-        assert!(error.to_string().contains("names a main script"), "{error}");
+        assert!(
+            error.to_string().contains("has main ../index.js"),
+            "{error}"
+        );
+        let value: Value = serde_json::from_str(r#"{"name": "c"}"#).unwrap();
+        let error = WranglerConfig::from_value(&value, "c/wrangler.json").unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("no assets.directory and no main"),
+            "{error}"
+        );
         for directory in [
             "../x",
             "dist/../../..",

@@ -75,8 +75,13 @@ impl Fill<'_> {
             .replace("{environment}", self.environment.unwrap_or_default())
             .replace("{commit}", self.commit)
             .replace("{from}", self.from.unwrap_or_default())
-            .replace("{context}", &self.context.to_string_lossy())
+            .replace("{context}", &quoted(&self.context.to_string_lossy()))
     }
+}
+
+/// `text` as one word of `sh`, in single quotes.
+fn quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
 }
 
 impl Deploy for Commands<'_> {

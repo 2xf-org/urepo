@@ -77,20 +77,20 @@ impl ProgramLanguage {
         Ok(())
     }
 
-    /// The kept answers of this run.
+    /// The kept answers of this run. Each holder of the lock only reads
+    /// or moves a value, and never waits or fails while it holds it.
     fn kept(&self) -> std::sync::MutexGuard<'_, Option<Kept>> {
         self.kept
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .expect("a holder of the kept answers only reads or moves a value")
     }
 
-    /// Keeps `kept` for this run and on the machine. A machine that cannot
-    /// keep it asks again next time.
-    fn keep(&self, sys: &dyn Sys, kept: Kept) {
+    /// Keeps `kept` on the machine. A machine that cannot keep it asks
+    /// again next time.
+    fn save(&self, sys: &dyn Sys, kept: &Kept) {
         if let Some(path) = &self.kept_at {
             let _ = kept.save(sys, path);
         }
-        *self.kept() = Some(kept);
     }
 
     fn root(&self) -> &Path {
@@ -124,10 +124,11 @@ impl Language for ProgramLanguage {
                 .ask(sys, Question::Find(question.clone()))
                 .await?;
             self.check(question, &answer)?;
-            match Kept::new(sys, self.root(), asked, answer.clone()) {
-                Some(kept) => self.keep(sys, kept),
-                None => *self.kept() = None,
+            let kept = Kept::new(sys, self.root(), asked, answer.clone());
+            if let Some(kept) = &kept {
+                self.save(sys, kept);
             }
+            *self.kept() = kept;
             Ok(answer)
         })
     }
@@ -150,10 +151,12 @@ impl Language for ProgramLanguage {
                 .program
                 .ask(sys, Question::Tasks(question.clone()))
                 .await?;
-            let kept = self.kept().take();
-            if let Some(mut kept) = kept {
+            let kept = self.kept().as_mut().map(|kept| {
                 kept.tasks.insert(path.clone(), answer.clone());
-                self.keep(sys, kept);
+                kept.clone()
+            });
+            if let Some(kept) = &kept {
+                self.save(sys, kept);
             }
             Ok(answer)
         })

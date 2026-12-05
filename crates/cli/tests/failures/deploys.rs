@@ -464,3 +464,39 @@ fn a_deploy_whose_bucket_does_not_answer_fails_with_the_fix() {
         repo.calls()
     );
 }
+
+/// GitHub answers the deployments with 502: each cell that urepo cannot
+/// read is `unknown`, and `urepo deploy` exits with 1, never with a cell
+/// that claims what runs.
+#[test]
+fn a_forge_that_fails_makes_the_cells_unknown_and_exits_with_one() {
+    let repo = c_in_dev();
+    repo.github.fail_next("/deployments", 502, 1000);
+    let status = repo.urepo(&["deploy"]);
+    assert_eq!(status.status, 1, "{}", status.both());
+    assert!(row(&status.out, "c").contains("unknown"), "{}", status.out);
+    let request = repo.urepo(&["deploy", "c@qa"]);
+    assert_ne!(request.status, 0, "{}", request.both());
+    assert!(repo.github.dispatches().is_empty(), "nothing is requested");
+}
+
+/// GitHub answers slowly: urepo waits, and the answer counts.
+#[test]
+fn a_slow_forge_is_waited_for() {
+    let repo = c_in_dev();
+    repo.github.slow("/deployments", Duration::from_secs(1));
+    let status = repo.urepo(&["deploy"]);
+    passes(&status);
+    assert!(row(&status.out, "c").contains("8d2c7f0"), "{}", status.out);
+}
+
+/// The artifacts that hold what each environment runs expired: urepo
+/// cannot trust a deploy, so it promotes nothing.
+#[test]
+fn an_expired_record_promotes_nothing() {
+    let repo = c_in_dev();
+    repo.github.expire_artifacts();
+    let request = repo.urepo(&["deploy", "c@qa", "--dry-run"]);
+    assert_ne!(request.status, 0, "{}", request.both());
+    assert!(!request.out.contains("can go"), "{}", request.out);
+}

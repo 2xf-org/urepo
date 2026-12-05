@@ -45,7 +45,7 @@ pub(crate) struct Live {
     pub(crate) deployment: Option<DeployRecord>,
     /// Whether a deploy after it failed.
     pub(crate) failed: bool,
-    /// Whether a deploy after it waits for an approval.
+    /// Whether the newest deploy waits for an approval.
     pub(crate) waiting: bool,
 }
 
@@ -120,14 +120,14 @@ impl Deployer<'_> {
             .record(self.sys, project, environment)
             .await?;
         let mut live = Live::default();
-        for deployment in record {
+        for (place, deployment) in record.into_iter().enumerate() {
             match deployment.state {
                 DeployState::Succeeded => {
                     live.deployment = Some(deployment);
                     break;
                 }
                 DeployState::Failed => live.failed = true,
-                DeployState::Waiting => live.waiting = true,
+                DeployState::Waiting => live.waiting |= place == 0,
                 DeployState::Running => {}
             }
         }

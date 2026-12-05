@@ -57,7 +57,7 @@ fn kept(world: &mut World, key: &str, machine: bool) -> Option<Entry> {
 /// The JSON of an entry of `key` that holds the files of the JSON `files`,
 /// as urepo writes it.
 fn held(key: &str, files: &str) -> Vec<u8> {
-    let files: crate::task::cache::entry::Pieces = serde_json::from_str(files).unwrap();
+    let files: entry::Pieces = serde_json::from_str(files).unwrap();
     Entry::new(key, files).json()
 }
 

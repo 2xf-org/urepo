@@ -11,6 +11,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use urepo_api::path::{below, inside, join};
 use urepo_api::{
@@ -25,6 +26,13 @@ use crate::files;
 use crate::hash;
 use crate::links;
 use crate::output::{self, Against, Refusal};
+
+/// How long this machine keeps a build.
+const KEEP_BUILD: Duration = Duration::from_secs(14 * 24 * 60 * 60);
+
+/// How long a `{context}` or a folder of a build stays, which a deploy
+/// that stopped left.
+const KEEP_FOLDER: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The builds of one repository, kept in the cache of this machine, and in
 /// the bucket of `[cache]` when the file names one.
@@ -89,6 +97,7 @@ impl<'local> Local<'local> {
         commit: &Commit,
         environment: Option<&str>,
     ) -> Result<Build, ExtensionError> {
+        self.trim();
         let (context, context_digest) = self.place_context(project)?;
         let question = BuildQuestion {
             root: self.root.clone(),
@@ -105,14 +114,23 @@ impl<'local> Local<'local> {
             .map_err(|source| {
                 ExtensionError::new(format!("the build of {} failed: {source}", project.name))
             })?;
-        let empty = |what: &str| {
+        let wrong = |what: &str, fix: &str| {
             ExtensionError::new(format!(
-                "the {deploy} build of {project} {what}\n  fix: make the build of {project} write the files that {deploy} deploys",
+                "the {deploy} build of {project} {what}\n  fix: {fix}",
                 deploy = deploy.name(),
                 project = project.name,
             ))
         };
-        let keep = self.check_keep(project, &answer.keep)?;
+        if answer.image.is_some() && !answer.keep.is_empty() {
+            return Err(wrong(
+                "pushed an image and kept files, and a build is one of the two",
+                &format!(
+                    "make the build of {} push an image or keep files",
+                    project.name
+                ),
+            ));
+        }
+        let keep = self.check_keep(project, deploy, &answer.keep)?;
         let build = match answer.image {
             Some(image) => Build {
                 project: project.name.clone(),
@@ -120,8 +138,13 @@ impl<'local> Local<'local> {
                 digest: image
                     .rsplit_once('@')
                     .map(|(_, digest)| digest.to_owned())
-                    .filter(|digest| !digest.is_empty() && answer.keep.is_empty())
-                    .ok_or_else(|| empty("pushed an image with no digest"))?,
+                    .filter(|digest| !digest.is_empty())
+                    .ok_or_else(|| {
+                        wrong(
+                            "pushed an image and did not say which one",
+                            "make the build give the image as name@sha256:...",
+                        )
+                    })?,
                 keep: Vec::new(),
                 image: Some(image),
             },
@@ -135,9 +158,16 @@ impl<'local> Local<'local> {
             None => Build {
                 project: project.name.clone(),
                 commit: commit.clone(),
-                digest: self
-                    .digest(&self.root, &keep)?
-                    .ok_or_else(|| empty("keeps no files"))?,
+                digest: self.digest(&self.root, &keep)?.ok_or_else(|| {
+                    wrong(
+                        "keeps no files",
+                        &format!(
+                            "make the build of {} write the files that {} deploys",
+                            project.name,
+                            deploy.name()
+                        ),
+                    )
+                })?,
                 keep,
                 image: None,
             },
@@ -161,13 +191,41 @@ impl<'local> Local<'local> {
         Ok(build)
     }
 
-    /// The paths of `keep`, from the root, each held to the rule of the
+    /// Removes a build that this machine kept longer than [`KEEP_BUILD`],
+    /// and a `{context}` or a folder of a build older than [`KEEP_FOLDER`],
+    /// which a deploy that stopped left. The bucket keeps the builds for
+    /// the other machines.
+    fn trim(&self) {
+        let now = self.sys.wall().since_epoch();
+        for (kind, kept) in [
+            ("builds", KEEP_BUILD),
+            ("contexts", KEEP_FOLDER),
+            ("trees", KEEP_FOLDER),
+        ] {
+            let folder = self.cache.join(kind);
+            for entry in self.sys.list(&folder).unwrap_or_default() {
+                let path = folder.join(&entry.name);
+                let old = self
+                    .sys
+                    .metadata(&path)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|found| now.saturating_sub(found.modified.since_epoch()) > kept);
+                if old {
+                    let _gone = self.sys.remove(&path);
+                }
+            }
+        }
+    }
+
+    /// The paths of `keep` of `deploy`, from the root, each held to the rule of the
     /// outputs of a task of `project`: inside its folder, with no `..`, no
     /// folder of another project, no file that git tracks, and no symbolic
     /// link on the way.
     fn check_keep(
         &self,
         project: &Project,
+        deploy: &dyn Deploy,
         keep: &[String],
     ) -> Result<Vec<String>, ExtensionError> {
         let folders: Vec<&str> = self
@@ -194,7 +252,16 @@ impl<'local> Local<'local> {
                     .and_then(|inside| output::check(&against, &project.path, inside));
                 checked
                     .map(|normal| join(&project.path, &normal))
-                    .map_err(|refusal| ExtensionError::new(refusal.explain(&build, kept)))
+                    .map_err(|refusal| {
+                        let explained = refusal.explain(&build, kept);
+                        let problem = explained.lines().next().unwrap_or_default();
+                        ExtensionError::new(format!(
+                            "{problem}\n  fix: make the {} build of {} keep only paths in the folder of {} that git does not track",
+                            deploy.name(),
+                            project.name,
+                            project.name
+                        ))
+                    })
             })
             .collect()
     }
@@ -455,6 +522,6 @@ fn key(build: &Build) -> String {
 /// A file of the cache that cannot be read or written.
 pub(crate) fn machine(error: urepo_sys::Error) -> ExtensionError {
     ExtensionError::new(format!(
-        "{error}\n  fix: give urepo the right to write ~/.urepo/cache"
+        "{error}\n  fix: give urepo the right to read and write ~/.urepo/cache"
     ))
 }
