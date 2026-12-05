@@ -4,14 +4,36 @@ use std::fmt::{self, Debug};
 
 use urepo_sys::Sys;
 
-/// The variable that holds the key's identifier.
-pub(crate) const ACCESS_KEY_ID: &str = "AWS_ACCESS_KEY_ID";
+/// The variables that hold a key: its identifier, its secret and, for a
+/// temporary key, its session token.
+struct KeyVariables {
+    access_key_id: &'static str,
+    secret_access_key: &'static str,
+    session_token: &'static str,
+}
 
-/// The variable that holds the key's secret.
-pub(crate) const SECRET_ACCESS_KEY: &str = "AWS_SECRET_ACCESS_KEY";
+/// The store's own key, which wins: a release command or a deploy tool that
+/// sets the AWS variables for itself never changes the key of the store.
+const STORE_KEY: KeyVariables = KeyVariables {
+    access_key_id: "UREPO_STORE_ACCESS_KEY_ID",
+    secret_access_key: "UREPO_STORE_SECRET_ACCESS_KEY",
+    session_token: "UREPO_STORE_SESSION_TOKEN",
+};
 
-/// The variable that holds the session token of a temporary key.
-pub(crate) const SESSION_TOKEN: &str = "AWS_SESSION_TOKEN";
+/// The standard AWS key, such as a role's temporary key, when the store has
+/// none of its own.
+const AWS_KEY: KeyVariables = KeyVariables {
+    access_key_id: "AWS_ACCESS_KEY_ID",
+    secret_access_key: "AWS_SECRET_ACCESS_KEY",
+    session_token: "AWS_SESSION_TOKEN",
+};
+
+/// The variables of the store's own key, which no release command sees.
+pub(crate) const STORE_KEY_VARIABLES: [&str; 3] = [
+    STORE_KEY.access_key_id,
+    STORE_KEY.secret_access_key,
+    STORE_KEY.session_token,
+];
 
 /// An AWS access key, which signs each request to the remote store.
 ///
@@ -25,15 +47,20 @@ pub(crate) struct Credentials {
 }
 
 impl Credentials {
-    /// The key in `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and, when the
-    /// key is temporary, `AWS_SESSION_TOKEN`, or `None` when the caller has no
-    /// key.
+    /// The store's own key in `UREPO_STORE_ACCESS_KEY_ID`,
+    /// `UREPO_STORE_SECRET_ACCESS_KEY` and `UREPO_STORE_SESSION_TOKEN`, else
+    /// the key in `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
+    /// `AWS_SESSION_TOKEN`, or `None` when the caller has neither.
     pub(crate) fn from_variables(sys: &dyn Sys) -> Option<Self> {
+        Self::read(sys, &STORE_KEY).or_else(|| Self::read(sys, &AWS_KEY))
+    }
+
+    fn read(sys: &dyn Sys, variables: &KeyVariables) -> Option<Self> {
         let present = |name: &str| sys.variable(name).filter(|value| !value.is_empty());
         Some(Self {
-            access_key_id: present(ACCESS_KEY_ID)?,
-            secret_access_key: present(SECRET_ACCESS_KEY)?,
-            session_token: present(SESSION_TOKEN),
+            access_key_id: present(variables.access_key_id)?,
+            secret_access_key: present(variables.secret_access_key)?,
+            session_token: present(variables.session_token),
         })
     }
 }

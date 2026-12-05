@@ -46,7 +46,7 @@ pub struct ReleaseReport {
     pub gates: Vec<GateReport>,
     /// How the tasks of `prepare` ended, when they ran.
     pub prepare: Option<TasksOutcome>,
-    /// What `apply` wrote when it failed.
+    /// What `apply` wrote, when it ran and wrote anything.
     pub output: Option<String>,
 }
 

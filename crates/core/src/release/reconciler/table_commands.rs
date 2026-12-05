@@ -35,8 +35,9 @@ use crate::release::subject::Subject;
 /// How applying a release ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Applied {
-    /// The command or the extension reported success.
-    Succeeded,
+    /// The command or the extension reported success; this is what it
+    /// wrote.
+    Succeeded(String),
     /// It failed; this is what it wrote, or why it did not run.
     Failed(String),
 }
@@ -165,7 +166,7 @@ pub(crate) async fn apply(
             commit: placeholders.commit.clone(),
         };
         match extension.apply(sys, &request).await {
-            Ok(Some(answer)) if answer.ok => return Ok(Applied::Succeeded),
+            Ok(Some(answer)) if answer.ok => return Ok(Applied::Succeeded(answer.output)),
             Ok(Some(_)) => {
                 return Ok(Applied::Failed(format!(
                     "the extension `{}` reported that the release failed",
@@ -184,7 +185,7 @@ pub(crate) async fn apply(
     };
     let script = placeholders.fill(template);
     match run(sys, root, &script).await {
-        Ok(ran) if ran.success => Ok(Applied::Succeeded),
+        Ok(ran) if ran.success => Ok(Applied::Succeeded(ran.output)),
         Ok(ran) => Ok(Applied::Failed(ran.output)),
         Err(error) => Ok(Applied::Failed(error.to_string())),
     }

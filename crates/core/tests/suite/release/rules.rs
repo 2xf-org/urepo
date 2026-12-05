@@ -282,6 +282,29 @@ fn a_failed_apply_records_a_failure_and_exits_1() {
     );
 }
 
+/// The report keeps what `apply` wrote, whether it succeeds or fails.
+#[test]
+fn the_report_keeps_what_apply_wrote() {
+    let (mut world, lab) = standard();
+    lab.ledger().push(&["a"]);
+    lab.ledger().pass_all();
+    let view = apply(&lab, &mut world, "a@staging");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
+    assert_eq!(
+        view.release.output.as_deref(),
+        Some("deployed a to staging")
+    );
+    lab.ledger().push(&["a"]);
+    lab.ledger().pass_all();
+    lab.ledger().fail_applies.insert("staging:a".to_owned());
+    let view = apply(&lab, &mut world, "a@staging");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Failed);
+    assert_eq!(
+        view.release.output.as_deref(),
+        Some("deployed a to staging")
+    );
+}
+
 /// In an automatic environment, a failed attempt holds the commit, and a
 /// newer commit of the project is released.
 #[test]
@@ -421,7 +444,7 @@ fn a_dry_run_evaluates_everything_and_applies_nothing() {
 /// credentials whatever the deploy tooling calls them, but not the GitHub
 /// token, which can write deployments.
 #[test]
-fn a_release_command_sees_the_callers_environment_but_the_github_token() {
+fn a_release_command_sees_the_callers_environment_but_the_github_token_and_the_store_key() {
     let mut files = release::standard_files();
     files[1].1 = files[1].1.replacen(
         "[release.staging]\napply = \"deploy {project} {environment} {commit}\"",
@@ -432,6 +455,8 @@ fn a_release_command_sees_the_callers_environment_but_the_github_token() {
     world.set_variable("FLY_API_TOKEN", "secret");
     world.set_variable("GITHUB_TOKEN", "ghs_release_job");
     world.set_variable("GH_TOKEN", "ghs_release_job");
+    world.set_variable("UREPO_STORE_ACCESS_KEY_ID", "store-key");
+    world.set_variable("UREPO_STORE_SECRET_ACCESS_KEY", "store-secret");
     let lab = Lab::custom(files, &[("a", &[]), ("b", &["a"]), ("c", &[])]);
     let tokens = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&tokens);
@@ -443,6 +468,8 @@ fn a_release_command_sees_the_callers_environment_but_the_github_token() {
                 token("FLY_API_TOKEN"),
                 token("GITHUB_TOKEN"),
                 token("GH_TOKEN"),
+                token("UREPO_STORE_ACCESS_KEY_ID"),
+                token("UREPO_STORE_SECRET_ACCESS_KEY"),
             ]);
             Behaviour::exit(0)
         })
@@ -454,7 +481,7 @@ fn a_release_command_sees_the_callers_environment_but_the_github_token() {
     assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
     assert_eq!(
         *tokens.lock().unwrap(),
-        [[Some("secret".to_owned()), None, None]]
+        [[Some("secret".to_owned()), None, None, None, None]]
     );
 
     lab.ledger().requested("a@prod", "felipe");

@@ -205,7 +205,7 @@ the remote store s3://bucket cannot read v1/records: no answer
 the remote store s3://bucket refused the write under `trusted`: these credentials may not write there
 
 ## Store::NoCredentials exit 2
-the remote store s3://bucket refused a write under `trusted` sent without credentials: set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
+the remote store s3://bucket refused a write under `trusted` sent without credentials: set UREPO_STORE_ACCESS_KEY_ID and UREPO_STORE_SECRET_ACCESS_KEY
 
 ## Store::Sys exit 4
 cannot read /work/.urepo/urepo.toml: permission denied

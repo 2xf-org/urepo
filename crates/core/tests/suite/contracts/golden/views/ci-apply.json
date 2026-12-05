@@ -22,6 +22,6 @@
       }
     ],
     "prepare": null,
-    "output": null
+    "output": "deployed a to staging"
   }
 }

@@ -35,6 +35,7 @@ pub use records::failure::Failure;
 pub use records::record::Record;
 pub use records::records::Records;
 pub use records::sharing::Sharing;
+pub(crate) use remote::credentials::STORE_KEY_VARIABLES;
 pub use remote::remote::Remote;
 pub use store_error::StoreError;
 pub use workspace_store::WorkspaceStore;

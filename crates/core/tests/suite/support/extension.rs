@@ -238,7 +238,10 @@ impl Extension for FakeExtension {
                 .lock()
                 .expect("no test panicked holding it")
                 .push(sys.variable(&deployer.variable));
-            ApplyAnswer { ok: true }
+            ApplyAnswer {
+                ok: true,
+                output: String::new(),
+            }
         });
         Box::pin(async move { Ok(answer) })
     }

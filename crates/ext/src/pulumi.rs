@@ -212,22 +212,26 @@ impl Extension for Pulumi {
             let commit = request.commit.as_str();
             self.prepare(&asking, &folder, stack).await?;
             let message = format!("urepo releases {commit}");
-            self.pulumi(
-                &asking,
-                &folder,
-                &[
-                    "up",
-                    "--stack",
-                    stack,
-                    "--refresh",
-                    "--yes",
-                    "--skip-preview",
-                    "--message",
-                    &message,
-                ],
-            )
-            .await?;
-            Ok(Some(ApplyAnswer { ok: true }))
+            let wrote = self
+                .pulumi(
+                    &asking,
+                    &folder,
+                    &[
+                        "up",
+                        "--stack",
+                        stack,
+                        "--refresh",
+                        "--yes",
+                        "--skip-preview",
+                        "--message",
+                        &message,
+                    ],
+                )
+                .await?;
+            Ok(Some(ApplyAnswer {
+                ok: true,
+                output: String::from_utf8_lossy(&wrote).trim_end().to_owned(),
+            }))
         })
     }
 }

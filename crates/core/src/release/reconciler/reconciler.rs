@@ -121,8 +121,9 @@ pub(crate) async fn reconcile(
             report.output = Some(output);
             ReleaseState::Failure
         }
-        Some(Applied::Succeeded) => {
+        Some(Applied::Succeeded(output)) => {
             report.outcome = ReleaseOutcome::Applied;
+            report.output = Some(output).filter(|output| !output.is_empty());
             ReleaseState::Success
         }
     };
