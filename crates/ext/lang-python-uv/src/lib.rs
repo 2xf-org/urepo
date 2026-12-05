@@ -16,6 +16,9 @@ use urepo_api::{
 };
 use urepo_sys::{BoxFuture, Sys};
 
+/// The tools that each task of a Python project reads.
+const TOOLS: [&str; 2] = ["python", "uv"];
+
 /// The tasks that every Python project has, with what each waits for.
 const TASKS: [(&str, &str, &str); 2] = [
     ("test", "uv run --locked pytest", "^test"),
@@ -57,6 +60,7 @@ impl Language for Uv {
                         .collect(),
                     outputs: Vec::new(),
                     from: self.name().to_owned(),
+                    tools: TOOLS.map(str::to_owned).to_vec(),
                 })
                 .collect();
             Ok(TasksAnswer { tasks })

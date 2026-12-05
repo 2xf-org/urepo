@@ -139,4 +139,7 @@ pub struct FoundTask {
     /// Where it comes from: a file, such as `c/package.json`, or the
     /// language, such as `python`.
     pub from: String,
+    /// The tools that the task reads, by name, such as `python` and `uv`.
+    /// A pinned tool among them is part of what the task reads.
+    pub tools: Vec<String>,
 }

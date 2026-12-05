@@ -223,13 +223,13 @@ fn list_help() {
 }
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn up_help() {
     expect(&Repo::acme(), "up-help", 0);
 }
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn down_help() {
     expect(&Repo::acme(), "down-help", 0);
 }
@@ -240,19 +240,19 @@ fn deploy_help() {
 }
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn init_help() {
     expect(&Repo::acme(), "init-help", 0);
 }
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn install_help() {
     expect(&Repo::acme(), "install-help", 0);
 }
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn check_help() {
     expect(&Repo::acme(), "check-help", 0);
 }
@@ -260,7 +260,7 @@ fn check_help() {
 // The example of the design ---------------------------------------------------
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn init_new_repository() {
     let repo = Repo::acme_without_file();
     expect(&repo, "init-new-repository", 0);
@@ -336,7 +336,7 @@ fn after_change_to_a_and_d() -> Repo {
 }
 
 #[test]
-#[ignore = "wave 2: E4"]
+#[ignore = "E4: not built yet"]
 fn deploy_after_change_to_a_and_d() {
     expect(
         &after_change_to_a_and_d(),
@@ -346,7 +346,7 @@ fn deploy_after_change_to_a_and_d() {
 }
 
 #[test]
-#[ignore = "wave 2: E4"]
+#[ignore = "E4: not built yet"]
 fn deploy_a_to_qa_and_prod() {
     let repo = after_change_to_a_and_d();
     for expected in read_golden(GOLDEN, "deploy-a-to-qa-and-prod.txt") {
@@ -374,7 +374,7 @@ fn run_after_change_to_b() {
 }
 
 #[test]
-#[ignore = "wave 2: E4"]
+#[ignore = "E4: not built yet"]
 fn deploy_b_to_qa() {
     let mut repo = after_change_to_a_and_d();
     request_and_play(&repo, "a@qa");
@@ -469,7 +469,7 @@ fn run_install_failed() {
 }
 
 #[test]
-#[ignore = "wave 2: E9"]
+#[ignore = "E9: not built yet"]
 fn up_a() {
     let mut repo = Repo::acme();
     with_services(&mut repo);
@@ -479,7 +479,7 @@ fn up_a() {
 }
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn init_update() {
     let mut repo = Repo::acme();
     assert_eq!(repo.urepo(&["init"]).status, 0);
@@ -501,7 +501,7 @@ fn install_in(repo: &Repo, home: &Path) {
 
 /// This test downloads the real tools.
 #[test]
-#[ignore = "wave 2: K7"]
+#[ignore = "K7: not built yet"]
 fn install() {
     let mut repo = Repo::acme();
     // A laptop that ran the tasks of a and b has python and uv.
@@ -517,7 +517,7 @@ fn install() {
 }
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn check_workflow_behind() {
     let mut repo = Repo::acme();
     assert_eq!(repo.urepo(&["init"]).status, 0);
@@ -531,7 +531,7 @@ fn check_workflow_behind() {
 }
 
 #[test]
-#[ignore = "wave 1: K3"]
+#[ignore = "K3: not built yet"]
 fn check_summary_with_shards() {
     let mut repo = Repo::acme();
     repo.append(
@@ -562,11 +562,57 @@ fn run_reason_command_changed() {
 }
 
 #[test]
-#[ignore = "wave 1: K2"]
 fn run_reason_tool_is_new() {
     let repo = started();
     repo.replace("urepo.toml", "node   = \"24.18.0\"", "node   = \"24.19.0\"");
     expect(&repo, "run-reason-tool-is-new", 0);
+}
+
+#[test]
+fn run_reason_task_it_waits_for() {
+    let mut repo = started();
+    repo.append(
+        "urepo.toml",
+        "\n[project.c.task.test]\nrun   = \"npm run test\"\nafter = [\"build\"]\n",
+    );
+    repo.commit("after");
+    assert_eq!(repo.urepo(&["run", "c:test"]).status, 0);
+    repo.append(
+        "urepo.toml",
+        "\n[project.c.task.build]\nrun = \"npm run build -- --minify\"\n",
+    );
+    expect(&repo, "run-reason-task-it-waits-for", 0);
+}
+
+#[test]
+fn run_reason_key_changed() {
+    let repo = started();
+    repo.append(
+        "urepo.toml",
+        "\n[project.c.task.test]\noutputs = [\"coverage\"]\n",
+    );
+    expect(&repo, "run-reason-key-changed", 0);
+}
+
+#[test]
+fn run_reason_tool_no_longer_pinned() {
+    let repo = started();
+    repo.replace("urepo.toml", "node   = \"24.18.0\"\n", "");
+    expect(&repo, "run-reason-tool-no-longer-pinned", 0);
+}
+
+#[test]
+fn run_reason_no_cached_result() {
+    let repo = started();
+    std::fs::remove_dir_all(repo.outside().join("home/.urepo/cache/tasks"))
+        .expect("the results are removed");
+    expect(&repo, "run-reason-no-cached-result", 0);
+}
+
+#[test]
+fn run_reason_runs_each_time() {
+    let repo = started();
+    expect(&repo, "run-reason-runs-each-time", 0);
 }
 
 #[test]
@@ -607,7 +653,7 @@ fn run_unknown_far_from_every_name() {
 }
 
 #[test]
-#[ignore = "wave 1: K3"]
+#[ignore = "K3: not built yet"]
 fn run_passed_on_a_retry() {
     let mut repo = Repo::acme();
     repo.append(
@@ -622,7 +668,7 @@ fn run_passed_on_a_retry() {
 }
 
 #[test]
-#[ignore = "wave 1: E2"]
+#[ignore = "E2: not built yet"]
 fn run_shards_cannot_split() {
     let mut repo = Repo::acme();
     repo.append(
@@ -634,7 +680,7 @@ fn run_shards_cannot_split() {
 }
 
 #[test]
-#[ignore = "wave 1: K4"]
+#[ignore = "K4: not built yet"]
 fn run_cache_does_not_answer() {
     let repo = started();
     repo.append(
@@ -708,7 +754,7 @@ fn deploy_refused_check_failed() {
 }
 
 #[test]
-#[ignore = "wave 2: E4"]
+#[ignore = "E4: not built yet"]
 fn deploy_refused_check_of_a_needed_project_failed() {
     let mut repo = started();
     repo.append("d/prices.py", "\n\nTAX = 0.2\n");
@@ -735,7 +781,7 @@ fn deploy_refused_check_of_a_needed_project_failed() {
 }
 
 #[test]
-#[ignore = "wave 2: K6"]
+#[ignore = "K6: not built yet"]
 fn deploy_refused_verify_failed() {
     let mut repo = started();
     repo.replace(
@@ -758,7 +804,7 @@ fn deploy_refused_verify_failed() {
 }
 
 #[test]
-#[ignore = "wave 2: E8"]
+#[ignore = "E8: not built yet"]
 fn deploy_refused_environment_accepts_other_branches() {
     let repo = after_change_to_c();
     repo.github.open("qa");
@@ -771,7 +817,7 @@ fn deploy_refused_environment_accepts_other_branches() {
 }
 
 #[test]
-#[ignore = "wave 2: E8"]
+#[ignore = "E8: not built yet"]
 fn deploy_refused_request_from_a_branch() {
     let repo = after_change_to_c();
     expect_with(
@@ -820,7 +866,7 @@ fn approve_in_prod() -> Repo {
 }
 
 #[test]
-#[ignore = "wave 2: K6"]
+#[ignore = "K6: not built yet"]
 fn deploy_waits_for_approval() {
     let repo = approve_in_prod();
     repo.login("ann");
@@ -851,7 +897,7 @@ fn deploy_waits_for_approval() {
 }
 
 #[test]
-#[ignore = "wave 2: K6"]
+#[ignore = "K6: not built yet"]
 fn deploy_approve() {
     let repo = approve_in_prod();
     repo.login("ann");
@@ -861,7 +907,7 @@ fn deploy_approve() {
 }
 
 #[test]
-#[ignore = "wave 2: K6"]
+#[ignore = "K6: not built yet"]
 fn deploy_approve_refused() {
     let repo = approve_in_prod();
     repo.login("ann");
@@ -870,7 +916,7 @@ fn deploy_approve_refused() {
 }
 
 #[test]
-#[ignore = "wave 2: K6"]
+#[ignore = "K6: not built yet"]
 fn deploy_force() {
     let repo = after_change_to_c();
     expect(&repo, "deploy-force", 0);
@@ -923,7 +969,7 @@ fn deploy_status_none() {
 }
 
 #[test]
-#[ignore = "wave 2: K6"]
+#[ignore = "K6: not built yet"]
 fn deploy_rollback() {
     let repo = c_in_qa();
     request_and_play(&repo, "c@prod");
@@ -931,7 +977,7 @@ fn deploy_rollback() {
 }
 
 #[test]
-#[ignore = "wave 2: K5"]
+#[ignore = "K5: not built yet"]
 fn deploy_build_is_gone() {
     let repo = c_in_qa();
     request_and_play(&repo, "c@prod");
@@ -945,7 +991,7 @@ fn deploy_build_is_gone() {
 }
 
 #[test]
-#[ignore = "wave 2: K6"]
+#[ignore = "K6: not built yet"]
 fn deploy_run_failed() {
     let repo = after_change_to_c();
     let run = repo.urepo(&["deploy", "c@qa"]);
@@ -955,7 +1001,7 @@ fn deploy_run_failed() {
 }
 
 #[test]
-#[ignore = "wave 2: K8"]
+#[ignore = "K8: not built yet"]
 fn up_two_worktrees() {
     let mut repo = Repo::acme();
     with_services(&mut repo);
@@ -976,7 +1022,7 @@ fn up_two_worktrees() {
 }
 
 #[test]
-#[ignore = "wave 2: E9"]
+#[ignore = "E9: not built yet"]
 fn down() {
     let mut repo = Repo::acme();
     with_services(&mut repo);
@@ -986,7 +1032,7 @@ fn down() {
 
 /// This test downloads the real tools.
 #[test]
-#[ignore = "wave 2: K7"]
+#[ignore = "K7: not built yet"]
 fn install_new_pin() {
     let repo = Repo::acme();
     install_in(&repo, &repo.outside().join("home"));
@@ -996,13 +1042,13 @@ fn install_new_pin() {
 
 /// This test downloads the real tools.
 #[test]
-#[ignore = "wave 2: K7"]
+#[ignore = "K7: not built yet"]
 fn install_lock_behind_in_ci() {
     let mut repo = Repo::acme();
     install_in(&repo, &repo.outside().join("home"));
     repo.commit("lock");
     repo.replace("urepo.toml", "node   = \"24.18.0\"", "node   = \"24.19.0\"");
-    expect_with(&repo, "install-lock-behind-in-ci", 2, &support::CHECK_JOB);
+    expect_with(&repo, "install-lock-behind-in-ci", 1, &support::CHECK_JOB);
     assert!(
         !repo.read("urepo.lock").contains("24.19.0"),
         "CI does not change the lock"
@@ -1010,7 +1056,7 @@ fn install_lock_behind_in_ci() {
 }
 
 #[test]
-#[ignore = "wave 2: K7"]
+#[ignore = "K7: not built yet"]
 fn tool_not_in_the_lock() {
     let repo = Repo::acme();
     repo.replace("urepo.toml", "node   = \"24.18.0\"", "node   = \"24.19.0\"");
@@ -1037,7 +1083,7 @@ fn tool_not_in_the_lock() {
 }
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn check_ok() {
     let mut repo = Repo::acme();
     assert_eq!(repo.urepo(&["init"]).status, 0);
@@ -1047,7 +1093,7 @@ fn check_ok() {
 
 /// This test downloads the real tools.
 #[test]
-#[ignore = "wave 1: K9"]
+#[ignore = "K9: not built yet"]
 fn check_problems() {
     let mut repo = Repo::acme();
     assert_eq!(repo.urepo(&["init"]).status, 0);
@@ -1083,7 +1129,7 @@ fn check_problems() {
 }
 
 #[test]
-#[ignore = "wave 2: E8"]
+#[ignore = "E8: not built yet"]
 fn init_writes_the_deploy_workflow() {
     let repo = Repo::acme();
     expect(&repo, "init-writes-the-deploy-workflow", 0);
@@ -1091,13 +1137,13 @@ fn init_writes_the_deploy_workflow() {
 }
 
 #[test]
-#[ignore = "wave 1: E1"]
+#[ignore = "E1: not built yet"]
 fn list_folded_workspaces() {
     expect(&Repo::fixture("large"), "list-folded-workspaces", 0);
 }
 
 #[test]
-#[ignore = "wave 1: E1"]
+#[ignore = "E1: not built yet"]
 fn list_engine() {
     expect(&Repo::fixture("large"), "list-engine", 0);
 }
@@ -1105,13 +1151,13 @@ fn list_engine() {
 // The same views as JSON ------------------------------------------------------
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn list_json() {
     expect_json(&started(), "list-json");
 }
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn list_a_json() {
     expect_json(&started(), "list-a-json");
 }
@@ -1124,7 +1170,7 @@ fn run_json() {
 }
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn run_failed_json() {
     let repo = started();
     repo.append("d/prices.py", "\n\nTAX = 0.2\n");
@@ -1138,19 +1184,19 @@ fn run_failed_json() {
 }
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn deploy_json() {
     expect_json(&live(), "deploy-json");
 }
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn deploy_request_json() {
     expect_json(&after_change_to_c(), "deploy-request-json");
 }
 
 #[test]
-#[ignore = "wave 2: E9"]
+#[ignore = "E9: not built yet"]
 fn up_json() {
     let mut repo = Repo::acme();
     with_services(&mut repo);
@@ -1162,7 +1208,7 @@ fn up_json() {
 }
 
 #[test]
-#[ignore = "wave 2: E9"]
+#[ignore = "E9: not built yet"]
 fn down_json() {
     let mut repo = Repo::acme();
     with_services(&mut repo);
@@ -1171,14 +1217,14 @@ fn down_json() {
 }
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn init_json() {
     expect_json(&Repo::acme_without_file(), "init-json");
 }
 
 /// This test downloads the real tools.
 #[test]
-#[ignore = "wave 2: K7"]
+#[ignore = "K7: not built yet"]
 fn install_json() {
     let mut repo = Repo::acme();
     repo.replace("urepo.toml", "node   = \"24.18.0\"\n", "");
@@ -1192,7 +1238,7 @@ fn install_json() {
 }
 
 #[test]
-#[ignore = "wave 2: S1"]
+#[ignore = "S1: not built yet"]
 fn check_json() {
     let mut repo = Repo::acme();
     assert_eq!(repo.urepo(&["init"]).status, 0);

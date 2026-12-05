@@ -192,6 +192,7 @@ mod tests {
                     env: Vec::new(),
                     secrets: Vec::new(),
                     from: format!("{name}/package.json"),
+                    tools: Vec::new(),
                     unsupported: Vec::new(),
                 })
                 .collect(),

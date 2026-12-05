@@ -260,7 +260,6 @@ fn a_shallow_clone_runs_every_check_task_and_says_why() {
 /// A commit renames a project: urepo tests each project that needed it, and
 /// keeps no record of the old name.
 #[test]
-#[ignore = "K1: not built yet"]
 fn a_renamed_project_reruns_what_needs_it_and_leaves_nothing_behind() {
     let mut repo = started();
     repo.git(&["mv", "d", "prices"]);
@@ -523,7 +522,6 @@ fn a_pull_request_from_a_fork_gets_no_secret_and_writes_nothing() {
 /// `run` fails halfway: urepo shows `failed`, claims nothing about what the
 /// environment runs, and deploys again on the next request.
 #[test]
-#[ignore = "K6: not built yet"]
 fn a_run_that_fails_halfway_shows_failed_and_tries_again() {
     let repo = c_in_dev();
     passes(&repo.urepo(&["deploy", "c@qa"]));
@@ -578,7 +576,6 @@ fn a_failed_verify_closes_the_next_environment() {
 /// Two requests arrive for one project and one environment: urepo runs them
 /// one after the other, never together.
 #[test]
-#[ignore = "K6: not built yet"]
 fn two_requests_for_one_environment_never_run_together() {
     let repo = c_in_dev();
     passes(&repo.urepo(&["deploy", "c@qa"]));
@@ -699,7 +696,6 @@ fn with_two_more_sites() -> Repo {
 /// `all@qa`, and one project fails: urepo deploys the others, except the
 /// projects that need the failed one.
 #[test]
-#[ignore = "K6: not built yet"]
 fn all_at_qa_deploys_the_others_when_one_fails() {
     let mut repo = with_two_more_sites();
     repo.append("c/index.html", "<p>new</p>\n");
@@ -810,7 +806,6 @@ fn two_worktrees_that_start_at_one_moment_get_their_own_ports() {
 
 /// A task that is not a check task and has no outputs runs every time.
 #[test]
-#[ignore = "K4: not built yet"]
 fn a_task_that_is_not_a_check_task_and_has_no_outputs_runs_every_time() {
     let repo = Repo::acme();
     for _ in 0..2 {
@@ -822,7 +817,6 @@ fn a_task_that_is_not_a_check_task_and_has_no_outputs_runs_every_time() {
 
 /// A change to the command of `build` reruns `test`, which waits for it.
 #[test]
-#[ignore = "K2: not built yet"]
 fn a_change_to_the_command_of_build_reruns_test() {
     let mut repo = Repo::acme();
     repo.append(
@@ -843,7 +837,6 @@ fn a_change_to_the_command_of_build_reruns_test() {
 
 /// A change of the executable bit of a file reruns the tasks that read it.
 #[test]
-#[ignore = "K2: not built yet"]
 fn a_change_of_the_executable_bit_reruns() {
     let mut repo = Repo::acme();
     passes(&repo.urepo(&["run", "c:test"]));
@@ -962,7 +955,6 @@ fn an_auto_environment_uses_only_its_own_secrets() {
 
 /// A link to a folder does not stop a run.
 #[test]
-#[ignore = "K2: not built yet"]
 fn a_link_to_a_folder_does_not_stop_a_run() {
     let mut repo = Repo::acme();
     repo.symlink("../d", "c/shared");

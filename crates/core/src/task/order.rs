@@ -180,6 +180,7 @@ mod tests {
                     env: Vec::new(),
                     secrets: Vec::new(),
                     from: "python".to_owned(),
+                    tools: Vec::new(),
                     unsupported: Vec::new(),
                 })
                 .collect(),

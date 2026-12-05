@@ -14,11 +14,17 @@ pub enum Reason {
     /// The command changed.
     Command,
     /// Another key of the task in the file changed, such as `outputs`:
-    /// `outputs changed`.
-    Key(String),
-    /// The program of a pinned tool that the task finds changed: `node
+    /// `outputs changed`. A pin that the task no longer reads is `tools
     /// changed`.
-    Tool(String),
+    Key(String),
+    /// The version of a pinned tool that the task reads changed, or the
+    /// program that its `PATH` gives: `node 24.18.0 is new`.
+    Tool {
+        /// The name of the tool.
+        name: String,
+        /// The version that the file pins now.
+        version: String,
+    },
     /// A variable that the task reads changed: `CI changed`.
     Variable(String),
     /// The files, or the result of a task, of a project that it needs
@@ -41,7 +47,8 @@ impl Display for Reason {
             Self::File(path) => write!(formatter, "{path} changed"),
             Self::Command => formatter.write_str("command changed"),
             Self::Key(key) => write!(formatter, "{key} changed"),
-            Self::Tool(name) | Self::Variable(name) => write!(formatter, "{name} changed"),
+            Self::Tool { name, version } => write!(formatter, "{name} {version} is new"),
+            Self::Variable(name) => write!(formatter, "{name} changed"),
             Self::Needs(name) | Self::Waits(name) => write!(formatter, "needs {name}"),
             Self::FirstRun => formatter.write_str("first run"),
             Self::Lost => formatter.write_str("no cached result"),

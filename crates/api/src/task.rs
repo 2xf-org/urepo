@@ -29,6 +29,9 @@ pub struct Task {
     /// Where the task comes from: a file, such as `c/package.json`, or a
     /// language, such as `python`.
     pub from: String,
+    /// The tools that the task reads, by name: the ones that its language
+    /// names, or every tool of its project when the file gives its command.
+    pub tools: Vec<String>,
     /// The keys that the file sets for the task and that this urepo cannot
     /// run, such as `project.a.task.test.shards`.
     pub unsupported: Vec<String>,

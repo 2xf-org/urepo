@@ -133,6 +133,7 @@ fn tasks() {
                 after: vec!["^test".to_owned()],
                 outputs: Vec::new(),
                 from: "python".to_owned(),
+                tools: vec!["python".to_owned(), "uv".to_owned()],
             }],
         },
     );

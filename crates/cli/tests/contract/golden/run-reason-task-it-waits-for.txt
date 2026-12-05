@@ -1,0 +1,3 @@
+$ urepo run c:test
+c:build   ran   3s   command changed
+c:test    ran   3s   needs c:build

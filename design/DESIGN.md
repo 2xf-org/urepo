@@ -263,7 +263,8 @@ One file at the root of the repository, `urepo.toml`, holds what you decide. ure
 | `[environment.<name>]` | Who can approve a deploy to that environment, and if it takes builds by itself. It is optional |
 | `[tools]` | The exact versions of the programs that tasks use |
 | `[check]` | The tasks that a pull request must pass |
-| `[cache]` | A bucket that shares task results with every laptop. It is optional |
+| `[cache]` | A bucket that shares task results with every laptop: `bucket` is its `s3://` address, and `endpoint` is the address of its S3 service. It is optional |
+| `[tool.<name>]` | A program that urepo does not know: `url` is the address of its archive, and `programs` lists the names of its programs |
 | `ignore` | Folders where urepo does not look for projects |
 | `[project.<name>]` | What you decide for one project |
 
@@ -312,7 +313,7 @@ A project is a folder that you test or deploy as one unit.
 
 ### Tasks
 
-A task is a command of a project. A project gets its tasks from its language, and can add or replace them:
+A task is a command of a project. A project gets its tasks from its language. A Rust project gets `build`, `test`, `lint`, and `format`. A Python project gets `test` and `lint`. A JavaScript project gets each script of its `package.json`. A project can add or replace its tasks:
 
 ```toml
 [project.a.task]
@@ -355,8 +356,11 @@ urepo runs a task again only when one of these changed. The reason shows beside 
 | The command of the task | `command changed` |
 | Another key of the task, such as `outputs` | `outputs changed` |
 | The version of a tool | `node 24.18.0 is new` |
+| A tool that is no longer pinned | `tools changed` |
 | A variable in `env` | `CI changed` |
 | Nothing, but it never ran | `first run` |
+| Nothing, but its result is no longer in the cache | `no cached result` |
+| Nothing, and urepo does not cache it | `runs each time` |
 
 What a task reads is everything that can change its result:
 
@@ -364,6 +368,7 @@ What a task reads is everything that can change its result:
 - The files of its project and of each project that it needs, with their content and their executable bit. A new, a removed, or a renamed file counts. A symbolic link counts as its target, and urepo never follows it.
 - The results of the tasks that it waits for. So a change that runs `c:build` again also runs `c:test` again.
 - The root files of its workspace, as its language names them, such as the root manifest. The lockfile counts through the locked packages of the project, when the language can tell them, or else whole.
+- The versions of the pinned tools that it reads: the tools that its language names for it, such as `python` and `uv`, or every tool of its project when the file gives its command.
 - The variables of `[env]` and `env`, the operating system, and the processor.
 
 When urepo cannot tell what a task reads, it runs the task.
@@ -418,14 +423,14 @@ Test and deploy the projects of a repository.
 Usage: urepo <command> [options]
 
 Commands:
-  run        Run tasks, and skip what did not change
-  list       Show projects and tasks
-  up         Start local services
-  down       Stop local services
-  deploy     Deploy a project to an environment
-  init       Set up urepo in a repository
-  install    Install the pinned tools
-  check      Check the configuration
+  run       Run tasks, and skip what did not change
+  list      Show projects and tasks
+  up        Start local services
+  down      Stop local services
+  deploy    Deploy a project to an environment
+  init      Set up urepo in a repository
+  install   Install the pinned tools
+  check     Check the configuration
 
 Options:
   --json       Print the result as JSON
@@ -436,7 +441,7 @@ Options:
 Run 'urepo <command> --help' for one command.
 ```
 
-A command exits with 0 when it did what you asked, 1 when a task or a deploy failed, and 2 when the command or `urepo.toml` is wrong.
+A command exits with 0 when it did what you asked. It exits with 1 when urepo refuses it, when a task or a deploy fails, or when `urepo check` finds a problem. It exits with 2 when the command line is wrong, or when a file breaks a rule.
 
 | You want to | You type |
 | --- | --- |
@@ -453,10 +458,10 @@ Run tasks, and skip what did not change.
 Usage: urepo run [what] [options]
 
 Arguments:
-  what    A project's task, such as a:test
-          A project, such as a, for all of its check tasks
-          A task, such as test, in every project below this folder
-          Nothing, for every check task below this folder
+  what   A project's task, such as a:test
+         A project, such as a, for all of its check tasks
+         A task, such as test, in every project below this folder
+         Nothing, for every check task below this folder
 
 Options:
   --watch      Run again when a file changes
@@ -499,9 +504,9 @@ a   python   deploys with railway
 needs   from
 d       a/pyproject.toml
 
-task    runs                           after   from     state
-test    uv run --locked pytest         ^test   python   cached
-lint    uv run --locked ruff check .           python   cached
+task   runs                           after   from     state
+test   uv run --locked pytest         ^test   python   cached
+lint   uv run --locked ruff check .           python   cached
 ```
 
 ### `urepo run`
@@ -523,8 +528,8 @@ A single word can be a project or a task. When a repository has both a project a
 ```text
 $ urepo run docs
 docs is a project and a task. Which one?
-  urepo run docs:    every check task of the project docs
-  urepo run :docs    the task docs in every project
+  urepo run docs:   every check task of the project docs
+  urepo run :docs   the task docs in every project
 ```
 
 The colon says which side a word is on. A word before it is a project, and a word after it is a task.
@@ -572,7 +577,7 @@ b         a4c2e88   8d2c7f0   2 behind   8d2c7f0   2 behind
 c         3e1f0c2   3e1f0c2              3e1f0c2
 ```
 
-Without a project, it shows what each environment runs. An environment that runs no build of a project shows `none`. When the newest deploy to an environment failed, its cell adds `failed`. With a project, such as `urepo deploy b@qa`, it deploys. The Deploys section has the rules.
+Without a project, it shows what each environment runs. An environment that runs no build of a project shows `none`. When the newest deploy to an environment failed, its cell shows `failed` in place of how far it is behind. With a project, such as `urepo deploy b@qa`, it deploys. The Deploys section has the rules.
 
 ### `urepo init`
 
@@ -619,7 +624,7 @@ The folder has two known limits:
 - `sudo`, cron, and other places that do not read your shell profile do not see the folder.
 - On Windows, a machine-wide install of the same tool comes first on `PATH`.
 
-urepo knows where to get `python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`, and `cargo-nextest`. A `[tool.<name>]` table adds any other program, with the address of its archive. Rust stays with rustup and `rust-toolchain.toml`.
+urepo knows where to get `python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`, and `cargo-nextest`. A `[tool.<name>]` table adds any other program, with `url`, the address of its archive, and `programs`, the names of its programs. The lock holds its checksum. Rust stays with rustup and `rust-toolchain.toml`.
 
 The `urepo` key pins urepo itself. An installed urepo of a different version downloads the pinned one and runs it.
 
@@ -840,7 +845,7 @@ urepo finds the program by its name, `urepo-lang-go`. This is one question that 
 
 `folders` lists the folders where the extension can look. Each question and each answer has a `version`. `workspace` names the workspace of the project. `files` are the root files of the workspace, which `{context}` holds and each task of a member reads. `lockfile` names the one of them that locks the packages. `stub` lists the files that `{context}` holds of each other member of the workspace. `keep` lists the folders that a CI job keeps between runs. `install` is the command that installs the dependencies of the workspace. `needs` gives the folder of each project that the project needs, and the manifest that says so. `locked` stands for the locked packages that the project uses. `read` lists the files that the answer came from. urepo asks again only when one of them changes.
 
-The answer to `tasks` gives each task with its command, its `after`, its `outputs`, and where it comes from, such as `{"name": "test", "run": ["uv run --locked pytest"], "after": ["^test"], "outputs": [], "from": "python"}`.
+The answer to `tasks` gives each task with its command, its `after`, its `outputs`, where it comes from, and its tools, such as `{"name": "test", "run": ["uv run --locked pytest"], "after": ["^test"], "outputs": [], "from": "python", "tools": ["python", "uv"]}`. `tools` names the tools that the task reads.
 
 | Extension point | The questions that the core asks |
 | --- | --- |

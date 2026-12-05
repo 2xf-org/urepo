@@ -11,7 +11,8 @@ use crate::project::error::ProjectError;
 /// first, in the order of `[check]`, then the others by name.
 ///
 /// The core adds no `after`: a task waits only for what its language or the
-/// file says.
+/// file says. A task reads the tools that its language names, or every
+/// pinned tool when the file gives its command.
 pub(crate) fn tasks(
     config: &Config,
     name: &str,
@@ -29,6 +30,7 @@ pub(crate) fn tasks(
                 env: Vec::new(),
                 secrets: Vec::new(),
                 from: task.from,
+                tools: task.tools,
                 unsupported: Vec::new(),
             };
             (task.name, found)
@@ -48,8 +50,8 @@ pub(crate) fn tasks(
         for (task_name, written) in layer.into_iter().flatten() {
             let key = format!("{key}.{task_name}");
             let task = match tasks.remove(task_name) {
-                Some(task) => change(task, written),
-                None => new_task(task_name, written, &key)?,
+                Some(task) => change(config, task, written),
+                None => new_task(config, task_name, written, &key)?,
             };
             tasks.insert(task_name.clone(), task);
         }
@@ -65,11 +67,13 @@ pub(crate) fn tasks(
 }
 
 /// `task`, with each key that `written` sets. A task that the file changes
-/// comes from the file.
-fn change(mut task: Task, written: &TaskConfig) -> Task {
+/// comes from the file, and one whose command it gives reads every pinned
+/// tool.
+fn change(config: &Config, mut task: Task, written: &TaskConfig) -> Task {
     task.from = FILE.to_owned();
     if let Some(run) = &written.run {
         task.run.clone_from(run);
+        task.tools = config.tools.iter().map(|tool| tool.name.clone()).collect();
     }
     if let Some(after) = &written.after {
         task.after.clone_from(after);
@@ -88,7 +92,12 @@ fn change(mut task: Task, written: &TaskConfig) -> Task {
 }
 
 /// A task that only the file gives.
-fn new_task(name: &str, written: &TaskConfig, key: &str) -> Result<Task, ProjectError> {
+fn new_task(
+    config: &Config,
+    name: &str,
+    written: &TaskConfig,
+    key: &str,
+) -> Result<Task, ProjectError> {
     let Some(run) = &written.run else {
         return Err(ProjectError::NoCommand {
             key: key.to_owned(),
@@ -102,9 +111,10 @@ fn new_task(name: &str, written: &TaskConfig, key: &str) -> Result<Task, Project
         env: Vec::new(),
         secrets: Vec::new(),
         from: FILE.to_owned(),
+        tools: Vec::new(),
         unsupported: Vec::new(),
     };
-    Ok(change(task, written))
+    Ok(change(config, task, written))
 }
 
 #[cfg(test)]
@@ -124,6 +134,7 @@ mod tests {
             },
             outputs: Vec::new(),
             from: "python".to_owned(),
+            tools: Vec::new(),
         }
     }
 

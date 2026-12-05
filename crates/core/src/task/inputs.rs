@@ -30,14 +30,23 @@ pub(crate) struct Inputs {
     pub(crate) needs: BTreeMap<String, String>,
     /// The key of each task that it waits for, by `project:task`.
     pub(crate) waits: BTreeMap<String, String>,
-    /// For each pinned tool, the program that the `PATH` of the task gives,
-    /// after symbolic links, or nothing.
-    pub(crate) tools: BTreeMap<String, String>,
+    /// Each pinned tool that the task reads, by name.
+    pub(crate) tools: BTreeMap<String, Pinned>,
     /// The hash of the value of `PATH`, of each variable of `[env]`, and of
     /// each variable of `env`.
     pub(crate) env: BTreeMap<String, String>,
     /// The operating system and the processor.
     pub(crate) platform: String,
+}
+
+/// A pinned tool, as a task reads it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Pinned {
+    /// The version that the file pins.
+    pub(crate) version: String,
+    /// The program that the `PATH` of the task gives, after symbolic links,
+    /// or `none`.
+    pub(crate) program: String,
 }
 
 impl Inputs {
@@ -69,7 +78,13 @@ impl Inputs {
             return Reason::Key(key);
         }
         if let Some(name) = first_difference(&self.tools, &last.tools) {
-            return Reason::Tool(name);
+            return match self.tools.get(&name) {
+                Some(pinned) => Reason::Tool {
+                    version: pinned.version.clone(),
+                    name,
+                },
+                None => Reason::Key("tools".to_owned()),
+            };
         }
         if let Some(name) = first_difference(&self.env, &last.env) {
             return Reason::Variable(name);
@@ -115,7 +130,13 @@ mod tests {
             root: BTreeMap::from([("uv.lock".to_owned(), "1".to_owned())]),
             needs: BTreeMap::from([("d".to_owned(), "2".to_owned())]),
             waits: BTreeMap::from([("d:test".to_owned(), "3".to_owned())]),
-            tools: BTreeMap::from([("python".to_owned(), "/usr/bin/python3".to_owned())]),
+            tools: BTreeMap::from([(
+                "python".to_owned(),
+                Pinned {
+                    version: "3.11.14".to_owned(),
+                    program: "/usr/bin/python3".to_owned(),
+                },
+            )]),
             env: BTreeMap::new(),
             platform: "linux-x86_64".to_owned(),
         }
@@ -162,9 +183,17 @@ mod tests {
         );
         assert_eq!(
             reason(|now| {
+                if let Some(pinned) = now.tools.get_mut("python") {
+                    pinned.version = "3.13.2".to_owned();
+                }
+            }),
+            "python 3.13.2 is new"
+        );
+        assert_eq!(
+            reason(|now| {
                 now.tools.remove("python");
             }),
-            "python changed"
+            "tools changed"
         );
         assert_eq!(
             reason(|now| {

@@ -10,7 +10,11 @@
         "^test"
       ],
       "outputs": [],
-      "from": "python"
+      "from": "python",
+      "tools": [
+        "python",
+        "uv"
+      ]
     }
   ]
 }

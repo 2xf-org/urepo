@@ -1,0 +1,2 @@
+$ urepo run c:dev
+c:dev   ran   3s   runs each time

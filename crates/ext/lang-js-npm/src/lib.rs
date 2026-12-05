@@ -22,6 +22,9 @@ use urepo_api::path as folder;
 
 use crate::package::Package;
 
+/// The tools that each script reads: Node and its package manager.
+const TOOLS: [&str; 2] = ["node", "npm"];
+
 /// The script that makes the files of a project, and the folder that it
 /// writes.
 const BUILD: (&str, &str) = ("build", "dist");
@@ -73,6 +76,7 @@ impl Language for Npm {
                         Vec::new()
                     },
                     from: path.clone(),
+                    tools: TOOLS.map(str::to_owned).to_vec(),
                 })
                 .collect();
             Ok(TasksAnswer { tasks })

@@ -16,7 +16,7 @@ use crate::hash;
 use crate::links;
 use crate::task::cache::Cache;
 use crate::task::error::TaskError;
-use crate::task::inputs::Inputs;
+use crate::task::inputs::{Inputs, Pinned};
 use crate::task::order::{self, ByName, Order};
 use crate::task::outcome::{Finished, Planned, State};
 use crate::task::reason::Reason;
@@ -423,7 +423,6 @@ impl<'runner> Runner<'runner> {
     fn prepare(&self, selected: &[TaskName]) -> Result<Prepared, TaskError> {
         let order = order::order(&self.projects, selected)?;
         let owned = self.owned();
-        let tools = self.tools();
         let path_hash = hash::json(&self.sys.variable("PATH"));
         let mut read: BTreeMap<String, Read> = BTreeMap::new();
         let mut queue: Vec<&Project> = order
@@ -489,7 +488,7 @@ impl<'runner> Runner<'runner> {
                 root: own.root.clone(),
                 needs,
                 waits,
-                tools: tools.clone(),
+                tools: self.tools(task),
                 env,
                 platform: self.sys.platform().to_string(),
             };
@@ -605,22 +604,27 @@ impl<'runner> Runner<'runner> {
         }))
     }
 
-    /// For each pinned tool, the program that `PATH` gives, after symbolic
-    /// links, or `none`. A task runs the programs of `PATH`, so its key
-    /// holds the programs and not the pinned versions.
-    fn tools(&self) -> BTreeMap<String, String> {
+    /// For each pinned tool that `task` reads, its version and the program
+    /// that `PATH` gives, after symbolic links, or `none`. A task runs the
+    /// programs of `PATH`, so its key holds the programs too.
+    fn tools(&self, task: &Task) -> BTreeMap<String, Pinned> {
         let separator = self.sys.platform().operating_system.path_separator();
         let path = self.sys.variable("PATH").unwrap_or_default();
         self.config
             .tools
             .iter()
+            .filter(|tool| task.tools.contains(&tool.name))
             .map(|tool| {
                 let program = path
                     .split(separator)
                     .filter(|folder| !folder.is_empty())
                     .find_map(|folder| self.program(&Path::new(folder).join(&tool.name)))
                     .unwrap_or_else(|| "none".to_owned());
-                (tool.name.clone(), program)
+                let pinned = Pinned {
+                    version: tool.version.clone(),
+                    program,
+                };
+                (tool.name.clone(), pinned)
             })
             .collect()
     }

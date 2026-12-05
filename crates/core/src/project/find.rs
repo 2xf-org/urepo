@@ -368,6 +368,7 @@ mod tests {
                         after: vec!["^test".to_owned()],
                         outputs: Vec::new(),
                         from: "js".to_owned(),
+                        tools: Vec::new(),
                     }],
                 })
             })

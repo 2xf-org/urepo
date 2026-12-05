@@ -1,7 +1,9 @@
 //! Enforces two rules of `AGENTS.md` on the words of the code:
 //! - `urepo-core` names no language, no host, and no forge, outside its
 //!   tests.
-//! - The new packages use no word of the old design in a name or a string.
+//! - The new packages use no word of the old design in a name or a string,
+//!   except in the errors that name a key of the old design and its new
+//!   form.
 //!
 //! A word is a part of an identifier between `_` or a change of case, each
 //! run of such parts joined, such as `github` in `GitHubForge`, or a word of
@@ -41,6 +43,16 @@ const OLD_WORDS: [&str; 7] = [
     "store", "stack", "release", "current", "stale", "exec", "activate",
 ];
 
+/// The only strings of the new packages that can hold a word of the old
+/// design: the parts of the errors for a key of the old design, which name
+/// that key and its new form, as `crates/core/tests/file_errors/cases/old-*`
+/// show them.
+const MIGRATIONS: [&str; 3] = [
+    "release",
+    "store",
+    "write deploy in [project.<name>] of each project that is deployed, and remove [release]",
+];
+
 /// Identifiers that other packages name, such as a method of `urepo-sys`.
 const FOREIGN: [&str; 1] = ["current_folder"];
 
@@ -53,10 +65,11 @@ const NEW_SOURCES: [&str; 4] = [
 ];
 
 /// The words of identifiers, strings, and doc comments of a file, outside
-/// `#[cfg(test)]` items.
+/// `#[cfg(test)]` items, and outside the strings of `skipped`.
 #[derive(Default)]
 struct Words {
     found: Vec<String>,
+    skipped: &'static [&'static str],
 }
 
 impl Words {
@@ -124,21 +137,28 @@ impl Visit<'_> for Words {
     }
 
     fn visit_lit_str(&mut self, literal: &LitStr) {
-        self.add_text(&literal.value());
+        let value = literal.value();
+        if !self.skipped.contains(&value.as_str()) {
+            self.add_text(&value);
+        }
     }
 }
 
-/// The words of `text`, Rust source, outside its tests.
-fn words(text: &str) -> Vec<String> {
+/// The words of `text`, Rust source, outside its tests and the strings of
+/// `skipped`.
+fn words(text: &str, skipped: &'static [&'static str]) -> Vec<String> {
     let file: File = syn::parse_file(text).expect("a Rust file of the workspace parses");
-    let mut words = Words::default();
+    let mut words = Words {
+        found: Vec::new(),
+        skipped,
+    };
     words.visit_file(&file);
     words.found
 }
 
 /// Each file below `folder` of the workspace that is not a test, with the
-/// words of `banned` that it uses.
-fn uses(folder: &str, banned: &[&str]) -> Vec<String> {
+/// words of `banned` that it uses outside the strings of `skipped`.
+fn uses(folder: &str, banned: &[&str], skipped: &'static [&'static str]) -> Vec<String> {
     let root = Metadata::read().workspace_root;
     let mut found = Vec::new();
     for path in Tree::files(&root.join(folder), "rs", &["tests"]) {
@@ -146,7 +166,7 @@ fn uses(folder: &str, banned: &[&str]) -> Vec<String> {
             continue;
         }
         let relative = path.strip_prefix(&root).unwrap_or(&path);
-        let mut used: Vec<String> = words(&Tree::read(&path))
+        let mut used: Vec<String> = words(&Tree::read(&path), skipped)
             .into_iter()
             .filter(|word| banned.contains(&word.as_str()))
             .collect();
@@ -165,7 +185,7 @@ fn uses(folder: &str, banned: &[&str]) -> Vec<String> {
 
 #[test]
 fn the_core_names_no_language_host_or_forge() {
-    let found = uses("crates/core/src", &OUTSIDE_WORDS);
+    let found = uses("crates/core/src", &OUTSIDE_WORDS, &[]);
     assert!(
         found.is_empty(),
         "the core names what an extension knows:\n  {}",
@@ -177,7 +197,7 @@ fn the_core_names_no_language_host_or_forge() {
 fn the_new_packages_use_no_word_of_the_old_design() {
     let mut found = Vec::new();
     for folder in NEW_SOURCES {
-        found.extend(uses(folder, &OLD_WORDS));
+        found.extend(uses(folder, &OLD_WORDS, &MIGRATIONS));
     }
     assert!(
         found.is_empty(),
@@ -189,7 +209,7 @@ fn the_new_packages_use_no_word_of_the_old_design() {
 #[test]
 fn words_come_from_identifiers_strings_and_docs_and_not_from_tests() {
     let text = "/// Reads the uv lock.\nfn read_cargo_lock() { let x = \"npm run\"; }\n#[cfg(test)]\nmod tests { fn python() {} }\nstruct GitHubForge;\n";
-    let found = words(text);
+    let found = words(text, &[]);
     for word in ["uv", "cargo", "npm", "git", "hub", "forge", "github"] {
         assert!(
             found.contains(&word.to_owned()),
@@ -197,4 +217,14 @@ fn words_come_from_identifiers_strings_and_docs_and_not_from_tests() {
         );
     }
     assert!(!found.contains(&"python".to_owned()));
+}
+
+#[test]
+fn a_word_of_the_old_design_passes_only_in_an_error_for_its_key() {
+    let migration = "const OLD: [(&str, &str); 1] = [(\"store\", \"write [cache]\")];\n";
+    assert!(!words(migration, &MIGRATIONS).contains(&"store".to_owned()));
+    let other = "/// Reads the store.\nconst TEXT: &str = \"the store is stale\";\n";
+    let found = words(other, &MIGRATIONS);
+    assert!(found.contains(&"store".to_owned()), "{found:?}");
+    assert!(found.contains(&"stale".to_owned()), "{found:?}");
 }

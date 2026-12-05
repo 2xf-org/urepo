@@ -22,6 +22,7 @@ fn task(name: &str, run: &str, after: &[&str], outputs: &[&str]) -> Task {
         env: Vec::new(),
         secrets: Vec::new(),
         from: "python".to_owned(),
+        tools: Vec::new(),
         unsupported: Vec::new(),
     }
 }
