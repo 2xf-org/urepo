@@ -230,3 +230,182 @@ fn a_job_of_the_check_runs_what_a_laptop_runs() {
     passes(&job);
     assert_eq!(laptop.out, job.out);
 }
+
+// The attacks of the fourth review on outputs, saves, and restores. Each
+// one runs the real urepo on a real disk, as the review did.
+
+/// `acme` where `c` has a tracked `src/app.js`, an ignored `src/local.env`,
+/// and a task `gen` with `outputs`, whose command is `run`.
+fn generating(outputs: &str, run: &str) -> Repo {
+    let mut repo = Repo::acme();
+    repo.write("c/src/app.js", "original\n");
+    repo.append(".gitignore", "c/src/local.env\n");
+    repo.append(
+        "urepo.toml",
+        &format!("\n[project.c.task.gen]\nrun     = \"{run}\"\noutputs = [{outputs}]\n"),
+    );
+    repo.commit("8d2c7f0");
+    repo
+}
+
+/// An output written as `./src`, `src/.`, `src/`, or `Src` that holds a
+/// tracked file fails before it runs, in every form and on every disk, so
+/// no restore ever rewrites the tracked file or removes an ignored one.
+#[test]
+fn an_output_in_another_form_or_case_never_restores_over_a_tracked_file() {
+    for form in ["./src", "src/.", "src/", "Src"] {
+        let repo = generating(
+            &format!("{form:?}"),
+            "echo formatted > src/app.js && echo gen > src/gen.txt",
+        );
+        repo.write("c/src/local.env", "secret\n");
+        for _ in 0..2 {
+            let run = repo.urepo(&["run", "c:gen"]);
+            assert_eq!(run.status, 1, "{form}: {}", run.both());
+            assert_eq!(state(&run.out, "c:gen"), "failed", "{form}");
+            assert!(
+                run.out
+                    .contains("which holds c/src/app.js, a file that git tracks"),
+                "{form}: {}",
+                run.out
+            );
+        }
+        let planned = repo.urepo(&["run", "c:gen", "--dry-run"]);
+        assert!(
+            row(&planned.out, "c:gen").contains("would fail"),
+            "{form}: {}",
+            planned.out
+        );
+        assert_eq!(repo.read("c/src/app.js"), "original\n", "{form}");
+        assert_eq!(repo.read("c/src/local.env"), "secret\n", "{form}");
+        assert_eq!(repo.git(&["status", "--porcelain", "c/src"]), "", "{form}");
+    }
+}
+
+/// An output that holds the folder of another project is an error of every
+/// command, so no restore deletes a file of that project.
+#[test]
+fn an_output_that_holds_another_project_is_an_error_of_every_command() {
+    for (outputs, place) in [("\"sub\"", "holds"), ("\"sub/dist\"", "is in")] {
+        let repo = generating(outputs, "mkdir -p sub && echo gen > sub/gen.txt");
+        repo.write("c/sub/package.json", r#"{"name": "sub", "private": true}"#);
+        repo.write("c/sub/work.txt", "mine\n");
+        for arguments in [&["list"][..], &["run", "c:gen"], &["run", "--dry-run"]] {
+            let run = repo.urepo(arguments);
+            assert_eq!(run.status, 2, "{arguments:?}: {}", run.both());
+            assert!(
+                run.err.contains(&format!(
+                    "which {place} c/sub, the folder of another project"
+                )),
+                "{arguments:?}: {}",
+                run.err
+            );
+        }
+        assert_eq!(repo.read("c/sub/work.txt"), "mine\n");
+    }
+}
+
+/// An output that becomes a symbolic link after its result was kept is
+/// refused before the run and in `--dry-run`, and nothing is written at
+/// the target of the link.
+#[test]
+fn a_result_is_never_put_back_through_an_output_that_became_a_link() {
+    let repo = generating("\"gen\"", "mkdir -p gen && echo made > gen/made.txt");
+    repo.write("d/dist/keep.txt", "mine\n");
+    passes(&repo.urepo(&["run", "c:gen"]));
+    repo.remove("c/gen");
+    repo.symlink("../d/dist", "c/gen");
+    for arguments in [&["run", "c:gen"][..], &["run", "c:gen", "--dry-run"]] {
+        let run = repo.urepo(arguments);
+        assert_eq!(run.status, 1, "{}", run.both());
+        assert!(
+            run.out
+                .contains("c:gen writes gen through c/gen, a symbolic link"),
+            "{}",
+            run.out
+        );
+        assert!(!run.out.contains("no cached result"), "{}", run.out);
+    }
+    assert_eq!(repo.read("d/dist/keep.txt"), "mine\n");
+    assert!(!repo.root().join("d/dist/made.txt").exists());
+}
+
+/// A file in an output that urepo did not put there blocks the restore:
+/// the task runs, and the reason names the file.
+#[test]
+fn a_file_that_urepo_did_not_write_blocks_the_restore_and_is_the_reason() {
+    let repo = generating("\"gen\"", "mkdir -p gen && echo made > gen/made.txt");
+    passes(&repo.urepo(&["run", "c:gen"]));
+    repo.write("c/gen/mine.txt", "mine\n");
+    let planned = repo.urepo(&["run", "c:gen", "--dry-run"]);
+    assert_eq!(
+        row(&planned.out, "c:gen"),
+        "c:gen   would run   gen/mine.txt changed",
+        "{}",
+        planned.out
+    );
+    let run = repo.urepo(&["run", "c:gen"]);
+    passes(&run);
+    assert!(
+        row(&run.out, "c:gen").ends_with("gen/mine.txt changed"),
+        "{}",
+        run.out
+    );
+    assert_eq!(repo.read("c/gen/mine.txt"), "mine\n");
+    assert_eq!(state(&repo.urepo(&["run", "c:gen"]).out, "c:gen"), "cached");
+}
+
+/// A hard link to a file outside the outputs is put back as a new file, and
+/// the file that it linked to keeps its edit.
+#[test]
+fn a_hard_link_in_an_output_never_changes_the_file_that_it_links_to() {
+    let repo = generating("\"gen\"", "mkdir -p gen && ln -f ../d/prices.py gen/x.py");
+    passes(&repo.urepo(&["run", "c:gen"]));
+    repo.append("d/prices.py", "TAX = 2\n");
+    passes(&repo.urepo(&["run", "c:gen"]));
+    repo.remove("c/gen/x.py");
+    let run = repo.urepo(&["run", "c:gen"]);
+    passes(&run);
+    assert!(repo.read("d/prices.py").ends_with("TAX = 2\n"));
+}
+
+/// A folder on the way to an output that a process turns into a link and
+/// back while urepo restores: no restore writes through the link.
+#[test]
+fn a_link_swapped_in_while_urepo_restores_is_never_followed() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let repo = generating(
+        "\"out/dist\"",
+        "mkdir -p out/dist && echo made > out/dist/made.txt",
+    );
+    repo.write("d/keep.txt", "mine\n");
+    passes(&repo.urepo(&["run", "c:gen"]));
+    let stop = Arc::new(AtomicBool::new(false));
+    let flipper = {
+        let stop = Arc::clone(&stop);
+        let out = repo.root().join("c/out");
+        thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                let _ = fs::remove_dir_all(&out);
+                let _ = std::os::unix::fs::symlink("../d", &out);
+                thread::sleep(Duration::from_micros(200));
+                let _ = fs::remove_file(&out);
+                let _ = fs::create_dir_all(out.join("dist"));
+                let _ = fs::write(out.join("dist/made.txt"), "made\n");
+            }
+        })
+    };
+    for _ in 0..60 {
+        let _ = fs::remove_dir_all(repo.root().join("d/dist"));
+        let _ = repo.urepo(&["run", "c:gen"]);
+    }
+    stop.store(true, Ordering::Relaxed);
+    flipper.join().expect("the thread ends");
+    assert!(
+        !repo.root().join("d/dist").exists(),
+        "a restore wrote through the link"
+    );
+    assert_eq!(repo.read("d/keep.txt"), "mine\n");
+}

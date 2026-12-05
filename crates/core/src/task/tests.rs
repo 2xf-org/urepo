@@ -503,7 +503,7 @@ fn a_task_whose_outputs_hold_a_tracked_file_fails_before_it_runs() {
             .collect();
         assert_eq!(
             rows[0],
-            "c:build failed (c:build writes \".\", which is not a path inside the folder of its project\n  fix: write each output of c:build as a path in the folder of its project, such as \"dist\", in urepo.toml) first run"
+            "c:build failed (c:build writes \".\", which is not a path inside the folder of its project\n  fix: write each output of c:build as a path in the folder of its project, such as \"dist\", in urepo.toml)"
         );
         projects[1].tasks[0].outputs = vec!["dist".to_owned()];
         world
@@ -528,7 +528,7 @@ fn a_task_whose_outputs_hold_a_tracked_file_fails_before_it_runs() {
         assert_eq!(
             rows,
             [
-                "c:build failed (c:build writes dist, which holds c/dist/index.html, a file that git tracks\n  fix: remove \"dist\" from outputs of c:build in urepo.toml, or git rm --cached c/dist/index.html) first run",
+                "c:build failed (c:build writes dist, which holds c/dist/index.html, a file that git tracks\n  fix: remove \"dist\" from outputs of c:build in urepo.toml, or git rm --cached c/dist/index.html)",
                 "c:test skipped for c:build"
             ]
         );
@@ -1176,7 +1176,7 @@ fn an_output_below_a_link_fails_before_it_runs_and_writes_nothing() {
         assert_eq!(
             run_tracked(world, &projects, &tracked, &["c:gen"]),
             [
-                "c:gen failed (c:gen writes out/dist through c/out, a symbolic link\n  fix: make c/out a folder, or remove \"out/dist\" from outputs of c:gen in urepo.toml) first run"
+                "c:gen failed (c:gen writes out/dist through c/out, a symbolic link\n  fix: make c/out a folder, or remove \"out/dist\" from outputs of c:gen in urepo.toml)"
             ]
         );
         assert!(started.lock().unwrap().is_empty());
@@ -1189,7 +1189,7 @@ fn an_output_below_a_link_fails_before_it_runs_and_writes_nothing() {
         assert_eq!(
             run_tracked(world, &projects, &[], &["c:gen"]),
             [
-                "c:gen failed (c:gen writes gen through c/gen, a symbolic link\n  fix: make c/gen a folder, or remove \"gen\" from outputs of c:gen in urepo.toml) first run"
+                "c:gen failed (c:gen writes gen through c/gen, a symbolic link\n  fix: make c/gen a folder, or remove \"gen\" from outputs of c:gen in urepo.toml)"
             ]
         );
         assert!(started.lock().unwrap().is_empty());
@@ -1369,4 +1369,319 @@ fn a_save_and_a_restore_touch_nothing_outside_the_outputs() {
             );
         }
     });
+}
+
+/// The forms of an output that the generated tasks of `c` write: odd ways
+/// to write one path, a case variant, a folder that holds a tracked file, a
+/// nested project, and a path below a place where a link can be.
+const FORMS: [&str; 12] = [
+    "gen", "./gen", "gen/.", "gen//x", "Gen", "src", "./src", "src/.", "Src", "sub", "sub/dist",
+    "out/dist",
+];
+
+/// The places where a generated person writes, removes, or links.
+const PLACES: [&str; 10] = [
+    "c/gen/made.txt",
+    "c/gen/mine.txt",
+    "c/gen/x/made.txt",
+    "c/Gen/made.txt",
+    "c/src/app.js",
+    "c/src/local.env",
+    "c/src/made.txt",
+    "c/sub/work.txt",
+    "c/out/dist/made.txt",
+    "d/dist/keep.txt",
+];
+
+/// One entry of the tree, as a step of the property test sees it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Seen {
+    File(String),
+    Link(PathBuf),
+    Folder,
+}
+
+/// Every entry of the world outside `/cache`, read with no link followed.
+fn seen(world: &mut World) -> BTreeMap<PathBuf, Seen> {
+    let files = world.files();
+    files
+        .paths()
+        .filter(|path| !path.starts_with("/cache"))
+        .map(|path| {
+            let entry = match files.metadata(path).map(|metadata| metadata.kind) {
+                Some(urepo_sys::Kind::Link) => {
+                    Seen::Link(files.link_target(path).unwrap_or(Path::new("")).to_owned())
+                }
+                Some(urepo_sys::Kind::File) => Seen::File(
+                    String::from_utf8_lossy(files.read(path).unwrap_or_default()).into_owned(),
+                ),
+                _ => Seen::Folder,
+            };
+            (path.to_path_buf(), entry)
+        })
+        .collect()
+}
+
+/// How many times the generated scenarios met each attack of the fourth
+/// review, so the test can say that it covers them.
+#[derive(Debug, Default)]
+struct Met {
+    blocked: usize,
+    link: usize,
+    tracked: usize,
+    project: usize,
+    restored: usize,
+    folded: usize,
+}
+
+/// The rule of outputs over generated trees and steps: tracked, ignored,
+/// and untracked files, links, case variants, a nested project, and
+/// outputs in odd forms, with random runs, edits, saves, and restores.
+/// After every run, no file that urepo did not write has changed or is
+/// gone, urepo made nothing outside the outputs, and the cache holds no
+/// file from outside the outputs.
+#[test]
+fn urepo_changes_no_file_that_it_did_not_write_over_generated_trees_and_steps() {
+    let met = Arc::new(Mutex::new(Met::default()));
+    let counted = Arc::clone(&met);
+    sim::check(move |world| {
+        let mut numbers = Numbers(world.seed());
+        let folded = numbers.chance(50);
+        if folded {
+            world.files_mut().fold_case();
+            counted.lock().unwrap().folded += 1;
+        }
+        let made = Arc::new(Mutex::new(0_u64));
+        let counter = Arc::clone(&made);
+        world.process(move |invocation| {
+            let script = invocation.script()?.to_owned();
+            let output = script.strip_prefix("gen ")?.to_owned();
+            let mut count = counter.lock().unwrap();
+            *count += 1;
+            let other = if count.is_multiple_of(2) { "a.txt" } else { "b.txt" };
+            Some(
+                Behaviour::exit(0)
+                    .writes(format!("{output}/made.txt"), format!("task:{count}"))
+                    .writes(format!("{output}/{other}"), format!("task:{count}")),
+            )
+        });
+        let files = world.files_mut();
+        files.write("/repo/c/index.txt", "outside:input:0");
+        files.write("/repo/c/src/app.js", "outside:tracked");
+        files.write("/repo/c/src/local.env", "outside:ignored");
+        files.write("/repo/c/sub/work.txt", "outside:sub");
+        files.write("/repo/d/dist/keep.txt", "outside:d");
+        files.write("/outside/secret.txt", "outside:secret");
+        files.create_folder("/repo/c/out");
+        let mut tracked = vec![
+            "c/index.txt".to_owned(),
+            "c/src/app.js".to_owned(),
+            "d/dist/keep.txt".to_owned(),
+        ];
+        if numbers.chance(50) {
+            tracked.push("c/sub/work.txt".to_owned());
+        }
+        let mut forms: Vec<&str> = Vec::new();
+        for _ in 0..3 {
+            let form = FORMS[numbers.below(FORMS.len())];
+            let normal = |form: &str| {
+                crate::output::check(&crate::output::Against::default(), "c", form).unwrap()
+            };
+            let overlaps = forms.iter().any(|chosen| {
+                crate::output::holds(&normal(chosen), &normal(form))
+                    || crate::output::holds(&normal(form), &normal(chosen))
+            });
+            if !overlaps {
+                forms.push(form);
+            }
+        }
+        let tasks: Vec<Task> = forms
+            .iter()
+            .enumerate()
+            .map(|(index, form)| task(&format!("t{index}"), &format!("gen {form}"), &[], &[form]))
+            .collect();
+        let mut c = project("c", &[], tasks);
+        c.workspace = own_workspace("c");
+        let mut sub = project("sub", &[], Vec::new());
+        sub.path = "c/sub".to_owned();
+        let projects = vec![c, sub, project("d", &[], Vec::new())];
+        let names: Vec<TaskName> = (0..forms.len())
+            .map(|index| TaskName::new("c", format!("t{index}")))
+            .collect();
+        let inputs: Vec<String> = ["c/index.txt", "c/src/app.js", "c/sub/work.txt"]
+            .map(str::to_owned)
+            .to_vec();
+        let config = config();
+        let fold = |path: &Path| {
+            if folded {
+                PathBuf::from(path.to_string_lossy().to_lowercase())
+            } else {
+                path.to_path_buf()
+            }
+        };
+        let in_output = |path: &Path, form: &str| {
+            let normal =
+                crate::output::check(&crate::output::Against::default(), "c", form).unwrap();
+            fold(path).starts_with(fold(&Path::new("/repo/c").join(normal)))
+        };
+        let mut written: BTreeMap<PathBuf, BTreeSet<Seen>> = BTreeMap::new();
+        for step in 0..12 {
+            match numbers.below(6) {
+                0 | 1 => {
+                    let selected: Vec<TaskName> = names
+                        .iter()
+                        .filter(|_| numbers.chance(70))
+                        .cloned()
+                        .collect();
+                    if selected.is_empty() {
+                        continue;
+                    }
+                    let before = seen(world);
+                    let first = *made.lock().unwrap();
+                    let finished: Vec<Finished> = world
+                        .run(async |sys| {
+                            with_runner(
+                                sys,
+                                &config,
+                                &projects,
+                                &inputs,
+                                &tracked,
+                                async |runner| {
+                                    runner.run(&selected, &Options::default()).await.unwrap()
+                                },
+                            )
+                            .await
+                        })
+                        .finished()
+                        .unwrap();
+                    let after = seen(world);
+                    let last = *made.lock().unwrap();
+                    let by_task = |entry: Option<&Seen>| match entry {
+                        Some(Seen::File(text)) => text
+                            .strip_prefix("task:")
+                            .and_then(|count| count.parse::<u64>().ok())
+                            .is_some_and(|count| count > first && count <= last),
+                        _ => false,
+                    };
+                    let paths: BTreeSet<&PathBuf> = before.keys().chain(after.keys()).collect();
+                    for path in paths {
+                        let (was, is) = (before.get(path), after.get(path));
+                        if was == is || by_task(is) {
+                            continue;
+                        }
+                        match was {
+                            Some(Seen::Folder) | None => {}
+                            Some(old) => assert!(
+                                written.get(path).is_some_and(|known| known.contains(old)),
+                                "step {step}: urepo changed {}, which it did not write: {old:?} to {is:?}, forms {forms:?}",
+                                path.display()
+                            ),
+                        }
+                        if is.is_some() && is != Some(&Seen::Folder) {
+                            assert!(
+                                forms.iter().any(|form| in_output(path, form)),
+                                "step {step}: urepo made {} outside the outputs {forms:?}",
+                                path.display()
+                            );
+                        }
+                    }
+                    let mut tally = counted.lock().unwrap();
+                    for row in &finished {
+                        let form = forms[names.iter().position(|name| *name == row.task).unwrap()];
+                        let text = self::row(row);
+                        if matches!(row.state, State::Ran | State::Cached) {
+                            for (path, entry) in &after {
+                                if in_output(path, form) {
+                                    written
+                                        .entry(path.clone())
+                                        .or_default()
+                                        .insert(entry.clone());
+                                }
+                            }
+                        }
+                        tally.restored += usize::from(row.state == State::Cached);
+                        tally.blocked += usize::from(
+                            row.state == State::Ran
+                                && text.ends_with(" changed")
+                                && !text.contains("index.txt"),
+                        );
+                        tally.link += usize::from(text.contains("a symbolic link"));
+                        tally.tracked += usize::from(text.contains("a file that git tracks"));
+                        tally.project += usize::from(text.contains("another project"));
+                    }
+                    drop(tally);
+                    let files = world.files();
+                    for path in files.paths().filter(|path| path.starts_with("/cache")) {
+                        let held = String::from_utf8_lossy(files.read(path).unwrap_or_default())
+                            .into_owned();
+                        assert!(
+                            !held.starts_with("outside:"),
+                            "step {step}: the cache holds {held} at {}",
+                            path.display()
+                        );
+                    }
+                }
+                2 => {
+                    let input = format!("outside:input:{}", numbers.below(3));
+                    world.files_mut().write("/repo/c/index.txt", input);
+                }
+                3 => {
+                    let place = Path::new("/repo").join(PLACES[numbers.below(PLACES.len())]);
+                    let inside = forms.iter().any(|form| in_output(&place, form))
+                        && !tracked
+                            .iter()
+                            .any(|file| fold(&place) == fold(&Path::new("/repo").join(file)))
+                        && !place.starts_with("/repo/c/sub");
+                    let text = if inside { "user" } else { "outside" };
+                    let parent = place.parent().unwrap();
+                    let walkable = parent.ancestors().all(|folder| {
+                        world
+                            .files()
+                            .metadata(folder)
+                            .is_none_or(|metadata| metadata.kind == urepo_sys::Kind::Folder)
+                    });
+                    if numbers.chance(30) {
+                        world.files_mut().remove(&place);
+                    } else if walkable {
+                        world.files_mut().write(&place, format!("{text}:{step}"));
+                    }
+                }
+                4 => {
+                    let place =
+                        ["/repo/c/out", "/repo/c/gen", "/repo/c/src/link.txt"][numbers.below(3)];
+                    let target = ["../d", "/outside", "../../d/dist/keep.txt"][numbers.below(3)];
+                    match world.files().metadata(place).map(|metadata| metadata.kind) {
+                        Some(urepo_sys::Kind::Link) => {
+                            world.files_mut().remove(place);
+                            world.files_mut().create_folder(place);
+                        }
+                        Some(urepo_sys::Kind::Folder) if place != "/repo/c/src/link.txt" => {
+                            world.files_mut().remove(place);
+                            world.files_mut().link(target, place);
+                        }
+                        None => world.files_mut().link(target, place),
+                        _ => {}
+                    }
+                }
+                _ => {
+                    world
+                        .files_mut()
+                        .write("/repo/c/src/app.js", "outside:tracked");
+                    world
+                        .files_mut()
+                        .write("/repo/d/dist/keep.txt", "outside:d");
+                }
+            }
+        }
+    });
+    let met = met.lock().unwrap();
+    assert!(
+        met.blocked > 0
+            && met.link > 0
+            && met.tracked > 0
+            && met.project > 0
+            && met.restored > 0
+            && met.folded > 0,
+        "{met:?}"
+    );
 }

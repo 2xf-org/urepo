@@ -19,6 +19,10 @@ use crate::file::{Created, Entry, Found, Kind, Metadata, Put};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Files {
     nodes: BTreeMap<PathBuf, Node>,
+    /// Whether two names that differ only in case name one entry, as on the
+    /// disks of macOS and Windows. The tree then keeps each name in lower
+    /// case.
+    fold: bool,
     /// The wall clock, which stamps every change.
     pub(crate) now: Timestamp,
 }
@@ -99,6 +103,33 @@ impl Files {
         self.inspect(&absolute(Path::new("/"), path.as_ref()))
     }
 
+    /// Makes two names that differ only in case name one entry from now on,
+    /// as on the disks of macOS and Windows. Call it before any entry is
+    /// made.
+    pub fn fold_case(&mut self) {
+        self.fold = true;
+    }
+
+    /// The target of the symbolic link at `path`, or `None` when no link is
+    /// there.
+    #[must_use]
+    pub fn link_target(&self, path: impl AsRef<Path>) -> Option<&Path> {
+        let path = self.resolve(&absolute(Path::new("/"), path.as_ref()), Last::Keep);
+        match &self.nodes.get(&path)?.content {
+            Content::Link { target } => Some(target),
+            Content::File { .. } | Content::Folder => None,
+        }
+    }
+
+    /// `name` as the tree keeps it.
+    fn named(&self, name: &Path) -> PathBuf {
+        if self.fold {
+            PathBuf::from(name.to_string_lossy().to_lowercase())
+        } else {
+            name.to_path_buf()
+        }
+    }
+
     /// Every path that holds an entry, in order.
     pub fn paths(&self) -> impl Iterator<Item = &Path> {
         self.nodes.keys().map(PathBuf::as_path)
@@ -149,7 +180,7 @@ impl Files {
     /// When an entry is at `path`, or a folder of it is a file.
     #[track_caller]
     pub fn link(&mut self, target: impl AsRef<Path>, path: impl AsRef<Path>) {
-        let path = absolute(Path::new("/"), path.as_ref());
+        let path = self.resolve(&absolute(Path::new("/"), path.as_ref()), Last::Keep);
         self.create_parents("link", &path)
             .expect("a test links where a link can go");
         self.make_link(target.as_ref(), &path)
@@ -169,7 +200,7 @@ impl Files {
         let mut resolved = PathBuf::from("/");
         let mut hops = 0;
         while let Some(name) = pending.pop() {
-            let candidate = absolute(&resolved, &name);
+            let candidate = absolute(&resolved, &self.named(&name));
             let follow = !pending.is_empty() || last == Last::Follow;
             match self.nodes.get(&candidate) {
                 Some(Node {
@@ -494,7 +525,7 @@ impl Files {
         };
         let mut at = self.resolve(base, Last::Follow);
         for name in folders {
-            at.push(name);
+            at.push(self.named(Path::new(name)));
             match self.kind(&at) {
                 Some(Kind::Folder) => {}
                 Some(Kind::Link) => {
@@ -511,7 +542,7 @@ impl Files {
                 None => return Ok(None),
             }
         }
-        at.push(last);
+        at.push(self.named(Path::new(last)));
         Ok(Some(at))
     }
 
@@ -633,6 +664,17 @@ mod tests {
             .expect("the folder moves");
         assert_eq!(files.read("/d/b/c"), Some(&b"1"[..]));
         assert!(files.metadata("/a").is_none());
+    }
+
+    #[test]
+    fn a_folded_tree_names_one_entry_in_any_case() {
+        let mut files = Files::default();
+        files.fold_case();
+        files.write("/repo/src/app.js", "1");
+        files.write("/repo/Src/gen.txt", "2");
+        assert_eq!(files.read("/repo/SRC/app.js"), Some(&b"1"[..]));
+        assert_eq!(files.read("/repo/src/GEN.txt"), Some(&b"2"[..]));
+        assert_eq!(files.paths().count(), 4);
     }
 
     #[test]

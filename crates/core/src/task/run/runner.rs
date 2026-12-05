@@ -192,10 +192,11 @@ impl<'runner> Runner<'runner> {
                 Restore::Blocked { path } => Some(Reason::File(path)),
                 Restore::Missing => Some(self.why(&prepared, task).await),
             };
+            let fails = self.output_problem(task)?;
             planned.push(Planned {
                 task: task.clone(),
-                fails: self.output_problem(task)?,
-                reason,
+                reason: if fails.is_some() { None } else { reason },
+                fails,
             });
         }
         let (mut shown, mut cached): (Vec<Planned>, Vec<Planned>) = planned
@@ -288,8 +289,9 @@ impl<'runner> Runner<'runner> {
                     continue;
                 }
                 if let Some(output) = self.output_problem(&task)? {
+                    // The failure says what holds the task, so the row has no reason.
                     let result = Finished {
-                        reason: Some(self.why(&prepared, &task).await),
+                        reason: None,
                         task,
                         state: State::Failed { output },
                         time: None,
