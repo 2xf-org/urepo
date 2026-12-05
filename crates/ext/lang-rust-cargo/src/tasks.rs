@@ -10,6 +10,10 @@ use crate::manifest::Manifest;
 /// The language that each task comes from.
 const LANG: &str = "rust";
 
+/// The place in a command where urepo puts the words after `--` of
+/// `urepo run`.
+const PASSED: &str = "{passed}";
+
 /// The tool that the `test` task reads when it runs one shard.
 const NEXTEST: &str = "cargo-nextest";
 
@@ -36,52 +40,57 @@ pub(crate) fn tasks(
     };
     let library = manifest.lib.is_some() || exists(sys, question, "src/lib.rs")?;
     let name = &package.name;
-    let task = |task: &str, run: String, after: &str, tools: &[&str], together: &str| FoundTask {
-        name: task.to_owned(),
-        run: vec![run],
-        after: [after]
-            .into_iter()
-            .filter(|after| !after.is_empty())
-            .map(str::to_owned)
-            .collect(),
-        outputs: Vec::new(),
-        from: LANG.to_owned(),
-        tools: tools.iter().map(|tool| (*tool).to_owned()).collect(),
-        together: Some(Together {
-            run: vec![together.to_owned()],
-            each: format!("-p {name}"),
-            failed: None,
-        }),
-    };
+    let task =
+        |task: &str, run: String, after: &str, tools: &[&str], together: &str, failed| FoundTask {
+            name: task.to_owned(),
+            run: vec![run],
+            after: [after]
+                .into_iter()
+                .filter(|after| !after.is_empty())
+                .map(str::to_owned)
+                .collect(),
+            outputs: Vec::new(),
+            from: LANG.to_owned(),
+            tools: tools.iter().map(|tool| (*tool).to_owned()).collect(),
+            together: Some(Together {
+                run: vec![together.to_owned()],
+                each: format!("-p {name}"),
+                failed,
+            }),
+        };
     Ok(TasksAnswer {
         tasks: vec![
             task(
                 "build",
-                format!("cargo build --locked -p {name} --all-targets"),
+                format!("cargo build --locked -p {name} --all-targets {PASSED}"),
                 "^build",
                 &[],
-                "cargo build --locked {each} --all-targets",
+                "cargo build --locked {each} --all-targets {passed}",
+                None,
             ),
             task(
                 "test",
                 test(name, library),
                 "^test",
                 &[NEXTEST],
-                "cargo test --locked --no-fail-fast {each}",
+                "cargo test --locked --no-fail-fast {each} -- {passed}",
+                Some(format!("`-p {name} ")),
             ),
             task(
                 "lint",
-                format!("cargo clippy --locked -p {name} --all-targets -- -D warnings"),
+                format!("cargo clippy --locked -p {name} --all-targets {PASSED} -- -D warnings"),
                 "",
                 &[],
-                "cargo clippy --locked {each} --all-targets -- -D warnings",
+                "cargo clippy --locked {each} --all-targets {passed} -- -D warnings",
+                None,
             ),
             task(
                 "format",
-                format!("cargo fmt -p {name} --check"),
+                format!("cargo fmt -p {name} --check {PASSED}"),
                 "",
                 &[],
-                "cargo fmt {each} --check",
+                "cargo fmt {each} --check {passed}",
+                None,
             ),
         ],
     })
@@ -90,17 +99,18 @@ pub(crate) fn tasks(
 /// The command of `test` for the crate `name`. Without `UREPO_SHARD`, it runs
 /// `cargo test`. With `UREPO_SHARD`, such as `1/2`, it runs that slice of the
 /// tests with `cargo nextest`, and the first shard of a library also runs its
-/// doctests, which `cargo nextest` does not run.
+/// doctests, which `cargo nextest` does not run. The words after `--` of
+/// `urepo run` go to the tests, after the `--` of Cargo.
 fn test(name: &str, library: bool) -> String {
     let doctests = if library {
         format!(
-            " && if [ \"${{UREPO_SHARD%/*}}\" = 1 ]; then cargo test --locked -p {name} --doc; fi"
+            " && if [ \"${{UREPO_SHARD%/*}}\" = 1 ]; then cargo test --locked -p {name} --doc -- {PASSED}; fi"
         )
     } else {
         String::new()
     };
     format!(
-        "if [ -z \"$UREPO_SHARD\" ]; then cargo test --locked -p {name}; else cargo nextest run --locked -p {name} --no-tests=pass --partition \"slice:$UREPO_SHARD\"{doctests}; fi"
+        "if [ -z \"$UREPO_SHARD\" ]; then cargo test --locked -p {name} -- {PASSED}; else cargo nextest run --locked -p {name} --no-tests=pass --partition \"slice:$UREPO_SHARD\" -- {PASSED}{doctests}; fi"
     )
 }
 

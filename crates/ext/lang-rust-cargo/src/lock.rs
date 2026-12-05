@@ -48,17 +48,7 @@ impl Lock {
     /// `None` when the lock cannot tell: the crate has no entry, or an edge
     /// names no entry or more than one.
     pub(crate) fn locked(&self, name: &str, version: Option<&str>) -> Option<String> {
-        let start = self.member(name, version)?;
-        let mut seen = BTreeSet::from([start]);
-        let mut queue = vec![start];
-        while let Some(index) = queue.pop() {
-            for edge in &self.packages[index].dependencies {
-                let next = self.resolve(edge)?;
-                if seen.insert(next) {
-                    queue.push(next);
-                }
-            }
-        }
+        let seen = self.reached(name, version)?;
         let mut lines: Vec<String> = seen
             .iter()
             .map(|index| &self.packages[*index])
@@ -73,6 +63,40 @@ impl Lock {
             .collect();
         lines.sort();
         Some(blake3::hash(lines.concat().as_bytes()).to_hex().to_string())
+    }
+
+    /// The names of the crates of the repository, such as one that
+    /// `[patch]` names, that the crate `name` of the repository reaches
+    /// through every kind of dependency, itself left out. `None` when the
+    /// lock cannot tell, as for [`locked`](Self::locked).
+    pub(crate) fn local(&self, name: &str, version: Option<&str>) -> Option<BTreeSet<String>> {
+        let start = self.member(name, version)?;
+        let seen = self.reached(name, version)?;
+        Some(
+            seen.into_iter()
+                .filter(|index| *index != start)
+                .map(|index| &self.packages[index])
+                .filter(|package| package.source.is_none())
+                .map(|package| package.name.clone())
+                .collect(),
+        )
+    }
+
+    /// The index of each entry that the crate `name` of the repository
+    /// reaches, itself included.
+    fn reached(&self, name: &str, version: Option<&str>) -> Option<BTreeSet<usize>> {
+        let start = self.member(name, version)?;
+        let mut seen = BTreeSet::from([start]);
+        let mut queue = vec![start];
+        while let Some(index) = queue.pop() {
+            for edge in &self.packages[index].dependencies {
+                let next = self.resolve(edge)?;
+                if seen.insert(next) {
+                    queue.push(next);
+                }
+            }
+        }
+        Some(seen)
     }
 
     /// The entry of the crate `name` of the repository.

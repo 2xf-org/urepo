@@ -2738,6 +2738,7 @@ fn the_projects_of_a_workspace_run_their_task_together() {
             test.together = Some(urepo_api::Together {
                 run: vec!["cargo test {each}".to_owned()],
                 each: format!("-p {name}"),
+                failed: None,
             });
             let mut found = project(name, needs, vec![test]);
             found.path = format!("ws/{name}");

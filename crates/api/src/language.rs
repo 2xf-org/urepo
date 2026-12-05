@@ -1,7 +1,7 @@
 //! The Language extension point: which folders are projects, what each one
 //! needs, and which tasks it has.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use urepo_sys::{BoxFuture, Sys};
@@ -126,6 +126,23 @@ pub struct Workspace {
     /// such as `node_modules`. The install runs again when one is gone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub made: Vec<String>,
+}
+
+impl Workspace {
+    /// The files of `names`, from the folder `path` of the repository at
+    /// `root`, that are there. A file that urepo cannot look at counts as
+    /// there, so the read of it fails with its own error.
+    #[must_use]
+    pub fn present(sys: &dyn Sys, root: &Path, path: &str, names: &[&str]) -> Vec<String> {
+        names
+            .iter()
+            .filter(|name| {
+                sys.metadata(&root.join(crate::path::join(path, name)))
+                    .map_or(true, |metadata| metadata.is_some())
+            })
+            .map(|name| (*name).to_owned())
+            .collect()
+    }
 }
 
 /// A project that a language extension found. The core names it by its

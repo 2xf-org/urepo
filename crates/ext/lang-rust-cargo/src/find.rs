@@ -9,8 +9,10 @@ use urepo_api::{
 };
 use urepo_sys::{Error, Sys};
 
+use serde::Deserialize;
+
 use crate::lock::Lock;
-use crate::manifest::{Inheritable, Manifest};
+use crate::manifest::{Dependency, FileOrSwitch, Inheritable, Manifest};
 
 /// The manifest of a crate or a workspace.
 pub(crate) const MANIFEST: &str = "Cargo.toml";
@@ -27,6 +29,35 @@ const ROOT_FILES: [&str; 6] = [
     ".cargo/config.toml",
     ".cargo/config",
 ];
+
+/// The files of Cargo and of rustup that a build reads also in each folder
+/// above the workspace, from the root of the repository down.
+const ABOVE: [&str; 4] = [
+    ".cargo/config.toml",
+    ".cargo/config",
+    "rust-toolchain.toml",
+    "rust-toolchain",
+];
+
+/// The parts of a `.cargo/config.toml` that put a crate of a folder in
+/// place of another.
+#[derive(Debug, Default, Deserialize)]
+struct Config {
+    /// `[patch.<registry>]`.
+    #[serde(default)]
+    patch: BTreeMap<String, BTreeMap<String, Dependency>>,
+    /// `paths`: folders whose crates replace those of the same name.
+    #[serde(default)]
+    paths: Vec<String>,
+}
+
+/// A crate of a folder that `[patch]`, `[replace]`, or `paths` puts in
+/// place of the crate `name`, or of any crate when `name` is `None`.
+struct Patch {
+    name: Option<String>,
+    path: String,
+    from: String,
+}
 
 /// The folders that a CI job keeps between runs: the downloads of Cargo, and
 /// `target` in the folder of the workspace.
@@ -67,6 +98,8 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
     let mut answer = FindAnswer::default();
     for (root, crates) in &workspaces {
         let workspace = workspace(sys, question, root, crates.len() > 1);
+        let patches = patches(sys, question, root, &manifests, &mut read)?;
+        let above = above(sys, question, root);
         let lock = match &workspace.lockfile {
             Some(lockfile) => {
                 let path = folder::join(root, lockfile);
@@ -76,23 +109,40 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
             None => None,
         };
         for crate_folder in crates {
-            let found = match manifests.get(*crate_folder) {
-                Some(manifest) => FoundProject {
-                    path: (*crate_folder).to_owned(),
-                    workspace: root.clone(),
-                    needs: links(crate_folder, manifest, &manifests, &failures, root),
-                    locked: lock.as_ref().and_then(|lock| locked(lock, manifest)),
-                    failure: None,
-                },
-                None => FoundProject {
+            let Some(manifest) = manifests.get(*crate_folder) else {
+                answer.projects.push(FoundProject {
                     path: (*crate_folder).to_owned(),
                     workspace: root.clone(),
                     needs: Vec::new(),
                     locked: None,
                     failure: failures.get(*crate_folder).cloned(),
-                },
+                });
+                continue;
             };
-            answer.projects.push(found);
+            let mut needs = links(crate_folder, manifest, &manifests, root);
+            let reached = lock.as_ref().and_then(|lock| local(lock, manifest));
+            for patch in &patches {
+                let used = match (&reached, &patch.name) {
+                    (Some(reached), Some(name)) => reached.contains(name),
+                    _ => !reaches(&patch.path, crate_folder, &manifests, root),
+                };
+                if used && patch.path != **crate_folder {
+                    needs.push(FoundLink {
+                        path: patch.path.clone(),
+                        from: patch.from.clone(),
+                    });
+                }
+            }
+            needs.extend(above.iter().cloned());
+            needs.sort_by(|left, right| left.path.cmp(&right.path));
+            needs.dedup_by(|left, right| left.path == right.path);
+            answer.projects.push(FoundProject {
+                path: (*crate_folder).to_owned(),
+                workspace: root.clone(),
+                needs,
+                locked: lock.as_ref().and_then(|lock| locked(lock, manifest)),
+                failure: None,
+            });
         }
         answer.workspaces.push(workspace);
     }
@@ -183,7 +233,8 @@ fn members(
                 })
                 .collect()
         };
-        let globs = from_root(&table.members)?;
+        let mut globs = from_root(&table.members)?;
+        globs.extend(from_root(&table.default_members)?);
         let excluded = from_root(&table.exclude)?;
         let is_excluded = |crate_folder: &str| {
             excluded
@@ -291,28 +342,61 @@ fn path_dependencies(
         .collect()
 }
 
-/// The links of the crate in `crate_folder`: each crate that a dependency of
-/// any kind names by `path`, also one whose manifest cannot be read.
+/// The links of the crate in `crate_folder`: each folder that a dependency
+/// of any kind names by `path`, and each file outside its folder that its
+/// manifest names, such as a build script or the root file of a target. A
+/// folder that is no crate, such as one that `ignore` hides, stays a link,
+/// so the crate still reads its files.
 fn links(
     crate_folder: &str,
     manifest: &Manifest,
     manifests: &BTreeMap<String, Manifest>,
-    failures: &Failures,
     root: &str,
 ) -> Vec<FoundLink> {
     let from = folder::join(crate_folder, MANIFEST);
-    let targets: BTreeSet<String> = path_dependencies(crate_folder, manifest, manifests, root)
+    let shared = manifests
+        .get(root)
+        .and_then(|root_manifest| root_manifest.workspace.as_ref())
+        .map(|workspace| &workspace.package);
+    let mut targets: BTreeSet<String> = path_dependencies(crate_folder, manifest, manifests, root)
         .into_iter()
-        .filter(|target| target != crate_folder)
-        .filter(|target| {
-            failures.contains_key(target)
-                || manifests
-                    .get(target)
-                    .is_some_and(|needed| needed.package.is_some())
-        })
         .collect();
+    let mut files: Vec<Option<String>> = manifest
+        .target_paths()
+        .map(|path| folder::resolve(crate_folder, path))
+        .collect();
+    if let Some(package) = &manifest.package {
+        let named =
+            |own: Option<&FileOrSwitch>, inherited: Option<&FileOrSwitch>, default| match own? {
+                FileOrSwitch::File(path) => folder::resolve(crate_folder, path),
+                FileOrSwitch::Switch(true) => folder::resolve(crate_folder, default),
+                FileOrSwitch::Inherited { workspace: true } => match inherited? {
+                    FileOrSwitch::File(path) => folder::resolve(root, path),
+                    _ => None,
+                },
+                FileOrSwitch::Inherited { workspace: false } | FileOrSwitch::Switch(false) => None,
+            };
+        files.push(named(package.build.as_ref(), None, "build.rs"));
+        files.push(named(
+            package.readme.as_ref(),
+            shared.and_then(|shared| shared.readme.as_ref()),
+            "README.md",
+        ));
+        files.push(named(
+            package.license_file.as_ref(),
+            shared.and_then(|shared| shared.license_file.as_ref()),
+            "LICENSE",
+        ));
+    }
+    targets.extend(
+        files
+            .into_iter()
+            .flatten()
+            .filter(|path| !folder::inside(path, crate_folder)),
+    );
     targets
         .into_iter()
+        .filter(|target| target != crate_folder)
         .map(|path| FoundLink {
             path,
             from: from.clone(),
@@ -321,28 +405,157 @@ fn links(
         .collect()
 }
 
+/// Each crate of a folder that the workspace in `root` puts in place of
+/// another: `[patch]` and `[replace]` of its manifest, and `[patch]` and
+/// `paths` of each `.cargo/config.toml` from its folder up to the root of
+/// the repository.
+fn patches(
+    sys: &dyn Sys,
+    question: &FindQuestion,
+    root: &str,
+    manifests: &BTreeMap<String, Manifest>,
+    read: &mut Vec<String>,
+) -> Result<Vec<Patch>, ExtensionError> {
+    let mut patches = Vec::new();
+    let from = folder::join(root, MANIFEST);
+    if let Some(manifest) = manifests.get(root) {
+        for (name, dependency) in manifest.patches() {
+            if let Some(path) = dependency
+                .path()
+                .and_then(|path| folder::resolve(root, path))
+            {
+                patches.push(Patch {
+                    name: Some(name.to_owned()),
+                    path,
+                    from: from.clone(),
+                });
+            }
+        }
+    }
+    for base in folders_up(root) {
+        for name in [".cargo/config.toml", ".cargo/config"] {
+            let path = folder::join(&base, name);
+            let Some(text) = read_text(sys, question, &path)? else {
+                continue;
+            };
+            read.push(path.clone());
+            let config: Config = toml_edit::de::from_str(&text).map_err(|error| {
+                ExtensionError::new(format!(
+                    "{path} cannot be read: {error}\n  fix: correct {path}"
+                ))
+            })?;
+            for (key, dependency) in config.patch.values().flatten() {
+                if let Some(target) = dependency
+                    .path()
+                    .and_then(|target| folder::resolve(&base, target))
+                {
+                    patches.push(Patch {
+                        name: Some(dependency.crate_name(key).to_owned()),
+                        path: target,
+                        from: path.clone(),
+                    });
+                }
+            }
+            for target in config
+                .paths
+                .iter()
+                .filter_map(|target| folder::resolve(&base, target))
+            {
+                let name = manifests
+                    .get(&target)
+                    .and_then(|manifest| manifest.package.as_ref())
+                    .map(|package| package.name.clone());
+                patches.push(Patch {
+                    name,
+                    path: target,
+                    from: path.clone(),
+                });
+            }
+        }
+    }
+    Ok(patches)
+}
+
+/// The files of [`ABOVE`] in each folder above `root`, as links to files that
+/// are no project.
+fn above(sys: &dyn Sys, question: &FindQuestion, root: &str) -> Vec<FoundLink> {
+    folders_up(root)
+        .into_iter()
+        .filter(|base| base != root)
+        .flat_map(|base| {
+            Workspace::present(sys, &question.root, &base, &ABOVE)
+                .into_iter()
+                .map(move |name| folder::join(&base, &name))
+        })
+        .map(|path| FoundLink {
+            from: path.clone(),
+            path,
+        })
+        .collect()
+}
+
+/// `folder` and each folder above it, up to the root of the repository.
+fn folders_up(folder: &str) -> Vec<String> {
+    let mut all = vec![folder.to_owned()];
+    let mut current = folder.to_owned();
+    while current != "." {
+        current = current
+            .rsplit_once('/')
+            .map_or_else(|| ".".to_owned(), |(parent, _)| parent.to_owned());
+        all.push(current.clone());
+    }
+    all
+}
+
+/// Whether the crate in `from` reaches the folder `to` through the `path`
+/// dependencies of the crates of the repository.
+fn reaches(from: &str, to: &str, manifests: &BTreeMap<String, Manifest>, root: &str) -> bool {
+    let mut seen = BTreeSet::from([from.to_owned()]);
+    let mut queue = vec![from.to_owned()];
+    while let Some(current) = queue.pop() {
+        let Some(manifest) = manifests.get(&current) else {
+            continue;
+        };
+        for next in path_dependencies(&current, manifest, manifests, root) {
+            if next == to {
+                return true;
+            }
+            if seen.insert(next.clone()) {
+                queue.push(next);
+            }
+        }
+    }
+    false
+}
+
+/// The crates of the repository that the crate of `manifest` reaches in
+/// `lock`, by name.
+fn local(lock: &Lock, manifest: &Manifest) -> Option<BTreeSet<String>> {
+    let (name, version) = spec(manifest)?;
+    lock.local(name, version)
+}
+
 /// What stands for the locked crates of the crate of `manifest`.
 fn locked(lock: &Lock, manifest: &Manifest) -> Option<String> {
+    let (name, version) = spec(manifest)?;
+    lock.locked(name, version)
+}
+
+/// The name of the crate of `manifest`, and its version when it writes one.
+fn spec(manifest: &Manifest) -> Option<(&str, Option<&str>)> {
     let package = manifest.package.as_ref()?;
     let version = match &package.version {
         Some(Inheritable::Value(version)) => Some(version.as_str()),
         Some(Inheritable::Inherited(_)) | None => None,
     };
-    lock.locked(&package.name, version)
+    Some((&package.name, version))
 }
 
 /// The workspace in the folder `root`, with the root files that it has. A
 /// workspace of more than one crate holds the manifest of each other member
 /// as a stub.
 fn workspace(sys: &dyn Sys, question: &FindQuestion, root: &str, shared: bool) -> Workspace {
-    let files: Vec<String> = ROOT_FILES
-        .iter()
-        .filter(|file| {
-            let full = question.root.join(folder::join(root, file));
-            sys.metadata(&full).is_ok_and(|metadata| metadata.is_some())
-        })
-        .map(|file| (*file).to_owned())
-        .collect();
+    let files = Workspace::present(sys, &question.root, root, &ROOT_FILES);
     Workspace {
         path: root.to_owned(),
         lockfile: files

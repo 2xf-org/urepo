@@ -458,7 +458,7 @@ fn each_crate_has_four_tasks_that_run_with_one_command_for_the_workspace() {
         rows[0],
         (
             "build",
-            "cargo build --locked -p app-core --all-targets",
+            "cargo build --locked -p app-core --all-targets {passed}",
             vec!["^build"]
         )
     );
@@ -468,11 +468,14 @@ fn each_crate_has_four_tasks_that_run_with_one_command_for_the_workspace() {
         rows[2],
         (
             "lint",
-            "cargo clippy --locked -p app-core --all-targets -- -D warnings",
+            "cargo clippy --locked -p app-core --all-targets {passed} -- -D warnings",
             vec![]
         )
     );
-    assert_eq!(rows[3], ("format", "cargo fmt -p app-core --check", vec![]));
+    assert_eq!(
+        rows[3],
+        ("format", "cargo fmt -p app-core --check {passed}", vec![])
+    );
     for task in &found {
         assert_eq!(task.from, "rust");
         assert_eq!(task.run.len(), 1);
@@ -483,8 +486,44 @@ fn each_crate_has_four_tasks_that_run_with_one_command_for_the_workspace() {
             .expect("a crate task runs with the others");
         assert_eq!(together.each, "-p app-core");
         assert!(together.run[0].contains("{each}"), "{together:?}");
+        assert!(together.run[0].contains("{passed}"), "{together:?}");
     }
     assert_eq!(found[1].tools, ["cargo-nextest"]);
+}
+
+/// The end of the output of `cargo test --no-fail-fast -p a -p ab -p b` of
+/// cargo 1.94, when the library tests of `ab` and the doctests of `b` fail.
+const TEST_OUTPUT: &str = "test t ... FAILED\n\nfailures:\n    t\n\ntest result: FAILED. 0 passed; 1 failed\n\nerror: test failed, to rerun pass `-p ab --lib`\nerror: 2 targets failed:\n    `-p ab --lib`\n    `-p b --doc`\n";
+
+#[test]
+fn only_the_test_task_names_its_failed_crates_in_the_output_of_one_process() {
+    let failed_of = |name: &str| {
+        let found = tasks(
+            &[("x/Cargo.toml", &format!("[package]\nname = \"{name}\"\n"))],
+            "x",
+        );
+        found
+            .iter()
+            .map(|task| task.together.as_ref().unwrap().failed.clone())
+            .collect::<Vec<_>>()
+    };
+    let markers = failed_of("a");
+    assert_eq!(markers[1].as_deref(), Some("`-p a "));
+    assert_eq!(
+        [&markers[0], &markers[2], &markers[3]],
+        [&None, &None, &None],
+        "a failed build script, or a file that rustfmt cannot read, names no crate"
+    );
+    let failed: Vec<&str> = ["a", "ab", "b"]
+        .into_iter()
+        .filter(|name| {
+            let marker = failed_of(name)[1].clone().unwrap();
+            TEST_OUTPUT
+                .lines()
+                .any(|line| line.trim_start().starts_with(&marker))
+        })
+        .collect();
+    assert_eq!(failed, ["ab", "b"]);
 }
 
 #[test]
@@ -498,12 +537,12 @@ fn the_test_task_runs_one_shard_with_nextest() {
     );
     assert_eq!(
         library[1].run[0],
-        "if [ -z \"$UREPO_SHARD\" ]; then cargo test --locked -p app; else cargo nextest run --locked -p app --no-tests=pass --partition \"slice:$UREPO_SHARD\" && if [ \"${UREPO_SHARD%/*}\" = 1 ]; then cargo test --locked -p app --doc; fi; fi"
+        "if [ -z \"$UREPO_SHARD\" ]; then cargo test --locked -p app -- {passed}; else cargo nextest run --locked -p app --no-tests=pass --partition \"slice:$UREPO_SHARD\" -- {passed} && if [ \"${UREPO_SHARD%/*}\" = 1 ]; then cargo test --locked -p app --doc -- {passed}; fi; fi"
     );
     let binary = tasks(&[("app/Cargo.toml", "[package]\nname = \"app\"\n")], "app");
     assert_eq!(
         binary[1].run[0],
-        "if [ -z \"$UREPO_SHARD\" ]; then cargo test --locked -p app; else cargo nextest run --locked -p app --no-tests=pass --partition \"slice:$UREPO_SHARD\"; fi",
+        "if [ -z \"$UREPO_SHARD\" ]; then cargo test --locked -p app -- {passed}; else cargo nextest run --locked -p app --no-tests=pass --partition \"slice:$UREPO_SHARD\" -- {passed}; fi",
         "a crate with no library has no doctests"
     );
     let declared = tasks(
@@ -522,4 +561,211 @@ fn the_test_task_runs_one_shard_with_nextest() {
 #[test]
 fn a_virtual_manifest_has_no_task() {
     assert!(tasks(&[("Cargo.toml", "[workspace]\nmembers = []\n")], ".").is_empty());
+}
+
+/// The needs of `path` in the answer for `files`, where the folders of
+/// `hidden` are left out of the question, as `ignore` and git do.
+fn needs_with_hidden(files: &[(&str, &str)], hidden: &[&str], path: &str) -> Vec<String> {
+    let mut world = World::new(1);
+    write(&mut world, files);
+    let folders = folders(files)
+        .into_iter()
+        .filter(|folder| {
+            !hidden
+                .iter()
+                .any(|hidden| urepo_api::path::inside(folder, hidden))
+        })
+        .collect();
+    let answer = find(&mut world, folders).unwrap();
+    project(&answer, path)
+        .needs
+        .iter()
+        .map(|link| link.path.clone())
+        .collect()
+}
+
+const MEMBERS_A_B: &str =
+    "[workspace]\nmembers = [\"a\", \"b\"]\n\n[patch.crates-io]\nfoo = { path = \"vendor/foo\" }\n";
+
+/// A lock where `a` uses the crate `foo` of the folder that `[patch]` names
+/// and `b` does not.
+const PATCH_LOCK: &str = "version = 4\n\n[[package]]\nname = \"a\"\nversion = \"0.1.0\"\ndependencies = [\"foo\"]\n\n[[package]]\nname = \"b\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"foo\"\nversion = \"1.0.0\"\n";
+
+#[test]
+fn a_crate_that_patch_puts_in_place_is_a_link_of_the_crates_that_use_it() {
+    let files = [
+        ("Cargo.toml", MEMBERS_A_B),
+        ("Cargo.lock", PATCH_LOCK),
+        (
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\n\n[dependencies]\nfoo = \"1\"\n",
+        ),
+        (
+            "b/Cargo.toml",
+            "[package]\nname = \"b\"\nversion = \"0.1.0\"\n",
+        ),
+        (
+            "vendor/foo/Cargo.toml",
+            "[package]\nname = \"foo\"\nversion = \"1.0.0\"\n",
+        ),
+    ];
+    assert_eq!(needs_with_hidden(&files, &[], "a"), ["vendor/foo"]);
+    assert!(needs_with_hidden(&files, &[], "b").is_empty());
+    assert_eq!(
+        needs_with_hidden(&files, &["vendor"], "a"),
+        ["vendor/foo"],
+        "a folder that ignore hides stays a link"
+    );
+    let unlocked: Vec<(&str, &str)> = files
+        .iter()
+        .copied()
+        .filter(|(path, _)| *path != "Cargo.lock")
+        .collect();
+    assert_eq!(
+        needs_with_hidden(&unlocked, &[], "b"),
+        ["vendor/foo"],
+        "without a lock every crate reads the crate of the patch"
+    );
+    let replaced = [
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\"]\n\n[replace]\n\"foo:1.0.0\" = { path = \"vendor/foo\" }\n",
+        ),
+        files[1],
+        files[2],
+        files[3],
+        files[4],
+    ];
+    assert_eq!(needs_with_hidden(&replaced, &[], "a"), ["vendor/foo"]);
+}
+
+#[test]
+fn a_patch_of_a_member_makes_no_ring_without_a_lock() {
+    let files = [
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\"]\n\n[patch.crates-io]\na = { path = \"a\" }\n",
+        ),
+        (
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\n\n[dependencies]\nb = { path = \"../b\" }\n",
+        ),
+        (
+            "b/Cargo.toml",
+            "[package]\nname = \"b\"\nversion = \"0.1.0\"\n",
+        ),
+    ];
+    assert_eq!(needs_with_hidden(&files, &[], "a"), ["b"]);
+    assert!(needs_with_hidden(&files, &[], "b").is_empty());
+}
+
+#[test]
+fn the_files_that_a_manifest_names_outside_its_folder_are_links() {
+    let files = [
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\"]\n\n[workspace.package]\nreadme = \"README.md\"\nlicense-file = \"legal/LICENSE\"\n",
+        ),
+        (
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\nbuild = \"../tools/build.rs\"\nreadme.workspace = true\nlicense-file = { workspace = true }\n\n[lib]\npath = \"../shared/lib.rs\"\n\n[[bin]]\nname = \"x\"\npath = \"src/bin/x.rs\"\n\n[[test]]\nname = \"t\"\npath = \"../suite/t.rs\"\n",
+        ),
+    ];
+    assert_eq!(
+        needs_with_hidden(&files, &[], "a"),
+        [
+            "README.md",
+            "legal/LICENSE",
+            "shared/lib.rs",
+            "suite/t.rs",
+            "tools/build.rs"
+        ]
+    );
+}
+
+#[test]
+fn the_config_of_cargo_above_a_workspace_and_its_patches_are_links() {
+    let files = [
+        (
+            ".cargo/config.toml",
+            "paths = [\"vendor/bar\"]\n\n[patch.crates-io]\nfoo = { path = \"vendor/foo\" }\n",
+        ),
+        ("rust-toolchain.toml", "[toolchain]\nchannel = \"1.94\"\n"),
+        ("w/Cargo.toml", "[workspace]\nmembers = [\"a\"]\n"),
+        ("w/a/Cargo.toml", "[package]\nname = \"a\"\n"),
+    ];
+    assert_eq!(
+        needs_with_hidden(&files, &["vendor"], "w/a"),
+        [
+            ".cargo/config.toml",
+            "rust-toolchain.toml",
+            "vendor/bar",
+            "vendor/foo"
+        ]
+    );
+}
+
+#[test]
+fn a_default_member_is_a_member() {
+    let answer = answer(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = []\ndefault-members = [\"tools/x\"]\n",
+        ),
+        ("tools/x/Cargo.toml", "[package]\nname = \"x\"\n"),
+    ]);
+    assert_eq!(project(&answer, "tools/x").workspace, ".");
+}
+
+/// The cases that each language extension holds for a link: to a project,
+/// to a project in a folder that `ignore` hides, to a folder that is no
+/// project, and to a folder outside the repository. The extensions of uv
+/// and npm hold the same list.
+#[test]
+fn a_link_is_kept_whatever_folder_it_names_and_dropped_only_outside_the_repository() {
+    urepo_sys::sim::check(|world| {
+        let mut draw = world.seed().wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+        let mut next = |below: u64| {
+            draw ^= draw << 13;
+            draw ^= draw >> 7;
+            draw ^= draw << 17;
+            draw % below
+        };
+        let names = ["b", "c", "d", "e"];
+        let mut files: Vec<(String, String)> = Vec::new();
+        let mut hidden: Vec<&str> = Vec::new();
+        let mut expected: Vec<String> = Vec::new();
+        let mut dependencies = String::new();
+        for name in names {
+            match next(4) {
+                0 => {}
+                kind => {
+                    dependencies.push_str(&format!("{name} = {{ path = \"../{name}\" }}\n"));
+                    expected.push(name.to_owned());
+                    if kind != 3 {
+                        files.push((
+                            format!("{name}/Cargo.toml"),
+                            format!("[package]\nname = \"{name}\"\n"),
+                        ));
+                    }
+                    if kind == 2 {
+                        hidden.push(name);
+                    }
+                    files.push((format!("{name}/src/lib.rs"), String::new()));
+                }
+            }
+        }
+        if next(2) == 0 {
+            dependencies.push_str("outside = { path = \"../../outside\" }\n");
+        }
+        files.push((
+            "a/Cargo.toml".to_owned(),
+            format!("[package]\nname = \"a\"\n\n[dependencies]\n{dependencies}"),
+        ));
+        let borrowed: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str()))
+            .collect();
+        assert_eq!(needs_with_hidden(&borrowed, &hidden, "a"), expected);
+    });
 }
