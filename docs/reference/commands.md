@@ -20,7 +20,6 @@ Commands:
 
 Options:
   --json       Print the result as JSON
-  --dry-run    Show what would happen
   -h, --help   Show help
   --version    Show the version
 

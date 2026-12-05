@@ -27,7 +27,6 @@ pub(crate) fn top(commands: &[&Command]) -> String {
         "\n",
         "Options:\n",
         "  --json       Print the result as JSON\n",
-        "  --dry-run    Show what would happen\n",
         "  -h, --help   Show help\n",
         "  --version    Show the version\n",
         "\n",
