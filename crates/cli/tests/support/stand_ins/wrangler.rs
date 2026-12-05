@@ -10,13 +10,21 @@ pub(super) const FAILURES: &[(&str, &str)] = &[(
 )];
 
 /// `wrangler deploy` logs the last line of the `index.html` that it sends.
+/// With `--dry-run` it sends nothing, and prints what it would send.
 pub(super) const BEHAVIOUR: &str = r#"if [ "$program $1" = "wrangler deploy" ]; then
   assets=""
   previous=""
+  dry=""
   for word in "$@"; do
     [ "$previous" = "--assets" ] && assets="$word"
+    [ "$word" = "--dry-run" ] && dry="yes"
     previous="$word"
   done
-  echo "wrangler sends $(tail -n 1 "$assets/index.html" 2>/dev/null) (in $here)" >> "$log"
+  if [ -n "$dry" ]; then
+    echo "wrangler would send $(tail -n 1 "$assets/index.html" 2>/dev/null)"
+    echo "--dry-run: exiting now."
+  else
+    echo "wrangler sends $(tail -n 1 "$assets/index.html" 2>/dev/null) (in $here)" >> "$log"
+  fi
 fi
 "#;

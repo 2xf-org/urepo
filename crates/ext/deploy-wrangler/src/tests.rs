@@ -223,7 +223,7 @@ fn serve(world: &mut World, failures: usize) -> Arc<Mutex<usize>> {
     let counted = Arc::clone(&asked);
     world.serve(
         "https://qa.example.org",
-        move |_: &Request, _: urepo_sys::Timestamp| {
+        move |_: &urepo_sys::Request, _: urepo_sys::Timestamp| {
             let mut asked = counted.lock().unwrap();
             *asked += 1;
             urepo_sys::Response {
@@ -292,4 +292,159 @@ fn a_run_uses_the_wrangler_that_npm_installed() {
         seen.lock().unwrap()[0].0,
         "/work/acme/node_modules/.bin/wrangler"
     );
+}
+
+#[test]
+fn a_build_for_one_environment_keeps_the_files_of_the_build_task() {
+    let mut world = world();
+    world
+        .files_mut()
+        .write("/work/acme/c/dist/index.html", "<h1>");
+    let tasks = Answering {
+        outcome: TaskOutcome::Ran,
+        asked: Mutex::new(Vec::new()),
+    };
+    let question = BuildQuestion {
+        environment: Some("qa".to_owned()),
+        ..build_question()
+    };
+    let answer = world
+        .run(async |sys| Wrangler.build(sys, &question, &tasks).await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(answer.keep, ["c/dist"]);
+    let asked = tasks.asked.lock().unwrap();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].to_string(), "c:build");
+}
+
+#[test]
+fn a_run_gives_wrangler_its_own_secrets_and_no_other() {
+    let mut world = world();
+    world.set_variable("PATH", "/usr/bin");
+    world.set_variable("CLOUDFLARE_API_TOKEN", "cf");
+    world.set_variable("WRANGLER_LOG", "debug");
+    world.set_variable("RAILWAY_TOKEN", "rw");
+    world.set_variable("PULUMI_CONFIG_PASSPHRASE", "pp");
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let kept = Arc::clone(&seen);
+    world.process(move |invocation| {
+        kept.lock()
+            .unwrap()
+            .extend(invocation.command.variables.keys().cloned());
+        Some(Behaviour::exit(0))
+    });
+    let question = run_question();
+    world
+        .run(async |sys| Wrangler.run(sys, &question).await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        *seen.lock().unwrap(),
+        ["CLOUDFLARE_API_TOKEN", "PATH", "WRANGLER_LOG"]
+    );
+}
+
+#[test]
+fn a_run_with_no_wrangler_names_the_fix() {
+    let mut world = world();
+    let question = run_question();
+    let error = world
+        .run(async |sys| Wrangler.run(sys, &question).await)
+        .finished()
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .ends_with("fix: add wrangler to the devDependencies of c/package.json"),
+        "{error}"
+    );
+}
+
+#[test]
+fn verify_asks_each_host_of_the_environment_one_time() {
+    let mut world = world_with_a_host();
+    let asked = serve(&mut world, 0);
+    let question = run_question();
+    world
+        .run(async |sys| Wrangler.verify(sys, &question).await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(*asked.lock().unwrap(), 1);
+}
+
+#[test]
+fn verify_fails_when_a_host_does_not_answer() {
+    let mut world = world_with_a_host();
+    let asked = serve(&mut world, 1);
+    let question = run_question();
+    let error = world
+        .run(async |sys| Wrangler.verify(sys, &question).await)
+        .finished()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(*asked.lock().unwrap(), 1);
+    assert!(error.to_string().starts_with("qa does not answer"), "{error}");
+}
+
+#[test]
+fn preview_runs_a_dry_run_and_shows_what_wrangler_prints() {
+    let mut world = world();
+    let seen: Started = Arc::default();
+    let kept = Arc::clone(&seen);
+    world.process(move |invocation| {
+        let command = invocation.command;
+        kept.lock().unwrap().push((
+            command.program.clone(),
+            command.arguments.clone(),
+            command.folder.clone(),
+        ));
+        Some(Behaviour::exit(0).stdout("Total Upload: 0.31 KiB\n--dry-run: exiting now.\n"))
+    });
+    let question = run_question();
+    let answer = world
+        .run(async |sys| Wrangler.preview(sys, &question).await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(answer, "Total Upload: 0.31 KiB\n--dry-run: exiting now.");
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].1.last().map(String::as_str), Some("--dry-run"));
+}
+
+/// Over many seeds, a run starts `wrangler` one time, and never a build.
+#[test]
+fn a_run_starts_wrangler_one_time_over_many_seeds() {
+    for seed in 0..64 {
+        let mut world = World::new(seed);
+        world.files_mut().write(
+            "/work/acme/c/wrangler.jsonc",
+            include_str!("../../../../examples/acme/c/wrangler.jsonc"),
+        );
+        let seen: Started = Arc::default();
+        let kept = Arc::clone(&seen);
+        world.process(move |invocation| {
+            let command = invocation.command;
+            kept.lock().unwrap().push((
+                command.program.clone(),
+                command.arguments.clone(),
+                command.folder.clone(),
+            ));
+            Some(Behaviour::exit(0))
+        });
+        let question = run_question();
+        world
+            .run(async |sys| Wrangler.run(sys, &question).await)
+            .finished()
+            .unwrap()
+            .unwrap();
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1, "seed {seed}");
+        assert_eq!(seen[0].1[..3], ["deploy", "--env", "qa"], "seed {seed}");
+    }
 }

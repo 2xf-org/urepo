@@ -2,44 +2,38 @@
 //!
 //! - `build` runs the `build` task of the project, or puts back its cached
 //!   outputs, and keeps the folder that `assets.directory` of its wrangler
-//!   config names. That folder must be one of the outputs of the task.
+//!   config names. That folder must be one of the outputs of the task. A
+//!   build for one environment is made the same way, and the core keeps it
+//!   for that environment.
 //! - `run` runs `wrangler deploy --env <environment>` in the folder of the
 //!   project, with the kept files as its assets. It does not build again.
 //!   It then waits until each host of the routes of the environment answers
 //!   `GET /` with a success.
+//! - `verify` checks one time that each of those hosts answers.
+//! - `preview` runs `wrangler deploy --dry-run`, which changes nothing, and
+//!   answers with what it prints.
 //!
 //! The wrangler config of the project names the Worker of each environment.
 //! The program is the `wrangler` that npm installed for the project, in the
 //! `node_modules/.bin` of its folder or of a folder above it in the
-//! repository, or else the `wrangler` of `PATH`.
+//! repository, or else the `wrangler` of `PATH`. It gets the variables that
+//! start with `CLOUDFLARE_` or `WRANGLER_`, and no other secret.
 
 mod config;
+mod hosts;
+mod program;
 
-use std::path::{Path, PathBuf};
-use std::pin::pin;
-use std::time::Duration;
-
-use futures::future::{self, Either};
 use urepo_api::path::join;
 use urepo_api::{
     BuildAnswer, BuildQuestion, Deploy, ExtensionError, RunAnswer, RunQuestion, TaskName,
     TaskOutcome, Tasks,
 };
-use urepo_sys::{BoxFuture, Command, Input, Method, Output, Request, Sys, Variables};
+use urepo_sys::{BoxFuture, Sys};
 
 use crate::config::WranglerConfig;
 
 /// The task that makes the files of the site.
 const BUILD_TASK: &str = "build";
-
-/// How long a host of the environment has to answer after the deploy.
-const ANSWER_TIME: Duration = Duration::from_secs(90);
-
-/// How long one request to a host may wait.
-const REQUEST_TIME: Duration = Duration::from_secs(10);
-
-/// The pause between two requests to a host that did not answer.
-const PAUSE: Duration = Duration::from_secs(3);
 
 /// The deploy extension for Cloudflare Workers.
 #[derive(Clone, Copy, Debug, Default)]
@@ -99,122 +93,67 @@ impl Deploy for Wrangler {
         question: &'a RunQuestion,
     ) -> BoxFuture<'a, Result<RunAnswer, ExtensionError>> {
         Box::pin(async move {
-            let [kept] = question.build.keep.as_slice() else {
-                return Err(ExtensionError::new(format!(
-                    "the build of {} keeps {} folders, and wrangler deploys one\n  fix: urepo deploy {}@{} again, so a new build is made",
-                    question.project.name,
-                    question.build.keep.len(),
-                    question.project.name,
-                    question.environment
-                )));
-            };
-            let folder = question.root.join(&question.project.path);
-            let config = WranglerConfig::read(sys, &folder, &question.project.path)?;
-            let command = deploy_command(
-                &program(sys, &question.root, &folder),
-                &folder,
-                &question.environment,
-                &question.files.join(kept),
-                question.build.commit.short(),
-                Variables::all(sys),
-            );
-            let mut child = sys
-                .spawn(command)
-                .map_err(|error| ExtensionError::new(error.to_string()))?;
-            let finished = child
-                .finish()
-                .await
-                .map_err(|error| ExtensionError::new(error.to_string()))?;
-            if finished.exit.success() {
-                let hosts = config.hosts.get(&question.environment);
-                for host in hosts.into_iter().flatten() {
-                    wait_for(sys, host, &question.environment).await?;
-                }
-                return Ok(RunAnswer {});
+            let config = read_config(sys, question)?;
+            program::deploy(sys, question, kept(question)?, &[]).await?;
+            for host in hosts(&config, question) {
+                hosts::wait_for(sys, host, &question.environment).await?;
             }
-            let output = String::from_utf8_lossy(&finished.interleaved())
-                .trim()
-                .to_owned();
-            Err(ExtensionError::new(format!(
-                "wrangler deploy --env {} {}:\n{output}\n  fix: correct what wrangler reports, then deploy again",
-                question.environment, finished.exit
-            )))
+            Ok(RunAnswer {})
+        })
+    }
+
+    fn preview<'a>(
+        &'a self,
+        sys: &'a dyn Sys,
+        question: &'a RunQuestion,
+    ) -> BoxFuture<'a, Result<String, ExtensionError>> {
+        Box::pin(async move {
+            read_config(sys, question)?;
+            program::deploy(sys, question, kept(question)?, &["--dry-run"]).await
+        })
+    }
+
+    fn verify<'a>(
+        &'a self,
+        sys: &'a dyn Sys,
+        question: &'a RunQuestion,
+    ) -> BoxFuture<'a, Result<RunAnswer, ExtensionError>> {
+        Box::pin(async move {
+            let config = read_config(sys, question)?;
+            for host in hosts(&config, question) {
+                hosts::check(sys, host, &question.environment).await?;
+            }
+            Ok(RunAnswer {})
         })
     }
 }
 
-/// The `wrangler` that npm installed for the project in `folder`, in it or
-/// in a folder above it up to `root`, or else `wrangler` from `PATH`.
-fn program(sys: &dyn Sys, root: &Path, folder: &Path) -> PathBuf {
-    folder
-        .ancestors()
-        .take_while(|above| above.starts_with(root))
-        .map(|above| above.join("node_modules").join(".bin").join("wrangler"))
-        .find(|installed| sys.metadata(installed).is_ok_and(|found| found.is_some()))
-        .unwrap_or_else(|| PathBuf::from("wrangler"))
+/// The wrangler config of the project of `question`.
+fn read_config(sys: &dyn Sys, question: &RunQuestion) -> Result<WranglerConfig, ExtensionError> {
+    let folder = question.root.join(&question.project.path);
+    WranglerConfig::read(sys, &folder, &question.project.path)
 }
 
-/// Waits until `https://<host>/` answers with a success, for at most
-/// [`ANSWER_TIME`].
-async fn wait_for(sys: &dyn Sys, host: &str, environment: &str) -> Result<(), ExtensionError> {
-    let url = format!("https://{host}/");
-    let start = sys.now();
-    loop {
-        let request = Request {
-            method: Method::Get,
-            url: url.clone(),
-            headers: vec![("User-Agent".to_owned(), "urepo".to_owned())],
-            body: Vec::new(),
-        };
-        let answer = match future::select(pin!(sys.http(request)), pin!(sys.sleep(REQUEST_TIME)))
-            .await
-        {
-            Either::Left((Ok(response), _)) if (200..300).contains(&response.status) => {
-                return Ok(());
-            }
-            Either::Left((Ok(response), _)) => format!("status {}", response.status),
-            Either::Left((Err(error), _)) => error.to_string(),
-            Either::Right(((), _)) => format!("no answer in {} seconds", REQUEST_TIME.as_secs()),
-        };
-        if sys.now().duration_since(start) >= ANSWER_TIME {
-            return Err(ExtensionError::new(format!(
-                "{environment} does not answer at {url} after the deploy: {answer}\n  fix: check the routes of {environment} in the wrangler config, then deploy again"
-            )));
-        }
-        sys.sleep(PAUSE).await;
-    }
+/// The one folder that the build of `question` keeps.
+fn kept(question: &RunQuestion) -> Result<&str, ExtensionError> {
+    let [kept] = question.build.keep.as_slice() else {
+        return Err(ExtensionError::new(format!(
+            "the build of {} keeps {} folders, and wrangler deploys one\n  fix: urepo deploy {}@{} again, so a new build is made",
+            question.project.name,
+            question.build.keep.len(),
+            question.project.name,
+            question.environment
+        )));
+    };
+    Ok(kept)
 }
 
-/// `wrangler deploy` of `assets` to the Worker of `environment`, in the
-/// folder of the project.
-fn deploy_command(
-    program: &Path,
-    folder: &Path,
-    environment: &str,
-    assets: &Path,
-    commit: &str,
-    variables: Variables,
-) -> Command {
-    let arguments = [
-        "deploy",
-        "--env",
-        environment,
-        "--assets",
-        &assets.to_string_lossy(),
-        "--message",
-        &format!("urepo deploys {commit}"),
-    ];
-    Command {
-        program: program.to_string_lossy().into_owned(),
-        arguments: arguments
-            .iter()
-            .map(|argument| (*argument).to_owned())
-            .collect(),
-        folder: folder.to_path_buf(),
-        variables: variables.into(),
-        input: Input::Closed,
-        output: Output::Captured,
-    }
+/// The hosts of the routes of the environment of `question`.
+fn hosts<'a>(config: &'a WranglerConfig, question: &RunQuestion) -> &'a [String] {
+    config
+        .hosts
+        .get(&question.environment)
+        .map_or(&[], Vec::as_slice)
 }
 
 #[cfg(test)]
