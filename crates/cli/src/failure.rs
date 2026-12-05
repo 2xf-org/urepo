@@ -106,7 +106,9 @@ mod tests {
             serde_json::json!({"error": "build is not a command", "fix": "urepo help"})
         );
         assert_eq!(
-            json("urepo.toml:3: tools.node is \"24\", which is not an exact version\n  fix: write tools.node = \"24.18.0\""),
+            json(
+                "urepo.toml:3: tools.node is \"24\", which is not an exact version\n  fix: write tools.node = \"24.18.0\""
+            ),
             serde_json::json!({
                 "error": "tools.node is \"24\", which is not an exact version",
                 "fix": "write tools.node = \"24.18.0\"",
