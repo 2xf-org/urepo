@@ -18,6 +18,17 @@ pub fn partial(path: &Path, nonce: u64) -> PathBuf {
     path.with_file_name(format!(".{nonce:016x}{PARTIAL}"))
 }
 
+/// Whether `name` is a name that [`partial`] gives: the temporary file of a
+/// write that was stopped before its rename.
+#[must_use]
+pub fn is_partial(name: &str) -> bool {
+    name.strip_prefix('.')
+        .and_then(|rest| rest.strip_suffix(PARTIAL))
+        .is_some_and(|nonce| {
+            nonce.len() == 16 && nonce.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+}
+
 /// Writes `bytes` to `path` in place of a file there, creating its missing
 /// parent folders. The bytes go to a new temporary file beside it, made
 /// only when no entry has its name, which is renamed over it, so a reader,
@@ -97,6 +108,9 @@ mod tests {
         let long = "n".repeat(250);
         let temporary = partial(&Path::new("/work").join(&long), 0x2a);
         assert_eq!(temporary, Path::new("/work/.000000000000002a.partial"));
+        assert!(is_partial(".000000000000002a.partial"));
+        assert!(!is_partial("urepo.lock.000000000000002a.partial"));
+        assert!(!is_partial(".00000000000000zz.partial"));
     }
 
     #[cfg(feature = "sim")]

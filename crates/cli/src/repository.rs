@@ -58,6 +58,14 @@ impl Repository {
             Failure::usage("this folder is not in a git repository\n  fix: git init")
         })?;
         let root = root(sys, &started, &top)?;
+        let home = sys.home_folder()?.join(".urepo");
+        if real_path(sys, &home).starts_with(real_path(sys, &root)) {
+            return Err(Failure::usage(format!(
+                "the home folder {} is inside the repository, so urepo would read its own files as files of projects\n  fix: give urepo a HOME outside {}",
+                home.display(),
+                root.display()
+            )));
+        }
         let shipped = extensions::shipped(&root);
         let config = config::read(sys, &root, &extensions::known_to(&shipped))?;
         let git = git::Repository::new(sys, root.clone());
@@ -75,7 +83,7 @@ impl Repository {
             .filter(|folder| !folder.is_empty())
             .unwrap_or_else(|| ".".to_owned());
         Ok(Self {
-            home: sys.home_folder()?.join(".urepo"),
+            home,
             root,
             folder,
             config,
@@ -156,6 +164,35 @@ impl extension::PinnedPrograms for PinnedTools {
             found().insert(name.to_owned(), path.clone());
             Ok(path)
         })
+    }
+}
+
+/// `path` as the disk names it: its nearest folder that is there, with no
+/// link on its way, and the names below that folder, with no `.` or `..`.
+fn real_path(sys: &dyn Sys, path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::ParentDir => {
+                plain.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => plain.push(other),
+        }
+    }
+    let mut rest = Vec::new();
+    let mut at = plain.as_path();
+    loop {
+        if let Ok(real) = sys.real_path(at) {
+            return rest.iter().rev().fold(real, |path, name| path.join(name));
+        }
+        match (at.parent(), at.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_owned());
+                at = parent;
+            }
+            _ => return plain,
+        }
     }
 }
 

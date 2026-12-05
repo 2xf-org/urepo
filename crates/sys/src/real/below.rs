@@ -183,7 +183,8 @@ mod calls {
                     entries.push(Entry { name, kind });
                 }
                 entries.sort_by(|left, right| left.name.cmp(&right.name));
-                Ok(Some(Found::Folder { entries }))
+                let mode = u32::from(rustix::fs::fstat(&opened).map_err(read)?.st_mode) & MODE_BITS;
+                Ok(Some(Found::Folder { entries, mode }))
             }
             Some(FileType::RegularFile) => {
                 let (_, mode) = stat(&folder, name)
@@ -260,13 +261,17 @@ mod calls {
             .mode(0o600)
             .open(to)
             .map_err(|error| failure("write", to, &error))?;
+        let mut sparse = Sparse::new(&mut copy);
         let mut written = Ok(());
         let read = pieces(&mut file, &mut |piece| {
             each(piece);
             if written.is_ok() {
-                written = copy.write_all(piece);
+                written = sparse.write(piece);
             }
         });
+        if written.is_ok() {
+            written = sparse.finish();
+        }
         if let Err(error) = read {
             let _ = std::fs::remove_file(to);
             return Err(failure("read", &full, &error));
@@ -276,6 +281,50 @@ mod calls {
             return Err(failure("write", to, &error));
         }
         Ok(Some(mode))
+    }
+
+    /// Writes pieces to a new file, and leaves a hole for each piece that
+    /// holds only zeros, so that a sparse file stays sparse where the disk
+    /// allows it.
+    struct Sparse<'file> {
+        file: &'file mut std::fs::File,
+        /// The bytes of zeros that are not written yet.
+        hole: u64,
+        /// The length of the file when it is whole.
+        length: u64,
+    }
+
+    impl<'file> Sparse<'file> {
+        fn new(file: &'file mut std::fs::File) -> Self {
+            Self {
+                file,
+                hole: 0,
+                length: 0,
+            }
+        }
+
+        fn write(&mut self, piece: &[u8]) -> io::Result<()> {
+            let size = piece.len() as u64;
+            self.length += size;
+            if piece.iter().all(|&byte| byte == 0) {
+                self.hole += size;
+                return Ok(());
+            }
+            if self.hole > 0 {
+                let hole = i64::try_from(self.hole).map_err(io::Error::other)?;
+                io::Seek::seek(self.file, io::SeekFrom::Current(hole))?;
+                self.hole = 0;
+            }
+            self.file.write_all(piece)
+        }
+
+        /// Gives the file its whole length, with a hole at its end.
+        fn finish(self) -> io::Result<()> {
+            if self.hole > 0 {
+                self.file.set_len(self.length)?;
+            }
+            Ok(())
+        }
     }
 
     /// Reads `file` to its end, and gives each piece to `each`.
@@ -323,7 +372,14 @@ mod calls {
                     Mode::from_bits_truncate(0o600),
                 )?;
                 let mut copy = std::fs::File::from(opened);
-                io::copy(&mut source, &mut copy)?;
+                let mut sparse = Sparse::new(&mut copy);
+                let mut written = Ok(());
+                pieces(&mut source, &mut |piece| {
+                    if written.is_ok() {
+                        written = sparse.write(piece);
+                    }
+                })?;
+                written.and_then(|()| sparse.finish())?;
                 copy.set_permissions(std::fs::Permissions::from_mode(mode & MODE_BITS))?;
                 Ok(())
             }),
@@ -370,6 +426,17 @@ mod calls {
                 Err(errno) => Err(remove(errno)),
             },
         }
+    }
+    pub(super) fn set_folder_mode(base: &Path, path: &Path, mode: u32) -> Result<()> {
+        let full = base.join(path);
+        let write = |errno| refused("write", &full, errno);
+        let folder = holder("write", base, path, /* create */ false)?
+            .ok_or_else(|| blocked("write", &full, "it is not there"))?;
+        let opened =
+            rustix::fs::openat(&folder, last(path), FOLDER, Mode::empty()).map_err(write)?;
+        std::fs::File::from(opened)
+            .set_permissions(std::fs::Permissions::from_mode(mode & MODE_BITS))
+            .map_err(|error| failure("write", &full, &error))
     }
 }
 
@@ -444,6 +511,7 @@ mod calls {
             },
             Kind::Folder => Found::Folder {
                 entries: files::list(&at)?,
+                mode: 0o755,
             },
             Kind::File => Found::File {
                 mode: if metadata.executable { 0o755 } else { 0o644 },
@@ -513,13 +581,17 @@ mod calls {
             fs::create_dir_all(parent).map_err(|error| failure("write", to, &error))?;
         }
         let mut copy = fs::File::create_new(to).map_err(|error| failure("write", to, &error))?;
+        let mut sparse = Sparse::new(&mut copy);
         let mut written = Ok(());
         let read = pieces(&mut file, &mut |piece| {
             each(piece);
             if written.is_ok() {
-                written = copy.write_all(piece);
+                written = sparse.write(piece);
             }
         });
+        if written.is_ok() {
+            written = sparse.finish();
+        }
         if let Err(error) = read {
             let _ = fs::remove_file(to);
             return Err(failure("read", &full, &error));
@@ -574,6 +646,16 @@ mod calls {
             Some(_) => files::remove(&at),
         }
     }
+
+    pub(super) fn set_folder_mode(_base: &Path, _path: &Path, _mode: u32) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// Gives the folder at `path` below `base` the permission bits `mode`,
+/// with no link followed.
+pub(crate) fn set_folder_mode(base: &Path, path: &Path, mode: u32) -> Result<()> {
+    calls::set_folder_mode(base, path, mode)
 }
 
 /// What is at `path` below `base`, read with no link followed.

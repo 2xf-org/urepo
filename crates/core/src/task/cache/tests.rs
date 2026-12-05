@@ -12,7 +12,7 @@ use urepo_sys::sim::{self, Faults, Kill, World};
 use urepo_sys::{BoxFuture, Sys, replace};
 
 use crate::task::cache::Cache;
-use crate::task::cache::entry::{self, Entry};
+use crate::task::cache::entry::{self, Entry, Folders, Pieces};
 
 const ROOT: &str = "/repo";
 const FOLDER: &str = "/cache";
@@ -57,8 +57,8 @@ fn kept(world: &mut World, key: &str, machine: bool) -> Option<Entry> {
 /// The JSON of an entry of `key` that holds the files of the JSON `files`,
 /// as urepo writes it.
 fn held(key: &str, files: &str) -> Vec<u8> {
-    let files: entry::Pieces = serde_json::from_str(files).unwrap();
-    Entry::new(key, files).json()
+    let files: Pieces = serde_json::from_str(files).unwrap();
+    Entry::new(key, files, Folders::new()).json()
 }
 
 /// Runs `c:build` under `key` as urepo does: lists its outputs, lets
@@ -661,6 +661,10 @@ fn the_cache_trims_what_no_run_used() {
         })
         .finished()
         .unwrap();
+    world
+        .files_mut()
+        .write("/cache/builds/old-build/app", "app");
+    world.files_mut().write("/cache/last/old.json", "{}");
     for _ in 0..10 {
         world.advance(Duration::from_secs(2 * 24 * 60 * 60));
         world
@@ -693,6 +697,15 @@ fn the_cache_trims_what_no_run_used() {
         files.len(),
         2,
         "the bytes of the old entry are gone: {files:?}"
+    );
+    assert_eq!(world.files().metadata("/cache/builds/old-build"), None);
+    assert_eq!(world.files().metadata("/cache/last/old.json"), None);
+    assert!(
+        world
+            .files()
+            .paths()
+            .any(|path| path.starts_with("/cache/machine/written")),
+        "the record of a task that runs stays"
     );
 }
 
@@ -1260,4 +1273,150 @@ fn a_swapped_entry_of_the_bucket_counts_as_not_there() {
     assert_eq!(world.files().metadata("/repo/c/dist"), None);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("fix:"), "{warnings:?}");
+}
+
+/// A restore that was killed leaves the temporary file of its write in the
+/// output: it blocks no later restore, and it is never kept.
+#[test]
+fn a_temporary_file_that_a_killed_restore_left_blocks_nothing() {
+    let mut world = World::new(7);
+    world.files_mut().create_folder("/repo/c");
+    let task = TaskName::new("c", "build");
+    let left = "/repo/c/dist/.0123456789abcdef.partial";
+    let restored = world
+        .run(async |sys| {
+            let cache = cache(sys);
+            let outputs = dist();
+            let result = build(&task, "k", &outputs);
+            ran(&cache, &result, || write(sys, "/repo/c/dist/a", b"a")).await;
+            write(sys, left, b"half");
+            write(sys, "/repo/c/dist/a", b"changed by a restore");
+            cache.restore(&result, /* write */ true).await
+        })
+        .finished()
+        .unwrap();
+    assert_eq!(
+        restored,
+        Restore::Blocked {
+            path: "dist/a".to_owned()
+        }
+    );
+    world.files_mut().remove("/repo/c/dist/a");
+    let restored = world
+        .run(async |sys| {
+            let outputs = dist();
+            cache(sys)
+                .restore(&build(&task, "k", &outputs), /* write */ true)
+                .await
+        })
+        .finished()
+        .unwrap();
+    assert_eq!(restored, Restore::Done);
+    assert_eq!(world.files().read("/repo/c/dist/a"), Some(&b"a"[..]));
+    let saved = kept(&mut world, "k", false).unwrap();
+    assert!(saved.files.keys().all(|path| !path.ends_with(".partial")));
+}
+
+/// A folder of an output that a restore makes again comes back with the
+/// permission bits that it had.
+#[test]
+fn a_folder_comes_back_with_the_mode_that_it_had() {
+    let mut world = World::new(7);
+    world.files_mut().create_folder("/repo/c");
+    let task = TaskName::new("c", "build");
+    let outputs = dist();
+    let result = build(&task, "k", &outputs);
+    let before = world
+        .run(async |sys| cache(sys).list(&result).await.unwrap())
+        .finished()
+        .unwrap();
+    world.files_mut().write("/repo/c/dist/keys/key", "secret");
+    world.files_mut().set_mode("/repo/c/dist/keys/key", 0o600);
+    world.files_mut().set_mode("/repo/c/dist/keys", 0o700);
+    world.files_mut().set_mode("/repo/c/dist", 0o750);
+    world
+        .run(async |sys| cache(sys).save(&result, &before).await)
+        .finished()
+        .unwrap();
+    world.files_mut().remove("/repo/c/dist");
+    let restored = world
+        .run(async |sys| cache(sys).restore(&result, /* write */ true).await)
+        .finished()
+        .unwrap();
+    assert_eq!(restored, Restore::Done);
+    let files = world.files();
+    assert_eq!(files.mode("/repo/c/dist/keys/key"), Some(0o600));
+    assert_eq!(files.folder_mode_of("/repo/c/dist/keys"), Some(0o700));
+    assert_eq!(files.folder_mode_of("/repo/c/dist"), Some(0o750));
+}
+
+/// Two names that differ only in case cannot be put back on every disk:
+/// the save keeps nothing, and warns one time with the name and the fix.
+#[test]
+fn an_output_that_urepo_cannot_keep_warns_one_time() {
+    let mut world = World::new(7);
+    world.files_mut().create_folder("/repo/c");
+    let task = TaskName::new("c", "build");
+    let warnings = world
+        .run(async |sys| {
+            let cache = cache(sys);
+            let outputs = dist();
+            for key in ["k1", "k2"] {
+                ran(&cache, &build(&task, key, &outputs), || {
+                    write(sys, "/repo/c/dist/A.txt", b"upper");
+                    write(sys, "/repo/c/dist/a.txt", b"lower");
+                })
+                .await;
+            }
+            cache.warnings()
+        })
+        .finished()
+        .unwrap();
+    assert!(kept(&mut world, "k1", false).is_none());
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].contains("dist/a.txt") && warnings[0].contains("fix:"),
+        "{warnings:?}"
+    );
+}
+
+/// Nothing that the cache keeps holds the path of the checkout that made
+/// it, so a result restored in another checkout or on another machine
+/// carries no folder of the first.
+#[test]
+fn nothing_kept_holds_the_path_of_the_checkout() {
+    let mut world = World::new(7);
+    world.files_mut().create_folder("/repo/c");
+    let task = TaskName::new("c", "build");
+    world
+        .run(async |sys| {
+            let cache = cache(sys);
+            let outputs = dist();
+            ran(&cache, &build(&task, "k", &outputs), || {
+                write(sys, "/repo/c/dist/a", b"made")
+            })
+            .await;
+            cache
+                .set_last(&task, &serde_json::json!({"inputs": "x"}))
+                .await;
+        })
+        .finished()
+        .unwrap();
+    let kept: Vec<PathBuf> = world
+        .files()
+        .paths()
+        .filter(|path| path.starts_with("/cache"))
+        .map(Path::to_path_buf)
+        .collect();
+    assert!(!kept.is_empty());
+    for path in kept {
+        if let Some(bytes) = world.files().read(&path) {
+            let text = String::from_utf8_lossy(bytes);
+            assert!(
+                !text.contains(ROOT),
+                "{} holds {ROOT}: {text}",
+                path.display()
+            );
+        }
+    }
 }

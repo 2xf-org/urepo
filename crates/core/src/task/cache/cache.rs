@@ -16,11 +16,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use urepo_api::path::join;
 use urepo_api::{Bucket, Listing, Restore, Results, TaskName, TaskResult};
-use urepo_sys::{BoxFuture, Put, Sys};
+use urepo_sys::{BoxFuture, Found, Put, Sys};
 
 use crate::output::{self, Against};
 use crate::task::cache::clone;
-use crate::task::cache::entry::{self, Entry, Piece, Pieces};
+use crate::task::cache::entry::{self, Entry, Folders, Piece, Pieces};
 use crate::task::cache::folder::{Folder, Side};
 use crate::task::cache::shared::Shared;
 use crate::task::cache::trim::{self, DAY};
@@ -78,6 +78,9 @@ enum Unkept {
     /// The outputs hold something that urepo does not keep, which the run
     /// reports itself.
     Outputs,
+    /// The outputs hold the file `0`, which urepo cannot put back on every
+    /// disk.
+    Unfit(String),
     /// The cache of this machine cannot be written.
     Disk(urepo_sys::Error),
 }
@@ -218,10 +221,11 @@ impl<'cache> Cache<'cache> {
         &self,
         result: &TaskResult<'_>,
         before: &Listing,
-    ) -> Result<(Vec<String>, Pieces), Unkept> {
+    ) -> Result<(Vec<String>, Pieces, Folders), Unkept> {
         let outputs = self.outputs(result).map_err(|_| Unkept::Outputs)?;
         let walked =
             walk(self.sys, &self.root, result.project, &outputs).map_err(|_| Unkept::Outputs)?;
+        let folders = walked.folders;
         let record = self.record(result.task);
         let ours: Pieces = walked
             .files
@@ -232,7 +236,7 @@ impl<'cache> Cache<'cache> {
             })
             .collect();
         self.set_record(result.task, &Record::of(result.task, &ours))?;
-        Ok((outputs, ours))
+        Ok((outputs, ours, folders))
     }
 
     /// Records the files of the outputs of `result` as
@@ -243,7 +247,7 @@ impl<'cache> Cache<'cache> {
     /// urepo cannot put back.
     async fn keep(&self, result: &TaskResult<'_>, before: &Listing) -> Result<(), Unkept> {
         let side = Side::of(result.machine);
-        let (outputs, ours) = self.record_run(result, before)?;
+        let (outputs, ours, folders) = self.record_run(result, before)?;
         for (path, piece) in &ours {
             if let Piece::File { .. } = piece {
                 let at = PathBuf::from(join(result.project, path));
@@ -257,9 +261,9 @@ impl<'cache> Cache<'cache> {
                 }
             }
         }
-        let kept = Entry::new(result.key, ours);
-        if !kept.fits(&outputs) {
-            return Err(Unkept::Outputs);
+        let kept = Entry::new(result.key, ours, folders);
+        if let Some(path) = kept.unfit(&outputs) {
+            return Err(Unkept::Unfit(path));
         }
         let name = entry::name(&[result.key]);
         self.folder.write_entry(side, &name, &kept)?;
@@ -434,7 +438,7 @@ impl<'cache> Cache<'cache> {
     /// Makes the outputs on the disk, as `walked` found them, what `found`
     /// holds: it removes each file that `found` does not have, then each
     /// folder that held one and is now empty, then puts each file that
-    /// differs. Just before it removes or replaces a file, it checks that
+    /// differs, and gives each folder that it made its permission bits. Just before it removes or replaces a file, it checks that
     /// the file is still what the walk found, and it puts a file where the
     /// walk found nothing only when nothing is there yet. So a file that a
     /// person writes after the walk is never lost. It returns the first
@@ -460,7 +464,7 @@ impl<'cache> Cache<'cache> {
             }
             emptied.insert(path.as_str());
         }
-        for folder in walked.folders.iter().rev() {
+        for folder in walked.folders.keys().rev() {
             let inside = |path: &&str| path.starts_with(&format!("{folder}/"));
             let output = outputs.iter().any(|output| output == folder);
             let needed = found
@@ -500,6 +504,24 @@ impl<'cache> Cache<'cache> {
             };
             if put.is_err() {
                 return Some(path.clone());
+            }
+        }
+        // A folder that the restore made gets the permission bits that it had, the deepest first.
+        for (folder, mode) in found.folders.iter().rev() {
+            if walked.folders.contains_key(folder) {
+                continue;
+            }
+            let made = matches!(
+                self.sys.look_below(&self.root, &at(folder)),
+                Ok(Some(Found::Folder { .. }))
+            );
+            if made
+                && self
+                    .sys
+                    .set_folder_mode_below(&self.root, &at(folder), *mode)
+                    .is_err()
+            {
+                return Some(folder.clone());
             }
         }
         None
@@ -563,8 +585,13 @@ impl Results for Cache<'_> {
     fn save<'a>(&'a self, result: &'a TaskResult<'a>, before: &'a Listing) -> BoxFuture<'a, ()> {
         // A cache that cannot be written never fails a run.
         Box::pin(async move {
-            if let Err(Unkept::Disk(error)) = self.keep(result, before).await {
-                self.warn(disk_warning(&error));
+            match self.keep(result, before).await {
+                Err(Unkept::Disk(error)) => self.warn(disk_warning(&error)),
+                Err(Unkept::Unfit(path)) => self.warn(format!(
+                    "urepo keeps no result of {}: {path} is a file that urepo cannot put back on every disk, so the task runs each time\n  fix: give each file of its outputs a name that no other differs from only in case, with no control character, and a link that stays in its output",
+                    result.task
+                )),
+                Err(Unkept::Outputs) | Ok(()) => {}
             }
         })
     }

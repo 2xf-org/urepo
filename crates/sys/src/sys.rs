@@ -213,6 +213,17 @@ pub trait Sys: Send + Sync {
     /// is at `path`.
     fn create_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()>;
 
+    /// Gives the folder at `path`, a relative path below the folder `base`,
+    /// exactly the permission bits `mode`. No symbolic link is followed at
+    /// any name of `path`. It does nothing more on a platform without
+    /// permission bits.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when a name on the way is a symbolic link, when no
+    /// folder is at `path`, or when the system refuses the call.
+    fn set_folder_mode_below(&self, base: &Path, path: &Path, mode: u32) -> Result<()>;
+
     /// Removes the file, the link, or the empty folder at `path`, a relative
     /// path below the folder `base`, and never a folder that holds
     /// something. No symbolic link is followed at any name of `path`.
@@ -300,6 +311,16 @@ pub trait Sys: Send + Sync {
     ///
     /// [`Error::Host`] when the machine names no home folder.
     fn home_folder(&self) -> Result<PathBuf>;
+
+    /// `path` as the disk names it: absolute, with no link and no `.` or
+    /// `..` on its way. It is `path` itself on a platform where urepo does
+    /// not resolve links.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when nothing is at `path`, or the system refuses the
+    /// call.
+    fn real_path(&self, path: &Path) -> Result<PathBuf>;
 
     /// Whether a person is at a terminal, so that a confirmation can be asked.
     fn terminal(&self) -> bool;

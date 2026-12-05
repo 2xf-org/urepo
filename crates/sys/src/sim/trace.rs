@@ -151,7 +151,9 @@ impl Describe for Found {
         match self {
             Self::File { mode } => format!("file mode={mode:o}"),
             Self::Link { target } => format!("link {}", target.display()),
-            Self::Folder { entries } => format!("folder {}", entries.describe()),
+            Self::Folder { entries, mode } => {
+                format!("folder mode={mode:o} {}", entries.describe())
+            }
             Self::Other => "other".to_owned(),
         }
     }

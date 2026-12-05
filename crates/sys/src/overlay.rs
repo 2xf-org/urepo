@@ -137,8 +137,16 @@ impl Sys for Overlay<'_> {
         self.sys.create_private_folder(path)
     }
 
+    fn real_path(&self, path: &Path) -> Result<PathBuf> {
+        self.sys.real_path(path)
+    }
+
     fn create_new_folder(&self, path: &Path) -> Result<Created> {
         self.sys.create_new_folder(path)
+    }
+
+    fn set_folder_mode_below(&self, base: &Path, path: &Path, mode: u32) -> Result<()> {
+        self.sys.set_folder_mode_below(base, path, mode)
     }
 
     fn put_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {

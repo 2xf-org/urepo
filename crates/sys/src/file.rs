@@ -66,6 +66,8 @@ pub enum Found {
     Folder {
         /// Its entries, sorted by name.
         entries: Vec<Entry>,
+        /// Its permission bits, as [`MODE_BITS`] masks them.
+        mode: u32,
     },
     /// A FIFO, a socket, or a device. urepo never opens one.
     Other,

@@ -2,7 +2,7 @@
 //! hash of its bytes, and the rules that an entry must keep before urepo
 //! puts it back.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use urepo_api::path::inside;
@@ -40,19 +40,26 @@ pub(crate) type Pieces = BTreeMap<String, Piece>;
 pub(crate) struct Entry {
     /// The key of the task.
     pub(crate) key: String,
-    /// The hash of the JSON of `files`.
+    /// The hash of the JSON of `files` and `folders`.
     pub(crate) holds: String,
     /// Each file of the outputs.
     pub(crate) files: Pieces,
+    /// The permission bits of each folder of the outputs, by its path.
+    pub(crate) folders: Folders,
 }
 
+/// The permission bits of the folders of the outputs of a task, by their
+/// paths from the folder of the project.
+pub(crate) type Folders = BTreeMap<String, u32>;
+
 impl Entry {
-    /// The entry of `key` that holds `files`.
-    pub(crate) fn new(key: &str, files: Pieces) -> Self {
+    /// The entry of `key` that holds `files` and `folders`.
+    pub(crate) fn new(key: &str, files: Pieces, folders: Folders) -> Self {
         Self {
             key: key.to_owned(),
-            holds: hash::json(&files),
+            holds: hash::json(&(&files, &folders)),
             files,
+            folders,
         }
     }
 
@@ -61,8 +68,8 @@ impl Entry {
     /// [`Entry::fits`] says.
     pub(crate) fn read(bytes: &[u8], key: &str, outputs: &[String]) -> Option<Self> {
         let entry: Self = serde_json::from_slice(bytes).ok()?;
-        (entry.key == key && entry.holds == hash::json(&entry.files) && entry.fits(outputs))
-            .then_some(entry)
+        let holds = hash::json(&(&entry.files, &entry.folders));
+        (entry.key == key && entry.holds == holds && entry.fits(outputs)).then_some(entry)
     }
 
     /// The JSON of the entry.
@@ -76,24 +83,38 @@ impl Entry {
     /// on the way to another; each file is named by a hash, with only
     /// permission bits; and each link stays in its output.
     pub(crate) fn fits(&self, outputs: &[String]) -> bool {
-        let mut folded = BTreeSet::new();
+        self.unfit(outputs).is_none()
+    }
+
+    /// The first path of the entry that breaks a rule of
+    /// [`Entry::fits`], or `None` when it fits.
+    pub(crate) fn unfit(&self, outputs: &[String]) -> Option<String> {
+        let mut folded = BTreeMap::new();
         for (path, piece) in &self.files {
             let held = is_names(path) && outputs.iter().any(|output| inside(path, output));
-            if !held || !folded.insert(path.to_lowercase()) {
-                return false;
+            if !held || folded.insert(path.to_lowercase(), path).is_some() {
+                return Some(path.clone());
             }
             let fits = match piece {
                 Piece::File { hash, mode } => is_hash(hash) && mode & !MODE_BITS == 0,
                 Piece::Link { target } => stays(outputs, &self.files, path, target),
             };
             if !fits {
-                return false;
+                return Some(path.clone());
             }
         }
-        let paths: Vec<String> = folded.into_iter().collect();
-        !paths
+        if let Some((path, _)) = self.folders.iter().find(|(path, mode)| {
+            !is_names(path)
+                || **mode & !MODE_BITS != 0
+                || !outputs.iter().any(|output| inside(path, output))
+        }) {
+            return Some(path.clone());
+        }
+        let paths: Vec<(&String, &&String)> = folded.iter().collect();
+        paths
             .windows(2)
-            .any(|pair| pair[1].starts_with(&format!("{}/", pair[0])))
+            .find(|pair| pair[1].0.starts_with(&format!("{}/", pair[0].0)))
+            .map(|pair| (*pair[1].1).clone())
     }
 }
 
@@ -150,6 +171,7 @@ mod tests {
                 .iter()
                 .map(|(path, piece)| ((*path).to_owned(), piece.clone()))
                 .collect(),
+            Folders::new(),
         )
     }
 

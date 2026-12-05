@@ -176,8 +176,26 @@ fn assert_below_contract(sys: &dyn Sys, root: &Path) {
     );
     assert!(matches!(
         sys.look_below(root, Path::new("out")),
-        Ok(Some(Found::Folder { entries })) if entries.len() == 3
+        Ok(Some(Found::Folder { entries, .. })) if entries.len() == 3
     ));
+
+    // A folder gets exactly the permission bits that it is given.
+    assert_eq!(
+        sys.set_folder_mode_below(root, Path::new("out/a"), 0o710),
+        Ok(())
+    );
+    assert!(matches!(
+        sys.look_below(root, Path::new("out/a")),
+        Ok(Some(Found::Folder { mode: 0o710, .. }))
+    ));
+    assert!(
+        sys.set_folder_mode_below(root, Path::new("out/l"), 0o700)
+            .is_err()
+    );
+    assert_eq!(
+        sys.set_folder_mode_below(root, Path::new("out/a"), 0o755),
+        Ok(())
+    );
 
     // A copy below a folder makes a new file that only its owner can read.
     let mut copied = Vec::new();

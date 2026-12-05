@@ -1,6 +1,7 @@
 //! The files of the outputs of a task on the disk, read in pieces with no
 //! link followed and nothing but a regular file opened.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use urepo_api::path::join;
@@ -14,8 +15,8 @@ pub(crate) struct Walked {
     /// Each file and link, by its path from the folder of the project.
     pub(crate) files: Pieces,
     /// Each folder in the outputs, by its path from the folder of the
-    /// project.
-    pub(crate) folders: Vec<String>,
+    /// project, with its permission bits.
+    pub(crate) folders: BTreeMap<String, u32>,
 }
 
 /// Why a walk stopped: what is at `path`, a path from the folder of the
@@ -47,7 +48,7 @@ pub(crate) fn walk(
         let at = PathBuf::from(join(project, &path));
         let piece = match sys.look_below(root, &at).map_err(|_| stopped())? {
             None => continue,
-            Some(Found::Folder { entries }) => {
+            Some(Found::Folder { entries, mode }) => {
                 if let Some(git) = entries
                     .iter()
                     .find(|entry| entry.name.eq_ignore_ascii_case(".git"))
@@ -56,8 +57,15 @@ pub(crate) fn walk(
                         path: join(&path, &git.name),
                     });
                 }
-                paths.extend(entries.iter().rev().map(|entry| join(&path, &entry.name)));
-                walked.folders.push(path);
+                // The temporary file of a write that was stopped is neither the task's nor a restore's.
+                paths.extend(
+                    entries
+                        .iter()
+                        .rev()
+                        .filter(|entry| !urepo_sys::is_partial(&entry.name))
+                        .map(|entry| join(&path, &entry.name)),
+                );
+                walked.folders.insert(path, mode);
                 continue;
             }
             Some(Found::Other) => return Err(stopped()),

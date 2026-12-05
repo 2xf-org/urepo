@@ -7,7 +7,8 @@ use urepo_api::path::{inside, join};
 use urepo_sys::{Found, Kind, Sys};
 
 /// The files at or below `path`, as paths from `path`, sorted. A file at
-/// `path` itself is the one empty path. Nothing at `path` is no file.
+/// `path` itself is the one empty path. Nothing at `path` is no file. No
+/// link below `path` is followed.
 ///
 /// # Errors
 ///
@@ -21,7 +22,16 @@ pub(crate) fn below(sys: &dyn Sys, path: &Path) -> urepo_sys::Result<Vec<PathBuf
         Some(_) => {}
     }
     while let Some(folder) = folders.pop() {
-        for entry in sys.list(&path.join(&folder))? {
+        // Each folder below `path` is opened name by name, so a deep tree never makes a path too long for the system.
+        let entries = if folder.as_os_str().is_empty() {
+            sys.list(path)?
+        } else {
+            match sys.look_below(path, &folder)? {
+                Some(Found::Folder { entries, .. }) => entries,
+                _ => Vec::new(),
+            }
+        };
+        for entry in entries {
             let relative = folder.join(&entry.name);
             match entry.kind {
                 Kind::Folder => folders.push(relative),

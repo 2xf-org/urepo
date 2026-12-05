@@ -1,6 +1,6 @@
 //! The simulated file tree.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ops::Bound;
 use std::path::{Component, Path, PathBuf};
 
@@ -23,8 +23,8 @@ pub struct Files {
     /// disks of macOS and Windows. The tree then keeps each name in lower
     /// case.
     fold: bool,
-    /// The folders that only their owner can open.
-    private: BTreeSet<PathBuf>,
+    /// The permission bits of each folder that has others than 0o755.
+    modes: BTreeMap<PathBuf, u32>,
     /// The wall clock, which stamps every change.
     pub(crate) now: Timestamp,
 }
@@ -148,7 +148,12 @@ impl Files {
     #[must_use]
     pub fn is_private(&self, path: impl AsRef<Path>) -> bool {
         let path = self.resolve(&absolute(Path::new("/"), path.as_ref()), Last::Keep);
-        self.private.contains(&path)
+        self.folder_mode(&path) & 0o077 == 0
+    }
+
+    /// The permission bits of the folder at `path`, as the tree keeps it.
+    fn folder_mode(&self, path: &Path) -> u32 {
+        self.modes.get(path).copied().unwrap_or(0o755)
     }
 
     /// `name` as the tree keeps it.
@@ -188,8 +193,19 @@ impl Files {
         let path = self.resolve(&absolute(Path::new("/"), path.as_ref()), Last::Follow);
         match self.nodes.get_mut(&path).map(|node| &mut node.content) {
             Some(Content::File { mode: bits, .. }) => *bits = mode & MODE_BITS,
-            _ => panic!("a test sets the mode of a file that exists"),
+            Some(Content::Folder) => {
+                self.modes.insert(path, mode & MODE_BITS);
+            }
+            _ => panic!("a test sets the mode of a file or a folder that exists"),
         }
+    }
+
+    /// The permission bits of the folder at `path`, or `None` when no
+    /// folder is there.
+    #[must_use]
+    pub fn folder_mode_of(&self, path: impl AsRef<Path>) -> Option<u32> {
+        let path = self.resolve(&absolute(Path::new("/"), path.as_ref()), Last::Keep);
+        (self.kind(&path) == Some(Kind::Folder)).then(|| self.folder_mode(&path))
     }
 
     /// Makes a FIFO at `path`, and its missing folders.
@@ -369,7 +385,7 @@ impl Files {
         let path = self.resolve(path, Last::Keep);
         for key in self.subtree(&path) {
             self.nodes.remove(&key);
-            self.private.remove(&key);
+            self.modes.remove(&key);
         }
     }
 
@@ -447,8 +463,8 @@ impl Files {
                 .strip_prefix(&source)
                 .expect("the subtree lists keys under its root");
             let moved = absolute(&destination, rest);
-            if self.private.remove(&key) {
-                self.private.insert(moved.clone());
+            if let Some(mode) = self.modes.remove(&key) {
+                self.modes.insert(moved.clone(), mode);
             }
             self.nodes.insert(moved, node);
         }
@@ -634,8 +650,27 @@ impl Files {
             }),
             Some(Content::Folder) => Some(Found::Folder {
                 entries: self.list(&at)?,
+                mode: self.folder_mode(&at),
             }),
         })
+    }
+
+    /// Sets the permission bits of the folder at `path` below `base`.
+    pub(crate) fn set_folder_mode_below(
+        &mut self,
+        base: &Path,
+        path: &Path,
+        mode: u32,
+    ) -> Result<()> {
+        let full = base.join(path);
+        let Some(at) = self.below("write", base, path, Way::Keep)? else {
+            return Err(not_found(&full));
+        };
+        if self.kind(&at) != Some(Kind::Folder) {
+            return Err(failure("write", &full, "it is not a folder"));
+        }
+        self.modes.insert(at, mode & MODE_BITS);
+        Ok(())
     }
 
     /// Puts `put` at `path` below `base`. Without `replace`, an entry at
@@ -702,6 +737,14 @@ impl Files {
 
     /// Makes the folder `path` and its parents, and only its owner can
     /// open it.
+    pub(crate) fn real_path(&self, path: &Path) -> Result<PathBuf> {
+        let resolved = self.resolve(path, Last::Follow);
+        if self.kind(&resolved).is_none() {
+            return Err(not_found(path));
+        }
+        Ok(resolved)
+    }
+
     pub(crate) fn make_new_folder(&mut self, path: &Path) -> Result<Created> {
         if self.kind(&self.resolve(path, Last::Keep)).is_some() {
             return Ok(Created::Existed);
@@ -715,7 +758,7 @@ impl Files {
         self.make_folder(path)?;
         if !existed {
             let path = self.resolve(path, Last::Follow);
-            self.private.insert(path);
+            self.modes.insert(path, 0o700);
         }
         Ok(())
     }
@@ -742,7 +785,7 @@ impl Files {
             }
             Some(_) => {
                 self.nodes.remove(&at);
-                self.private.remove(&at);
+                self.modes.remove(&at);
                 Ok(())
             }
         }

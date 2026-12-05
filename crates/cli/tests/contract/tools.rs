@@ -161,3 +161,21 @@ fn a_name_never_runs_what_a_repository_chose() {
     );
     assert_eq!(repo.calls_of("uv --version"), ["uv --version (in a)"]);
 }
+
+/// A home inside the repository would put the cache among the files of a
+/// project: every command refuses it, with the fix.
+#[test]
+fn a_home_inside_the_repository_is_refused() {
+    let repo = Repo::acme();
+    let home = repo.root().join("c/h");
+    std::fs::create_dir_all(&home).expect("a folder is made");
+    let home = home.display().to_string();
+    let run = repo.urepo_with(&["run", "c:build", "--dry-run"], &[("HOME", &home)]);
+    assert_eq!(run.status, 2, "{}", run.both());
+    assert!(
+        run.both().contains("is inside the repository")
+            && run.both().contains("fix: give urepo a HOME outside"),
+        "{}",
+        run.both()
+    );
+}

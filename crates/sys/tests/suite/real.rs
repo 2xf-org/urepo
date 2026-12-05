@@ -312,3 +312,45 @@ fn a_link_reads_as_its_target_and_is_not_followed() {
         Err(Error::File { .. })
     ));
 }
+
+/// A sparse file stays sparse through a copy below a folder and a put
+/// below a folder, where the disk allows holes.
+#[test]
+fn a_sparse_file_stays_sparse_through_the_cache_calls() {
+    use std::os::unix::fs::MetadataExt as _;
+    let sys = real();
+    let root = tempfile::tempdir().expect("a temporary folder");
+    let root = root.path();
+    let size: u64 = 64 * 1024 * 1024;
+    let file = std::fs::File::create(root.join("big")).expect("a file");
+    file.set_len(size).expect("a length");
+    drop(file);
+    let allocated = |path: &Path| std::fs::metadata(path).expect("a file").blocks() * 512;
+    if allocated(&root.join("big")) >= size {
+        return;
+    }
+    let kept = root.join("kept/big");
+    let copied = sys.copy_below(root, Path::new("big"), &kept, &mut |_| {});
+    assert!(matches!(copied, Ok(Some(_))), "{copied:?}");
+    assert_eq!(std::fs::metadata(&kept).expect("a copy").len(), size);
+    assert!(allocated(&kept) < size / 2, "the copy is dense");
+    let put = sys.put_below(
+        root,
+        Path::new("out/big"),
+        urepo_sys::Put::File {
+            from: &kept,
+            mode: 0o644,
+        },
+    );
+    assert_eq!(put, Ok(()));
+    assert_eq!(
+        std::fs::metadata(root.join("out/big"))
+            .expect("a file")
+            .len(),
+        size
+    );
+    assert!(
+        allocated(&root.join("out/big")) < size / 2,
+        "the restored file is dense"
+    );
+}

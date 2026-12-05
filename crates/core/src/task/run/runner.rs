@@ -682,6 +682,8 @@ impl<'runner> Runner<'runner> {
                 output = problem;
             }
         }
+        // The time of a task holds the save of its outputs.
+        let saving = self.sys.now();
         if let Some(before) = &due.before
             && let Ok(result) = self.result(&due.row.task, &due.key.key)
         {
@@ -708,7 +710,7 @@ impl<'runner> Runner<'runner> {
                 task: due.row.task,
                 shard: due.row.shard,
                 state,
-                time: Some(ended.time),
+                time: Some(ended.time + self.sys.now().duration_since(saving)),
                 reason: Some(due.reason),
                 retry: if passed { ended.retry } else { None },
             },

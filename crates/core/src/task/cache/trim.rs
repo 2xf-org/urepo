@@ -1,5 +1,6 @@
 //! The cache trims itself: an entry that no run used for [`KEEP`] goes, and
-//! then each file that no entry names.
+//! then each file that no entry names. The records of the tasks and the
+//! files of builds that did not change for [`KEEP`] go too.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -40,6 +41,30 @@ pub(crate) fn trim(sys: &dyn Sys, folder: &Folder<'_>) {
     }
     for side in [Side::Shared, Side::Machine] {
         trim_side(sys, folder, side);
+    }
+    for records in RECORDS {
+        remove_old(sys, &folder.path().join(records));
+    }
+}
+
+/// The folders of the cache whose entries are records or builds, which go
+/// when they did not change for [`KEEP`]. A record that is gone makes a
+/// task run again.
+const RECORDS: [&str; 5] = [
+    "last",
+    "machine/written",
+    "machine/installs",
+    "builds",
+    "contexts",
+];
+
+/// Removes each entry of `folder` that did not change for [`KEEP`].
+fn remove_old(sys: &dyn Sys, folder: &Path) {
+    for entry in sys.list(folder).unwrap_or_default() {
+        let path = folder.join(&entry.name);
+        if age(sys, &path).is_some_and(|age| age >= KEEP) {
+            let _gone = sys.remove(&path);
+        }
     }
 }
 

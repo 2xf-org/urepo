@@ -352,6 +352,30 @@ impl Sys for Sim {
         )
     }
 
+    fn set_folder_mode_below(&self, base: &Path, path: &Path, mode: u32) -> Result<()> {
+        self.write(
+            format_args!(
+                "set_folder_mode_below {} {} mode={mode:o}",
+                base.display(),
+                path.display()
+            ),
+            "write",
+            &base.join(path),
+            |state, _| {
+                let base = files::absolute(&state.host.working_folder, base);
+                state.files.set_folder_mode_below(&base, path, mode)
+            },
+        )
+    }
+
+    fn real_path(&self, path: &Path) -> Result<PathBuf> {
+        self.step(format_args!("real_path {}", path.display()), |state| {
+            let path = files::absolute(&state.host.working_folder, path);
+            state.files.real_path(&path)
+        })
+        .unwrap_or_else(|| Err(refusal()))
+    }
+
     fn create_new_folder(&self, path: &Path) -> Result<Created> {
         self.write(
             format_args!("create_new_folder {}", path.display()),

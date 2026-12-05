@@ -184,6 +184,10 @@ impl Sys for Real {
         below::create_new_folder(path)
     }
 
+    fn set_folder_mode_below(&self, base: &Path, path: &Path, mode: u32) -> Result<()> {
+        below::set_folder_mode(base, path, mode)
+    }
+
     fn put_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
         below::put(base, path, put, /* replace */ true)
     }
@@ -276,6 +280,13 @@ impl Sys for Real {
 
     fn home_folder(&self) -> Result<PathBuf> {
         home(env::var_os(HOME))
+    }
+
+    fn real_path(&self, path: &Path) -> Result<PathBuf> {
+        if cfg!(windows) {
+            return Ok(path.to_path_buf());
+        }
+        std::fs::canonicalize(path).map_err(|error| files::failure("read", path, &error))
     }
 
     fn terminal(&self) -> bool {
