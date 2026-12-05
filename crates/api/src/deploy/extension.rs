@@ -91,6 +91,11 @@ pub struct ProjectPlace {
     /// `dist` for `build`, as paths from the folder of the project, by task.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub outputs: BTreeMap<String, Vec<String>>,
+    /// The secrets that `secrets` of `[project.<name>.deploy]` names. A
+    /// deploy extension gives its programs these and its own, and no other
+    /// variable.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<String>,
 }
 
 impl ProjectPlace {
@@ -111,6 +116,11 @@ impl ProjectPlace {
                 .filter(|task| !task.outputs.is_empty())
                 .map(|task| (task.name.clone(), task.outputs.clone()))
                 .collect(),
+            secrets: project
+                .deploy
+                .as_ref()
+                .map(|deploy| deploy.commands.secrets.clone())
+                .unwrap_or_default(),
         }
     }
 }
@@ -210,6 +220,7 @@ mod tests {
                 path: "c".to_owned(),
                 settings: BTreeMap::new(),
                 outputs: BTreeMap::new(),
+                secrets: Vec::new(),
             },
             environment: "qa".to_owned(),
             from: None,

@@ -166,6 +166,7 @@ fn place(settings: &[(&str, &str)]) -> ProjectPlace {
             .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
             .collect(),
         outputs: BTreeMap::new(),
+        secrets: Vec::new(),
     }
 }
 
@@ -507,6 +508,56 @@ fn a_build_in_a_forge_job_logs_in_to_the_registry_of_the_forge() {
         )
     );
     assert_eq!(started[1].0[0], "buildx");
+}
+
+#[test]
+fn docker_gets_no_token_and_no_secret_of_the_job() {
+    let mut world = World::new(2);
+    for (name, value) in [
+        ("GITHUB_TOKEN", "job-token"),
+        ("RAILWAY_TOKEN", "token-dev"),
+        ("CLOUDFLARE_API_TOKEN", "another-project"),
+        ("PATH", "/bin"),
+        ("DOCKER_HOST", "unix:///docker.sock"),
+    ] {
+        world.set_variable(name, value);
+    }
+    let seen: Arc<Mutex<Vec<Vec<String>>>> = Arc::default();
+    let kept = Arc::clone(&seen);
+    world.process(move |invocation| {
+        let command = invocation.command;
+        kept.lock()
+            .unwrap()
+            .push(command.variables.keys().cloned().collect());
+        let metadata = command
+            .arguments
+            .iter()
+            .skip_while(|argument| *argument != "--metadata-file")
+            .nth(1)
+            .cloned();
+        Some(match metadata {
+            Some(path) => {
+                Behaviour::exit(0).writes(path, r#"{"containerimage.digest": "sha256:9f2c"}"#)
+            }
+            None => Behaviour::exit(0),
+        })
+    });
+    let mut question = build_question(&[], Some("ghcr.io/acme/acme/a"));
+    question.registry_login = Some(urepo_api::RegistryLogin {
+        host: "ghcr.io".to_owned(),
+        user: "mara".to_owned(),
+        password: "GITHUB_TOKEN".to_owned(),
+    });
+    world
+        .run(async |sys| Railway.build(sys, &question, &NoTasks).await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2, "a login and a build");
+    for names in seen.iter() {
+        assert_eq!(*names, ["DOCKER_HOST", "PATH"]);
+    }
 }
 
 #[test]

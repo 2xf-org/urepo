@@ -2,20 +2,19 @@
 //!
 //! - `build` makes nothing. Pulumi has no build, so each environment runs
 //!   the program of the commit.
-//! - `run` runs in the folder of the project, which holds `Pulumi.yaml`. It
-//!   runs `pulumi install`, selects the Pulumi state with the name of the
+//! - `run` runs in the folder of the project in `{context}` of the build,
+//!   which holds the project at the commit of the build with its
+//!   `Pulumi.yaml`, and never in the checkout. It runs `pulumi install`, selects the Pulumi state with the name of the
 //!   environment, and makes it the first time. Then it runs `pulumi up
 //!   --refresh`, so a change made outside Pulumi is seen too.
 //! - `preview` runs `pulumi preview --refresh` the same way, for
 //!   `--dry-run`, and makes nothing.
 //!
-//! `run` and `preview` refuse a checkout that is not at the commit of the
-//! build, because Pulumi would apply the program of another commit.
-//!
 //! The program is the `pulumi` of `PATH`, which is the pinned tool. Each
-//! call gets the variables of urepo, where the deploy job puts the secrets
-//! of the environment: the backend, `PULUMI_BACKEND_URL`, and the
-//! passphrase, `PULUMI_CONFIG_PASSPHRASE`.
+//! call gets `PATH`, `HOME`, the secrets that the extension names (the
+//! backend, `PULUMI_BACKEND_URL`, the passphrase, `PULUMI_CONFIG_PASSPHRASE`,
+//! and `PULUMI_ACCESS_TOKEN`), and the secrets that `secrets` of the project
+//! names, and no other variable of urepo, such as the token of the forge.
 
 use std::path::{Path, PathBuf};
 
@@ -28,6 +27,16 @@ use urepo_sys::{BoxFuture, Command, Finished, Input, Output, Sys, Variables};
 /// The program.
 const PROGRAM: &str = "pulumi";
 
+/// The variables that every call of `pulumi` gets from urepo.
+const NEEDED: [&str; 2] = ["PATH", "HOME"];
+
+/// The secrets of the environment that `pulumi` reads.
+const SECRETS: [&str; 3] = [
+    "PULUMI_BACKEND_URL",
+    "PULUMI_CONFIG_PASSPHRASE",
+    "PULUMI_ACCESS_TOKEN",
+];
+
 /// The command of `pulumi` that selects, makes, and lists the states of a
 /// program, one for each environment.
 const STATES: &str = "stack";
@@ -39,6 +48,10 @@ pub struct Pulumi;
 impl Deploy for Pulumi {
     fn name(&self) -> &str {
         "pulumi"
+    }
+
+    fn secrets(&self) -> Vec<String> {
+        SECRETS.map(str::to_owned).to_vec()
     }
 
     fn build<'a>(
@@ -56,11 +69,12 @@ impl Deploy for Pulumi {
         question: &'a RunQuestion,
     ) -> BoxFuture<'a, Result<RunAnswer, ExtensionError>> {
         Box::pin(async move {
-            let folder = at_commit(sys, question).await?;
+            let folder = folder_of(question);
             let environment = question.environment.as_str();
-            pulumi(sys, &folder, &["install"], "pulumi install").await?;
+            pulumi(sys, question, &folder, &["install"], "pulumi install").await?;
             pulumi(
                 sys,
+                question,
                 &folder,
                 &[STATES, "select", environment, "--create"],
                 &format!("pulumi select {environment}"),
@@ -69,6 +83,7 @@ impl Deploy for Pulumi {
             let message = format!("urepo deploys {}", question.build.commit.short());
             pulumi(
                 sys,
+                question,
                 &folder,
                 &[
                     "up",
@@ -93,11 +108,12 @@ impl Deploy for Pulumi {
         question: &'a RunQuestion,
     ) -> BoxFuture<'a, Result<String, ExtensionError>> {
         Box::pin(async move {
-            let folder = at_commit(sys, question).await?;
+            let folder = folder_of(question);
             let environment = question.environment.as_str();
-            pulumi(sys, &folder, &["install"], "pulumi install").await?;
+            pulumi(sys, question, &folder, &["install"], "pulumi install").await?;
             let listed = pulumi(
                 sys,
+                question,
                 &folder,
                 &[STATES, "ls", "--json"],
                 "the list of the Pulumi states",
@@ -110,6 +126,7 @@ impl Deploy for Pulumi {
             }
             let printed = pulumi(
                 sys,
+                question,
                 &folder,
                 &["preview", "-s", environment, "--refresh"],
                 &format!("pulumi preview in {environment}"),
@@ -120,45 +137,32 @@ impl Deploy for Pulumi {
     }
 }
 
-/// The folder of the project, after a check that the checkout at the root
-/// of the repository is at the commit of the build.
-async fn at_commit(sys: &dyn Sys, question: &RunQuestion) -> Result<PathBuf, ExtensionError> {
-    let commit = &question.build.commit;
-    let deploy = format!("{}@{}", question.project.name, question.environment);
-    let command = Command {
-        program: "git".to_owned(),
-        arguments: ["rev-parse", "HEAD"].map(str::to_owned).to_vec(),
-        folder: question.root.clone(),
-        variables: Variables::all(sys).into(),
-        input: Input::Closed,
-        output: Output::Captured,
-    };
-    let finished = finish(sys, command).await?;
-    let head = String::from_utf8_lossy(&finished.stdout())
-        .trim()
-        .to_owned();
-    if !finished.exit.success() {
-        return Err(ExtensionError::new(format!(
-            "{deploy} cannot read the commit of the checkout: git rev-parse HEAD {}\n  fix: run the deploy in a git checkout of {}",
-            finished.exit,
-            commit.short()
-        )));
-    }
-    if !head.starts_with(commit.as_str()) {
-        return Err(ExtensionError::new(format!(
-            "{deploy} runs the Pulumi program of {}, and the checkout is at {}\n  fix: run the deploy in a checkout of {}",
-            commit.short(),
-            head.get(..7).unwrap_or(&head),
-            commit.short()
-        )));
-    }
-    Ok(question.root.join(&question.project.path))
+/// The folder of the project in `{context}` of the build: the program at
+/// the commit of the build, whatever commit the checkout is at.
+fn folder_of(question: &RunQuestion) -> PathBuf {
+    question.context.join(&question.project.path)
+}
+
+/// The variables of `pulumi`: [`NEEDED`], [`SECRETS`], and the secrets that
+/// the project names, and no other variable of urepo.
+fn variables(sys: &dyn Sys, question: &RunQuestion) -> Variables {
+    let named: Vec<&str> = question
+        .project
+        .secrets
+        .iter()
+        .map(String::as_str)
+        .collect();
+    Variables::only(sys, &NEEDED)
+        .with_caller(sys, &SECRETS)
+        .with_caller(sys, &named)
+        .with("PULUMI_SKIP_UPDATE_CHECK", "true")
 }
 
 /// Runs `pulumi` with `arguments` and `--non-interactive` in `folder`, and
 /// answers with what it printed. `shown` names the call in an error.
 async fn pulumi(
     sys: &dyn Sys,
+    question: &RunQuestion,
     folder: &Path,
     arguments: &[&str],
     shown: &str,
@@ -172,9 +176,7 @@ async fn pulumi(
             .map(str::to_owned)
             .collect(),
         folder: folder.to_path_buf(),
-        variables: Variables::all(sys)
-            .with("PULUMI_SKIP_UPDATE_CHECK", "true")
-            .into(),
+        variables: variables(sys, question).into(),
         input: Input::Closed,
         output: Output::Captured,
     };

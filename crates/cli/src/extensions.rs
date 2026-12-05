@@ -55,3 +55,53 @@ pub(crate) fn with_deploy_secrets(projects: &[Project], extensions: &Extensions)
     }
     projects
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use urepo_api::{DeployConfig, Project, Workspace};
+
+    use super::{shipped, with_deploy_secrets};
+
+    fn deployed_by(extension: &str) -> Project {
+        Project {
+            name: extension.to_owned(),
+            path: extension.to_owned(),
+            lang: "python".to_owned(),
+            workspace: Workspace::default(),
+            locked: None,
+            needs: Vec::new(),
+            deploy: Some(DeployConfig {
+                extension: Some(extension.to_owned()),
+                ..DeployConfig::default()
+            }),
+            tasks: Vec::new(),
+            services: None,
+            tools: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_workflows_get_the_secrets_that_each_deploy_extension_names() {
+        let extensions = shipped(Path::new("/repo"));
+        let projects: Vec<Project> = ["pulumi", "railway", "wrangler"].map(deployed_by).to_vec();
+        let secrets: Vec<Vec<String>> = with_deploy_secrets(&projects, &extensions)
+            .into_iter()
+            .map(|project| project.deploy.unwrap().commands.secrets)
+            .collect();
+        assert_eq!(
+            secrets,
+            [
+                vec![
+                    "PULUMI_BACKEND_URL",
+                    "PULUMI_CONFIG_PASSPHRASE",
+                    "PULUMI_ACCESS_TOKEN"
+                ],
+                vec!["RAILWAY_TOKEN", "RAILWAY_REGISTRY_TOKEN"],
+                vec!["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"],
+            ]
+            .map(|names| names.into_iter().map(str::to_owned).collect::<Vec<_>>())
+        );
+    }
+}

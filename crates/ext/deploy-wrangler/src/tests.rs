@@ -46,6 +46,7 @@ fn place() -> ProjectPlace {
         path: "c".to_owned(),
         settings: std::collections::BTreeMap::new(),
         outputs: [("build".to_owned(), vec!["dist".to_owned()])].into(),
+        secrets: Vec::new(),
     }
 }
 

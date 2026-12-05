@@ -12,6 +12,20 @@ use crate::{DOCKERFILE, IMAGE};
 /// The program that builds and pushes the image.
 const DOCKER: &str = "docker";
 
+/// The variables that docker gets from urepo: where it finds its daemon
+/// and its configuration, and no secret. The password of a login goes to it
+/// on its standard input.
+const DOCKER_VARIABLES: [&str; 8] = [
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "DOCKER_HOST",
+    "DOCKER_CONFIG",
+    "DOCKER_CONTEXT",
+    "DOCKER_CERT_PATH",
+    "DOCKER_TLS_VERIFY",
+];
+
 /// The platform of Railway's machines.
 const PLATFORM: &str = "linux/amd64";
 
@@ -141,7 +155,7 @@ async fn docker(
         program: DOCKER.to_owned(),
         arguments: arguments.to_vec(),
         folder: folder.to_path_buf(),
-        variables: Variables::all(sys).into(),
+        variables: Variables::only(sys, &DOCKER_VARIABLES).into(),
         input,
         output: Output::Captured,
     };

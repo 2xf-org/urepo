@@ -11,9 +11,6 @@ use super::*;
 /// The commit of the build, as git prints it.
 const COMMIT: &str = "3e1f0c2a9d4b7e1f0c2a9d4b7e1f0c2a9d4b7e1f";
 
-/// Another commit of `main`.
-const OTHER: &str = "7b9d4a5c1e8f2a3b4c5d6e7f8a9b0c1d2e3f4a5b";
-
 /// What the stand-in prints for `pulumi preview`.
 const PREVIEW: &str = "Previewing update (qa)\n\n     Type                Name   Plan\n ~   cloudflare:Record   www    update\n\nResources:\n    ~ 1 to update\n    2 unchanged\n";
 
@@ -37,9 +34,9 @@ impl Tasks for NoTasks {
     }
 }
 
-/// A world whose checkout is at `head`, whose Pulumi program has the states
-/// `states`, and whose `pulumi up` exits with `up`, with each call kept.
-fn world(seed: u64, head: &'static str, states: &'static str, up: i32) -> (World, Calls) {
+/// A world whose Pulumi program has the states `states`, and whose `pulumi
+/// up` exits with `up`, with each call kept.
+fn world(seed: u64, states: &'static str, up: i32) -> (World, Calls) {
     let mut world = World::new(seed);
     let calls: Calls = Arc::default();
     let kept = Arc::clone(&calls);
@@ -52,7 +49,6 @@ fn world(seed: u64, head: &'static str, states: &'static str, up: i32) -> (World
         ));
         let words: Vec<&str> = command.arguments.iter().map(String::as_str).collect();
         Some(match (command.program.as_str(), words.as_slice()) {
-            ("git", ["rev-parse", "HEAD"]) => Behaviour::exit(0).stdout(format!("{head}\n")),
             ("pulumi", ["stack", "ls", ..]) => Behaviour::exit(0).stdout(states),
             ("pulumi", ["preview", ..]) => Behaviour::exit(0).stdout(PREVIEW),
             ("pulumi", ["up", ..]) if up != 0 => {
@@ -67,12 +63,13 @@ fn world(seed: u64, head: &'static str, states: &'static str, up: i32) -> (World
 fn question() -> RunQuestion {
     RunQuestion {
         root: PathBuf::from("/work/acme"),
-        context: PathBuf::from("/work/acme"),
+        context: PathBuf::from("/cache/builds/infra"),
         project: ProjectPlace {
             name: "infra".to_owned(),
             path: "infra".to_owned(),
             settings: BTreeMap::new(),
             outputs: BTreeMap::new(),
+            secrets: vec!["DNS_TOKEN".to_owned()],
         },
         environment: "qa".to_owned(),
         from: Some("8d2c7f0".parse().unwrap()),
@@ -83,12 +80,12 @@ fn question() -> RunQuestion {
             keep: Vec::new(),
             image: None,
         },
-        files: PathBuf::from("/work/acme"),
+        files: PathBuf::from("/cache/builds/infra"),
     }
 }
 
 /// `pulumi` with `arguments` and `--non-interactive`, in the folder of the
-/// project.
+/// project in `{context}` of the build.
 fn pulumi_call(arguments: &[&str]) -> Call {
     (
         "pulumi".to_owned(),
@@ -97,15 +94,7 @@ fn pulumi_call(arguments: &[&str]) -> Call {
             .chain(&["--non-interactive"])
             .map(|word| (*word).to_owned())
             .collect(),
-        PathBuf::from("/work/acme/infra"),
-    )
-}
-
-fn git_call() -> Call {
-    (
-        "git".to_owned(),
-        vec!["rev-parse".to_owned(), "HEAD".to_owned()],
-        PathBuf::from("/work/acme"),
+        PathBuf::from("/cache/builds/infra/infra"),
     )
 }
 
@@ -131,7 +120,7 @@ fn a_build_makes_nothing() {
 
 #[test]
 fn a_run_selects_the_state_of_the_environment_and_runs_pulumi_up_with_refresh() {
-    let (mut world, calls) = world(1, COMMIT, "[]", 0);
+    let (mut world, calls) = world(1, "[]", 0);
     let question = question();
     world
         .run(async |sys| Pulumi.run(sys, &question).await)
@@ -141,7 +130,6 @@ fn a_run_selects_the_state_of_the_environment_and_runs_pulumi_up_with_refresh() 
     assert_eq!(
         *calls.lock().unwrap(),
         [
-            git_call(),
             pulumi_call(&["install"]),
             pulumi_call(&["stack", "select", "qa", "--create"]),
             pulumi_call(&[
@@ -159,24 +147,24 @@ fn a_run_selects_the_state_of_the_environment_and_runs_pulumi_up_with_refresh() 
 }
 
 #[test]
-fn pulumi_gets_the_secrets_of_the_environment() {
+fn pulumi_gets_only_the_secrets_that_it_and_the_project_name() {
     let mut world = World::new(1);
-    world.set_variable("PULUMI_BACKEND_URL", "s3://acme-pulumi");
-    world.set_variable("PULUMI_CONFIG_PASSPHRASE", "acme-passphrase");
-    let seen: Arc<Mutex<Vec<[Option<String>; 3]>>> = Arc::default();
+    for (name, value) in [
+        ("PULUMI_BACKEND_URL", "s3://acme-pulumi"),
+        ("PULUMI_CONFIG_PASSPHRASE", "acme-passphrase"),
+        ("DNS_TOKEN", "dns"),
+        ("GITHUB_TOKEN", "forge"),
+        ("CLOUDFLARE_API_TOKEN", "another-project"),
+        ("PATH", "/bin"),
+    ] {
+        world.set_variable(name, value);
+    }
+    let seen: Arc<Mutex<Vec<BTreeMap<String, String>>>> = Arc::default();
     let kept = Arc::clone(&seen);
     world.process(move |invocation| {
-        if invocation.command.program == "git" {
-            return Some(Behaviour::exit(0).stdout(COMMIT));
-        }
-        kept.lock().unwrap().push(
-            [
-                "PULUMI_BACKEND_URL",
-                "PULUMI_CONFIG_PASSPHRASE",
-                "PULUMI_SKIP_UPDATE_CHECK",
-            ]
-            .map(|name| invocation.variable(name).map(str::to_owned)),
-        );
+        kept.lock()
+            .unwrap()
+            .push(invocation.command.variables.clone());
         Some(Behaviour::exit(0))
     });
     let question = question();
@@ -188,16 +176,36 @@ fn pulumi_gets_the_secrets_of_the_environment() {
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 3);
     for variables in seen.iter() {
+        let names: Vec<&str> = variables.keys().map(String::as_str).collect();
         assert_eq!(
-            *variables,
-            ["s3://acme-pulumi", "acme-passphrase", "true"].map(|value| Some(value.to_owned()))
+            names,
+            [
+                "DNS_TOKEN",
+                "PATH",
+                "PULUMI_BACKEND_URL",
+                "PULUMI_CONFIG_PASSPHRASE",
+                "PULUMI_SKIP_UPDATE_CHECK"
+            ]
         );
+        assert_eq!(variables["PULUMI_SKIP_UPDATE_CHECK"], "true");
     }
 }
 
 #[test]
+fn pulumi_names_its_secrets_so_the_forge_gives_them_to_the_deploy() {
+    assert_eq!(
+        Pulumi.secrets(),
+        [
+            "PULUMI_BACKEND_URL",
+            "PULUMI_CONFIG_PASSPHRASE",
+            "PULUMI_ACCESS_TOKEN"
+        ]
+    );
+}
+
+#[test]
 fn a_run_that_fails_shows_what_pulumi_said() {
-    let (mut world, _) = world(1, COMMIT, "[]", 1);
+    let (mut world, _) = world(1, "[]", 1);
     let question = question();
     let error = world
         .run(async |sys| Pulumi.run(sys, &question).await)
@@ -210,56 +218,35 @@ fn a_run_that_fails_shows_what_pulumi_said() {
     );
 }
 
+/// Over many seeds, with the checkout at any commit: `pulumi` runs in the
+/// project of `{context}` of the build, and never in the checkout.
 #[test]
-fn a_run_refuses_a_checkout_at_another_commit() {
-    let (mut world, calls) = world(1, OTHER, "[]", 0);
-    let question = question();
-    let error = world
-        .run(async |sys| Pulumi.run(sys, &question).await)
-        .finished()
-        .unwrap()
-        .unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "infra@qa runs the Pulumi program of 3e1f0c2, and the checkout is at 7b9d4a5\n  fix: run the deploy in a checkout of 3e1f0c2"
-    );
-    assert_eq!(*calls.lock().unwrap(), [git_call()]);
-}
-
-/// Over many seeds, with the checkout at the commit or not: `pulumi` runs
-/// only on a checkout at the commit of the build.
-#[test]
-fn pulumi_runs_only_on_a_checkout_at_the_commit_of_the_build() {
+fn pulumi_runs_in_the_context_of_the_build_and_never_in_the_checkout() {
     sim::check(|seeded| {
-        let head = if seeded.seed() % 2 == 0 {
-            COMMIT
-        } else {
-            OTHER
-        };
-        let (mut world, calls) = world(seeded.seed(), head, "[{\"name\": \"qa\"}]", 0);
+        let (mut world, calls) = world(seeded.seed(), "[{\"name\": \"qa\"}]", 0);
         let question = question();
-        let ran = world
+        world
             .run(async |sys| Pulumi.run(sys, &question).await)
             .finished()
+            .unwrap()
             .unwrap();
-        let previewed = world
+        world
             .run(async |sys| Pulumi.preview(sys, &question).await)
             .finished()
-            .unwrap();
-        let pulumi_ran = calls
-            .lock()
             .unwrap()
-            .iter()
-            .any(|(program, _, _)| program == "pulumi");
-        assert_eq!(ran.is_ok(), head == COMMIT);
-        assert_eq!(previewed.is_ok(), head == COMMIT);
-        assert_eq!(pulumi_ran, head == COMMIT);
+            .unwrap();
+        let calls = calls.lock().unwrap();
+        assert!(!calls.is_empty());
+        for (program, _, folder) in calls.iter() {
+            assert_eq!(program, "pulumi");
+            assert_eq!(folder, Path::new("/cache/builds/infra/infra"));
+        }
     });
 }
 
 #[test]
 fn a_preview_shows_what_pulumi_preview_prints_and_changes_nothing() {
-    let (mut world, calls) = world(1, COMMIT, "[{\"name\": \"dev\"}, {\"name\": \"qa\"}]", 0);
+    let (mut world, calls) = world(1, "[{\"name\": \"dev\"}, {\"name\": \"qa\"}]", 0);
     let question = question();
     let preview = world
         .run(async |sys| Pulumi.preview(sys, &question).await)
@@ -270,7 +257,6 @@ fn a_preview_shows_what_pulumi_preview_prints_and_changes_nothing() {
     assert_eq!(
         *calls.lock().unwrap(),
         [
-            git_call(),
             pulumi_call(&["install"]),
             pulumi_call(&["stack", "ls", "--json"]),
             pulumi_call(&["preview", "-s", "qa", "--refresh"]),
@@ -280,7 +266,7 @@ fn a_preview_shows_what_pulumi_preview_prints_and_changes_nothing() {
 
 #[test]
 fn a_preview_of_an_environment_with_no_state_says_that_pulumi_up_makes_it() {
-    let (mut world, calls) = world(1, COMMIT, "[{\"name\": \"dev\"}]", 0);
+    let (mut world, calls) = world(1, "[{\"name\": \"dev\"}]", 0);
     let question = question();
     let preview = world
         .run(async |sys| Pulumi.preview(sys, &question).await)
