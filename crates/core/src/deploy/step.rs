@@ -271,15 +271,17 @@ impl Deployer<'_> {
             Job::Laptop => false,
         };
         self.check_rules(project, index, &to).await?;
-        if dry_run {
-            step.action = Action::Allowed;
-            return Ok(step);
-        }
         if !here {
             self.extensions
                 .forge
                 .only_main(self.sys, &environment.name)
                 .await?;
+        }
+        if dry_run {
+            step.action = Action::Allowed;
+            return Ok(step);
+        }
+        if !here {
             let request = Request {
                 project: project.name.clone(),
                 environment: environment.name.clone(),
@@ -342,10 +344,23 @@ impl Deployer<'_> {
                     .starts_with(commit.as_str())
                     && deployment.state == DeployState::Succeeded
             });
-        let to = source
-            .as_ref()
-            .map_or_else(|| commit.clone(), |source| source.build.commit.clone());
+        let to = match &source {
+            Some(source) => source.build.commit.clone(),
+            None => self.whole(commit).await?,
+        };
         Ok((to, source))
+    }
+
+    /// The commit of `main` that `commit`, whole or by its first digits,
+    /// names, or `commit` itself when no commit of `main` starts with it.
+    async fn whole(&self, commit: &Commit) -> Result<Commit, DeployError> {
+        let main = self.history.main().await?;
+        let changes = self.history.changes(None, &main).await?;
+        Ok(changes
+            .into_iter()
+            .map(|change| change.commit)
+            .find(|found| found.as_str().starts_with(commit.as_str()))
+            .unwrap_or_else(|| commit.clone()))
     }
 
     /// The deploy extension of `project`, or why a deploy of it to the
@@ -446,6 +461,16 @@ impl Deployer<'_> {
         commit: &Commit,
         source: Option<DeployRecord>,
     ) -> Result<Ran, DeployError> {
+        let checkout = self.history.checkout().await?;
+        if !self.history.on_main(&checkout).await? {
+            return Err(DeployError::Refused {
+                project: project.name.clone(),
+                environment: self.config.environments[index].name.clone(),
+                commit: format!("{} from the checkout {}", commit.short(), checkout.short()),
+                rule: "only main deploys".to_owned(),
+                fix: "run the deploy job on a checkout of main".to_owned(),
+            });
+        }
         self.tasks
             .install(&project.name)
             .await
@@ -453,7 +478,6 @@ impl Deployer<'_> {
         let build = match source {
             Some(source) => source.build,
             None => {
-                let checkout = self.history.checkout().await?;
                 if &checkout != commit {
                     return Err(DeployError::Checkout {
                         project: project.name.clone(),

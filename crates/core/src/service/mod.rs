@@ -8,7 +8,9 @@ use urepo_sys::BoxFuture;
 
 use crate::checkout::Checkout;
 
-/// The ports of the worktree of `checkout`.
+/// The ports of the worktree of `checkout`. Each folder opens its part
+/// from what the command read, and a worktree that claims no port needs
+/// nothing of it.
 #[must_use]
 pub fn open(_checkout: &Checkout<'_>) -> Unclaimed {
     Unclaimed

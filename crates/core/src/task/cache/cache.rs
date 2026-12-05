@@ -438,7 +438,8 @@ mod tests {
                 cache.save(&result).await;
                 sys.remove(Path::new("/repo/c/dist")).unwrap();
                 let entry = cache.entry("k", /* machine */ false).unwrap();
-                assert_eq!(entry.files.keys().collect::<Vec<_>>(), ["dist/index.html"]);
+                let kept: Vec<&String> = entry.files.keys().collect();
+                assert_eq!(kept, ["dist/index.html"]);
                 assert!(cache.entry("k", /* machine */ true).is_none());
                 assert_eq!(
                     cache.restore(&result, /* write */ true).await,
@@ -519,8 +520,11 @@ mod tests {
                 for outputs in [vec!["../a".to_owned()], vec![".".to_owned()]] {
                     let result = build(&task, "k", &outputs);
                     cache.save(&result).await;
-                    assert_eq!(cache.entry("k", false), None);
-                    assert_eq!(cache.restore(&result, true).await, Restore::Missing);
+                    assert_eq!(cache.entry("k", /* machine */ false), None);
+                    assert_eq!(
+                        cache.restore(&result, /* write */ true).await,
+                        Restore::Missing
+                    );
                 }
             })
             .finished()

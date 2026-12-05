@@ -13,8 +13,17 @@ use saphyr::{LoadableYamlNode, Scalar, Yaml};
 use super::*;
 use urepo_api::{Commit, ForgeChecks, ForgeDeploys, ForgeFile, Request};
 
-/// The requests that the simulated GitHub got, as `METHOD path` and body.
-pub(crate) type Seen = Arc<Mutex<Vec<(String, Value)>>>;
+/// One request that the simulated GitHub got.
+#[derive(Clone, Debug)]
+pub(crate) struct Call {
+    /// `METHOD path`.
+    pub(crate) call: String,
+    /// The body, as JSON, or `null`.
+    pub(crate) body: Value,
+}
+
+/// The requests that the simulated GitHub got, in order.
+pub(crate) type Seen = Arc<Mutex<Vec<Call>>>;
 
 /// A world with a token and a repository, and a GitHub that answers each
 /// `METHOD path` with a status and a body from `answers`.
@@ -30,7 +39,10 @@ pub(crate) fn world(answers: BTreeMap<String, (u16, Vec<u8>)>) -> (World, Seen) 
             let target = request.url.trim_start_matches("https://api.github.com");
             let call = format!("{} {target}", request.method.as_str());
             let body = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
-            kept.lock().unwrap().push((call.clone(), body));
+            kept.lock().unwrap().push(Call {
+                call: call.clone(),
+                body,
+            });
             let (status, body) = answers
                 .get(&call)
                 .cloned()

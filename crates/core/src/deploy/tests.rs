@@ -180,6 +180,8 @@ const BRANCH: &str = "a4c2e88";
 struct TestHistory {
     /// The commits of `main` after the three, oldest first.
     more: Vec<Change>,
+    /// The commit of the checkout, when it is not the newest of `main`.
+    checkout: Option<Commit>,
     /// The text of `urepo.toml` at a commit.
     files: BTreeMap<Commit, String>,
 }
@@ -212,7 +214,7 @@ impl TestHistory {
 
 impl History for TestHistory {
     fn checkout<'a>(&'a self) -> BoxFuture<'a, Result<Commit, HistoryError>> {
-        Box::pin(async { Ok(self.newest()) })
+        Box::pin(async { Ok(self.checkout.clone().unwrap_or_else(|| self.newest())) })
     }
 
     fn main<'a>(&'a self) -> BoxFuture<'a, Result<Commit, HistoryError>> {
@@ -585,9 +587,13 @@ fn deploy_all(
             };
             let mut results = Vec::new();
             for address in addresses {
+                let (address, dry_run) = match address.strip_suffix(" --dry-run") {
+                    Some(address) => (address, true),
+                    None => (*address, false),
+                };
                 let (address, named) = match address.split_once(' ') {
                     Some((address, named)) => (address, Some(commit(named))),
-                    None => (*address, None),
+                    None => (address, None),
                 };
                 results.push(
                     deployer
@@ -595,6 +601,7 @@ fn deploy_all(
                             address,
                             &Options {
                                 commit: named,
+                                dry_run,
                                 ..Options::default()
                             },
                         )
@@ -687,11 +694,19 @@ fn a_request_goes_only_to_an_environment_that_accepts_only_main() {
         let held = Arc::clone(&forge.held);
         let extensions = extensions(forge, None);
         let tasks = TestTasks::default();
-        let results = deploy(world, &config(false), &extensions, &tasks, &["c@dev"]);
-        assert_eq!(
-            results[0].as_ref().unwrap_err().to_string(),
-            "dev accepts deploys from branches other than main\n  fix: let dev accept only main"
+        let results = deploy(
+            world,
+            &config(false),
+            &extensions,
+            &tasks,
+            &["c@dev", "c@dev --dry-run"],
         );
+        for result in &results {
+            assert_eq!(
+                result.as_ref().unwrap_err().to_string(),
+                "dev accepts deploys from branches other than main\n  fix: let dev accept only main"
+            );
+        }
         assert!(held.lock().unwrap().requests.is_empty());
     });
 }
@@ -726,6 +741,42 @@ fn a_job_of_the_forge_for_a_branch_deploys_nothing_and_requests_nothing() {
             assert_eq!(held.deployments.len(), start);
         });
     }
+}
+
+#[test]
+fn a_deploy_job_on_a_checkout_that_is_not_on_main_deploys_nothing() {
+    sim::check(|world| {
+        let forge = forge(true, &["a", "c", "d"]);
+        let held = Arc::clone(&forge.held);
+        let extensions = extensions(forge, None);
+        let tasks = TestTasks::default();
+        assert!(deploy(world, &config(false), &extensions, &tasks, &["c@dev"])[0].is_ok());
+        let deployed = held.lock().unwrap().deployments.len();
+        let branch = TestHistory {
+            checkout: Some(commit(BRANCH)),
+            ..TestHistory::default()
+        };
+        let results = deploy_all(
+            world,
+            &branch,
+            &projects(),
+            &config(false),
+            &extensions,
+            &tasks,
+            &["c@qa 7b9d4a5"],
+        );
+        assert_eq!(
+            results[0]
+                .as_ref()
+                .err()
+                .map(ToString::to_string)
+                .as_deref(),
+            Some(
+                "c@qa cannot take 7b9d4a5 from the checkout a4c2e88: only main deploys\n  fix: run the deploy job on a checkout of main"
+            )
+        );
+        assert_eq!(held.lock().unwrap().deployments.len(), deployed);
+    });
 }
 
 #[test]
@@ -899,6 +950,7 @@ fn a_request_deploys_the_commit_that_it_names_or_is_refused() {
                 "c@dev 7b9d4a5",
                 "c@qa 3e1f0c2",
                 "c@qa 7b9d4a5",
+                "c@prod 3e1f",
             ],
         );
         assert_eq!(
@@ -916,6 +968,10 @@ fn a_request_deploys_the_commit_that_it_names_or_is_refused() {
         assert_eq!(
             shown(results[3].as_ref().unwrap()),
             ["c@qa 8d2c7f0 to 7b9d4a5 Deployed"]
+        );
+        assert_eq!(
+            results[4].as_ref().unwrap_err().to_string(),
+            "c@prod cannot take 3e1f0c2: qa never ran it\n  fix: urepo deploy c@qa, or urepo deploy c@prod --commit 3e1f0c2 --force \"the reason\""
         );
     });
 }
@@ -1423,6 +1479,7 @@ fn a_change_to_urepo_toml_changes_only_the_projects_whose_part_of_it_changed() {
                 parent: None,
                 files: vec!["urepo.toml".to_owned()],
             }],
+            checkout: None,
             files: BTreeMap::from([
                 (commit(CHANGE_D), "a test\nc test".to_owned()),
                 (commit(CHANGE_FILE), "a other\nc test".to_owned()),
@@ -1474,6 +1531,7 @@ fn a_change_to_what_every_task_reads_changes_every_project() {
                     parent: None,
                     files: vec!["urepo.toml".to_owned()],
                 }],
+                checkout: None,
                 files: BTreeMap::from([
                     (commit(CHANGE_D), "a test\nc test".to_owned()),
                     (commit(CHANGE_FILE), format!("a test\nc test\n{part}")),

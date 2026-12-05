@@ -6,27 +6,19 @@
 //! `detect`, is refused. The deploy extensions of `[deploy.<name>]` are
 //! refused when a deploy uses them.
 
-use std::path::Path;
-
 use urepo_api::{Config, ExtensionError, Extensions, FILE};
-use urepo_sys::Sys;
 
 use crate::words;
 
-/// The extensions of the repository at `root` with `config`: `shipped`,
-/// with what the file adds. It reads nothing of `sys` and `root` yet.
+/// The extensions of the repository with `config`: `shipped`, with what the
+/// file adds.
 ///
 /// # Errors
 ///
 /// When the file gives a language that this urepo cannot load, and when
 /// `[project.<name>.deploy]` sets a key that its deploy extension does not
 /// read.
-pub fn load(
-    _sys: &dyn Sys,
-    _root: &Path,
-    config: &Config,
-    shipped: Extensions,
-) -> Result<Extensions, ExtensionError> {
+pub fn load(config: &Config, shipped: Extensions) -> Result<Extensions, ExtensionError> {
     for (name, language) in &config.languages {
         let ships = shipped.languages.iter().any(|known| known.name() == name);
         if language.detect.is_some() || !ships {

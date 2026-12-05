@@ -153,17 +153,17 @@ fn a_deploy_is_a_deployment_with_its_states() {
         .finished()
         .unwrap();
     let seen = seen.lock().unwrap();
-    assert_eq!(seen[0].0, "POST /repos/acme/acme/deployments");
-    assert_eq!(seen[0].1["ref"], commit().as_str());
-    assert_eq!(seen[0].1["task"], "urepo:c");
-    assert_eq!(seen[0].1["environment"], "dev");
+    assert_eq!(seen[0].call, "POST /repos/acme/acme/deployments");
+    assert_eq!(seen[0].body["ref"], commit().as_str());
+    assert_eq!(seen[0].body["task"], "urepo:c");
+    assert_eq!(seen[0].body["environment"], "dev");
     assert_eq!(
-        seen[0].1["payload"],
+        seen[0].body["payload"],
         json!({"build": "b2", "keep": ["c/dist"], "image": null, "by": null, "force": null})
     );
-    assert_eq!(seen[0].1["required_contexts"], json!([]));
-    assert_eq!(seen[1].1, json!({"state": "in_progress"}));
-    assert_eq!(seen[2].1, json!({"state": "success"}));
+    assert_eq!(seen[0].body["required_contexts"], json!([]));
+    assert_eq!(seen[1].body, json!({"state": "in_progress"}));
+    assert_eq!(seen[2].body, json!({"state": "success"}));
 }
 
 #[test]
@@ -188,7 +188,7 @@ fn a_request_is_a_dispatch_to_the_deploy_workflow() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        seen.lock().unwrap()[0].1,
+        seen.lock().unwrap()[0].body,
         json!({"event_type": "urepo-deploy", "client_payload": {"project": "c", "environment": "qa", "commit": commit().as_str()}})
     );
 }

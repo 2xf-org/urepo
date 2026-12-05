@@ -1334,7 +1334,8 @@ fn a_save_and_a_restore_touch_nothing_outside_the_outputs() {
         if numbers.chance(30) {
             tracked.push("c/gen/made.txt".to_owned());
         }
-        let projects = generating(&outputs.iter().map(String::as_str).collect::<Vec<_>>());
+        let written: Vec<&str> = outputs.iter().map(String::as_str).collect();
+        let projects = generating(&written);
         for round in 0..3 {
             let before = outside_the_outputs(world, &outputs);
             let rows = run_tracked(world, &projects, &tracked, &["c:gen"]);
