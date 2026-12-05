@@ -4,7 +4,7 @@ Every step of [`PLAN.md`](PLAN.md) reads this file. It says what `crates/api` ho
 
 ## State
 
-This section describes the tree at commit `5a03449` of the branch `redesign` and the commit that adds this section. The old design is gone from the tree. No test is ignored.
+This section describes the tree at commit `f0c833d` of the branch `redesign` and the commit that adds this section. The old design is gone from the tree. No test is ignored.
 
 | Command | What it does today |
 | --- | --- |
