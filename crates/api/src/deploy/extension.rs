@@ -22,6 +22,12 @@ pub trait Deploy: Send + Sync {
         Vec::new()
     }
 
+    /// The secrets of the environment that its commands need, such as
+    /// `CLOUDFLARE_API_TOKEN`. Its commands get these and no other secret.
+    fn secrets(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// `build`: make a build of this project at this commit.
     ///
     /// It runs the tasks that it needs through `tasks`, and answers with the

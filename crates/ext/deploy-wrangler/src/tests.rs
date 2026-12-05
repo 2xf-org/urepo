@@ -320,11 +320,13 @@ fn a_build_for_one_environment_keeps_the_files_of_the_build_task() {
 }
 
 #[test]
-fn a_run_gives_wrangler_its_own_secrets_and_no_other() {
+fn a_run_gives_wrangler_its_named_secrets_and_no_other_variable() {
     let mut world = world();
     world.set_variable("PATH", "/usr/bin");
     world.set_variable("CLOUDFLARE_API_TOKEN", "cf");
+    world.set_variable("CLOUDFLARE_ACCOUNT_ID", "acme");
     world.set_variable("WRANGLER_LOG", "debug");
+    world.set_variable("GITHUB_TOKEN", "gh");
     world.set_variable("RAILWAY_TOKEN", "rw");
     world.set_variable("PULUMI_CONFIG_PASSPHRASE", "pp");
     let seen: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -343,7 +345,7 @@ fn a_run_gives_wrangler_its_own_secrets_and_no_other() {
         .unwrap();
     assert_eq!(
         *seen.lock().unwrap(),
-        ["CLOUDFLARE_API_TOKEN", "PATH", "WRANGLER_LOG"]
+        ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "PATH"]
     );
 }
 

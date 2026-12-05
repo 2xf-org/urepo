@@ -5,31 +5,13 @@ use std::path::{Path, PathBuf};
 use urepo_api::{ExtensionError, RunQuestion};
 use urepo_sys::{Command, Error, Input, Output, Sys, Variables};
 
-/// The variables of the caller that `wrangler` gets beside its own: the ones
-/// that a Node program needs to find its tools, its home, and its proxy.
-const NEEDED: [&str; 16] = [
-    "PATH",
-    "HOME",
-    "TMPDIR",
-    "LANG",
-    "TERM",
-    "XDG_CONFIG_HOME",
-    "USERPROFILE",
-    "APPDATA",
-    "LOCALAPPDATA",
-    "HTTPS_PROXY",
-    "HTTP_PROXY",
-    "NO_PROXY",
-    "https_proxy",
-    "http_proxy",
-    "no_proxy",
-    "NODE_EXTRA_CA_CERTS",
-];
+/// The variables of the caller that `wrangler` gets beside its secrets: the
+/// ones it needs to find Node and its home.
+const NEEDED: [&str; 2] = ["PATH", "HOME"];
 
-/// The starts of the names of the variables that `wrangler` reads, such as
-/// `CLOUDFLARE_API_TOKEN`. A deploy job holds only the secrets of its own
-/// environment, so these are the secrets of that environment.
-const OWN: [&str; 2] = ["CLOUDFLARE_", "WRANGLER_"];
+/// The secrets of the environment that `wrangler` reads. A token of the
+/// Cloudflare API, and the account when the wrangler config does not name it.
+pub(crate) const SECRETS: [&str; 2] = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"];
 
 /// Runs `wrangler deploy` of the kept files of `question` to the Worker of
 /// its environment, in the folder of the project, with `extra` arguments
@@ -107,14 +89,8 @@ fn program(sys: &dyn Sys, root: &Path, folder: &Path) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("wrangler"))
 }
 
-/// The variables of `wrangler`: [`NEEDED`], and each variable of the caller
-/// whose name starts with one of [`OWN`]. No other secret of the caller
-/// reaches it.
+/// The variables of `wrangler`: [`NEEDED`] and [`SECRETS`], and no other
+/// variable of the caller.
 fn variables(sys: &dyn Sys) -> Variables {
-    sys.variables()
-        .into_iter()
-        .filter(|(name, _)| OWN.iter().any(|start| name.starts_with(start)))
-        .fold(Variables::only(sys, &NEEDED), |variables, (name, value)| {
-            variables.with(name, value)
-        })
+    Variables::only(sys, &NEEDED).with_caller(sys, &SECRETS)
 }

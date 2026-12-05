@@ -16,8 +16,8 @@
 //! The wrangler config of the project names the Worker of each environment.
 //! The program is the `wrangler` that npm installed for the project, in the
 //! `node_modules/.bin` of its folder or of a folder above it in the
-//! repository, or else the `wrangler` of `PATH`. It gets the variables that
-//! start with `CLOUDFLARE_` or `WRANGLER_`, and no other secret.
+//! repository, or else the `wrangler` of `PATH`. It gets `PATH`, `HOME`,
+//! `CLOUDFLARE_API_TOKEN`, and `CLOUDFLARE_ACCOUNT_ID`, and no other variable.
 
 mod config;
 mod hosts;
@@ -42,6 +42,10 @@ pub struct Wrangler;
 impl Deploy for Wrangler {
     fn name(&self) -> &str {
         "wrangler"
+    }
+
+    fn secrets(&self) -> Vec<String> {
+        program::SECRETS.map(str::to_owned).to_vec()
     }
 
     fn build<'a>(
