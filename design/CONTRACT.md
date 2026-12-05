@@ -287,3 +287,13 @@ The unit tests of `urepo-forge-github` have their own simulated GitHub in `crate
 - uv extension: a root with `package = false` gives no tasks, so the core drops it (languages).
 - `urepo up` does not take the name of a folded row.
 - Dry run speed: `task/change/keys.rs` reads and hashes each file once for each task; keep one hash for each path (tasks).
+## Left to do: deploys
+
+- DEPLOY2-8: the job of `all@env` refuses a commit newer than the request, but a deploy to the environment before that finished between the request and the job can still go; the request needs the commit of each project (forge payload).
+- DEPLOY2-16: a Railway failure loses its first line (the status) in `failure()`.
+- DEPLOY2-13: `urepo list` shows no deploy for a project with its own commands (`cli/src/list.rs`).
+- DEPLOY2-14: the bucket keeps every build; only this machine trims its builds by age.
+- CODE2-10: two deploys of one environment rely on the queue of the forge; no test in the simulator.
+- CODE2-36: names outside the design in `core/src/deploy` (`Live`, `Why`, `Using`, `By`, `Ready`, `Commits`).
+- WORDS2-22: `urepo deploy all` and `c@` get the general fix of an address.
+- Design and docs sentences: see the report of the deploy fixer (tutorial between `c@qa` and `c@prod`, `already runs ..., which dev runs.`, deploy programs see only `PATH`, `HOME`, and the named secrets, `after` of a deploy table, a gone build).
