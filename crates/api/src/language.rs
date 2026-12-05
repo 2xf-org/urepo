@@ -144,6 +144,43 @@ pub struct FoundProject {
     /// extension cannot tell. Then each task of the project reads the whole
     /// lockfile.
     pub locked: Option<String>,
+    /// Why its manifest cannot be read, or `None` when it can. Such a
+    /// project is found with no links, and urepo fails its tasks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<ManifestFailure>,
+}
+
+/// Why the manifest of a project cannot be read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManifestFailure {
+    /// What is wrong, such as `a/pyproject.toml cannot be read: ...`.
+    pub error: String,
+    /// What corrects it, such as `correct a/pyproject.toml`.
+    pub fix: String,
+}
+
+impl ManifestFailure {
+    /// The failure that `error` says, where a line `  fix: ` ends the
+    /// message of an [`ExtensionError`] and gives the fix.
+    #[must_use]
+    pub fn from_message(error: &str) -> Self {
+        match error.split_once("\n  fix: ") {
+            Some((error, fix)) => Self {
+                error: error.trim_end().to_owned(),
+                fix: fix.to_owned(),
+            },
+            None => Self {
+                error: error.trim_end().to_owned(),
+                fix: "report it to the makers of the extension of this language".to_owned(),
+            },
+        }
+    }
+}
+
+impl std::fmt::Display for ManifestFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}\n  fix: {}", self.error, self.fix)
+    }
 }
 
 /// A link that a manifest states.

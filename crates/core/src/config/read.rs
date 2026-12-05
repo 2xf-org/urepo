@@ -709,6 +709,7 @@ mod tests {
             tasks: Vec::new(),
             services: None,
             tools: Vec::new(),
+            failure: None,
         };
         assert_eq!(
             check_files(&files, &[a]).unwrap_err().to_string(),

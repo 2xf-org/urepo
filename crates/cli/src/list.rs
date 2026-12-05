@@ -70,6 +70,10 @@ struct ProjectRow {
     /// project.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     projects: Vec<String>,
+    /// Why the manifest of the project cannot be read, with its fix, or
+    /// none when it can. The text prints it on standard error.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failure: Option<String>,
 }
 
 /// What `urepo list <project>` shows: each link and each task, with where
@@ -84,6 +88,10 @@ struct OneView {
     each_environment: bool,
     needs: Vec<NeedRow>,
     tasks: Vec<TaskRow>,
+    /// Why the manifest of the project cannot be read, with its fix, or
+    /// none when it can. The text prints it on standard error.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failure: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -108,7 +116,12 @@ async fn list(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
         if arguments.json() {
             Report::json(view)
         } else {
-            Report::of(list_text(view))
+            let mut report = Report::of(list_text(view));
+            for failure in view.projects.iter().filter_map(|row| row.failure.as_ref()) {
+                report.err.push_str(failure);
+                report.err.push('\n');
+            }
+            report
         }
     };
     match arguments.words.as_slice() {
@@ -144,7 +157,11 @@ async fn list(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
             Ok(if arguments.json() {
                 Report::json(&view)
             } else {
-                Report::of(one_text(&view))
+                let mut report = Report::of(one_text(&view));
+                if let Some(failure) = &view.failure {
+                    report.err = format!("{failure}\n");
+                }
+                report
             })
         }
         _ => Err(Failure::usage(
@@ -183,16 +200,19 @@ fn row(project: &Project) -> ProjectRow {
         deploy: project.deploy_extension().map(str::to_owned),
         tasks: project.tasks.iter().map(|task| task.name.clone()).collect(),
         projects: Vec::new(),
+        failure: project.failure.as_ref().map(ToString::to_string),
     }
 }
 
 /// One row for each project, where the projects of a workspace that are
-/// not deployed fold into one row when there are two or more of them. The
+/// not deployed, and whose manifest can be read, fold into one row when
+/// there are two or more of them. The
 /// row has the name of the folder of the workspace, or `repository` for
 /// the root.
 fn list_view(repository: &str, projects: &[Project]) -> ListView {
     let mut members: BTreeMap<&str, Vec<&Project>> = BTreeMap::new();
-    for project in projects.iter().filter(|project| project.deploy.is_none()) {
+    let folds = |project: &&Project| project.deploy.is_none() && project.failure.is_none();
+    for project in projects.iter().filter(folds) {
         members
             .entry(project.workspace.path.as_str())
             .or_default()
@@ -201,9 +221,7 @@ fn list_view(repository: &str, projects: &[Project]) -> ListView {
     members.retain(|_, members| members.len() >= 2);
     let mut rows: Vec<ProjectRow> = projects
         .iter()
-        .filter(|project| {
-            project.deploy.is_some() || !members.contains_key(project.workspace.path.as_str())
-        })
+        .filter(|project| !folds(project) || !members.contains_key(project.workspace.path.as_str()))
         .map(row)
         .collect();
     for (path, folded) in members {
@@ -229,6 +247,7 @@ fn list_view(repository: &str, projects: &[Project]) -> ListView {
             deploy: None,
             tasks,
             projects: folded.iter().map(|project| project.name.clone()).collect(),
+            failure: None,
         });
     }
     rows.sort_by(|left, right| left.project.cmp(&right.project));
@@ -310,6 +329,7 @@ async fn one_view(
             })
             .collect(),
         tasks,
+        failure: project.failure.as_ref().map(ToString::to_string),
     })
 }
 
@@ -417,6 +437,7 @@ mod tests {
             tasks: vec![urepo_api::Task::new("test", vec!["t".to_owned()], "rust")],
             services: None,
             tools: Vec::new(),
+            failure: None,
         }
     }
 
@@ -442,6 +463,7 @@ mod tests {
                         deploy: None,
                         tasks: vec!["test".to_owned()],
                         projects: vec!["core".to_owned(), "io".to_owned()],
+                        failure: None,
                     },
                     row(&projects[3]),
                 ],

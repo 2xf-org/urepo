@@ -550,6 +550,7 @@ fn a_deploy_job_puts_back_the_check_results_of_each_deployed_project() {
         tasks: Vec::new(),
         services: None,
         tools: Vec::new(),
+        failure: None,
     };
     let wrangler = DeployConfig {
         extension: Some("wrangler".to_owned()),
@@ -651,6 +652,7 @@ fn each_deploy_job_runs_in_its_environment_in_its_queue_with_only_the_named_secr
         tasks: Vec::new(),
         services: None,
         tools: Vec::new(),
+        failure: None,
     };
     let mut own = DeployConfig::default();
     own.commands.run = vec!["sh deploy.sh".to_owned()];
@@ -1009,6 +1011,7 @@ fn a_deploy_secret_with_the_name_of_a_secret_of_github_is_refused() {
         tasks: Vec::new(),
         services: None,
         tools: Vec::new(),
+        failure: None,
     }];
     let forge = GitHub::new(Path::new("/work/acme"));
     let error = World::new(5)

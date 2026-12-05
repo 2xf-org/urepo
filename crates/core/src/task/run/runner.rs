@@ -381,8 +381,9 @@ impl<'runner> Runner<'runner> {
         Ok(shown)
     }
 
-    /// The rows of `unit` that are skipped, because a task that they wait
-    /// for failed, and the rows that are not.
+    /// The rows of `unit` that are skipped, because their project needs a
+    /// project whose manifest cannot be read, or because a task that they
+    /// wait for failed, and the rows that are not.
     fn skipped(
         &self,
         order: &Order,
@@ -392,11 +393,13 @@ impl<'runner> Runner<'runner> {
         let mut skipped = Vec::new();
         let mut rows = Vec::new();
         for row in &unit.rows {
-            let failed = order.waits[&row.task].iter().find_map(|wait| {
-                finished
-                    .values()
-                    .filter(|done| &done.task == wait)
-                    .find_map(|done| done.state.failure(&done.task))
+            let failed = self.unreadable_need(&row.task).or_else(|| {
+                order.waits[&row.task].iter().find_map(|wait| {
+                    finished
+                        .values()
+                        .filter(|done| &done.task == wait)
+                        .find_map(|done| done.state.failure(&done.task))
+                })
             });
             match failed {
                 Some(failed) => {
@@ -752,6 +755,7 @@ impl<'runner> Runner<'runner> {
                     })
                     .collect(),
                 locked: project.locked.clone(),
+                failure: None,
             },
             run: task.run.clone(),
             shard: shard.index,
@@ -805,12 +809,16 @@ impl<'runner> Runner<'runner> {
     }
 
     /// Why `task` fails before it runs, or after it ran, or `None` when it
-    /// can run: an output breaks the rule of outputs on the disk as it is
+    /// can run: the manifest of its project cannot be read, or an output
+    /// breaks the rule of outputs on the disk as it is
     /// now. A symbolic link on the way to an output would let urepo write
     /// outside the project, and an output that holds a file that git tracks
     /// would let urepo change a file of the repository.
     fn output_problem(&self, name: &TaskName) -> Result<Option<String>, TaskError> {
         let (project, task) = self.task(name)?;
+        if let Some(failure) = &project.failure {
+            return Ok(Some(failure.to_string()));
+        }
         let against = Against {
             folders: &self.folders,
             tracked: self.tracked,
@@ -822,6 +830,17 @@ impl<'runner> Runner<'runner> {
                 .err()
                 .map(|refusal| refusal.explain(&name.to_string(), written))
         }))
+    }
+
+    /// The same task of the first project, by name, whose manifest cannot
+    /// be read and that the project of `task` needs, directly or through
+    /// another. `None` when it needs no such project.
+    fn unreadable_need(&self, task: &TaskName) -> Option<TaskName> {
+        let project = self.projects.get(task.project.as_str())?;
+        links::needed(&self.projects, project)
+            .into_iter()
+            .find(|needed| needed.failure.is_some())
+            .map(|needed| TaskName::new(needed.name.clone(), task.task.clone()))
     }
 
     /// Why `task`, which ran and passed, fails all the same: a symbolic link

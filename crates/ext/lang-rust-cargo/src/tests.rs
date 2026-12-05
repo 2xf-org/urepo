@@ -363,16 +363,42 @@ fn a_repository_without_cargo_has_no_rust_project() {
     assert_eq!(answer, FindAnswer::default());
 }
 
+/// A manifest that is not TOML fails its own crate, with the fix. A crate
+/// that names it by `path` links to it, and the other crates are found as
+/// always.
 #[test]
-fn a_manifest_that_is_not_toml_names_its_file() {
-    let mut world = World::new(1);
-    write(&mut world, &[("a/Cargo.toml", "[package\n")]);
-    let error = find(&mut world, vec![".".to_owned(), "a".to_owned()]).unwrap_err();
-    assert!(
-        error.to_string().starts_with("a/Cargo.toml cannot be read"),
-        "{error}"
+fn a_manifest_that_is_not_toml_fails_only_its_crate() {
+    let answer = answer(&[
+        ("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n"),
+        ("crates/broken/Cargo.toml", "[package\n"),
+        (
+            "crates/app/Cargo.toml",
+            "[package]\nname = \"app\"\n\n[dependencies]\nbroken = { path = \"../broken\" }\n",
+        ),
+        ("crates/other/Cargo.toml", "[package]\nname = \"other\"\n"),
+    ]);
+    assert_eq!(
+        shape(&answer),
+        [
+            (
+                "crates/app".to_owned(),
+                ".".to_owned(),
+                vec!["crates/broken".to_owned()]
+            ),
+            ("crates/broken".to_owned(), ".".to_owned(), vec![]),
+            ("crates/other".to_owned(), ".".to_owned(), vec![]),
+        ]
     );
-    assert!(error.to_string().contains("fix: correct a/Cargo.toml"));
+    let failure = project(&answer, "crates/broken").failure.as_ref().unwrap();
+    assert!(
+        failure
+            .error
+            .starts_with("crates/broken/Cargo.toml cannot be read"),
+        "{failure}"
+    );
+    assert_eq!(failure.fix, "correct crates/broken/Cargo.toml");
+    assert!(project(&answer, "crates/app").failure.is_none());
+    assert!(answer.read.contains(&"crates/broken/Cargo.toml".to_owned()));
 }
 
 #[test]
@@ -401,6 +427,7 @@ fn tasks(files: &[(&str, &str)], path: &str) -> Vec<urepo_api::FoundTask> {
             workspace: ".".to_owned(),
             needs: Vec::new(),
             locked: None,
+            failure: None,
         },
     };
     world

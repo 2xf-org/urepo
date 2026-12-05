@@ -220,6 +220,7 @@ fn project(name: &str, needs: &[&str], tasks: Vec<Task>) -> Project {
         tasks,
         services: None,
         tools: Vec::new(),
+        failure: None,
     }
 }
 

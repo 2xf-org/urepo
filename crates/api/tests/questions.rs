@@ -42,6 +42,7 @@ fn project_a() -> FoundProject {
             from: "a/pyproject.toml".to_owned(),
         }],
         locked: None,
+        failure: None,
     }
 }
 

@@ -203,6 +203,7 @@ mod tests {
                 .collect(),
             services: None,
             tools: Vec::new(),
+            failure: None,
         }
     }
 

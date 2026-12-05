@@ -348,6 +348,7 @@ mod tests {
             tasks,
             services: None,
             tools: Vec::new(),
+            failure: None,
         };
         let tasks = outputs
             .iter()

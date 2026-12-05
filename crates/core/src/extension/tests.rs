@@ -217,6 +217,7 @@ fn a_language_of_the_file_finds_each_folder_with_its_file() {
             workspace: "e".to_owned(),
             needs: Vec::new(),
             locked: None,
+            failure: None,
         }]
     );
     assert_eq!(answer.read, ["e/go.mod"]);

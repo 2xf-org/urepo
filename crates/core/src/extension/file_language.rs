@@ -52,6 +52,7 @@ impl Language for FileLanguage {
                     workspace: folder.clone(),
                     needs: Vec::new(),
                     locked: None,
+                    failure: None,
                 });
                 answer.read.push(detected);
             }

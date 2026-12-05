@@ -6,7 +6,6 @@ use crate::support::stand_ins::tools::prepare_home;
 /// A manifest cannot be read: urepo fails that project, skips each project
 /// that needs it, and runs the others.
 #[test]
-#[ignore = "integration: needs P3 and T1"]
 fn a_manifest_that_cannot_be_read_fails_only_its_project() {
     let mut repo = Repo::fixture("large");
     repo.write(
@@ -31,6 +30,22 @@ fn a_manifest_that_cannot_be_read_fails_only_its_project() {
         !run.out.contains("cached"),
         "a task that urepo could not check is never cached"
     );
+    let fix = "fix: correct ml/packages/datasets/pyproject.toml";
+    assert!(run.both().contains(fix), "{}", run.both());
+    let list = repo.urepo(&["list"]);
+    passes(&list);
+    assert!(listed(&repo, &["list"]).contains(&"datasets".to_owned()));
+    assert!(
+        list.err
+            .contains("ml/packages/datasets/pyproject.toml cannot be read"),
+        "{}",
+        list.err
+    );
+    assert!(list.err.contains(fix), "{}", list.err);
+    let one = repo.urepo(&["list", "datasets"]);
+    passes(&one);
+    assert!(one.out.contains("would fail"), "{}", one.out);
+    assert!(one.err.contains(fix), "{}", one.err);
 }
 
 /// The build of an old commit is gone: urepo says so, and makes it again

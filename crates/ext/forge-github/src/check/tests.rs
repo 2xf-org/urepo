@@ -502,6 +502,7 @@ fn project(name: &str, deploy: Option<DeployConfig>) -> Project {
         tasks: Vec::new(),
         services: None,
         tools: Vec::new(),
+        failure: None,
     }
 }
 

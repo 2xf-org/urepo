@@ -5,7 +5,7 @@ use std::path::Path;
 
 use urepo_api::path::inside;
 use urepo_api::{
-    Config, ExtensionError, FILE, FindQuestion, FoundProject, Language, Link, Project,
+    Config, ExtensionError, FILE, FindQuestion, FoundProject, FoundTask, Language, Link, Project,
     TasksQuestion, Workspace, is_project_name,
 };
 use urepo_sys::Sys;
@@ -89,22 +89,27 @@ pub async fn find(
     for (path, candidates) in found {
         let name = &names[&path];
         let chosen = choose(config, name, candidates)?;
-        let answer = chosen
-            .language
-            .tasks(
-                sys,
-                &TasksQuestion {
-                    root: root.to_path_buf(),
-                    project: chosen.project.clone(),
-                },
-            )
-            .await
-            .map_err(|source| ProjectError::Language {
-                lang: chosen.language.name().to_owned(),
-                source,
-            })?;
         let lang = chosen.language.name();
-        let tasks = tasks::tasks(config, name, lang, answer.tasks)?;
+        let found_tasks = if chosen.project.failure.is_some() {
+            failed_tasks(config, lang)
+        } else {
+            chosen
+                .language
+                .tasks(
+                    sys,
+                    &TasksQuestion {
+                        root: root.to_path_buf(),
+                        project: chosen.project.clone(),
+                    },
+                )
+                .await
+                .map_err(|source| ProjectError::Language {
+                    lang: lang.to_owned(),
+                    source,
+                })?
+                .tasks
+        };
+        let tasks = tasks::tasks(config, name, lang, found_tasks)?;
         if path == "." && tasks.is_empty() {
             continue;
         }
@@ -122,6 +127,7 @@ pub async fn find(
                 .unwrap_or_default(),
             workspace: chosen.workspace,
             locked: chosen.project.locked,
+            failure: chosen.project.failure,
         });
     }
     check_root(config, &projects)?;
@@ -130,6 +136,24 @@ pub async fn find(
     rings::check(config, &projects)?;
     check_tasks(config, &projects)?;
     Ok(projects)
+}
+
+/// The tasks of a project whose manifest cannot be read: the check tasks,
+/// with no command, so that urepo can fail each one.
+fn failed_tasks(config: &Config, lang: &str) -> Vec<FoundTask> {
+    config
+        .check
+        .iter()
+        .map(|name| FoundTask {
+            name: name.clone(),
+            run: Vec::new(),
+            after: Vec::new(),
+            outputs: Vec::new(),
+            from: lang.to_owned(),
+            tools: Vec::new(),
+            together: None,
+        })
+        .collect()
 }
 
 /// The names of `names` nearest in spelling to `name`, within two edits,
@@ -448,7 +472,7 @@ fn needs(
 
 #[cfg(test)]
 mod tests {
-    use urepo_api::{FindAnswer, FoundLink, FoundTask, ProjectConfig, TasksAnswer};
+    use urepo_api::{FindAnswer, FoundLink, ManifestFailure, ProjectConfig, TasksAnswer};
     use urepo_sys::BoxFuture;
     use urepo_sys::sim::World;
 
@@ -480,6 +504,7 @@ mod tests {
                         })
                         .collect(),
                     locked: None,
+                    failure: None,
                 };
                 let paths = ["service/web", "console/web", "libs/lib"];
                 Ok(FindAnswer {
@@ -681,6 +706,7 @@ mod tests {
                     workspace: ".".to_owned(),
                     needs: Vec::new(),
                     locked: None,
+                    failure: None,
                 };
                 Ok(FindAnswer {
                     workspaces: vec![Workspace {
@@ -766,5 +792,79 @@ mod tests {
             named(&["web", "a/web", "x/a/web"]),
             ["web", "a/web", "x/a/web"]
         );
+    }
+
+    /// A language that finds one project, whose manifest cannot be read.
+    struct Broken;
+
+    impl Language for Broken {
+        fn name(&self) -> &str {
+            "js"
+        }
+
+        fn find<'a>(
+            &'a self,
+            _: &'a dyn Sys,
+            _: &'a FindQuestion,
+        ) -> BoxFuture<'a, Result<FindAnswer, ExtensionError>> {
+            Box::pin(async {
+                Ok(FindAnswer {
+                    workspaces: vec![Workspace {
+                        path: "web".to_owned(),
+                        ..Workspace::default()
+                    }],
+                    projects: vec![FoundProject {
+                        path: "web".to_owned(),
+                        workspace: "web".to_owned(),
+                        needs: Vec::new(),
+                        locked: None,
+                        failure: Some(ManifestFailure {
+                            error: "web/package.json cannot be read".to_owned(),
+                            fix: "correct web/package.json".to_owned(),
+                        }),
+                    }],
+                    read: Vec::new(),
+                })
+            })
+        }
+
+        fn tasks<'a>(
+            &'a self,
+            _: &'a dyn Sys,
+            _: &'a TasksQuestion,
+        ) -> BoxFuture<'a, Result<TasksAnswer, ExtensionError>> {
+            Box::pin(async { Err(ExtensionError::new("never asked\n  fix: none")) })
+        }
+    }
+
+    /// A project whose manifest cannot be read keeps its failure, and has
+    /// the check tasks with no command, so that a run can fail each one.
+    #[test]
+    fn a_project_whose_manifest_cannot_be_read_keeps_its_failure_and_the_check_tasks() {
+        let languages: Vec<Box<dyn Language>> = vec![Box::new(Broken)];
+        let config = Config {
+            name: "acme".to_owned(),
+            check: vec!["build".to_owned(), "test".to_owned()],
+            ..Config::default()
+        };
+        let projects = World::new(1)
+            .run(async |sys| find(sys, Path::new("/repo"), &config, &languages, &[]).await)
+            .finished()
+            .unwrap()
+            .unwrap();
+        assert_eq!(projects.len(), 1);
+        assert_eq!(
+            projects[0]
+                .failure
+                .as_ref()
+                .map(|failure| failure.fix.as_str()),
+            Some("correct web/package.json")
+        );
+        let tasks: Vec<(&str, usize)> = projects[0]
+            .tasks
+            .iter()
+            .map(|task| (task.name.as_str(), task.run.len()))
+            .collect();
+        assert_eq!(tasks, [("build", 0), ("test", 0)]);
     }
 }

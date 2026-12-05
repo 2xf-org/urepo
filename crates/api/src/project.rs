@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{DeployConfig, ServicesConfig, Task, Tool, Workspace};
+use crate::{DeployConfig, ManifestFailure, ServicesConfig, Task, Tool, Workspace};
 
 /// A folder that you test or deploy as one unit, with what urepo found and
 /// what the file decides about it.
@@ -32,6 +32,10 @@ pub struct Project {
     /// The tool versions that only this project has, which win over
     /// `[tools]`.
     pub tools: Vec<Tool>,
+    /// Why its manifest cannot be read, or `None` when it can. urepo fails
+    /// each of its tasks, and skips each project that needs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<ManifestFailure>,
 }
 
 impl Project {

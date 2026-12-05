@@ -507,6 +507,7 @@ fn project(name: &str, needs: &[&str], deployed: bool) -> Project {
         tasks: Vec::new(),
         services: None,
         tools: Vec::new(),
+        failure: None,
     }
 }
 

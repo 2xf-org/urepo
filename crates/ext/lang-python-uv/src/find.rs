@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 
 use urepo_api::path as folder;
-use urepo_api::{ExtensionError, FindAnswer, FindQuestion, FoundLink, FoundProject, Workspace};
+use urepo_api::{
+    ExtensionError, FindAnswer, FindQuestion, FoundLink, FoundProject, ManifestFailure, Workspace,
+};
 use urepo_sys::Sys;
 
 use crate::lock::{LOCKFILE, Lock};
@@ -39,28 +41,69 @@ struct Member {
 /// by the folder of the workspace.
 type Roots = BTreeMap<String, Vec<String>>;
 
-/// Answers `find` for the folders of `question`.
+/// The folder of the workspace of each folder that a workspace holds.
+type WorkspaceOf = BTreeMap<String, String>;
+
+/// A folder whose manifest cannot be read, with its workspace.
+struct Unreadable {
+    folder: String,
+    workspace: String,
+    failure: ManifestFailure,
+}
+
+/// Answers `find` for the folders of `question`. A manifest that cannot
+/// be read gives a project with its failure, and no links.
 pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer, ExtensionError> {
     let mut manifests: Vec<(String, Pyproject)> = Vec::new();
+    let mut failures: Vec<(String, ManifestFailure)> = Vec::new();
     let mut read = Vec::new();
     let mut folders = question.folders.clone();
     folders.sort_by_key(|folder| (depth(folder), folder.clone()));
     for folder in &folders {
-        let Some(pyproject) = pyproject::read(sys, &question.root, folder)? else {
-            continue;
+        let pyproject = match pyproject::read(sys, &question.root, folder) {
+            Ok(Some(pyproject)) => pyproject,
+            Ok(None) => continue,
+            Err(error) => {
+                read.push(folder::join(folder, MANIFEST));
+                failures.push((
+                    folder.clone(),
+                    ManifestFailure::from_message(&error.to_string()),
+                ));
+                continue;
+            }
         };
         read.push(folder::join(folder, MANIFEST));
         manifests.push((folder.clone(), pyproject));
     }
-    let (members, roots) = members(&question.folders, manifests)?;
+    let (members, roots, workspace_of) = members(&question.folders, manifests)?;
+    let unreadable: Vec<Unreadable> = failures
+        .into_iter()
+        .map(|(folder, failure)| Unreadable {
+            workspace: workspace_of
+                .get(&folder)
+                .cloned()
+                .unwrap_or_else(|| folder.clone()),
+            folder,
+            failure,
+        })
+        .collect();
     let mut workspaces: BTreeMap<String, Workspace> = BTreeMap::new();
-    for member in &members {
-        let shared = members
+    let placed: Vec<(&String, &String)> = members
+        .iter()
+        .map(|member| (&member.folder, &member.workspace))
+        .chain(
+            unreadable
+                .iter()
+                .map(|each| (&each.folder, &each.workspace)),
+        )
+        .collect();
+    for (_, path) in &placed {
+        let shared = placed
             .iter()
-            .any(|other| other.workspace == member.workspace && other.folder != member.workspace);
+            .any(|(folder, workspace)| workspace == path && folder != path);
         workspaces
-            .entry(member.workspace.clone())
-            .or_insert_with(|| workspace(sys, question, &member.workspace, shared));
+            .entry((*path).clone())
+            .or_insert_with(|| workspace(sys, question, path, shared));
     }
     let mut locks: BTreeMap<String, Option<Lock>> = BTreeMap::new();
     for workspace in workspaces.values() {
@@ -85,10 +128,18 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
             FoundProject {
                 path: member.folder.clone(),
                 workspace: member.workspace.clone(),
-                needs: links(member, &members),
+                needs: links(member, &members, &unreadable),
                 locked,
+                failure: None,
             }
         })
+        .chain(unreadable.iter().map(|each| FoundProject {
+            path: each.folder.clone(),
+            workspace: each.workspace.clone(),
+            needs: Vec::new(),
+            locked: None,
+            failure: Some(each.failure.clone()),
+        }))
         .collect();
     Ok(FindAnswer {
         workspaces: workspaces.into_values().collect(),
@@ -97,13 +148,14 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
     })
 }
 
-/// The projects of `manifests`, each with its workspace, and what the root
-/// of each workspace with members makes every member reach.
+/// The projects of `manifests`, each with its workspace, what the root of
+/// each workspace with members makes every member reach, and the workspace
+/// of each folder that a workspace holds.
 fn members(
     folders: &[String],
     manifests: Vec<(String, Pyproject)>,
-) -> Result<(Vec<Member>, Roots), ExtensionError> {
-    let mut workspace_of: BTreeMap<String, String> = BTreeMap::new();
+) -> Result<(Vec<Member>, Roots, WorkspaceOf), ExtensionError> {
+    let mut workspace_of = WorkspaceOf::new();
     let mut root_sources: BTreeMap<String, BTreeMap<String, Source>> = BTreeMap::new();
     let mut roots = Roots::new();
     for (folder, pyproject) in &manifests {
@@ -154,7 +206,7 @@ fn members(
         });
     }
     members.sort_by(|left, right| left.folder.cmp(&right.folder));
-    Ok((members, roots))
+    Ok((members, roots, workspace_of))
 }
 
 impl Member {
@@ -169,7 +221,10 @@ impl Member {
 /// The links of `member`: each requirement with a source that names another
 /// project. A `path` source names its folder also when no project is there,
 /// such as a folder that `ignore` hides, so the member still reads its files.
-fn links(member: &Member, members: &[Member]) -> Vec<FoundLink> {
+/// A workspace requirement that names no member that can be read links to
+/// each member of the workspace whose manifest cannot be read, since one of
+/// them can be the one it names.
+fn links(member: &Member, members: &[Member], unreadable: &[Unreadable]) -> Vec<FoundLink> {
     let from = folder::join(&member.folder, MANIFEST);
     let mut targets: Vec<String> = Vec::new();
     for requirement in member.requirements() {
@@ -177,15 +232,23 @@ fn links(member: &Member, members: &[Member]) -> Vec<FoundLink> {
             continue;
         };
         if source.is_workspace() {
-            targets.extend(
-                members
-                    .iter()
-                    .filter(|other| {
-                        other.workspace == member.workspace
-                            && pyproject::normalized(&other.project.name) == requirement
-                    })
-                    .map(|other| other.folder.clone()),
-            );
+            let named: Vec<String> = members
+                .iter()
+                .filter(|other| {
+                    other.workspace == member.workspace
+                        && pyproject::normalized(&other.project.name) == requirement
+                })
+                .map(|other| other.folder.clone())
+                .collect();
+            if named.is_empty() {
+                targets.extend(
+                    unreadable
+                        .iter()
+                        .filter(|each| each.workspace == member.workspace)
+                        .map(|each| each.folder.clone()),
+                );
+            }
+            targets.extend(named);
         }
         targets.extend(
             source
@@ -394,18 +457,74 @@ mod tests {
         }
     }
 
+    /// A manifest that is not TOML fails its own project, with the fix.
+    /// A member that names it in the workspace links to it, and the other
+    /// members are found as always.
     #[test]
-    fn a_manifest_that_is_not_toml_names_its_file() {
+    fn a_manifest_that_is_not_toml_fails_only_its_project() {
         let mut world = World::new(1);
-        world
-            .files_mut()
-            .write("/work/acme/a/pyproject.toml", "[project\n");
-        let error = answer(&mut world, &[".", "a"]).unwrap_err();
+        let files = world.files_mut();
+        files.write(
+            "/work/acme/pyproject.toml",
+            "[tool.uv.workspace]\nmembers = [\"packages/*\"]\n",
+        );
+        files.write("/work/acme/packages/broken/pyproject.toml", "[project\n");
+        files.write(
+            "/work/acme/packages/api/pyproject.toml",
+            "[project]\nname = \"api\"\ndependencies = [\"models\"]\n\n[tool.uv.sources]\nmodels = { workspace = true }\n",
+        );
+        files.write(
+            "/work/acme/packages/other/pyproject.toml",
+            "[project]\nname = \"other\"\n",
+        );
+        let answer = answer(
+            &mut world,
+            &[
+                ".",
+                "packages",
+                "packages/api",
+                "packages/broken",
+                "packages/other",
+            ],
+        )
+        .unwrap();
+        let found: Vec<(&str, &str, Vec<&str>, bool)> = answer
+            .projects
+            .iter()
+            .map(|project| {
+                let needs = project
+                    .needs
+                    .iter()
+                    .map(|link| link.path.as_str())
+                    .collect();
+                (
+                    project.path.as_str(),
+                    project.workspace.as_str(),
+                    needs,
+                    project.failure.is_some(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("packages/api", ".", vec!["packages/broken"], false),
+                ("packages/other", ".", vec![], false),
+                ("packages/broken", ".", vec![], true),
+            ]
+        );
+        let failure = answer.projects[2].failure.as_ref().unwrap();
         assert!(
-            error
-                .to_string()
-                .starts_with("a/pyproject.toml cannot be read"),
-            "{error}"
+            failure
+                .error
+                .starts_with("packages/broken/pyproject.toml cannot be read"),
+            "{failure}"
+        );
+        assert_eq!(failure.fix, "correct packages/broken/pyproject.toml");
+        assert!(
+            answer
+                .read
+                .contains(&"packages/broken/pyproject.toml".to_owned())
         );
     }
 

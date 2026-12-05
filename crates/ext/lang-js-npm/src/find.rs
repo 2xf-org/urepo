@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use urepo_api::path as folder;
-use urepo_api::{ExtensionError, FindAnswer, FindQuestion, FoundLink, FoundProject, Workspace};
+use urepo_api::{
+    ExtensionError, FindAnswer, FindQuestion, FoundLink, FoundProject, ManifestFailure, Workspace,
+};
 use urepo_sys::Sys;
 
 use crate::locked::Lockfile;
@@ -26,6 +28,13 @@ struct Member {
     package: Package,
 }
 
+/// A folder whose `package.json` cannot be read, with its workspace.
+struct Unreadable {
+    folder: String,
+    workspace: String,
+    failure: ManifestFailure,
+}
+
 /// The globs of the members of a workspace.
 struct Globs {
     members: Vec<String>,
@@ -33,16 +42,26 @@ struct Globs {
     from: String,
 }
 
-/// Answers `find` for the folders of `question`.
+/// Answers `find` for the folders of `question`. A manifest that cannot be
+/// read gives a project with its failure, and no links.
 pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer, ExtensionError> {
     let root = &question.root;
     let mut packages: BTreeMap<String, Package> = BTreeMap::new();
+    let mut failures: BTreeMap<String, ManifestFailure> = BTreeMap::new();
     let mut read = Vec::new();
     for folder in &question.folders {
         let path = folder::join(folder, MANIFEST);
-        if let Some(package) = Package::read(sys, root, &path)? {
-            read.push(path);
-            packages.insert(folder.clone(), package);
+        match Package::read(sys, root, &path) {
+            Ok(Some(package)) => {
+                read.push(path);
+                packages.insert(folder.clone(), package);
+            }
+            Ok(None) => {}
+            Err(error) => {
+                read.push(path);
+                let failure = ManifestFailure::from_message(&error.to_string());
+                failures.insert(folder.clone(), failure);
+            }
         }
     }
     let mut workspace_of: BTreeMap<String, String> = BTreeMap::new();
@@ -75,18 +94,34 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
             package: package.clone(),
         })
         .collect();
+    let unreadable: Vec<Unreadable> = failures
+        .into_iter()
+        .filter(|(folder, _)| !roots.contains(folder))
+        .map(|(folder, failure)| Unreadable {
+            workspace: workspace_of
+                .get(&folder)
+                .cloned()
+                .unwrap_or_else(|| folder.clone()),
+            folder,
+            failure,
+        })
+        .collect();
     let mut workspaces: BTreeMap<String, (Workspace, Option<Lockfile>)> = BTreeMap::new();
-    for member in &members {
-        if !workspaces.contains_key(&member.workspace) {
+    let placed = members
+        .iter()
+        .map(|member| &member.workspace)
+        .chain(unreadable.iter().map(|each| &each.workspace));
+    for workspace_path in placed {
+        if !workspaces.contains_key(workspace_path) {
             let found = workspace(
                 sys,
                 root,
-                &member.workspace,
-                packages.get(&member.workspace),
-                roots.contains(&member.workspace),
+                workspace_path,
+                packages.get(workspace_path),
+                roots.contains(workspace_path),
                 &mut read,
             );
-            workspaces.insert(member.workspace.clone(), found);
+            workspaces.insert(workspace_path.clone(), found);
         }
     }
     read.sort();
@@ -96,7 +131,7 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
         .map(|member| FoundProject {
             path: member.folder.clone(),
             workspace: member.workspace.clone(),
-            needs: links(member, &members),
+            needs: links(member, &members, &unreadable),
             locked: workspaces
                 .get(&member.workspace)
                 .and_then(|(_, lockfile)| lockfile.as_ref())
@@ -105,7 +140,15 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
                         folder::below(&member.folder, &member.workspace).unwrap_or("."),
                     )
                 }),
+            failure: None,
         })
+        .chain(unreadable.iter().map(|each| FoundProject {
+            path: each.folder.clone(),
+            workspace: each.workspace.clone(),
+            needs: Vec::new(),
+            locked: None,
+            failure: Some(each.failure.clone()),
+        }))
         .collect();
     Ok(FindAnswer {
         workspaces: workspaces
@@ -160,7 +203,7 @@ fn globs(
 /// The links of `member`: a dependency on a member of its workspace by its
 /// name, by `workspace:`, or a dependency on the folder of a project by
 /// `file:`, `link:`, or `portal:`.
-fn links(member: &Member, members: &[Member]) -> Vec<FoundLink> {
+fn links(member: &Member, members: &[Member], unreadable: &[Unreadable]) -> Vec<FoundLink> {
     let from = folder::join(&member.folder, MANIFEST);
     let by_name = |name: &str| {
         members.iter().find(|other| {
@@ -179,7 +222,16 @@ fn links(member: &Member, members: &[Member]) -> Vec<FoundLink> {
             .iter()
             .find_map(|protocol| wanted.strip_prefix(protocol));
         let target = match (path, wanted.strip_prefix("workspace:")) {
-            (Some(path), _) => by_folder(&member.folder, path),
+            (Some(path), _) => {
+                let target = folder::resolve(&member.folder, path);
+                if let Some(each) = unreadable
+                    .iter()
+                    .find(|each| Some(&each.folder) == target.as_ref())
+                {
+                    push(&mut links, &each.folder, &from);
+                }
+                by_folder(&member.folder, path)
+            }
             (None, Some(range))
                 if range.starts_with('.') || range.contains('/') && !range.starts_with('@') =>
             {
@@ -191,18 +243,40 @@ fn links(member: &Member, members: &[Member]) -> Vec<FoundLink> {
             },
             (None, None) => by_name(name),
         };
-        if let Some(target) = target
-            && target.folder != member.folder
-            && !links.iter().any(|link| link.path == target.folder)
-        {
-            links.push(FoundLink {
-                path: target.folder.clone(),
-                from: from.clone(),
-            });
+        match target {
+            Some(target) if target.folder != member.folder => {
+                push(&mut links, &target.folder, &from);
+            }
+            Some(_) => {}
+            None if member.workspace != member.folder && path.is_none() => {
+                // A name that no member that can be read has: link to each
+                // member of the workspace whose manifest cannot be read and
+                // that it can name, by `workspace:` or by the name of its
+                // folder.
+                let unscoped = name.rsplit('/').next().unwrap_or(name);
+                let workspace_protocol = wanted.starts_with("workspace:");
+                for each in unreadable.iter().filter(|each| {
+                    each.workspace == member.workspace
+                        && (workspace_protocol || each.folder.rsplit('/').next() == Some(unscoped))
+                }) {
+                    push(&mut links, &each.folder, &from);
+                }
+            }
+            None => {}
         }
     }
     links.sort_by(|left, right| left.path.cmp(&right.path));
     links
+}
+
+/// Adds a link to `path` from `from` to `links`, unless it is there.
+fn push(links: &mut Vec<FoundLink>, path: &str, from: &str) {
+    if !links.iter().any(|link| link.path == path) {
+        links.push(FoundLink {
+            path: path.to_owned(),
+            from: from.to_owned(),
+        });
+    }
 }
 
 /// The workspace in `path`, with its lockfile when it can read its form. A
@@ -756,25 +830,88 @@ mod tests {
         );
     }
 
+    /// A manifest that cannot be read fails its own project, with the fix.
     #[test]
-    fn a_manifest_that_cannot_be_read_names_its_fix() {
+    fn a_manifest_that_cannot_be_read_fails_only_its_project() {
         let mut world = World::new(1);
         world
             .files_mut()
             .create_folder("/work/acme/libs/ui/package.json");
-        let error = world
+        let answer = world
             .run(async |sys| find(sys, &question(&FOLDERS)))
             .finished()
             .unwrap()
-            .unwrap_err();
-        let message = error.to_string();
+            .unwrap();
+        let failure = answer.projects[0].failure.as_ref().unwrap();
         assert!(
-            message.starts_with("cannot read libs/ui/package.json: "),
-            "{message}"
+            failure
+                .error
+                .starts_with("cannot read libs/ui/package.json: "),
+            "{failure}"
         );
-        assert!(
-            message.ends_with("\n  fix: give urepo the right to read libs/ui/package.json"),
-            "{message}"
+        assert_eq!(
+            failure.fix,
+            "give urepo the right to read libs/ui/package.json"
+        );
+    }
+
+    /// In a workspace, a member that names a member whose manifest cannot
+    /// be read, by `workspace:` or by the name of its folder, links to it.
+    /// The other members are found as always.
+    #[test]
+    fn a_member_links_to_a_member_whose_manifest_cannot_be_read() {
+        let mut world = World::new(1);
+        let files = world.files_mut();
+        files.write(
+            "/work/acme/package.json",
+            r#"{"workspaces": ["packages/*"]}"#,
+        );
+        files.write("/work/acme/packages/broken/package.json", "{");
+        files.write(
+            "/work/acme/packages/app/package.json",
+            r#"{"name": "app", "dependencies": {"@acme/broken": "*", "react": "19"}}"#,
+        );
+        files.write(
+            "/work/acme/packages/other/package.json",
+            r#"{"name": "other", "dependencies": {"anything": "workspace:*"}}"#,
+        );
+        files.write(
+            "/work/acme/packages/alone/package.json",
+            r#"{"name": "alone", "dependencies": {"react": "19"}}"#,
+        );
+        let folders = [
+            ".",
+            "packages",
+            "packages/alone",
+            "packages/app",
+            "packages/broken",
+            "packages/other",
+        ];
+        let answer = world
+            .run(async |sys| find(sys, &question(&folders)))
+            .finished()
+            .unwrap()
+            .unwrap();
+        let found: Vec<(&str, Vec<&str>, bool)> = answer
+            .projects
+            .iter()
+            .map(|project| {
+                let needs = project
+                    .needs
+                    .iter()
+                    .map(|link| link.path.as_str())
+                    .collect();
+                (project.path.as_str(), needs, project.failure.is_some())
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("packages/alone", vec![], false),
+                ("packages/app", vec!["packages/broken"], false),
+                ("packages/other", vec!["packages/broken"], false),
+                ("packages/broken", vec![], true),
+            ]
         );
     }
 }

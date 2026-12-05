@@ -205,6 +205,7 @@ fn project(name: &str, services: Option<ServicesConfig>) -> Project {
         tasks: Vec::new(),
         services,
         tools: Vec::new(),
+        failure: None,
     }
 }
 

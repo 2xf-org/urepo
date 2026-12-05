@@ -83,6 +83,7 @@ mod tests {
             tasks: Vec::new(),
             services: None,
             tools: Vec::new(),
+            failure: None,
         }
     }
 

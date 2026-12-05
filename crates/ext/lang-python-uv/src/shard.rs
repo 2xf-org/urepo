@@ -122,6 +122,7 @@ source = { registry = "https://pypi.org/simple" }
                 workspace: ".".to_owned(),
                 needs: Vec::new(),
                 locked: None,
+                failure: None,
             },
             run: run.iter().map(|command| (*command).to_owned()).collect(),
             shard: 1,
