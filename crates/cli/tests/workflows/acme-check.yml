@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - name: Install urepo
         env:
-          VERSION: 202701.1.0
+          VERSION: 202612.5.0
         run: |
           case "$(uname -s)-$(uname -m)" in
             Linux-x86_64) platform=linux-x86_64 ;;
@@ -139,7 +139,7 @@ jobs:
           persist-credentials: false
       - name: Install urepo
         env:
-          VERSION: 202701.1.0
+          VERSION: 202612.5.0
         run: |
           case "$(uname -s)-$(uname -m)" in
             Linux-x86_64) platform=linux-x86_64 ;;
