@@ -2,6 +2,33 @@
 
 Every step of [`PLAN.md`](PLAN.md) reads this file. It says what `crates/api` holds and which track owns each module, who owns each file, what each step reads, builds, calls, and turns on, how the tests run, and which stand-ins they use. [`DESIGN.md`](DESIGN.md) is the specification. When this file and the design disagree, the design is right.
 
+## State
+
+This section describes the tree at commit `5a03449` of the branch `redesign` and the commit that adds this section. The old design is gone from the tree. No test is ignored.
+
+| Command | What it does today |
+| --- | --- |
+| `urepo run` | Runs the tasks that changed, in order, and keeps their results in the cache of the machine and in the bucket of `[cache]`. It shows the reason of each task that runs. It runs shards, retries, `--watch`, `--all`, and `--dry-run` |
+| `urepo list` | Shows the projects, their links, and their tasks, and folds the members of a workspace that are not deployed into one row. It shows each manifest that cannot be read, with its fix |
+| `urepo deploy` | Sends a request from a laptop, and deploys in the deploy job of `main` by the rules of the design. It makes a build again from the files of its commit when the build is gone |
+| `urepo up` | Starts the local services of a project with Compose, on ports of their own for each worktree |
+| `urepo down` | Stops the local services that `urepo up` started |
+| `urepo init` | Writes `urepo.toml`, and the check and deploy workflows of GitHub |
+| `urepo install` | Writes `urepo.lock`, installs the pinned tools, and makes the entries of `~/.urepo/bin` |
+| `urepo check` | Reads the repository and lists each problem with its fix |
+
+What is not built. Each one answers "not built yet" with its fix:
+
+- `preview` of the deploy extension `railway`, so `urepo deploy --dry-run` of a Railway project cannot preview.
+- A deploy of a Worker script with `wrangler`: a wrangler config that names `main`.
+- The logs of local services, and `services = true` on a task.
+- The programs of a task for a plan, so a plan reads the lock as it is.
+
+What is known to be untested:
+
+- The Windows side of the tools folder `~/.urepo/bin` and of the calls below a folder in `crates/sys/src/real/below.rs`. They are read, and not compiled or run, on macOS. On Windows the check of a name before a rename is not atomic.
+- The PowerShell installer `install.ps1`. CI only parses it.
+
 ## 1. `crates/api`
 
 ### The rule
@@ -20,7 +47,7 @@ A question that no extension answers yet has a default method that returns `Exte
 | --- | --- | --- |
 | `common/` | Integrator | `Commit`, `CommitError`, `ExtensionError`, and `path`: `join`, `inside`, `below`, `resolve`, and `members` |
 | `project.rs` | P | `Project` and `Link` |
-| `language.rs` | P | `Language` (`name`, `find`, `tasks`, and `shard`, which answers "not built yet" until a language has one), `ShardQuestion`, `ShardAnswer` (the commands of one shard, or why the task cannot split), `FindQuestion`, `FindAnswer`, `Workspace` (with `install` and `made`, the folders that the install makes, and `empty`, the files that `{context}` writes empty beside each stub), `FoundProject`, `FoundLink`, `TasksQuestion`, `TasksAnswer`, `FoundTask`, and `Together` |
+| `language.rs` | P | `Language` (`name`, `find`, `tasks`, and `shard`, which answers "not built yet" until a language has one), `ShardQuestion`, `ShardAnswer` (the commands of one shard, or why the task cannot split), `FindQuestion`, `FindAnswer`, `Workspace` (with `install` and `made`, the folders that the install makes, and `empty`, the files that `{context}` writes empty beside each stub), `FoundProject` (with `failure`, a `ManifestFailure` when its manifest cannot be read), `ManifestFailure`, `FoundLink`, `TasksQuestion`, `TasksAnswer`, `FoundTask`, and `Together` |
 | `config.rs` | P | `FILE`, `Config`, `ToolSource`, `CacheConfig`, `LanguageConfig`, `ProjectConfig`, `DeployConfig`, `DeployCommands`, `ServicesConfig`, and `TaskConfig` |
 | `task/` | T | `Task`, `TaskName`, `TaskNameError`; `Tasks` (`run`, `install`), `TaskOutcome`, `TasksError`; `Keys` (`keys`, `reason`), `Key`, `Waits`, `Reason`; `Results` (`restore`, `list`, `claim`, and `save` of a `TaskResult`, with a `Restore` and a `Listing`; `last`, `set_last`, `installed`, `set_installed`); `Bucket` (`get`, `put`), which `deploy/` uses for the kept files of builds; `History` (`checkout`, `main`, `changes`, `files`, `on_main`, `read`, and `tree`, the files of an older commit in a folder of their own), `Change`, and `HistoryError` |
 | `deploy/` | D | `Build`, `Builds` (`make`; `remake`, a build from the files of an older commit, which leaves the checkout as it is; and `files`, a folder with the kept files and `{context}` at the commit of the build), `Environment`, `Deploy` (`name`, `settings`, `build`, `run`, `verify`, and `preview`, which answers "not built yet" until an extension has one), `ProjectPlace`, `BuildQuestion`, `BuildAnswer`, `RunQuestion`, and `RunAnswer` |
@@ -170,7 +197,7 @@ How each seam keeps a step in its own files:
 | Target | Count | Tests | Needs |
 | --- | --- | --- | --- |
 | `contract` | 7 | `check_ok`, `check_workflow_behind`, `check_problems`, `check_json` | P3, C1, and L1 |
-|  |  | `tool_not_in_the_lock` | L1, and a local archive of `node`, which the lead decides. Its golden file names `node`, a known tool, so a `[tool.<name>]` tool cannot meet it |
+|  |  | `tool_not_in_the_lock` | L1. It calls the made-up `node` of the acme tests through `~/.urepo/bin` |
 |  |  | `run_shards_cannot_split` | T1 and P2 |
 |  |  | `deploy_build_is_gone` | D2 and T1 |
 | `failures` | 3 | `a_manifest_that_cannot_be_read_fails_only_its_project` | P3 and T1 |
@@ -180,7 +207,7 @@ How each seam keeps a step in its own files:
 
 Their golden files: `check-ok`, `check-workflow-behind`, `check-problems`, `check-json`, `tool-not-in-the-lock`, `run-shards-cannot-split`, and `deploy-build-is-gone`.
 
-The counts of ignored tests by tag: P3 28, T1 5, T2 2, D2 11, D3/E4 3, C1 6, L1 4, S1 6, integration 11. That is 76.
+Every test of every step is on. No test is ignored.
 
 ## 4. How the tests run
 
@@ -197,7 +224,7 @@ tools/ignored-that-pass.sh                              each ignored test that p
 
 `tools/ignored-that-pass.sh` runs every ignored test, lists each one that passes, and exits with 1 when it lists one. A step runs it before it pushes. An ignored test that passes has its ignore removed in the same step.
 
-The tests of `crates/cli/tests` run only on Unix. Each one makes a git repository in a temporary folder, starts the built `urepo` with an empty environment, and serves a simulated GitHub on a local port. They call no real host. The tests of `install` and `check_problems` download the real tools today; L1 serves the archives from a local file.
+The tests of `crates/cli/tests` run only on Unix. Each one makes a git repository in a temporary folder, starts the built `urepo` with an empty environment, and serves a simulated GitHub on a local port. They call no real host. Each test installs made-up tools and extension programs from local archives, which `[tool.<name>]` names.
 
 A test of a generated workflow reads the workflow as GitHub reads it, as YAML, and holds its structure: the jobs, `needs`, `if`, `permissions`, `environment`, and `concurrency`. Where it can, it runs a step as a runner does, such as the script of the job `result` for each result of the jobs that it needs. It never holds the words of the file. A scratch edit of the generator makes such a test fail.
 

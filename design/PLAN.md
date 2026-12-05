@@ -105,7 +105,7 @@ crates/
     └── services-compose/
 ```
 
-Everything is under `crates/`, as it is today. The packages of the old design stay in `crates/old-core`, `crates/old-cli`, and `crates/old-ext` as the source to copy from, until the integrator deletes them. There are 13 packages: five at the top, and eight extensions. A folder under `crates/ext/` has the name of its package without the `urepo-` prefix. The folders inside `core/` follow the primitives, so a person who knows the design knows where the code is.
+Everything is under `crates/`, as it is today. The packages of the old design were the source to copy from, and the integrator deleted them. There are 13 packages: five at the top, and eight extensions. A folder under `crates/ext/` has the name of its package without the `urepo-` prefix. The folders inside `core/` follow the primitives, so a person who knows the design knows where the code is.
 
 | Package | Folder | Holds | Comes from |
 | --- | --- | --- | --- |
@@ -212,7 +212,7 @@ An Opus reviewer that did not write the slice checks it, and C1 to C4, against t
 
 Phase 1 has seven tracks. A track builds one feature from top to bottom: its modules of `crates/api`, its folder of the core, its extensions, the file of its command, and its tests. Two tracks never edit one file. Inside a track, the steps run one after the other. The tracks run at the same time. Each step is one Opus agent.
 
-The ids K1 to K10, E1 to E9, and S2 and S4 name the parts of the steps, such as K3 in T1. "Reuses" names the code of the old design that a step copies, with its tests, from `crates/old-core`, `crates/old-cli`, and `crates/old-ext`. [`CONTRACT.md`](CONTRACT.md) gives each step its files, its traits, and its tests.
+The ids K1 to K10, E1 to E9, and S2 and S4 name the parts of the steps, such as K3 in T1. "Reuses" names the code of the old design that a step copies, with its tests, from the old packages, which are now deleted. [`CONTRACT.md`](CONTRACT.md) gives each step its files, its traits, and its tests.
 
 ### The tracks
 

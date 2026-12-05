@@ -35,7 +35,6 @@ fn check_ok() {
     expect(&repo, "check-ok", 0);
 }
 
-/// This test downloads the real tools.
 #[test]
 fn check_problems() {
     let mut repo = Repo::acme();
