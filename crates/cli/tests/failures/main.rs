@@ -26,6 +26,7 @@ mod services;
 #[path = "../support/mod.rs"]
 mod support;
 mod tasks;
+mod workflows;
 
 use std::fs;
 use std::path::Path;

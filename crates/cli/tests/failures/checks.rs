@@ -19,7 +19,7 @@ fn check_workflow() -> Value {
     json_of(&documents[0])
 }
 
-fn json_of(node: &Yaml<'_>) -> Value {
+pub(super) fn json_of(node: &Yaml<'_>) -> Value {
     match node {
         Yaml::Value(Scalar::Boolean(value)) => Value::Bool(*value),
         Yaml::Value(Scalar::Integer(value)) => json!(value),

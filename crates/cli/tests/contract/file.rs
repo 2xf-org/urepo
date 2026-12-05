@@ -67,6 +67,7 @@ fn urepo_toml_below_root() {
 #[test]
 fn check_names_a_problem_of_the_file_and_exits_with_one() {
     let mut repo = Repo::acme();
+    assert_eq!(repo.urepo(&["init"]).status, 0);
     repo.write("urepo.toml", &input("needs-unknown-project"));
     repo.commit("needs");
     let run = repo.urepo(&["check"]);
