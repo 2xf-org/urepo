@@ -108,27 +108,6 @@ pub enum DeployError {
         /// The name of the first environment, which takes each merge.
         first: String,
     },
-    /// A deploy extension made a build that holds nothing.
-    #[error(
-        "the {deploy} build of {project} keeps no files and pushed no image\n  fix: make the build task of {project} write the files that {deploy} deploys"
-    )]
-    EmptyBuild {
-        /// The name of the project.
-        project: String,
-        /// The name that `deploy` gives the deploy extension.
-        deploy: String,
-    },
-    /// A build names files that are not there, or that are not those of the
-    /// build.
-    #[error(
-        "the files of the build of {project} at {commit} are not on this machine, or are not the files of that build: urepo keeps the files of a build only on the machine that made it\n  fix: run each deploy job on one machine that keeps ~/.urepo/cache, with runner in [check] of urepo.toml"
-    )]
-    NoBuild {
-        /// The name of the project.
-        project: String,
-        /// The commit, short.
-        commit: String,
-    },
     /// An older deploy of the project to the environment runs for too long.
     #[error(
         "{project}@{environment} waited {minutes} minutes for the deploy before it to end\n  fix: wait until the deploy before it ends, then urepo deploy {project}@{environment}"
@@ -151,14 +130,6 @@ pub enum DeployError {
         /// The name of the environment.
         environment: String,
     },
-    /// The build of the project failed.
-    #[error("the build of {project} failed: {source}")]
-    Build {
-        /// The name of the project.
-        project: String,
-        /// What the deploy extension reported.
-        source: ExtensionError,
-    },
     /// The deploy extension did not make the environment run the build, or
     /// its `verify` failed.
     #[error("{project}@{environment} failed: {source}")]
@@ -170,21 +141,19 @@ pub enum DeployError {
         /// What the deploy extension reported.
         source: ExtensionError,
     },
-    /// The forge did not answer.
+    /// The forge, a deploy extension, or a part of the core did not answer,
+    /// or answered that it is not built yet.
     #[error("{0}")]
-    Forge(#[from] ExtensionError),
+    Part(#[from] ExtensionError),
     /// Git did not answer.
     #[error("{0}")]
     History(#[from] HistoryError),
-    /// A file of the cache cannot be read or written.
-    #[error("{0}")]
-    Machine(#[from] urepo_sys::Error),
-    /// The repository sets something that this urepo does not run.
+    /// The deploy needs something that this urepo does not run yet.
     #[error(
         "{what} is not built yet in this urepo\n  fix: remove {what}, or use a urepo that runs it"
     )]
-    Unsupported {
-        /// What the repository sets, such as `environment.prod.approve`.
+    NotBuilt {
+        /// What the deploy needs, such as `environment.prod.approve`.
         what: String,
     },
 }

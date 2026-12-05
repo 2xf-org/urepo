@@ -3,9 +3,7 @@
 use std::time::Duration;
 
 use serde::Serialize;
-use urepo_api::TaskName;
-
-use crate::task::reason::Reason;
+use urepo_api::{Reason, TaskName};
 
 /// What a task would do, for `--dry-run`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

@@ -2,8 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::{DeployConfig, ServicesConfig};
 use crate::language::Workspace;
 use crate::task::Task;
+use crate::tool::Tool;
 
 /// A folder that you test or deploy as one unit, with what urepo found and
 /// what the file decides about it.
@@ -23,15 +25,16 @@ pub struct Project {
     pub locked: Option<String>,
     /// The projects that it needs, by name, with where each link comes from.
     pub needs: Vec<Link>,
-    /// The deploy extension that deploys it, such as `wrangler`, or `None`
-    /// when it is not deployed.
-    pub deploy: Option<String>,
+    /// How it is deployed, or `None` when it is not deployed.
+    pub deploy: Option<DeployConfig>,
     /// The tasks, check tasks first in the order of `[check]`, then the
     /// others by name.
     pub tasks: Vec<Task>,
-    /// The keys that the file sets for the project and that this urepo
-    /// cannot run, such as `project.a.tools`.
-    pub unsupported: Vec<String>,
+    /// Its local services, or `None` when it has none.
+    pub services: Option<ServicesConfig>,
+    /// The tool versions that only this project has, which win over
+    /// `[tools]`.
+    pub tools: Vec<Tool>,
 }
 
 impl Project {
@@ -39,6 +42,13 @@ impl Project {
     #[must_use]
     pub fn task(&self, name: &str) -> Option<&Task> {
         self.tasks.iter().find(|task| task.name == name)
+    }
+
+    /// The name of its deploy extension, such as `wrangler`, or `None` when
+    /// it is not deployed, or deployed by its own commands.
+    #[must_use]
+    pub fn deploy_extension(&self) -> Option<&str> {
+        self.deploy.as_ref()?.extension.as_deref()
     }
 }
 

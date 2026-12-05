@@ -2,9 +2,25 @@
 
 use std::collections::BTreeMap;
 
+use urepo_api::path::stays_below;
 use urepo_api::{Config, FILE, FoundTask, Task, TaskConfig};
 
 use crate::project::error::ProjectError;
+
+/// Why the tasks of a project cannot be joined with the file.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Error {
+    /// A task of the file is wrong.
+    Project(ProjectError),
+    /// A language gives a task an output that is not below the folder of
+    /// the project.
+    Output {
+        /// The name of the task.
+        task: String,
+        /// The output as the language gives it.
+        output: String,
+    },
+}
 
 /// The tasks of the project `name` of the language `lang`, from `found`,
 /// then `[lang.<lang>.task]`, then `[project.<name>.task]`. Check tasks come
@@ -18,24 +34,22 @@ pub(crate) fn tasks(
     name: &str,
     lang: &str,
     found: Vec<FoundTask>,
-) -> Result<Vec<Task>, ProjectError> {
-    let mut tasks: BTreeMap<String, Task> = found
-        .into_iter()
-        .map(|task| {
-            let found = Task {
-                after: task.after,
-                name: task.name.clone(),
-                run: task.run,
-                outputs: task.outputs,
-                env: Vec::new(),
-                secrets: Vec::new(),
-                from: task.from,
-                tools: task.tools,
-                unsupported: Vec::new(),
-            };
-            (task.name, found)
-        })
-        .collect();
+) -> Result<Vec<Task>, Error> {
+    let mut tasks: BTreeMap<String, Task> = BTreeMap::new();
+    for found in found {
+        if let Some(output) = found.outputs.iter().find(|output| !stays_below(output)) {
+            return Err(Error::Output {
+                task: found.name,
+                output: output.clone(),
+            });
+        }
+        let mut task = Task::new(found.name.clone(), found.run, found.from);
+        task.after = found.after;
+        task.outputs = found.outputs;
+        task.tools = found.tools;
+        task.together = found.together;
+        tasks.insert(found.name, task);
+    }
     let layers = [
         (
             format!("lang.{lang}.task"),
@@ -51,7 +65,7 @@ pub(crate) fn tasks(
             let key = format!("{key}.{task_name}");
             let task = match tasks.remove(task_name) {
                 Some(task) => change(config, task, written),
-                None => new_task(config, task_name, written, &key)?,
+                None => new_task(config, task_name, written, &key).map_err(Error::Project)?,
             };
             tasks.insert(task_name.clone(), task);
         }
@@ -78,6 +92,9 @@ fn change(config: &Config, mut task: Task, written: &TaskConfig) -> Task {
     if let Some(after) = &written.after {
         task.after.clone_from(after);
     }
+    if let Some(inputs) = &written.inputs {
+        task.inputs.clone_from(inputs);
+    }
     if let Some(outputs) = &written.outputs {
         task.outputs.clone_from(outputs);
     }
@@ -87,7 +104,18 @@ fn change(config: &Config, mut task: Task, written: &TaskConfig) -> Task {
     if let Some(secrets) = &written.secrets {
         task.secrets.clone_from(secrets);
     }
-    task.unsupported.extend(written.unsupported.iter().cloned());
+    if let Some(services) = written.services {
+        task.services = services;
+    }
+    if let Some(shards) = written.shards {
+        task.shards = shards;
+    }
+    if let Some(retries) = written.retries {
+        task.retries = retries;
+    }
+    if written.runner.is_some() {
+        task.runner.clone_from(&written.runner);
+    }
     task
 }
 
@@ -103,17 +131,7 @@ fn new_task(
             key: key.to_owned(),
         });
     };
-    let task = Task {
-        name: name.to_owned(),
-        run: run.clone(),
-        after: Vec::new(),
-        outputs: Vec::new(),
-        env: Vec::new(),
-        secrets: Vec::new(),
-        from: FILE.to_owned(),
-        tools: Vec::new(),
-        unsupported: Vec::new(),
-    };
+    let task = Task::new(name, run.clone(), FILE);
     Ok(change(config, task, written))
 }
 
@@ -135,6 +153,7 @@ mod tests {
             outputs: Vec::new(),
             from: "python".to_owned(),
             tools: Vec::new(),
+            together: None,
         }
     }
 
@@ -254,9 +273,9 @@ mod tests {
         config.projects.insert("a".to_owned(), project);
         assert_eq!(
             tasks(&config, "a", "python", Vec::new()),
-            Err(ProjectError::NoCommand {
+            Err(Error::Project(ProjectError::NoCommand {
                 key: "project.a.task.migrate".to_owned()
-            })
+            }))
         );
     }
 }

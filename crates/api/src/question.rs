@@ -57,7 +57,9 @@ pub struct Answered<T> {
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum QuestionError {
     /// The text is not the JSON of the answer.
-    #[error("the answer is not the JSON that urepo expects: {reason}")]
+    #[error(
+        "the answer is not the JSON that urepo expects: {reason}\n  fix: use a version of the extension that answers the questions of this urepo"
+    )]
     Malformed {
         /// What the parser reported.
         reason: String,

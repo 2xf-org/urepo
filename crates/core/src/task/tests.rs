@@ -7,11 +7,61 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use urepo_api::path::{below, inside, join};
-use urepo_api::{Config, Link, Project, Task, TaskName, Workspace};
+use urepo_api::{
+    Config, ExtensionError, Link, Port, Ports, Programs, Project, Task, TaskName, Tools, Workspace,
+};
 use urepo_sys::sim::{self, Behaviour, World};
+use urepo_sys::{BoxFuture, Sys};
 
 use crate::links;
-use crate::task::{Finished, Runner, State};
+use crate::task::cache::Cache;
+use crate::task::change::Change;
+use crate::task::run::{Finished, Parts, Runner, State};
+
+/// No pinned tool, and the `PATH` of the shell.
+struct NoTools;
+
+impl Tools for NoTools {
+    fn programs<'a>(
+        &'a self,
+        _: &'a Project,
+        _: &'a Task,
+    ) -> BoxFuture<'a, Result<Programs, ExtensionError>> {
+        Box::pin(async { Ok(Programs::default()) })
+    }
+}
+
+/// No port.
+struct NoPorts;
+
+impl Ports for NoPorts {
+    fn ports<'a>(&'a self, _: &'a [Project]) -> BoxFuture<'a, Result<Vec<Port>, ExtensionError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+}
+
+/// Calls `body` with a runner of `projects` in `/repo`, which holds `files`,
+/// of which git tracks `tracked`, with its cache in `/cache`.
+async fn with_runner<T>(
+    sys: &dyn Sys,
+    config: &Config,
+    projects: &[Project],
+    files: &[String],
+    tracked: &[String],
+    body: impl AsyncFnOnce(&Runner<'_>) -> T,
+) -> T {
+    let root = Path::new("/repo");
+    let keys = Change::new(sys, root, config, projects, files, &NoTools);
+    let results = Cache::new(sys, PathBuf::from("/cache"), root);
+    let parts = Parts {
+        keys: &keys,
+        results: &results,
+        tools: &NoTools,
+        ports: &NoPorts,
+    };
+    let runner = Runner::new(sys, root, config, projects, tracked, parts);
+    body(&runner).await
+}
 
 fn task(name: &str, run: &str, after: &[&str], outputs: &[&str]) -> Task {
     Task {
@@ -23,7 +73,12 @@ fn task(name: &str, run: &str, after: &[&str], outputs: &[&str]) -> Task {
         secrets: Vec::new(),
         from: "python".to_owned(),
         tools: Vec::new(),
-        unsupported: Vec::new(),
+        inputs: Vec::new(),
+        services: false,
+        shards: 1,
+        retries: 0,
+        runner: None,
+        together: None,
     }
 }
 
@@ -50,7 +105,8 @@ fn project(name: &str, needs: &[&str], tasks: Vec<Task>) -> Project {
             .collect(),
         deploy: None,
         tasks,
-        unsupported: Vec::new(),
+        services: None,
+        tools: Vec::new(),
     }
 }
 
@@ -121,15 +177,10 @@ fn run_with(
     let selected: Vec<TaskName> = selected.iter().map(|name| name.parse().unwrap()).collect();
     let finished: Vec<Finished> = world
         .run(async |sys| {
-            let runner = Runner::new(
-                sys,
-                Path::new("/repo"),
-                PathBuf::from("/cache"),
-                config,
-                projects,
-                files,
-            );
-            runner.run(&selected).await.unwrap()
+            with_runner(sys, config, projects, files, &[], async |runner| {
+                runner.run(&selected).await.unwrap()
+            })
+            .await
         })
         .finished()
         .unwrap();
@@ -404,6 +455,103 @@ fn a_cached_task_puts_its_outputs_back() {
 }
 
 #[test]
+fn a_task_whose_outputs_hold_a_tracked_file_fails_before_it_runs() {
+    sim::check(|world| {
+        let started = prepare(world);
+        let mut projects = projects("pass");
+        projects[1].tasks[0].outputs = vec![".".to_owned()];
+        let config = config();
+        let files = files();
+        let tracked = files.clone();
+        let finished = world
+            .run(async |sys| {
+                with_runner(sys, &config, &projects, &files, &tracked, async |runner| {
+                    runner
+                        .run(&["c:test".parse().unwrap()])
+                        .await
+                        .unwrap_err()
+                        .to_string()
+                })
+                .await
+            })
+            .finished()
+            .unwrap();
+        assert_eq!(
+            finished,
+            "c:build writes ., which is not below the folder of its project\n  fix: write outputs of c:build as paths in the folder of its project, such as dist"
+        );
+        projects[1].tasks[0].outputs = vec!["dist".to_owned()];
+        world
+            .files_mut()
+            .write("/repo/c/dist/index.html", "tracked");
+        let tracked = vec!["c/dist/index.html".to_owned()];
+        let rows: Vec<String> = world
+            .run(async |sys| {
+                with_runner(sys, &config, &projects, &files, &tracked, async |runner| {
+                    runner.run(&["c:test".parse().unwrap()]).await.unwrap()
+                })
+                .await
+            })
+            .finished()
+            .unwrap()
+            .iter()
+            .map(row)
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "c:build failed (c:build writes dist, which holds c/dist/index.html, a file that git tracks\n  fix: remove \"dist\" from outputs of c:build in urepo.toml, or git rm --cached c/dist/index.html) first run",
+                "c:test skipped for c:build"
+            ]
+        );
+        assert!(started.lock().unwrap().is_empty());
+        assert_eq!(
+            world.files().read("/repo/c/dist/index.html"),
+            Some(&b"tracked"[..])
+        );
+    });
+}
+
+#[test]
+fn a_cached_output_comes_back_exactly_as_the_result_holds_it() {
+    sim::check(|world| {
+        prepare(world);
+        let projects = projects("pass");
+        run(world, &projects, &["c:build"]);
+        world.files_mut().write("/repo/c/dist/stale.js", "junk");
+        assert_eq!(run(world, &projects, &["c:build"]), ["c:build cached"]);
+        assert_eq!(world.files().read("/repo/c/dist/stale.js"), None);
+        assert_eq!(
+            world.files().read("/repo/c/dist/index.html"),
+            Some(&b"<h1>"[..])
+        );
+    });
+}
+
+#[test]
+fn an_output_is_read_only_by_the_tasks_that_wait_for_its_task() {
+    sim::check(|world| {
+        prepare(world);
+        let projects = projects("pass");
+        let mut files = files();
+        files.push("c/dist/index.html".to_owned());
+        run_with(world, &config(), &projects, &files, &["c:test"]);
+        world
+            .files_mut()
+            .write("/repo/c/dist/index.html", "edited by hand");
+        assert_eq!(
+            run_with(world, &config(), &projects, &files, &["c:test"]),
+            ["c:build cached", "c:test cached"],
+            "c:test reads dist through the key of c:build, which it waits for"
+        );
+        assert_eq!(
+            world.files().read("/repo/c/dist/index.html"),
+            Some(&b"<h1>"[..])
+        );
+    });
+}
+
+#[test]
 fn the_dependencies_of_a_workspace_install_once_before_its_first_task() {
     sim::check(|world| {
         let started = prepare(world);
@@ -469,17 +617,13 @@ fn a_plan_runs_nothing_and_says_why() {
         let files = files();
         let planned = world
             .run(async |sys| {
-                let runner = Runner::new(
-                    sys,
-                    Path::new("/repo"),
-                    PathBuf::from("/cache"),
-                    &config,
-                    &projects,
-                    &files,
-                );
-                runner
-                    .plan(&["a:test".parse().unwrap(), "c:dev".parse().unwrap()])
-                    .unwrap()
+                with_runner(sys, &config, &projects, &files, &[], async |runner| {
+                    runner
+                        .plan(&["a:test".parse().unwrap(), "c:dev".parse().unwrap()])
+                        .await
+                        .unwrap()
+                })
+                .await
             })
             .finished()
             .unwrap();
@@ -662,7 +806,7 @@ fn view(world: &mut World, generated: &Generated, task: &TaskName) -> String {
             }
         }
     }
-    let order = crate::task::order::order(&by_name, std::slice::from_ref(task)).unwrap();
+    let order = crate::task::run::order::order(&by_name, std::slice::from_ref(task)).unwrap();
     for wait in &order.waits[task] {
         read.push(format!("{wait} reads {}", view(world, generated, wait)));
     }
@@ -777,7 +921,7 @@ fn no_task_is_cached_when_what_it_reads_differs_from_every_run_that_passed() {
                 selected.iter().map(|name| name.parse().unwrap()).collect();
             let views: BTreeMap<TaskName, String> = {
                 let by_name = links::by_name(&generated.projects);
-                let order = crate::task::order::order(&by_name, &selected).unwrap();
+                let order = crate::task::run::order::order(&by_name, &selected).unwrap();
                 order
                     .tasks
                     .iter()
@@ -787,20 +931,23 @@ fn no_task_is_cached_when_what_it_reads_differs_from_every_run_that_passed() {
             started.lock().unwrap().clear();
             let finished = world
                 .run(async |sys| {
-                    let runner = Runner::new(
+                    let generated = &generated;
+                    with_runner(
                         sys,
-                        Path::new("/repo"),
-                        PathBuf::from("/cache"),
                         &generated.config,
                         &generated.projects,
                         &generated.files,
-                    );
-                    let caches: BTreeSet<TaskName> = views
-                        .keys()
-                        .filter(|task| runner.caches(task))
-                        .cloned()
-                        .collect();
-                    (runner.run(&selected).await.unwrap(), caches)
+                        &[],
+                        async |runner| {
+                            let caches: BTreeSet<TaskName> = views
+                                .keys()
+                                .filter(|task| runner.caches(task))
+                                .cloned()
+                                .collect();
+                            (runner.run(&selected).await.unwrap(), caches)
+                        },
+                    )
+                    .await
                 })
                 .finished()
                 .unwrap();

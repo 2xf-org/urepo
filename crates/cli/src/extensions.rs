@@ -3,16 +3,21 @@
 use std::path::Path;
 
 use urepo_api::Extensions;
+use urepo_deploy_pulumi::Pulumi;
+use urepo_deploy_railway::Railway;
 use urepo_deploy_wrangler::Wrangler;
 use urepo_forge_github::GitHub;
 use urepo_lang_js_npm::Npm;
 use urepo_lang_python_uv::Uv;
+use urepo_lang_rust_cargo::Cargo;
+use urepo_services_compose::Compose;
 
 /// The extensions that ship with urepo, for the repository at `root`.
 pub(crate) fn shipped(root: &Path) -> Extensions {
     Extensions {
-        languages: vec![Box::new(Uv), Box::new(Npm)],
-        deploys: vec![Box::new(Wrangler)],
+        languages: vec![Box::new(Cargo), Box::new(Uv), Box::new(Npm)],
+        deploys: vec![Box::new(Railway), Box::new(Wrangler), Box::new(Pulumi)],
         forge: Box::new(GitHub::new(root)),
+        services: Box::new(Compose),
     }
 }

@@ -17,6 +17,7 @@ pub(crate) const STRINGS: &str = "a list of strings";
 pub(crate) const BOOLEAN: &str = "true or false";
 pub(crate) const TABLE: &str = "a table";
 pub(crate) const RUN: &str = "a string or a list of strings";
+pub(crate) const STRING_OR_TABLE: &str = "a string or a table";
 
 /// A table of the file, with where it is.
 pub(crate) struct Section<'document> {
@@ -226,6 +227,28 @@ impl<'source> Reader<'source> {
             self.wrong_type(section, key, BOOLEAN);
             None
         }
+    }
+
+    /// The whole number at `key`, of `least` or more.
+    pub(crate) fn whole(&mut self, section: &Section<'_>, key: &str, least: u32) -> Option<u32> {
+        let item = section.table.get(key)?;
+        let number = item
+            .as_integer()
+            .and_then(|number| u32::try_from(number).ok())
+            .filter(|number| *number >= least);
+        if number.is_none() {
+            let wants = if least == 0 {
+                "a whole number".to_owned()
+            } else {
+                format!("a whole number of {least} or more")
+            };
+            if item.as_integer().is_some() {
+                self.wrong_type(section, key, &wants);
+            } else {
+                self.wrong_type(section, key, "a whole number");
+            }
+        }
+        number
     }
 
     /// The list of strings at `key`.

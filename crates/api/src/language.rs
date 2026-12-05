@@ -14,7 +14,7 @@ use crate::error::ExtensionError;
 /// [`tasks`](Self::tasks) for each project that it found.
 pub trait Language: Send + Sync {
     /// The name that `lang` writes, such as `python`.
-    fn name(&self) -> &'static str;
+    fn name(&self) -> &str;
 
     /// `find`: which folders are projects, and what does each one need?
     fn find<'a>(
@@ -142,4 +142,22 @@ pub struct FoundTask {
     /// The tools that the task reads, by name, such as `python` and `uv`.
     /// A pinned tool among them is part of what the task reads.
     pub tools: Vec<String>,
+    /// How one command runs this task for several projects of the
+    /// workspace, such as `cargo test -p a -p b`, or `None` when each project
+    /// runs its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub together: Option<Together>,
+}
+
+/// One command that runs a task for several projects of a workspace. urepo
+/// starts it one time in the folder of the workspace, for the projects of
+/// that workspace that have work, and still shows one row for each project.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Together {
+    /// The commands, with `{each}` where the part of each project goes, such
+    /// as `cargo test {each}`.
+    pub run: Vec<String>,
+    /// The part of this project, such as `-p a`. urepo joins the parts of the
+    /// projects with a space.
+    pub each: String,
 }

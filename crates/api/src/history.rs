@@ -25,6 +25,14 @@ pub trait History: Send + Sync {
 
     /// Whether `commit` is on `main`.
     fn on_main<'a>(&'a self, commit: &'a Commit) -> BoxFuture<'a, Result<bool, HistoryError>>;
+
+    /// The bytes of the file `path`, from the root, at `commit`, or `None`
+    /// when the commit has no such file.
+    fn read<'a>(
+        &'a self,
+        commit: &'a Commit,
+        path: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Vec<u8>>, HistoryError>>;
 }
 
 /// One commit, and the files that it changed.
@@ -32,6 +40,8 @@ pub trait History: Send + Sync {
 pub struct Change {
     /// A commit of `main`.
     pub commit: Commit,
+    /// The commit before it on `main`, or `None` for the first commit.
+    pub parent: Option<Commit>,
     /// The files that it added, changed, or removed, from the root of the
     /// repository.
     pub files: Vec<String>,

@@ -223,13 +223,11 @@ fn list_help() {
 }
 
 #[test]
-#[ignore = "S1: not built yet"]
 fn up_help() {
     expect(&Repo::acme(), "up-help", 0);
 }
 
 #[test]
-#[ignore = "S1: not built yet"]
 fn down_help() {
     expect(&Repo::acme(), "down-help", 0);
 }
@@ -240,19 +238,16 @@ fn deploy_help() {
 }
 
 #[test]
-#[ignore = "S1: not built yet"]
 fn init_help() {
     expect(&Repo::acme(), "init-help", 0);
 }
 
 #[test]
-#[ignore = "S1: not built yet"]
 fn install_help() {
     expect(&Repo::acme(), "install-help", 0);
 }
 
 #[test]
-#[ignore = "S1: not built yet"]
 fn check_help() {
     expect(&Repo::acme(), "check-help", 0);
 }

@@ -4,8 +4,10 @@ use std::path::{Path, PathBuf};
 
 use urepo_api::{Config, Extensions, FILE, Project};
 use urepo_core::config::{self, ConfigError};
-use urepo_core::git;
-use urepo_core::project;
+use urepo_core::task::cache::Cache;
+use urepo_core::task::change::Change;
+use urepo_core::task::run::{Parts, Runner};
+use urepo_core::{extension, git, project, service, tool};
 use urepo_sys::Sys;
 
 use crate::extensions;
@@ -23,6 +25,8 @@ pub(crate) struct Repository {
     pub(crate) config: Config,
     /// The files of the repository, from the root.
     pub(crate) files: Vec<String>,
+    /// The files that git tracks, from the root.
+    pub(crate) tracked: Vec<String>,
     /// The projects.
     pub(crate) projects: Vec<Project>,
     /// The extensions that ship with urepo.
@@ -45,9 +49,12 @@ impl Repository {
         })?;
         let root = root(sys, &started, &top)?;
         let config = config::read(sys, &root)?;
-        let files = git::Repository::new(sys, root.clone()).files().await?;
+        let git = git::Repository::new(sys, root.clone());
+        let files = git.files().await?;
+        let tracked = git.tracked().await?;
         config::check_files(&files)?;
-        let extensions = extensions::shipped(&root);
+        let extensions = extension::load(&config, extensions::shipped(&root))
+            .map_err(|error| Failure::usage(error.to_string()))?;
         let projects = project::find(sys, &root, &config, &extensions.languages, &files).await?;
         let folder = started
             .strip_prefix(&root)
@@ -61,9 +68,44 @@ impl Repository {
             folder,
             config,
             files,
+            tracked,
             projects,
             extensions,
         })
+    }
+
+    /// Calls `body` with the runner of the tasks of the repository, joined
+    /// from the parts of the core.
+    pub(crate) async fn run_with<T>(
+        &self,
+        sys: &dyn Sys,
+        body: impl AsyncFnOnce(&Runner<'_>) -> T,
+    ) -> T {
+        let tools = tool::Shell::new(sys, &self.config);
+        let keys = Change::new(
+            sys,
+            &self.root,
+            &self.config,
+            &self.projects,
+            &self.files,
+            &tools,
+        );
+        let results = Cache::new(sys, self.cache.clone(), &self.root);
+        let parts = Parts {
+            keys: &keys,
+            results: &results,
+            tools: &tools,
+            ports: &service::Unclaimed,
+        };
+        let runner = Runner::new(
+            sys,
+            &self.root,
+            &self.config,
+            &self.projects,
+            &self.tracked,
+            parts,
+        );
+        body(&runner).await
     }
 }
 

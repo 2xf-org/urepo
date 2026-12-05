@@ -1,19 +1,15 @@
-//! Tasks: what changed, the order of tasks, and the cache of their results.
+//! Tasks, in three parts that meet only through the seams of `urepo-api`:
+//!
+//! - [`change`] knows what a task reads, its key, and why it runs again, as
+//!   [`Keys`](urepo_api::Keys).
+//! - [`run`] chooses, orders, and runs tasks, as
+//!   [`Tasks`](urepo_api::Tasks).
+//! - [`cache`] keeps the results of tasks, as
+//!   [`Results`](urepo_api::Results).
 
-mod cache;
-mod error;
-mod inputs;
-mod order;
-mod outcome;
-mod reason;
-mod runner;
-mod select;
-
-pub use error::TaskError;
-pub use outcome::{Finished, Planned, State};
-pub use reason::Reason;
-pub use runner::Runner;
-pub use select::select;
+pub mod cache;
+pub mod change;
+pub mod run;
 
 #[cfg(test)]
 mod tests;

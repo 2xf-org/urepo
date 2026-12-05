@@ -3,14 +3,54 @@
 use std::fmt::Write as _;
 
 use serde::Serialize;
-use urepo_core::task::{self, Finished, Planned, Runner, State};
-use urepo_sys::Sys;
+use urepo_core::task::run::{self, Finished, Planned, State};
+use urepo_sys::{BoxFuture, Sys};
 
 use crate::arguments::Arguments;
+use crate::command::{Command, Opt};
 use crate::failure::{FAILED, Failure};
 use crate::report::{self, Outcome, Report};
 use crate::repository::Repository;
 use crate::table::Table;
+
+/// `urepo run`.
+pub(crate) const COMMAND: Command = Command {
+    name: "run",
+    summary: "Run tasks, and skip what did not change",
+    help: HELP,
+    options: &[
+        Opt::flag("--watch"),
+        Opt::flag("--all"),
+        Opt::flag("--dry-run"),
+        Opt::flag("--json"),
+        Opt::flag("--"),
+    ],
+    run: start,
+};
+
+/// `urepo run --help`.
+const HELP: &str = concat!(
+    "Run tasks, and skip what did not change.\n",
+    "\n",
+    "Usage: urepo run [what] [options]\n",
+    "\n",
+    "Arguments:\n",
+    "  what   A project's task, such as a:test\n",
+    "         A project, such as a, for all of its check tasks\n",
+    "         A task, such as test, in every project below this folder\n",
+    "         Nothing, for every check task below this folder\n",
+    "\n",
+    "Options:\n",
+    "  --watch      Run again when a file changes\n",
+    "  --all        Run cached tasks too\n",
+    "  --dry-run    Show what would run, and why\n",
+    "  --json       Print the result as JSON\n",
+    "  -h, --help   Show help\n",
+);
+
+fn start<'a>(sys: &'a dyn Sys, arguments: &'a Arguments) -> BoxFuture<'a, Outcome> {
+    Box::pin(run(sys, arguments))
+}
 
 /// What `urepo run --dry-run` shows: one row for each task.
 #[derive(Serialize)]
@@ -45,11 +85,11 @@ struct RunRow {
 }
 
 /// Runs `urepo run`.
-pub(crate) async fn run(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
+async fn run(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     for (set, option) in [
-        (arguments.watch, "--watch"),
-        (arguments.all, "--all"),
-        (!arguments.passed.is_empty(), "--"),
+        (arguments.has("--watch"), "--watch"),
+        (arguments.has("--all"), "--all"),
+        (arguments.has("--"), "--"),
     ] {
         if set {
             return Err(Failure::usage(format!(
@@ -58,42 +98,55 @@ pub(crate) async fn run(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
         }
     }
     let repository = Repository::open(sys).await?;
-    let selected = task::select(
+    let selected = run::select(
         &repository.config,
         &repository.projects,
         &arguments.words,
         &repository.folder,
     )?;
-    let runner = Runner::new(
-        sys,
-        &repository.root,
-        repository.cache.clone(),
-        &repository.config,
-        &repository.projects,
-        &repository.files,
-    );
-    if arguments.dry_run {
-        let view = plan_view(&runner.plan(&selected)?);
-        return Ok(if arguments.json {
-            Report::json(&view)
-        } else {
-            Report::of(plan_text(&view))
-        });
+    let dry_run = arguments.dry_run();
+    let ran = repository
+        .run_with(sys, async |runner| {
+            if dry_run {
+                runner.plan(&selected).await.map(Ran::Planned)
+            } else {
+                runner.run(&selected).await.map(Ran::Finished)
+            }
+        })
+        .await?;
+    let json = arguments.json();
+    match ran {
+        Ran::Planned(planned) => {
+            let view = plan_view(&planned);
+            Ok(if json {
+                Report::json(&view)
+            } else {
+                Report::of(plan_text(&view))
+            })
+        }
+        Ran::Finished(finished) => {
+            let view = run_view(&finished);
+            let failed = view
+                .tasks
+                .iter()
+                .any(|row| row.state == "failed" || row.state == "skipped");
+            let mut report = if json {
+                Report::json(&view)
+            } else {
+                Report::of(run_text(&view))
+            };
+            if failed {
+                report.status = FAILED;
+            }
+            Ok(report)
+        }
     }
-    let view = run_view(&runner.run(&selected).await?);
-    let failed = view
-        .tasks
-        .iter()
-        .any(|row| row.state == "failed" || row.state == "skipped");
-    let mut report = if arguments.json {
-        Report::json(&view)
-    } else {
-        Report::of(run_text(&view))
-    };
-    if failed {
-        report.status = FAILED;
-    }
-    Ok(report)
+}
+
+/// What a run did, or would do.
+enum Ran {
+    Planned(Vec<Planned>),
+    Finished(Vec<Finished>),
 }
 
 fn plan_view(planned: &[Planned]) -> PlanView {

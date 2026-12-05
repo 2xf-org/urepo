@@ -30,7 +30,7 @@ const TASKS: [(&str, &str, &str); 2] = [
 pub struct Uv;
 
 impl Language for Uv {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "python"
     }
 
@@ -61,6 +61,7 @@ impl Language for Uv {
                     outputs: Vec::new(),
                     from: self.name().to_owned(),
                     tools: TOOLS.map(str::to_owned).to_vec(),
+                    together: None,
                 })
                 .collect();
             Ok(TasksAnswer { tasks })

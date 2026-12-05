@@ -4,7 +4,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use toml_edit::Item;
-use urepo_api::{Config, Environment, FILE, LanguageConfig, ProjectConfig, TaskConfig, Tool};
+use urepo_api::path::stays_below;
+use urepo_api::{
+    CacheConfig, Config, DeployCommands, DeployConfig, Environment, FILE, LanguageConfig,
+    ProjectConfig, ServicesConfig, TaskConfig, Tool, ToolSource,
+};
 use urepo_sys::{Error, Sys};
 
 use crate::config::problem::ConfigError;
@@ -34,18 +38,25 @@ const ENVIRONMENT: [&str; 2] = ["approve", "auto"];
 /// The keys of `[check]`.
 const CHECK: [&str; 2] = ["tasks", "runner"];
 
+/// The keys of `[cache]`.
+const CACHE: [&str; 2] = ["bucket", "endpoint"];
+
+/// The keys of `[tool.<name>]`.
+const TOOL: [&str; 2] = ["url", "programs"];
+
 /// The keys of `[project.<name>]`.
 const PROJECT: [&str; 7] = [
     "deploy", "needs", "without", "lang", "task", "services", "tools",
 ];
 
-/// The keys of `[project.<name>.deploy]`.
-const PROJECT_DEPLOY: [&str; 6] = ["use", "build", "run", "verify", "keep", "service"];
+/// The keys of `[project.<name>.services]`.
+const SERVICES: [&str; 3] = ["compose", "ports", "with"];
 
 /// The keys of `[lang.<name>]`.
 const LANGUAGE: [&str; 2] = ["detect", "task"];
 
-/// The keys of `[deploy.<name>]`.
+/// The keys of `[deploy.<name>]`, and the keys of `[project.<name>.deploy]`
+/// that are not those of its deploy extension.
 const DEPLOY: [&str; 4] = ["build", "run", "verify", "keep"];
 
 /// The keys of a task table.
@@ -53,9 +64,6 @@ const TASK: [&str; 10] = [
     "run", "after", "inputs", "outputs", "env", "secrets", "services", "shards", "retries",
     "runner",
 ];
-
-/// The keys of a task table that this urepo reads and does not run.
-const TASK_UNSUPPORTED: [&str; 5] = ["inputs", "services", "shards", "retries", "runner"];
 
 /// Reads `urepo.toml` at `root`.
 ///
@@ -131,12 +139,6 @@ fn top_level(reader: &mut Reader<'_>, top: &Section<'_>) -> Config {
             "urepo = \"<the version of urepo>\" at the top",
         );
     }
-    let mut unsupported = Vec::new();
-    for key in ["cache", "tool", "deploy"] {
-        if top.table.contains_key(key) {
-            unsupported.push(key.to_owned());
-        }
-    }
     let check = reader.section(top, "check").map(|check| {
         reader.known_keys(&check, &CHECK);
         (
@@ -145,32 +147,26 @@ fn top_level(reader: &mut Reader<'_>, top: &Section<'_>) -> Config {
         )
     });
     let (check, runner) = check.unwrap_or_default();
-    for (_, table) in reader.sections(top, "deploy") {
-        reader.known_keys(&table, &DEPLOY);
-    }
-    let environments = environments(reader, top, &mut unsupported);
     Config {
         name: name.unwrap_or_default(),
         urepo: urepo.unwrap_or_default(),
-        environments,
+        environments: environments(reader, top),
         tools: tools(reader, top),
+        sources: sources(reader, top),
         check,
         runner,
+        cache: cache(reader, top),
         ignore: reader.strings(top, "ignore").unwrap_or_default(),
         env: string_table(reader, top, "env"),
         passthrough: reader.strings(top, "passthrough").unwrap_or_default(),
         languages: languages(reader, top),
+        deploys: deploys(reader, top),
         projects: projects(reader, top),
-        unsupported,
     }
 }
 
 /// `environments`, with what `[environment.<name>]` decides of each.
-fn environments(
-    reader: &mut Reader<'_>,
-    top: &Section<'_>,
-    unsupported: &mut Vec<String>,
-) -> Vec<Environment> {
+fn environments(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<Environment> {
     let names = reader.strings(top, "environments").unwrap_or_default();
     for (index, name) in names.iter().enumerate() {
         if names[..index].contains(name) {
@@ -187,6 +183,7 @@ fn environments(
         .map(|(index, name)| Environment {
             name,
             auto: index == 0,
+            approve: Vec::new(),
         })
         .collect();
     for (name, table) in reader.sections(top, "environment") {
@@ -202,9 +199,7 @@ fn environments(
             );
             continue;
         };
-        if table.table.contains_key("approve") {
-            unsupported.push(table.key("approve"));
-        }
+        environment.approve = reader.strings(&table, "approve").unwrap_or_default();
         if let Some(auto) = reader.boolean(&table, "auto") {
             environment.auto = environment.auto || auto;
         }
@@ -212,17 +207,45 @@ fn environments(
     environments
 }
 
-/// `[tools]`.
-fn tools(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<Tool> {
-    string_table(reader, top, "tools")
+/// `[tools]`, or `[project.<name>.tools]`.
+fn tools(reader: &mut Reader<'_>, section: &Section<'_>) -> Vec<Tool> {
+    string_table(reader, section, "tools")
         .into_iter()
         .map(|(name, version)| Tool { name, version })
         .collect()
 }
 
+/// `[tool.<name>]`.
+fn sources(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, ToolSource> {
+    let mut sources = BTreeMap::new();
+    for (name, table) in reader.sections(top, "tool") {
+        reader.known_keys(&table, &TOOL);
+        let source = ToolSource {
+            url: reader.string(&table, "url").unwrap_or_default(),
+            programs: reader.strings(&table, "programs").unwrap_or_default(),
+        };
+        sources.insert(name.to_owned(), source);
+    }
+    sources
+}
+
+/// `[cache]`.
+fn cache(reader: &mut Reader<'_>, top: &Section<'_>) -> Option<CacheConfig> {
+    let table = reader.section(top, "cache")?;
+    reader.known_keys(&table, &CACHE);
+    Some(CacheConfig {
+        bucket: reader.string(&table, "bucket").unwrap_or_default(),
+        endpoint: reader.string(&table, "endpoint"),
+    })
+}
+
 /// A table of strings at `key`, such as `[env]`.
-fn string_table(reader: &mut Reader<'_>, top: &Section<'_>, key: &str) -> BTreeMap<String, String> {
-    let Some(table) = reader.section(top, key) else {
+fn string_table(
+    reader: &mut Reader<'_>,
+    section: &Section<'_>,
+    key: &str,
+) -> BTreeMap<String, String> {
+    let Some(table) = reader.section(section, key) else {
         return BTreeMap::new();
     };
     let mut values = BTreeMap::new();
@@ -239,17 +262,33 @@ fn languages(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, Lan
     let mut languages = BTreeMap::new();
     for (name, table) in reader.sections(top, "lang") {
         reader.known_keys(&table, &LANGUAGE);
-        let mut unsupported = Vec::new();
-        if table.table.contains_key("detect") {
-            unsupported.push(table.key("detect"));
-        }
         let language = LanguageConfig {
+            detect: reader.string(&table, "detect"),
             tasks: tasks(reader, &table),
-            unsupported,
         };
         languages.insert(name.to_owned(), language);
     }
     languages
+}
+
+/// `[deploy.<name>]`.
+fn deploys(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, DeployCommands> {
+    let mut deploys = BTreeMap::new();
+    for (name, table) in reader.sections(top, "deploy") {
+        reader.known_keys(&table, &DEPLOY);
+        deploys.insert(name.to_owned(), commands(reader, &table));
+    }
+    deploys
+}
+
+/// The commands of a deploy table: `build`, `keep`, `run`, and `verify`.
+fn commands(reader: &mut Reader<'_>, table: &Section<'_>) -> DeployCommands {
+    DeployCommands {
+        build: reader.run(table, "build").unwrap_or_default(),
+        keep: reader.strings(table, "keep").unwrap_or_default(),
+        run: reader.run(table, "run").unwrap_or_default(),
+        verify: reader.run(table, "verify").unwrap_or_default(),
+    }
 }
 
 /// `[project.<name>]`.
@@ -257,54 +296,76 @@ fn projects(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, Proj
     let mut projects = BTreeMap::new();
     for (name, table) in reader.sections(top, "project") {
         reader.known_keys(&table, &PROJECT);
-        let mut unsupported = Vec::new();
-        for key in ["services", "tools"] {
-            if table.table.contains_key(key) {
-                unsupported.push(table.key(key));
-            }
-        }
         let project = ProjectConfig {
-            deploy: project_deploy(reader, &table, &mut unsupported),
+            deploy: project_deploy(reader, &table),
             needs: reader.strings(&table, "needs").unwrap_or_default(),
             without: reader.strings(&table, "without").unwrap_or_default(),
             lang: reader.string(&table, "lang"),
             tasks: tasks(reader, &table),
-            unsupported,
+            services: services(reader, &table),
+            tools: tools(reader, &table),
         };
         projects.insert(name.to_owned(), project);
     }
     projects
 }
 
-/// `deploy` of a project: a name, or a table with `use` or its own commands.
-fn project_deploy(
-    reader: &mut Reader<'_>,
-    project: &Section<'_>,
-    unsupported: &mut Vec<String>,
-) -> Option<String> {
+/// `[project.<name>.services]`.
+fn services(reader: &mut Reader<'_>, project: &Section<'_>) -> Option<ServicesConfig> {
+    let table = reader.section(project, "services")?;
+    reader.known_keys(&table, &SERVICES);
+    Some(ServicesConfig {
+        compose: reader.string(&table, "compose"),
+        ports: reader.strings(&table, "ports").unwrap_or_default(),
+        with: reader.strings(&table, "with").unwrap_or_default(),
+    })
+}
+
+/// `deploy` of a project: the name of a deploy extension, or a table with
+/// `use` and the keys of that extension, or with its own commands.
+fn project_deploy(reader: &mut Reader<'_>, project: &Section<'_>) -> Option<DeployConfig> {
     let item = project.table.get("deploy")?;
     if item.is_str() {
-        return reader.string(project, "deploy");
+        let extension = reader.string(project, "deploy");
+        return Some(DeployConfig {
+            extension,
+            ..DeployConfig::default()
+        });
+    }
+    if !item.is_table_like() {
+        reader.wrong_type(project, "deploy", reader::STRING_OR_TABLE);
+        return None;
     }
     let table = reader.as_section(project, "deploy", item)?;
-    reader.known_keys(&table, &PROJECT_DEPLOY);
-    let name = reader.string(&table, "use");
-    for key in ["build", "run", "verify", "keep", "service"] {
-        if table.table.contains_key(key) {
-            unsupported.push(table.key(key));
+    let extension = reader.string(&table, "use");
+    let mut settings = BTreeMap::new();
+    if extension.is_some() {
+        for (key, _) in table.table.iter() {
+            if key != "use"
+                && !DEPLOY.contains(&key)
+                && let Some(value) = reader.string(&table, key)
+            {
+                settings.insert(key.to_owned(), value);
+            }
+        }
+    } else {
+        reader.known_keys(&table, &DEPLOY);
+        if !table.table.contains_key("run") {
+            reader.report(
+                table.line,
+                format!("{} names no way to deploy", table.path),
+                format!(
+                    "add use = \"<extension>\" or run = \"<command>\" to [{}]",
+                    table.path
+                ),
+            );
         }
     }
-    if name.is_none() && !table.table.contains_key("run") {
-        reader.report(
-            table.line,
-            format!("{} names no way to deploy", table.path),
-            format!(
-                "add use = \"<extension>\" or run = \"<command>\" to [{}]",
-                table.path
-            ),
-        );
-    }
-    name
+    Some(DeployConfig {
+        extension,
+        settings,
+        commands: commands(reader, &table),
+    })
 }
 
 /// The tasks of `[<section>.task]`: each is a command or a table.
@@ -340,18 +401,33 @@ fn task(
     }
     let table = reader.as_section(tasks, name, item)?;
     reader.known_keys(&table, &TASK);
-    let unsupported = TASK_UNSUPPORTED
-        .iter()
-        .filter(|key| table.table.contains_key(key))
-        .map(|key| table.key(key))
-        .collect();
+    let outputs = reader.strings(&table, "outputs");
+    for output in outputs.iter().flatten() {
+        if !stays_below(output) {
+            reader.report(
+                reader.key_line(&table, "outputs"),
+                format!(
+                    "{} names {output:?}, which is not below the folder of the project",
+                    table.key("outputs")
+                ),
+                format!(
+                    "write each of {} as a path in the folder of the project, such as \"dist\"",
+                    table.key("outputs")
+                ),
+            );
+        }
+    }
     Some(TaskConfig {
         run: reader.run(&table, "run"),
         after: reader.strings(&table, "after"),
-        outputs: reader.strings(&table, "outputs"),
+        inputs: reader.strings(&table, "inputs"),
+        outputs,
         env: reader.strings(&table, "env"),
         secrets: reader.strings(&table, "secrets"),
-        unsupported,
+        services: reader.boolean(&table, "services"),
+        shards: reader.whole(&table, "shards", 1),
+        retries: reader.whole(&table, "retries", 0),
+        runner: reader.string(&table, "runner"),
     })
 }
 
@@ -383,8 +459,8 @@ mod tests {
         assert!(!config.environments[1].auto);
         assert_eq!(config.check, ["build", "test", "lint"]);
         assert_eq!(config.tools.len(), 3);
-        assert_eq!(config.projects["c"].deploy.as_deref(), Some("wrangler"));
-        assert!(config.unsupported.is_empty());
+        let deploy = config.projects["c"].deploy.as_ref().unwrap();
+        assert_eq!(deploy.extension.as_deref(), Some("wrangler"));
     }
 
     #[test]
@@ -392,7 +468,6 @@ mod tests {
         let text = "name = \"acme\"\nurepo = \"1.0.0\"\n\n[check]\ntasks = [\"test\"]\nrunner = \"large\"\n";
         let config = parse(text).unwrap();
         assert_eq!(config.runner.as_deref(), Some("large"));
-        assert!(config.unsupported.is_empty());
         assert_eq!(parse(ACME).unwrap().runner, None);
     }
 
@@ -459,14 +534,40 @@ mod tests {
     }
 
     #[test]
-    fn keys_that_this_urepo_does_not_run_are_read_and_listed() {
-        let text = "name = \"acme\"\nurepo = \"1.0.0\"\nenvironments = [\"dev\", \"qa\"]\n\n[environment.qa]\nauto = true\n\n[cache]\nbucket = \"b\"\n\n[project.a.task.test]\nrun = \"pytest\"\nshards = 2\n";
+    fn keys_that_this_urepo_does_not_run_yet_are_read_into_their_fields() {
+        let text = "name = \"acme\"\nurepo = \"1.0.0\"\nenvironments = [\"dev\", \"qa\"]\n\n[environment.qa]\nauto = true\napprove = [\"mara\"]\n\n[cache]\nbucket = \"s3://b\"\n\n[project.a.deploy]\nuse = \"railway\"\nservice = \"acme-api\"\n\n[project.a.task.test]\nrun = \"pytest\"\nshards = 2\nretries = 1\nservices = true\n";
         let config = parse(text).unwrap();
         assert!(config.environments[1].auto);
-        assert_eq!(config.unsupported, ["cache"]);
+        assert_eq!(config.environments[1].approve, ["mara"]);
+        assert_eq!(config.cache.unwrap().bucket, "s3://b");
+        let deploy = config.projects["a"].deploy.as_ref().unwrap();
+        assert_eq!(deploy.extension.as_deref(), Some("railway"));
+        assert_eq!(deploy.settings["service"], "acme-api");
         let test = &config.projects["a"].tasks["test"];
         assert_eq!(test.run.as_deref(), Some(&["pytest".to_owned()][..]));
-        assert_eq!(test.unsupported, ["project.a.task.test.shards"]);
+        assert_eq!(
+            (test.shards, test.retries, test.services),
+            (Some(2), Some(1), Some(true))
+        );
+    }
+
+    #[test]
+    fn an_output_must_be_below_the_folder_of_its_project() {
+        for output in ["..", "../a", ".", "/etc", ""] {
+            let text = format!(
+                "name = \"acme\"\nurepo = \"1.0.0\"\n\n[project.c.task.build]\nrun = \"npm run build\"\noutputs = [{output:?}]\n"
+            );
+            assert_eq!(
+                problems(&text),
+                format!(
+                    "urepo.toml:6: project.c.task.build.outputs names {output:?}, which is not below the folder of the project\n  fix: write each of project.c.task.build.outputs as a path in the folder of the project, such as \"dist\""
+                ),
+                "{output}"
+            );
+        }
+        let text =
+            "name = \"acme\"\nurepo = \"1.0.0\"\n\n[project.c.task.build]\noutputs = [\"dist\"]\n";
+        assert!(parse(text).is_ok());
     }
 
     #[test]

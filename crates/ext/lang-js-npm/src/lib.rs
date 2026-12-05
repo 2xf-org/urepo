@@ -39,7 +39,7 @@ const TEST: &str = "test";
 pub struct Npm;
 
 impl Language for Npm {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "js"
     }
 
@@ -59,7 +59,9 @@ impl Language for Npm {
         Box::pin(async move {
             let path = folder::join(&question.project.path, package::MANIFEST);
             let Some(package) = Package::read(sys, &question.root, &path)? else {
-                return Err(ExtensionError::new(format!("{path} is gone")));
+                return Err(ExtensionError::new(format!(
+                    "{path} is gone\n  fix: run the command again, so urepo finds the projects again"
+                )));
             };
             let tasks = package
                 .scripts
@@ -79,6 +81,7 @@ impl Language for Npm {
                     },
                     from: path.clone(),
                     tools: TOOLS.map(str::to_owned).to_vec(),
+                    together: None,
                 })
                 .collect();
             Ok(TasksAnswer { tasks })

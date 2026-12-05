@@ -81,7 +81,8 @@ mod tests {
                 .collect(),
             deploy: None,
             tasks: Vec::new(),
-            unsupported: Vec::new(),
+            services: None,
+            tools: Vec::new(),
         }
     }
 

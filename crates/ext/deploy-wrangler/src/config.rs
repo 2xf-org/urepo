@@ -46,7 +46,11 @@ impl WranglerConfig {
                 serde_json::from_str::<Value>(&without_comments(&text))
                     .map_err(|error| error.to_string())
             }
-            .map_err(|reason| ExtensionError::new(format!("{shown} cannot be read: {reason}")))?;
+            .map_err(|reason| {
+                ExtensionError::new(format!(
+                    "{shown} cannot be read: {reason}\n  fix: correct {shown}"
+                ))
+            })?;
             return Self::from_value(&value, &shown);
         }
         Err(ExtensionError::new(format!(
@@ -57,7 +61,7 @@ impl WranglerConfig {
     fn from_value(value: &Value, shown: &str) -> Result<Self, ExtensionError> {
         if value.get("main").is_some() {
             return Err(ExtensionError::new(format!(
-                "{shown} names a main script, and a deploy of a Worker script is not built yet in this urepo"
+                "{shown} names a main script, and a deploy of a Worker script is not built yet in this urepo\n  fix: remove main from {shown}, or use a urepo that deploys a Worker script"
             )));
         }
         if value.pointer("/build/command").is_some() {
@@ -73,7 +77,7 @@ impl WranglerConfig {
         let assets = directory.trim_start_matches("./").trim_end_matches('/');
         if assets.is_empty() || assets.starts_with("..") || assets.starts_with('/') {
             return Err(ExtensionError::new(format!(
-                "{shown} has assets.directory {directory}, outside the folder of the project"
+                "{shown} has assets.directory {directory}, outside the folder of the project\n  fix: set assets.directory in {shown} to a folder of the project, such as dist"
             )));
         }
         let hosts = value
@@ -236,7 +240,7 @@ mod tests {
         )
         .unwrap();
         let error = WranglerConfig::from_value(&value, "c/wrangler.json").unwrap_err();
-        assert!(error.message.contains("build.command"), "{error}");
+        assert!(error.to_string().contains("build.command"), "{error}");
         let value: Value = serde_json::from_str(r#"{"main": "src/index.ts"}"#).unwrap();
         assert!(WranglerConfig::from_value(&value, "c/wrangler.json").is_err());
         let value: Value = serde_json::from_str(r#"{"assets": {"directory": "../x"}}"#).unwrap();

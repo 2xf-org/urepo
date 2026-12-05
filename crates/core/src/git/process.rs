@@ -28,7 +28,9 @@ pub enum GitError {
         reason: String,
     },
     /// Git refused.
-    #[error("git {arguments} failed: {reason}")]
+    #[error(
+        "git {arguments} failed: {reason}\n  fix: run git {arguments}, and correct what git reports"
+    )]
     Failed {
         /// The arguments that git refused.
         arguments: String,

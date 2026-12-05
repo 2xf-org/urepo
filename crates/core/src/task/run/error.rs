@@ -45,14 +45,30 @@ pub enum TaskError {
         /// The tasks of the circle, such as `a:build, b:build`.
         tasks: String,
     },
-    /// The repository sets something that this urepo does not run.
+    /// A task sets a key that this urepo does not run yet.
     #[error(
-        "{what} is not built yet in this urepo\n  fix: remove {what}, or use a urepo that runs it"
+        "{task} sets {key}, which is not built yet in this urepo\n  fix: remove {key} from {task} in urepo.toml, or use a urepo that runs it"
     )]
-    Unsupported {
-        /// What the repository sets, such as `project.a.task.test.shards`.
-        what: String,
+    NotBuilt {
+        /// The task.
+        task: String,
+        /// The key, such as `shards`.
+        key: String,
     },
+    /// An output of a task is not a path below the folder of its project.
+    #[error(
+        "{task} writes {output}, which is not below the folder of its project\n  fix: write outputs of {task} as paths in the folder of its project, such as dist"
+    )]
+    Output {
+        /// The task.
+        task: String,
+        /// The output as the task gives it.
+        output: String,
+    },
+    /// A part of the core that the run asks did not answer, such as the key
+    /// of a task or the pinned tools.
+    #[error("{0}")]
+    Part(#[from] urepo_api::ExtensionError),
     /// A file of the repository or of the cache cannot be read or written.
     #[error("{0}")]
     Machine(#[from] urepo_sys::Error),

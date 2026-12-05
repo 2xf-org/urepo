@@ -7,5 +7,6 @@
     "path": "c"
   },
   "commit": "3e1f0c2",
+  "registry": "ghcr.io/acme/acme/c",
   "version": 1
 }

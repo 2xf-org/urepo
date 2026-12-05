@@ -84,11 +84,13 @@ impl<'api> Api<'api> {
             match future::select(pin!(self.sys.http(request)), pin!(self.sys.sleep(TIMEOUT))).await
             {
                 Either::Left((response, _)) => response.map_err(|error| {
-                    ExtensionError::new(format!("GitHub did not answer {shown}: {error}"))
+                    ExtensionError::new(format!(
+                        "GitHub did not answer {shown}: {error}\n  fix: check the network, and run the command again"
+                    ))
                 })?,
                 Either::Right(((), _)) => {
                     return Err(ExtensionError::new(format!(
-                        "GitHub did not answer {shown} in {} seconds",
+                        "GitHub did not answer {shown} in {} seconds\n  fix: try again, and see https://www.githubstatus.com when it fails again",
                         TIMEOUT.as_secs()
                     )));
                 }
@@ -131,7 +133,7 @@ fn read<T: DeserializeOwned>(target: &str, response: &Response) -> Result<T, Ext
     serde_json::from_slice(&response.body).map_err(|error| {
         let target = target.split('?').next().unwrap_or(target);
         ExtensionError::new(format!(
-            "GitHub answered {target} with JSON that urepo cannot read: {error}"
+            "GitHub answered {target} with JSON that urepo cannot read: {error}\n  fix: set GITHUB_API_URL to the API of GitHub, or unset it"
         ))
     })
 }
@@ -147,15 +149,13 @@ fn refusal(shown: &str, response: &Response) -> ExtensionError {
         })
         .unwrap_or_default();
     let fix = match response.status {
-        401 => "\n  fix: gh auth login, or set GITHUB_TOKEN to a token that works",
-        403 | 404 => {
-            "\n  fix: give the token the repo scope, or the permission that this call needs"
-        }
-        500.. => "\n  fix: try again, and see https://www.githubstatus.com when it fails again",
-        _ => "\n  fix: report it with the command that you ran",
+        401 => "gh auth login, or set GITHUB_TOKEN to a token that works",
+        403 | 404 => "give the token the repo scope, or the permission that this call needs",
+        500.. => "try again, and see https://www.githubstatus.com when it fails again",
+        _ => "report it with the command that you ran",
     };
     ExtensionError::new(format!(
-        "GitHub refused {shown} with status {}: {message}{fix}",
+        "GitHub refused {shown} with status {}: {message}\n  fix: {fix}",
         response.status
     ))
 }

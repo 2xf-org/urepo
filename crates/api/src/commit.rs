@@ -12,7 +12,9 @@ pub struct Commit(String);
 
 /// Text that is not a commit.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
-#[error("{text:?} is not a commit: a commit is 4 to 64 lowercase hexadecimal digits")]
+#[error(
+    "{text:?} is not a commit: a commit is 4 to 64 lowercase hexadecimal digits\n  fix: write a commit as git log shows it, such as 8d2c7f0"
+)]
 pub struct CommitError {
     /// The text as given.
     pub text: String,

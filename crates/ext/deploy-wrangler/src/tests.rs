@@ -31,12 +31,20 @@ impl Tasks for Answering {
             Ok(self.outcome.clone())
         })
     }
+
+    fn install<'a>(
+        &'a self,
+        _project: &'a str,
+    ) -> BoxFuture<'a, Result<(), urepo_api::TasksError>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 fn place() -> ProjectPlace {
     ProjectPlace {
         name: "c".to_owned(),
         path: "c".to_owned(),
+        settings: std::collections::BTreeMap::new(),
     }
 }
 
@@ -55,6 +63,8 @@ fn build_question() -> BuildQuestion {
         context: PathBuf::from("/work/acme"),
         project: place(),
         commit: "3e1f0c2".parse().unwrap(),
+        environment: None,
+        registry: None,
     }
 }
 
@@ -93,7 +103,7 @@ fn a_build_task_that_does_not_write_the_assets_names_the_fix() {
         .unwrap()
         .unwrap_err();
     assert_eq!(
-        error.message,
+        error.to_string(),
         "c:build wrote no c/dist, the assets.directory of the wrangler config\n  fix: add outputs = [\"dist\"] to [project.c.task.build] in urepo.toml"
     );
 }
@@ -114,7 +124,7 @@ fn a_build_whose_task_fails_says_so() {
         .unwrap()
         .unwrap_err();
     assert_eq!(
-        error.message,
+        error.to_string(),
         "c:build failed:\nvite: not found\n  fix: urepo run c:build, and correct what fails"
     );
 }
@@ -189,7 +199,7 @@ fn a_run_that_fails_shows_what_wrangler_said() {
         .unwrap()
         .unwrap_err();
     assert_eq!(
-        error.message,
+        error.to_string(),
         "wrangler deploy --env qa exited with status 1:\nAuthentication error\n  fix: correct what wrangler reports, then deploy again"
     );
 }
@@ -250,8 +260,8 @@ fn a_run_fails_when_the_host_never_answers() {
         .unwrap()
         .unwrap_err();
     assert_eq!(
-        error.message,
-        "qa does not answer at https://qa.example.org/ after the deploy: status 503"
+        error.to_string(),
+        "qa does not answer at https://qa.example.org/ after the deploy: status 503\n  fix: check the routes of qa in the wrangler config, then deploy again"
     );
 }
 

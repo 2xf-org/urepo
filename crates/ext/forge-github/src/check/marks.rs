@@ -90,7 +90,9 @@ pub(crate) async fn read(api: &Api<'_>, commit: &Commit) -> Result<Option<Marks>
 /// The marks in the zip archive of the artifact.
 fn unpack(archive: &[u8]) -> Result<Marks, ExtensionError> {
     let unreadable = |reason: String| {
-        ExtensionError::new(format!("the artifact {ARTIFACT} cannot be read: {reason}"))
+        ExtensionError::new(format!(
+            "the artifact {ARTIFACT} cannot be read: {reason}\n  fix: run the check of this commit on main again"
+        ))
     };
     let mut zip = zip::ZipArchive::new(Cursor::new(archive))
         .map_err(|error| unreadable(error.to_string()))?;

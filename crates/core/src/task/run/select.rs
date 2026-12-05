@@ -4,7 +4,7 @@ use urepo_api::{Config, Project, TaskName};
 
 use urepo_api::path::inside;
 
-use crate::task::error::TaskError;
+use crate::task::run::error::TaskError;
 use crate::words;
 
 /// The tasks that `words` name, for projects below `folder`, a path from the
@@ -193,10 +193,16 @@ mod tests {
                     secrets: Vec::new(),
                     from: format!("{name}/package.json"),
                     tools: Vec::new(),
-                    unsupported: Vec::new(),
+                    inputs: Vec::new(),
+                    services: false,
+                    shards: 1,
+                    retries: 0,
+                    runner: None,
+                    together: None,
                 })
                 .collect(),
-            unsupported: Vec::new(),
+            services: None,
+            tools: Vec::new(),
         }
     }
 

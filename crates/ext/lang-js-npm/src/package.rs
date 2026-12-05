@@ -73,9 +73,11 @@ impl Package {
             Err(Error::NotFound { .. }) => return Ok(None),
             Err(error) => return Err(ExtensionError::new(error.to_string())),
         };
-        serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|error| ExtensionError::new(format!("{path} cannot be read: {error}")))
+        serde_json::from_slice(&bytes).map(Some).map_err(|error| {
+            ExtensionError::new(format!(
+                "{path} cannot be read: {error}\n  fix: correct {path}"
+            ))
+        })
     }
 
     /// Each dependency of every kind, with what it asks for.

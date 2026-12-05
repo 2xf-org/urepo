@@ -12,4 +12,7 @@ pub struct Environment {
     /// Whether it takes each build that the environment before it runs, with
     /// no request. The first environment always does.
     pub auto: bool,
+    /// The people who can approve a deploy to it, by their login on the
+    /// forge, from `approve`. With none, a request needs no approval.
+    pub approve: Vec<String>,
 }

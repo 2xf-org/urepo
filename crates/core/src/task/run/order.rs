@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use urepo_api::{Project, TaskName};
 
-pub(crate) use crate::links::{ByName, by_name};
-use crate::task::error::TaskError;
+pub(crate) use crate::links::ByName;
+use crate::task::run::error::TaskError;
 
 /// The tasks of a run, with the tasks that each one waits for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,6 +154,7 @@ mod tests {
     use urepo_api::{Link, Task};
 
     use super::*;
+    use crate::links::by_name;
 
     fn project(name: &str, needs: &[&str], tasks: &[(&str, &[&str])]) -> Project {
         Project {
@@ -181,10 +182,16 @@ mod tests {
                     secrets: Vec::new(),
                     from: "python".to_owned(),
                     tools: Vec::new(),
-                    unsupported: Vec::new(),
+                    inputs: Vec::new(),
+                    services: false,
+                    shards: 1,
+                    retries: 0,
+                    runner: None,
+                    together: None,
                 })
                 .collect(),
-            unsupported: Vec::new(),
+            services: None,
+            tools: Vec::new(),
         }
     }
 

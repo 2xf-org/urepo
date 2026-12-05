@@ -1,2 +1,2 @@
-urepo.toml:7: project.a.deploy.services is not a key of urepo.toml
+urepo.toml: project.a.deploy.services is not a key of urepo.toml
   fix: write project.a.deploy.service

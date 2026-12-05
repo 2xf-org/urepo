@@ -88,7 +88,7 @@ fn read(
     };
     let commit = deployment.sha.parse().map_err(|_| {
         ExtensionError::new(format!(
-            "GitHub gave {} where a commit was expected",
+            "GitHub gave {} where a commit was expected\n  fix: remove that deployment on GitHub",
             deployment.sha
         ))
     })?;
@@ -121,29 +121,36 @@ fn read(
             image,
         },
         state,
+        by: payload.get("by").and_then(Value::as_str).map(str::to_owned),
+        force: payload
+            .get("force")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
     })
 }
 
-/// Creates a deployment of `build` to `environment`, with `state` as its
-/// first status, and returns its id.
-pub(crate) async fn add(
-    api: &Api<'_>,
-    environment: &str,
-    build: &Build,
-    state: DeployState,
-) -> Result<String, ExtensionError> {
+/// Creates a GitHub deployment of `deployment`, with its state as its first
+/// status, and returns its id.
+pub(crate) async fn add(api: &Api<'_>, deployment: &Deployment) -> Result<String, ExtensionError> {
+    let build = &deployment.build;
     let body = json!({
         "ref": build.commit.as_str(),
         "task": task(&build.project),
-        "environment": environment,
-        "payload": {"build": build.digest, "keep": build.keep, "image": build.image},
+        "environment": deployment.environment,
+        "payload": {
+            "build": build.digest,
+            "keep": build.keep,
+            "image": build.image,
+            "by": deployment.by,
+            "force": deployment.force,
+        },
         "description": format!("urepo deploys {}", build.project),
         "auto_merge": false,
         "required_contexts": [],
     });
     let created: Created = api.post(&api.repository("/deployments"), &body).await?;
     let id = created.id.to_string();
-    set_state(api, &id, state).await?;
+    set_state(api, &id, deployment.state).await?;
     Ok(id)
 }
 

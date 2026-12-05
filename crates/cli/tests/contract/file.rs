@@ -33,6 +33,11 @@ fn case_at(name: &str, path: &str) {
 }
 
 #[test]
+fn unknown_key_in_project_deploy() {
+    case_at("unknown-key-in-project-deploy", "urepo.toml");
+}
+
+#[test]
 #[ignore = "K9: the slice names no close project"]
 fn needs_unknown_project() {
     case_at("needs-unknown-project", "urepo.toml");

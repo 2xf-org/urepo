@@ -81,7 +81,7 @@ impl Settings {
         };
         if !is_repository(&repository) {
             return Err(ExtensionError::new(format!(
-                "GITHUB_REPOSITORY is {repository}, and it must be <owner>/<name>"
+                "GITHUB_REPOSITORY is {repository}, and it must be <owner>/<name>\n  fix: set GITHUB_REPOSITORY to <owner>/<name>, or unset it"
             )));
         }
         let api = variable("GITHUB_API_URL").unwrap_or_else(|| PUBLIC_API.to_owned());

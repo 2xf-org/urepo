@@ -63,6 +63,24 @@ impl<'sys> Repository<'sys> {
         Ok(files)
     }
 
+    /// The files that git tracks below the root, from the root, with `/`
+    /// between names.
+    ///
+    /// # Errors
+    ///
+    /// When git cannot list them.
+    pub async fn tracked(&self) -> Result<Vec<String>, GitError> {
+        let listed = process::output(self.sys, &self.root, &["ls-files", "-z", "--cached"]).await?;
+        let mut files: Vec<String> = listed
+            .split('\0')
+            .filter(|path| !path.is_empty())
+            .map(str::to_owned)
+            .collect();
+        files.sort();
+        files.dedup();
+        Ok(files)
+    }
+
     async fn commit(&self, reference: &str) -> Result<Option<Commit>, GitError> {
         let verified = format!("{reference}^{{commit}}");
         let ran = process::run(
@@ -127,7 +145,7 @@ impl History for Repository<'_> {
                     "--relative",
                     "--no-renames",
                     "--name-only",
-                    "--format=%x00%H",
+                    "--format=%x00%H %P",
                     &range,
                 ],
             )
@@ -136,6 +154,22 @@ impl History for Repository<'_> {
                 message: format!("{error}\n  fix: git fetch origin main"),
             })?;
             Ok(parse_log(&log))
+        })
+    }
+
+    fn read<'a>(
+        &'a self,
+        commit: &'a Commit,
+        path: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Vec<u8>>, HistoryError>> {
+        Box::pin(async move {
+            let object = format!("{commit}:{path}");
+            let ran = process::run(self.sys, &self.root, &["cat-file", "-e", &object]).await?;
+            if !ran.succeeded {
+                return Ok(None);
+            }
+            let text = process::output(self.sys, &self.root, &["show", &object]).await?;
+            Ok(Some(text.into_bytes()))
         })
     }
 
@@ -158,14 +192,17 @@ impl History for Repository<'_> {
     }
 }
 
-/// The commits of `git log --format=%x00%H --name-only`, each with its files.
+/// The commits of `git log --format=%x00%H %P --name-only`, each with its
+/// first parent and its files.
 fn parse_log(log: &str) -> Vec<Change> {
     let mut changes = Vec::new();
     for entry in log.split('\0').filter(|entry| !entry.trim().is_empty()) {
         let mut lines = entry.lines();
-        let Some(commit) = lines.next().and_then(|line| line.trim().parse().ok()) else {
+        let mut ids = lines.next().unwrap_or_default().split_whitespace();
+        let Some(commit) = ids.next().and_then(|id| id.parse().ok()) else {
             continue;
         };
+        let parent = ids.next().and_then(|id| id.parse().ok());
         let mut files: Vec<String> = lines
             .map(str::trim)
             .filter(|line| !line.is_empty())
@@ -173,7 +210,11 @@ fn parse_log(log: &str) -> Vec<Change> {
             .collect();
         files.sort();
         files.dedup();
-        changes.push(Change { commit, files });
+        changes.push(Change {
+            commit,
+            parent,
+            files,
+        });
     }
     changes
 }
@@ -184,10 +225,12 @@ mod tests {
 
     #[test]
     fn a_log_reads_as_commits_with_their_files() {
-        let log = "\0aaaa111\n\nc/index.html\n\0bbbb222\n\nd/prices.py\na/app.py\n";
+        let log = "\0aaaa111\n\nc/index.html\n\0bbbb222 aaaa111\n\nd/prices.py\na/app.py\n";
         let changes = parse_log(log);
         assert_eq!(changes.len(), 2);
         assert_eq!(changes[0].commit.as_str(), "aaaa111");
+        assert_eq!(changes[0].parent, None);
+        assert_eq!(changes[1].parent, Some(changes[0].commit.clone()));
         assert_eq!(changes[0].files, ["c/index.html"]);
         assert_eq!(changes[1].files, ["a/app.py", "d/prices.py"]);
     }

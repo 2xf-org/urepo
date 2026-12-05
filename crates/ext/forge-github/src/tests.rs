@@ -202,7 +202,7 @@ fn a_deploy_record_without_a_build_is_refused() {
             .unwrap_err();
         assert!(
             error
-                .message
+                .to_string()
                 .starts_with("the GitHub deployment 2 of c to qa names no build"),
             "{payload}: {error}"
         );
@@ -246,10 +246,15 @@ fn a_deploy_is_a_deployment_with_its_states() {
     };
     world
         .run(async |sys| {
-            let id = forge
-                .add_record(sys, "dev", &build, DeployState::Running)
-                .await
-                .unwrap();
+            let deployment = Deployment {
+                id: String::new(),
+                environment: "dev".to_owned(),
+                build: build.clone(),
+                state: DeployState::Running,
+                by: None,
+                force: None,
+            };
+            let id = forge.add_record(sys, &deployment).await.unwrap();
             assert_eq!(id, "42");
             forge
                 .set_state(sys, &id, DeployState::Succeeded)
@@ -265,7 +270,7 @@ fn a_deploy_is_a_deployment_with_its_states() {
     assert_eq!(seen[0].1["environment"], "dev");
     assert_eq!(
         seen[0].1["payload"],
-        json!({"build": "b2", "keep": ["c/dist"], "image": null})
+        json!({"build": "b2", "keep": ["c/dist"], "image": null, "by": null, "force": null})
     );
     assert_eq!(seen[0].1["required_contexts"], json!([]));
     assert_eq!(seen[1].1, json!({"state": "in_progress"}));
@@ -284,6 +289,9 @@ fn a_request_is_a_dispatch_to_the_deploy_workflow() {
         project: "c".to_owned(),
         environment: "qa".to_owned(),
         commit: commit(),
+        approve: false,
+        force: None,
+        by: None,
     };
     world
         .run(async |sys| forge.request(sys, &request).await)
@@ -308,6 +316,9 @@ fn a_refused_token_names_the_fix() {
         project: "c".to_owned(),
         environment: "qa".to_owned(),
         commit: commit(),
+        approve: false,
+        force: None,
+        by: None,
     };
     let error = world
         .run(async |sys| forge.request(sys, &request).await)
@@ -315,7 +326,7 @@ fn a_refused_token_names_the_fix() {
         .unwrap()
         .unwrap_err();
     assert_eq!(
-        error.message,
+        error.to_string(),
         "GitHub refused POST /repos/acme/acme/dispatches with status 401: Bad credentials\n  fix: gh auth login, or set GITHUB_TOKEN to a token that works"
     );
 }
@@ -350,6 +361,9 @@ fn without_a_variable_the_token_comes_from_gh_and_the_repository_from_origin() {
         project: "c".to_owned(),
         environment: "qa".to_owned(),
         commit: commit(),
+        approve: false,
+        force: None,
+        by: None,
     };
     world
         .run(async |sys| forge.request(sys, &request).await)
@@ -405,7 +419,7 @@ fn only_a_deploy_event_on_main_deploys_here() {
 fn checks(world: &mut World, config: &Config) -> Vec<ForgeFile> {
     let forge = GitHub::new(Path::new("/work/acme"));
     world
-        .run(async |sys| forge.checks(sys, config))
+        .run(async |sys| forge.checks(sys, config, &[]))
         .finished()
         .unwrap()
         .unwrap()
@@ -418,11 +432,7 @@ fn each_job_installs_the_pinned_urepo_and_no_steps_of_the_repository() {
         "/work/acme/.urepo/steps.yml",
         "- name: Install the dependencies\n  run: npm ci\n",
     );
-    let config = Config {
-        urepo: "202701.1.0".to_owned(),
-        ..Config::default()
-    };
-    let files = checks(&mut world, &config);
+    let files = checks(&mut world, &acme());
     for file in &files {
         assert!(!file.text.contains("npm ci"), "{}", file.path);
         assert!(
@@ -442,7 +452,8 @@ fn the_workflows_of_acme_are_their_golden_files() {
             .iter()
             .map(|name| Environment {
                 name: (*name).to_owned(),
-                auto: *name == "dev",
+                auto: *name == "dev" || *name == "qa",
+                approve: Vec::new(),
             })
             .collect(),
         ..Config::default()
@@ -454,12 +465,55 @@ fn the_workflows_of_acme_are_their_golden_files() {
     assert_eq!(files[1].text, include_str!("../tests/golden/deploy.yml"));
 }
 
+fn acme() -> Config {
+    Config {
+        urepo: "202701.1.0".to_owned(),
+        environments: ["dev", "qa", "prod"]
+            .iter()
+            .map(|name| Environment {
+                name: (*name).to_owned(),
+                auto: *name == "dev" || *name == "qa",
+                approve: Vec::new(),
+            })
+            .collect(),
+        ..Config::default()
+    }
+}
+
 #[test]
 fn one_deploy_job_of_a_project_runs_in_an_environment_at_a_time() {
-    let files = checks(&mut World::new(5), &Config::default());
-    assert!(files[1].text.contains(
-        "group: deploy-${{ needs.plan.outputs.project }}-${{ needs.plan.outputs.environment }}\n"
-    ));
+    let files = checks(&mut World::new(5), &acme());
+    for environment in ["dev", "qa", "prod"] {
+        assert!(files[1].text.contains(&format!(
+            "group: deploy-${{{{ needs.plan.outputs.project }}}}-{environment}\n"
+        )));
+    }
+}
+
+#[test]
+fn each_environment_has_its_own_job_and_its_own_secrets() {
+    let text = checks(&mut World::new(5), &acme()).remove(1).text;
+    for environment in ["dev", "qa", "prod"] {
+        assert!(
+            text.contains(&format!("  deploy-{environment}:\n"))
+                && text.contains(&format!("      name: {environment}\n")),
+            "{environment}"
+        );
+    }
+    assert_eq!(text.matches("SECRETS: ${{ toJSON(secrets) }}").count(), 3);
+}
+
+#[test]
+fn an_automatic_environment_deploys_in_the_same_run_and_asks_for_no_other_run() {
+    let text = checks(&mut World::new(5), &acme()).remove(1).text;
+    assert!(
+        text.contains("    needs: [plan, deploy-dev]\n"),
+        "qa is automatic"
+    );
+    assert!(text.contains("    needs: [plan]\n    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.environment == 'prod' }}"), "prod is not");
+    assert!(!text.contains("dispatches"));
+    assert!(!text.contains("contents: write"));
+    assert_eq!(text.matches("contents: read").count(), 4);
 }
 
 #[test]

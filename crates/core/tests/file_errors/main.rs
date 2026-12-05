@@ -19,7 +19,8 @@ use urepo_core::config::parse;
 
 /// The cases that need the projects of `acme`, and run in the tests of the
 /// command.
-const WITH_PROJECTS: [&str; 5] = [
+const WITH_PROJECTS: [&str; 6] = [
+    "unknown-key-in-project-deploy",
     "needs-unknown-project",
     "without-not-a-link",
     "needs-cycle",
@@ -47,16 +48,37 @@ fn the_file_of_acme_loads() {
     let text = include_str!("../../../../examples/acme/urepo.toml");
     let config = parse(text).expect("the file of acme loads");
     assert_eq!(config.name, "acme");
-    assert!(config.unsupported.is_empty(), "{:?}", config.unsupported);
 }
 
 #[test]
-#[ignore = "K9: the slice reads [cache], [tool.<name>], approve, services, and tools, and does not run them"]
 fn a_file_with_every_key_of_the_design_loads() {
     let text = fs::read_to_string(folder().join("every-key.toml")).expect("the file is there");
     let config =
         parse(&text).unwrap_or_else(|error| panic!("every-key.toml does not load:\n{error}"));
-    assert!(config.unsupported.is_empty(), "{:?}", config.unsupported);
+    assert_eq!(config.environments[2].approve, ["mara"]);
+    assert_eq!(config.sources["hello"].programs, ["hello"]);
+    assert_eq!(
+        config.cache.as_ref().map(|cache| cache.bucket.as_str()),
+        Some("s3://acme-cache")
+    );
+    assert_eq!(config.languages["go"].detect.as_deref(), Some("go.mod"));
+    assert_eq!(config.deploys["fly"].keep, ["dist"]);
+    let a = &config.projects["a"];
+    assert_eq!(a.deploy.as_ref().unwrap().commands.keep, ["a/dist"]);
+    assert_eq!(a.services.as_ref().unwrap().ports, ["a", "db"]);
+    assert_eq!(a.tools[0].version, "3.13.2");
+    let test = &a.tasks["test"];
+    assert_eq!(
+        (
+            test.shards,
+            test.retries,
+            test.services,
+            test.runner.as_deref()
+        ),
+        (Some(2), Some(1), Some(true), Some("ubuntu-24.04-arm"))
+    );
+    let b = config.projects["b"].deploy.as_ref().unwrap();
+    assert_eq!(b.settings["service"], "acme-api");
 }
 
 #[test]
@@ -174,7 +196,6 @@ fn old_workspace() {
 }
 
 #[test]
-#[ignore = "K9: the slice does not check the keys of [cache]"]
 fn unknown_key_in_cache() {
     case("unknown-key-in-cache");
 }
@@ -205,12 +226,6 @@ fn unknown_key_in_project() {
 }
 
 #[test]
-fn unknown_key_in_project_deploy() {
-    case("unknown-key-in-project-deploy");
-}
-
-#[test]
-#[ignore = "K9: the slice does not check the keys of [project.<name>.services]"]
 fn unknown_key_in_project_services() {
     case("unknown-key-in-project-services");
 }
@@ -221,7 +236,6 @@ fn unknown_key_in_task() {
 }
 
 #[test]
-#[ignore = "K9: the slice does not check the keys of [tool.<name>]"]
 fn unknown_key_in_tool() {
     case("unknown-key-in-tool");
 }
@@ -248,7 +262,6 @@ fn wrong_type_command() {
 }
 
 #[test]
-#[ignore = "K9: the slice asks for a table, and not a string or a table"]
 fn wrong_type_deploy() {
     case("wrong-type-deploy");
 }
@@ -284,7 +297,6 @@ fn wrong_type_variable() {
 }
 
 #[test]
-#[ignore = "K9: the slice does not read shards"]
 fn wrong_type_whole_number() {
     case("wrong-type-whole-number");
 }

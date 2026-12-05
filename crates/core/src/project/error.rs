@@ -57,12 +57,15 @@ pub enum ProjectError {
         /// The key of the task, such as `project.a.task.migrate`.
         key: String,
     },
-    /// The repository sets something that this urepo does not run.
+    /// A folder project has the name of the repository, which the project
+    /// at the root takes.
     #[error(
-        "{what} is not built yet in this urepo\n  fix: remove {what}, or use a urepo that runs it"
+        "the root of the repository and the folder {path} are both projects named {name}\n  fix: change name in urepo.toml, or rename the folder {path}"
     )]
-    Unsupported {
-        /// What the repository sets, such as `lang.go.detect`.
-        what: String,
+    RootName {
+        /// The name of the repository.
+        name: String,
+        /// The folder of the other project.
+        path: String,
     },
 }

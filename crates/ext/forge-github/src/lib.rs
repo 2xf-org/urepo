@@ -1,8 +1,10 @@
 //! The forge extension of urepo for GitHub.
 //!
-//! - `checks` writes `.github/workflows/check.yml` and
-//!   `.github/workflows/deploy.yml`. The check keeps `~/.urepo/cache`
-//!   between runs of `main`, without what stays on one machine.
+//! - `checks` writes `.github/workflows/check.yml`, in `check/`, and
+//!   `.github/workflows/deploy.yml`, in `deploy/`. The check keeps
+//!   `~/.urepo/cache` between runs of `main`, without what stays on one
+//!   machine. The deploy workflow has one job for each environment, in the
+//!   GitHub environment of the same name.
 //! - The marks of a commit are the artifact `urepo-marks` of a run on `main`
 //!   for that commit, started by a push or a dispatch. Only such a run can
 //!   write it.
@@ -12,25 +14,26 @@
 //! - A request is a `repository_dispatch` event, `urepo-deploy`, which runs
 //!   the deploy workflow of `main`.
 //!
+//! `check/` holds the check workflow and the marks. `deploy/` holds the
+//! deploy workflow, the deployments, and the requests.
+//!
 //! It reads its token from `GITHUB_TOKEN` or `GH_TOKEN`, or else from
 //! `gh auth token`, its repository from `GITHUB_REPOSITORY` or else from the
 //! remote `origin`, and the address of the API from `GITHUB_API_URL`.
 
 mod api;
-mod deployments;
-mod marks;
+mod check;
+mod deploy;
 mod settings;
-mod workflows;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use serde_json::json;
 use urepo_api::{
-    Build, Commit, Config, DeployState, Deployment, ExtensionError, Forge, ForgeFile, Marks,
+    Commit, Config, DeployState, Deployment, ExtensionError, Forge, ForgeFile, Marks, Project,
     Request,
 };
-use urepo_sys::{BoxFuture, Method, Sys};
+use urepo_sys::{BoxFuture, Sys};
 
 use crate::api::Api;
 use crate::settings::Settings;
@@ -66,12 +69,17 @@ impl GitHub {
 }
 
 impl Forge for GitHub {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "github"
     }
 
-    fn checks(&self, _sys: &dyn Sys, config: &Config) -> Result<Vec<ForgeFile>, ExtensionError> {
-        Ok(workflows::files(config))
+    fn checks(
+        &self,
+        _sys: &dyn Sys,
+        config: &Config,
+        projects: &[Project],
+    ) -> Result<Vec<ForgeFile>, ExtensionError> {
+        Ok(vec![check::file(config, projects), deploy::file(config)])
     }
 
     fn marks<'a>(
@@ -79,7 +87,7 @@ impl Forge for GitHub {
         sys: &'a dyn Sys,
         commit: &'a Commit,
     ) -> BoxFuture<'a, Result<Option<Marks>, ExtensionError>> {
-        Box::pin(async move { marks::read(&self.api(sys).await?, commit).await })
+        Box::pin(async move { check::marks(&self.api(sys).await?, commit).await })
     }
 
     fn record<'a>(
@@ -88,21 +96,15 @@ impl Forge for GitHub {
         project: &'a str,
         environment: &'a str,
     ) -> BoxFuture<'a, Result<Vec<Deployment>, ExtensionError>> {
-        Box::pin(
-            async move { deployments::list(&self.api(sys).await?, project, environment).await },
-        )
+        Box::pin(async move { deploy::list(&self.api(sys).await?, project, environment).await })
     }
 
     fn add_record<'a>(
         &'a self,
         sys: &'a dyn Sys,
-        environment: &'a str,
-        build: &'a Build,
-        state: DeployState,
+        deployment: &'a Deployment,
     ) -> BoxFuture<'a, Result<String, ExtensionError>> {
-        Box::pin(
-            async move { deployments::add(&self.api(sys).await?, environment, build, state).await },
-        )
+        Box::pin(async move { deploy::add(&self.api(sys).await?, deployment).await })
     }
 
     fn set_state<'a>(
@@ -111,7 +113,7 @@ impl Forge for GitHub {
         id: &'a str,
         state: DeployState,
     ) -> BoxFuture<'a, Result<(), ExtensionError>> {
-        Box::pin(async move { deployments::set_state(&self.api(sys).await?, id, state).await })
+        Box::pin(async move { deploy::set_state(&self.api(sys).await?, id, state).await })
     }
 
     fn request<'a>(
@@ -119,20 +121,27 @@ impl Forge for GitHub {
         sys: &'a dyn Sys,
         request: &'a Request,
     ) -> BoxFuture<'a, Result<(), ExtensionError>> {
-        Box::pin(async move {
-            let api = self.api(sys).await?;
-            let body = json!({
-                "event_type": "urepo-deploy",
-                "client_payload": {
-                    "project": request.project,
-                    "environment": request.environment,
-                    "commit": request.commit.as_str(),
-                },
-            });
-            api.send(Method::Post, &api.repository("/dispatches"), Some(&body))
-                .await?;
-            Ok(())
-        })
+        Box::pin(async move { deploy::request(&self.api(sys).await?, request).await })
+    }
+
+    fn person<'a>(&'a self, _sys: &'a dyn Sys) -> BoxFuture<'a, Result<String, ExtensionError>> {
+        Box::pin(async { deploy::person() })
+    }
+
+    fn only_main<'a>(
+        &'a self,
+        _sys: &'a dyn Sys,
+        environment: &'a str,
+    ) -> BoxFuture<'a, Result<bool, ExtensionError>> {
+        Box::pin(async move { deploy::only_main(environment) })
+    }
+
+    fn registry<'a>(
+        &'a self,
+        _sys: &'a dyn Sys,
+        project: &'a str,
+    ) -> BoxFuture<'a, Result<String, ExtensionError>> {
+        Box::pin(async move { deploy::registry(project) })
     }
 
     /// A job deploys when it runs a workflow file of `main`, on `main`, for

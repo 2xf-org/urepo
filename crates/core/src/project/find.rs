@@ -44,16 +44,6 @@ pub async fn find(
     languages: &[Box<dyn Language>],
     files: &[String],
 ) -> Result<Vec<Project>, ProjectError> {
-    for (name, language) in &config.languages {
-        if let Some(key) = language.unsupported.first() {
-            return Err(ProjectError::Unsupported { what: key.clone() });
-        }
-        if !languages.iter().any(|known| known.name() == name) {
-            return Err(ProjectError::Unsupported {
-                what: format!("lang.{name}"),
-            });
-        }
-    }
     let question = FindQuestion {
         root: root.to_path_buf(),
         folders: folders::folders(files, &config.ignore),
@@ -80,7 +70,7 @@ pub async fn find(
                 .cloned()
                 .ok_or_else(|| {
                     failed(ExtensionError::new(format!(
-                        "{} is in the workspace {}, and the answer has no such workspace",
+                        "{} is in the workspace {}, and the answer has no such workspace\n  fix: report it to the makers of the extension of this language",
                         project.path, project.workspace
                     )))
                 })?;
@@ -111,21 +101,36 @@ pub async fn find(
                 lang: chosen.language.name().to_owned(),
                 source,
             })?;
+        let lang = chosen.language.name();
+        let tasks = tasks::tasks(config, name, lang, answer.tasks).map_err(|error| match error {
+            tasks::Error::Project(error) => error,
+            tasks::Error::Output { task, output } => ProjectError::Language {
+                lang: lang.to_owned(),
+                source: ExtensionError::new(format!(
+                    "it gives {name}:{task} the output {output:?}, which is not below the folder of {name}\n  fix: set outputs of {name}:{task} in [project.{name}.task.{task}] of urepo.toml"
+                )),
+            },
+        })?;
+        if path == "." && tasks.is_empty() {
+            continue;
+        }
         let written = config.projects.get(name);
         projects.push(Project {
             name: name.clone(),
             path,
-            lang: chosen.language.name().to_owned(),
+            lang: lang.to_owned(),
             needs: needs(config, name, &chosen.project, &names),
             deploy: written.and_then(|written| written.deploy.clone()),
-            tasks: tasks::tasks(config, name, chosen.language.name(), answer.tasks)?,
-            unsupported: written
-                .map(|written| written.unsupported.clone())
+            tasks,
+            services: written.and_then(|written| written.services.clone()),
+            tools: written
+                .map(|written| written.tools.clone())
                 .unwrap_or_default(),
             workspace: chosen.workspace,
             locked: chosen.project.locked,
         });
     }
+    check_root(config, &projects)?;
     projects.sort_by(|left, right| left.name.cmp(&right.name));
     check_tasks(config, &projects)?;
     Ok(projects)
@@ -171,6 +176,24 @@ fn names<'path>(
         names.insert(path, name);
     }
     names
+}
+
+/// Checks that no folder project has the name of the repository when the
+/// root of the repository is a project, which takes that name.
+fn check_root(config: &Config, projects: &[Project]) -> Result<(), ProjectError> {
+    if !projects.iter().any(|project| project.path == ".") {
+        return Ok(());
+    }
+    match projects
+        .iter()
+        .find(|project| project.path != "." && project.name == config.name)
+    {
+        Some(folder) => Err(ProjectError::RootName {
+            name: config.name.clone(),
+            path: folder.path.clone(),
+        }),
+        None => Ok(()),
+    }
 }
 
 /// The one project of `candidates`, which languages found in one folder.
@@ -314,7 +337,7 @@ mod tests {
     struct Web;
 
     impl Language for Web {
-        fn name(&self) -> &'static str {
+        fn name(&self) -> &str {
             "js"
         }
 
@@ -369,6 +392,7 @@ mod tests {
                         outputs: Vec::new(),
                         from: "js".to_owned(),
                         tools: Vec::new(),
+                        together: None,
                     }],
                 })
             })
@@ -428,6 +452,90 @@ mod tests {
         assert_eq!(
             found(&config).unwrap_err().to_string(),
             "[check] names the task lint, and no project has it\n  fix: remove \"lint\" from tasks in [check] of urepo.toml"
+        );
+    }
+
+    /// A language that finds a project at the root, with tasks or not, and
+    /// one in the folder `acme`.
+    struct Rooted {
+        root_tasks: bool,
+    }
+
+    impl Language for Rooted {
+        fn name(&self) -> &str {
+            "js"
+        }
+
+        fn find<'a>(
+            &'a self,
+            _: &'a dyn Sys,
+            _: &'a FindQuestion,
+        ) -> BoxFuture<'a, Result<FindAnswer, ExtensionError>> {
+            Box::pin(async {
+                let project = |path: &str| FoundProject {
+                    path: path.to_owned(),
+                    workspace: ".".to_owned(),
+                    needs: Vec::new(),
+                    locked: None,
+                };
+                Ok(FindAnswer {
+                    workspaces: vec![Workspace {
+                        path: ".".to_owned(),
+                        ..Workspace::default()
+                    }],
+                    projects: vec![project("."), project("acme")],
+                    read: Vec::new(),
+                })
+            })
+        }
+
+        fn tasks<'a>(
+            &'a self,
+            _: &'a dyn Sys,
+            question: &'a TasksQuestion,
+        ) -> BoxFuture<'a, Result<TasksAnswer, ExtensionError>> {
+            Box::pin(async move {
+                if question.project.path == "." && !self.root_tasks {
+                    return Ok(TasksAnswer::default());
+                }
+                Ok(TasksAnswer {
+                    tasks: vec![FoundTask {
+                        name: "test".to_owned(),
+                        run: vec!["npm test".to_owned()],
+                        after: Vec::new(),
+                        outputs: Vec::new(),
+                        from: "js".to_owned(),
+                        tools: Vec::new(),
+                        together: None,
+                    }],
+                })
+            })
+        }
+    }
+
+    fn rooted(root_tasks: bool) -> Result<Vec<Project>, ProjectError> {
+        let languages: Vec<Box<dyn Language>> = vec![Box::new(Rooted { root_tasks })];
+        let config = Config {
+            name: "acme".to_owned(),
+            ..Config::default()
+        };
+        World::new(1)
+            .run(async |sys| find(sys, Path::new("/repo"), &config, &languages, &[]).await)
+            .finished()
+            .unwrap()
+    }
+
+    #[test]
+    fn the_root_is_a_project_only_with_tasks_and_never_shares_a_name() {
+        let projects = rooted(/* root_tasks */ false).unwrap();
+        let paths: Vec<&str> = projects
+            .iter()
+            .map(|project| project.path.as_str())
+            .collect();
+        assert_eq!(paths, ["acme"]);
+        assert_eq!(
+            rooted(/* root_tasks */ true).unwrap_err().to_string(),
+            "the root of the repository and the folder acme are both projects named acme\n  fix: change name in urepo.toml, or rename the folder acme"
         );
     }
 

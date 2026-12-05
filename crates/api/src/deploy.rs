@@ -1,6 +1,7 @@
 //! The Deploy extension point: how to make a build of a project, and how to
 //! make an environment run it.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -9,13 +10,21 @@ use urepo_sys::{BoxFuture, Sys};
 use crate::build::Build;
 use crate::commit::Commit;
 use crate::error::ExtensionError;
+use crate::project::Project;
 use crate::tasks::Tasks;
 
 /// An extension that deploys to one kind of host, such as
 /// `urepo-deploy-wrangler`.
 pub trait Deploy: Send + Sync {
     /// The name that `deploy` writes, such as `wrangler`.
-    fn name(&self) -> &'static str;
+    fn name(&self) -> &str;
+
+    /// The keys of `[project.<name>.deploy]` that it reads, beside `use` and
+    /// `verify`, such as `service`. The deploy of a project that sets
+    /// another key is refused.
+    fn settings(&self) -> Vec<String> {
+        Vec::new()
+    }
 
     /// `build`: make a build of this project at this commit.
     ///
@@ -25,18 +34,22 @@ pub trait Deploy: Send + Sync {
     /// files.
     fn build<'a>(
         &'a self,
-        sys: &'a dyn Sys,
-        question: &'a BuildQuestion,
-        tasks: &'a dyn Tasks,
-    ) -> BoxFuture<'a, Result<BuildAnswer, ExtensionError>>;
+        _sys: &'a dyn Sys,
+        _question: &'a BuildQuestion,
+        _tasks: &'a dyn Tasks,
+    ) -> BoxFuture<'a, Result<BuildAnswer, ExtensionError>> {
+        ExtensionError::later("the build of this deploy extension")
+    }
 
     /// `run`: make this environment run this build. It returns when the host
     /// reports the deploy as healthy.
     fn run<'a>(
         &'a self,
-        sys: &'a dyn Sys,
-        question: &'a RunQuestion,
-    ) -> BoxFuture<'a, Result<RunAnswer, ExtensionError>>;
+        _sys: &'a dyn Sys,
+        _question: &'a RunQuestion,
+    ) -> BoxFuture<'a, Result<RunAnswer, ExtensionError>> {
+        ExtensionError::later("the deploy of this deploy extension")
+    }
 
     /// `verify`: check that the environment works after `run`. When it
     /// fails, the deploy fails. An extension that has no check of its own
@@ -57,6 +70,26 @@ pub struct ProjectPlace {
     pub name: String,
     /// The folder, from the root of the repository.
     pub path: String,
+    /// The keys of `[project.<name>.deploy]` that the deploy extension reads,
+    /// such as `service`, by key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub settings: BTreeMap<String, String>,
+}
+
+impl ProjectPlace {
+    /// `project`, as a deploy extension sees it.
+    #[must_use]
+    pub fn of(project: &Project) -> Self {
+        Self {
+            name: project.name.clone(),
+            path: project.path.clone(),
+            settings: project
+                .deploy
+                .as_ref()
+                .map(|deploy| deploy.settings.clone())
+                .unwrap_or_default(),
+        }
+    }
 }
 
 /// The question `build`.
@@ -72,6 +105,17 @@ pub struct BuildQuestion {
     pub project: ProjectPlace,
     /// The commit to build.
     pub commit: Commit,
+    /// `{environment}`, when the build command names it, so the build is made
+    /// once for each environment, or `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
+    /// Where an image of the build goes, as the forge answers it, such as
+    /// `ghcr.io/acme/acme/a`, or `None` when the forge has no registry. The
+    /// Dockerfile of a project is `<folder of the project>/Dockerfile`. The
+    /// keys `image` and `dockerfile` of `[project.<name>.deploy]` override
+    /// both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry: Option<String>,
 }
 
 /// The answer to `build`.

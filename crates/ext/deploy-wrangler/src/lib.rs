@@ -46,7 +46,7 @@ const PAUSE: Duration = Duration::from_secs(3);
 pub struct Wrangler;
 
 impl Deploy for Wrangler {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "wrangler"
     }
 
@@ -101,9 +101,11 @@ impl Deploy for Wrangler {
         Box::pin(async move {
             let [kept] = question.build.keep.as_slice() else {
                 return Err(ExtensionError::new(format!(
-                    "the build of {} keeps {} folders, and wrangler deploys one",
+                    "the build of {} keeps {} folders, and wrangler deploys one\n  fix: urepo deploy {}@{} again, so a new build is made",
                     question.project.name,
-                    question.build.keep.len()
+                    question.build.keep.len(),
+                    question.project.name,
+                    question.environment
                 )));
             };
             let folder = question.root.join(&question.project.path);
@@ -176,7 +178,7 @@ async fn wait_for(sys: &dyn Sys, host: &str, environment: &str) -> Result<(), Ex
         };
         if sys.now().duration_since(start) >= ANSWER_TIME {
             return Err(ExtensionError::new(format!(
-                "{environment} does not answer at {url} after the deploy: {answer}"
+                "{environment} does not answer at {url} after the deploy: {answer}\n  fix: check the routes of {environment} in the wrangler config, then deploy again"
             )));
         }
         sys.sleep(PAUSE).await;

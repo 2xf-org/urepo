@@ -44,7 +44,9 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
         let members = folder::members(folder, &question.folders, workspaces.globs(), &[]).map_err(
             |reason| {
                 let path = folder::join(folder, MANIFEST);
-                ExtensionError::new(format!("workspaces in {path}: {reason}"))
+                ExtensionError::new(format!(
+                    "workspaces in {path}: {reason}\n  fix: correct workspaces in {path}"
+                ))
             },
         )?;
         roots.push(folder.clone());

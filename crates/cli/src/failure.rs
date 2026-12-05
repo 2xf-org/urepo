@@ -4,7 +4,7 @@ use urepo_core::config::ConfigError;
 use urepo_core::deploy::DeployError;
 use urepo_core::git::GitError;
 use urepo_core::project::ProjectError;
-use urepo_core::task::TaskError;
+use urepo_core::task::run::TaskError;
 
 /// The exit status of a command that a person typed wrong, or of a
 /// repository that urepo cannot read.
@@ -62,13 +62,15 @@ impl From<GitError> for Failure {
 impl From<TaskError> for Failure {
     fn from(error: TaskError) -> Self {
         match error {
-            TaskError::Machine(_) => Self::failed(error.to_string()),
+            TaskError::Machine(_) | TaskError::Part(_) | TaskError::NotBuilt { .. } => {
+                Self::failed(error.to_string())
+            }
             TaskError::Ambiguous { .. }
             | TaskError::Unknown { .. }
             | TaskError::NoProject { .. }
             | TaskError::NoTask { .. }
             | TaskError::Circle { .. }
-            | TaskError::Unsupported { .. } => Self::usage(error.to_string()),
+            | TaskError::Output { .. } => Self::usage(error.to_string()),
         }
     }
 }
@@ -80,22 +82,18 @@ impl From<DeployError> for Failure {
             | DeployError::NoProject { .. }
             | DeployError::NoEnvironment { .. }
             | DeployError::NotDeployed { .. }
-            | DeployError::NoExtension { .. }
-            | DeployError::Unsupported { .. } => Self::usage(error.to_string()),
+            | DeployError::NoExtension { .. } => Self::usage(error.to_string()),
             DeployError::NothingToTake { .. }
             | DeployError::NoChange { .. }
             | DeployError::Refused { .. }
             | DeployError::Checkout { .. }
             | DeployError::BuildCommit { .. }
-            | DeployError::EmptyBuild { .. }
-            | DeployError::NoBuild { .. }
             | DeployError::Busy { .. }
             | DeployError::Lost { .. }
-            | DeployError::Build { .. }
             | DeployError::Run { .. }
-            | DeployError::Forge(_)
+            | DeployError::Part(_)
             | DeployError::History(_)
-            | DeployError::Machine(_) => Self::failed(error.to_string()),
+            | DeployError::NotBuilt { .. } => Self::failed(error.to_string()),
         }
     }
 }

@@ -1816,10 +1816,14 @@ dependencies = [
  "tempfile",
  "urepo-api",
  "urepo-core",
+ "urepo-deploy-pulumi",
+ "urepo-deploy-railway",
  "urepo-deploy-wrangler",
  "urepo-forge-github",
  "urepo-lang-js-npm",
  "urepo-lang-python-uv",
+ "urepo-lang-rust-cargo",
+ "urepo-services-compose",
  "urepo-sys",
  "zip",
 ]
@@ -1841,10 +1845,18 @@ dependencies = [
 [[package]]
 name = "urepo-deploy-pulumi"
 version = "202612.4.7"
+dependencies = [
+ "urepo-api",
+ "urepo-sys",
+]
 
 [[package]]
 name = "urepo-deploy-railway"
 version = "202612.4.7"
+dependencies = [
+ "urepo-api",
+ "urepo-sys",
+]
 
 [[package]]
 name = "urepo-deploy-wrangler"
@@ -1893,6 +1905,10 @@ dependencies = [
 [[package]]
 name = "urepo-lang-rust-cargo"
 version = "202612.4.7"
+dependencies = [
+ "urepo-api",
+ "urepo-sys",
+]
 
 [[package]]
 name = "urepo-old-cli"
@@ -1957,6 +1973,10 @@ dependencies = [
 [[package]]
 name = "urepo-services-compose"
 version = "202612.4.7"
+dependencies = [
+ "urepo-api",
+ "urepo-sys",
+]
 
 [[package]]
 name = "urepo-sys"

@@ -2,16 +2,56 @@
 //! an environment.
 
 use serde::Serialize;
-use urepo_core::deploy::{Action, Cell, Deployer, Deploys, Row, Step, Why};
-use urepo_core::git;
-use urepo_core::task::Runner;
-use urepo_sys::Sys;
+use urepo_core::deploy::build::Local;
+use urepo_core::deploy::{Action, Cell, Deployer, Deploys, Options, Row, Step, Why};
+use urepo_core::{config, git};
+use urepo_sys::{BoxFuture, Sys};
 
 use crate::arguments::Arguments;
+use crate::command::{Command, Opt};
 use crate::failure::{FAILED, Failure};
 use crate::report::{Outcome, Report};
 use crate::repository::Repository;
 use crate::table::Table;
+
+/// `urepo deploy`.
+pub(crate) const COMMAND: Command = Command {
+    name: "deploy",
+    summary: "Deploy a project to an environment",
+    help: HELP,
+    options: &[
+        Opt::value("--commit"),
+        Opt::flag("--approve"),
+        Opt::value("--force"),
+        Opt::flag("--dry-run"),
+        Opt::flag("--json"),
+    ],
+    run: start,
+};
+
+/// `urepo deploy --help`.
+const HELP: &str = concat!(
+    "Deploy a project to an environment.\n",
+    "\n",
+    "Usage: urepo deploy [what] [options]\n",
+    "\n",
+    "Arguments:\n",
+    "  what   A project and an environment, such as a@qa\n",
+    "         all and an environment, such as all@qa, for each project that is behind\n",
+    "         Nothing, to show what each environment runs\n",
+    "\n",
+    "Options:\n",
+    "  --commit <commit>   Deploy this commit, such as 8d2c7f0 to roll back\n",
+    "  --approve           Approve a deploy that waits for approval\n",
+    "  --force <reason>    Deploy a commit that the environment before never ran, and record why\n",
+    "  --dry-run           Show what a deploy would do, and which rule holds it\n",
+    "  --json              Print the result as JSON\n",
+    "  -h, --help          Show help\n",
+);
+
+fn start<'a>(sys: &'a dyn Sys, arguments: &'a Arguments) -> BoxFuture<'a, Outcome> {
+    Box::pin(deploy(sys, arguments))
+}
 
 /// What `urepo deploy` shows: one row for each project, and one cell for each
 /// environment.
@@ -30,7 +70,7 @@ struct StatusRow {
 #[derive(Serialize)]
 struct CellView {
     environment: String,
-    commit: String,
+    commit: Option<String>,
     behind: usize,
     failed: bool,
 }
@@ -67,73 +107,81 @@ struct HeldView {
 }
 
 /// Runs `urepo deploy`.
-pub(crate) async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
-    for (set, option) in [
-        (arguments.approve, "--approve"),
-        (arguments.force.is_some(), "--force"),
-    ] {
-        if set {
-            return Err(Failure::usage(format!(
-                "urepo deploy {option} is not built yet in this urepo\n  fix: urepo deploy without {option}"
-            )));
-        }
-    }
+async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     let repository = Repository::open(sys).await?;
     let history = git::Repository::new(sys, repository.root.clone());
-    let runner = Runner::new(
-        sys,
-        &repository.root,
-        repository.cache.clone(),
-        &repository.config,
-        &repository.projects,
-        &repository.files,
-    );
-    let deployer = Deployer {
-        sys,
-        root: repository.root.clone(),
-        cache: repository.cache.clone(),
-        config: &repository.config,
-        projects: &repository.projects,
-        extensions: &repository.extensions,
-        history: &history,
-        tasks: &runner,
+    let commit = arguments
+        .value("--commit")
+        .map(str::parse)
+        .transpose()
+        .map_err(|error: urepo_api::CommitError| Failure::usage(error.to_string()))?;
+    let options = Options {
+        commit,
+        approve: arguments.has("--approve"),
+        force: arguments.value("--force").map(str::to_owned),
+        dry_run: arguments.dry_run(),
     };
-    match arguments.words.as_slice() {
-        [] => {
-            let view = status_view(&repository, &deployer.status().await?);
-            Ok(if arguments.json {
-                Report::json(&view)
-            } else {
-                Report::of(status_text(&view))
-            })
-        }
-        [address] => {
-            let commit = arguments
-                .commit
-                .as_deref()
-                .map(str::parse)
-                .transpose()
-                .map_err(|error: urepo_api::CommitError| Failure::usage(error.to_string()))?;
-            let deploys = deployer
-                .deploy(address, commit.as_ref(), arguments.dry_run)
-                .await?;
-            let view = deploys_view(&deploys);
-            let mut report = if arguments.json {
-                Report::json(&view)
-            } else {
-                let mut report = Report::of(view.deploys.iter().map(sentence).collect());
-                report.err = view.held.iter().map(held).collect();
-                report
-            };
-            if !view.held.is_empty() {
-                report.status = FAILED;
-            }
-            Ok(report)
-        }
-        _ => Err(Failure::usage(
-            "urepo deploy takes one project and environment at most\n  fix: urepo deploy a@qa",
-        )),
+    if arguments.words.is_empty()
+        && (options.commit.is_some()
+            || options.approve
+            || options.force.is_some()
+            || options.dry_run)
+    {
+        return Err(Failure::usage(
+            "--commit, --approve, --force, and --dry-run need a project and an environment\n  fix: urepo deploy a@qa --dry-run",
+        ));
     }
+    let json = arguments.json();
+    repository
+        .run_with(sys, async |runner| {
+            let builds = Local::new(
+                sys,
+                &repository.root,
+                &repository.cache,
+                runner,
+                repository.extensions.forge.as_ref(),
+            );
+            let deployer = Deployer {
+                sys,
+                root: repository.root.clone(),
+                config: &repository.config,
+                projects: &repository.projects,
+                extensions: &repository.extensions,
+                history: &history,
+                tasks: runner,
+                builds: &builds,
+                parse: |text| config::parse(text).ok(),
+            };
+            match arguments.words.as_slice() {
+                [] => {
+                    let view = status_view(&repository, &deployer.status().await?);
+                    Ok(if json {
+                        Report::json(&view)
+                    } else {
+                        Report::of(status_text(&view))
+                    })
+                }
+                [address] => {
+                    let deploys = deployer.deploy(address, &options).await?;
+                    let view = deploys_view(&deploys);
+                    let mut report = if json {
+                        Report::json(&view)
+                    } else {
+                        let mut report = Report::of(view.deploys.iter().map(sentence).collect());
+                        report.err = view.held.iter().map(held).collect();
+                        report
+                    };
+                    if !view.held.is_empty() {
+                        report.status = FAILED;
+                    }
+                    Ok(report)
+                }
+                _ => Err(Failure::usage(
+                    "urepo deploy takes one project and environment at most\n  fix: urepo deploy a@qa",
+                )),
+            }
+        })
+        .await
 }
 
 fn status_view(repository: &Repository, rows: &[Row]) -> StatusView {
@@ -157,10 +205,7 @@ fn status_view(repository: &Repository, rows: &[Row]) -> StatusView {
 fn cell_view(cell: &Cell) -> CellView {
     CellView {
         environment: cell.environment.clone(),
-        commit: cell
-            .commit
-            .as_ref()
-            .map_or_else(|| "none".to_owned(), |commit| commit.short().to_owned()),
+        commit: cell.commit.as_ref().map(|commit| commit.short().to_owned()),
         behind: cell.behind,
         failed: cell.failed,
     }
@@ -176,12 +221,13 @@ fn status_text(view: &StatusView) -> String {
     for row in &view.projects {
         let mut cells = vec![row.project.clone()];
         cells.extend(row.cells.iter().map(|cell| {
+            let commit = cell.commit.as_deref().unwrap_or("none");
             if cell.failed {
-                format!("{}   failed", cell.commit)
+                format!("{commit}   failed")
             } else if cell.behind > 0 {
-                format!("{}   {} behind", cell.commit, cell.behind)
+                format!("{commit}   {} behind", cell.behind)
             } else {
-                cell.commit.clone()
+                commit.to_owned()
             }
         }));
         table.push(cells);

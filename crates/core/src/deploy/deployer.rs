@@ -1,15 +1,18 @@
 //! What a deploy reads: the projects, the forge, the deploy extensions, and
 //! the commits of `main`.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use urepo_api::path;
 use urepo_api::{
-    Commit, Config, DeployState, Deployment, Environment, Extensions, FILE, History, Project, Tasks,
+    Builds, Change, Commit, Config, DeployState, Deployment, Environment, Extensions, FILE,
+    History, Project, Tasks, Tool,
 };
 use urepo_sys::Sys;
 
 use crate::deploy::error::DeployError;
+use crate::hash;
 use crate::links;
 
 /// Everything that a deploy reads and uses.
@@ -18,8 +21,6 @@ pub struct Deployer<'deployer> {
     pub sys: &'deployer dyn Sys,
     /// The root of the repository.
     pub root: PathBuf,
-    /// `~/.urepo/cache`, which keeps the files of each build in `builds/`.
-    pub cache: PathBuf,
     /// What `urepo.toml` decides.
     pub config: &'deployer Config,
     /// Every project of the repository.
@@ -28,8 +29,13 @@ pub struct Deployer<'deployer> {
     pub extensions: &'deployer Extensions,
     /// The commits of `main`.
     pub history: &'deployer dyn History,
-    /// Runs the tasks that a build needs.
+    /// Installs the dependencies of a project before its deploy.
     pub tasks: &'deployer dyn Tasks,
+    /// Makes, finds, and keeps builds.
+    pub builds: &'deployer dyn Builds,
+    /// Reads the text of a `urepo.toml`, or `None` when it breaks a rule, to
+    /// compare it at two commits.
+    pub parse: fn(&str) -> Option<Config>,
 }
 
 /// What an environment runs of a project.
@@ -125,8 +131,9 @@ impl Deployer<'_> {
     /// `project` or a project that it needs, oldest first.
     ///
     /// A file changes the project whose folder holds it, and each project
-    /// whose workspace has it as a root file. `urepo.toml` changes every
-    /// project, because it holds their tasks.
+    /// whose workspace has it as a root file. `urepo.toml` changes a project
+    /// only when what it says about that project changes: see
+    /// [`part`](Self::part).
     pub(crate) async fn changes(
         &self,
         project: &Project,
@@ -138,6 +145,11 @@ impl Deployer<'_> {
         watched.push(project);
         let mut changing = Vec::new();
         for change in self.history.changes(since, until).await? {
+            let file_parts = if change.files.iter().any(|file| file == FILE) {
+                Some(self.file_parts(&change, &watched).await?)
+            } else {
+                None
+            };
             let mut projects: Vec<String> = Vec::new();
             for file in &change.files {
                 let owner = links::owner(self.projects, file).map(|owner| owner.name.as_str());
@@ -147,7 +159,11 @@ impl Deployer<'_> {
                         .files
                         .iter()
                         .any(|name| &path::join(&watched.workspace.path, name) == file);
-                    if Some(watched.name.as_str()) == owner || root || file == FILE {
+                    let in_file = file == FILE
+                        && file_parts
+                            .as_ref()
+                            .is_some_and(|changed| changed.contains(&watched.name));
+                    if Some(watched.name.as_str()) == owner || root || in_file {
                         projects.push(watched.name.clone());
                     }
                 }
@@ -162,5 +178,64 @@ impl Deployer<'_> {
             }
         }
         Ok(changing)
+    }
+
+    /// The names of `watched` whose part of `urepo.toml` differs between
+    /// `change` and the commit before it. When the file cannot be read at
+    /// one of the two, each of them counts as changed.
+    async fn file_parts(
+        &self,
+        change: &Change,
+        watched: &[&Project],
+    ) -> Result<BTreeSet<String>, DeployError> {
+        let after = self.config_at(Some(&change.commit)).await?;
+        let before = self.config_at(change.parent.as_ref()).await?;
+        let (Some(before), Some(after)) = (before, after) else {
+            return Ok(watched.iter().map(|project| project.name.clone()).collect());
+        };
+        Ok(watched
+            .iter()
+            .filter(|project| Self::part(&before, project) != Self::part(&after, project))
+            .map(|project| project.name.clone())
+            .collect())
+    }
+
+    /// `urepo.toml` at `commit`, or `None` when there is no commit, no file,
+    /// or a file that breaks a rule.
+    async fn config_at(&self, commit: Option<&Commit>) -> Result<Option<Config>, DeployError> {
+        let Some(commit) = commit else {
+            return Ok(None);
+        };
+        let bytes = self.history.read(commit, FILE).await?;
+        Ok(bytes
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .and_then(|text| (self.parse)(&text)))
+    }
+
+    /// What `config` says about `project`: its own table, the tasks of its
+    /// language, the check tasks, the pins of the tools that its tasks read,
+    /// and, when it is deployed, the environments and the deploy extension of
+    /// the file that it uses.
+    fn part(config: &Config, project: &Project) -> String {
+        let own = config.projects.get(&project.name);
+        let language = config.languages.get(&project.lang);
+        let read: BTreeSet<&str> = project
+            .tasks
+            .iter()
+            .flat_map(|task| task.tools.iter().map(String::as_str))
+            .collect();
+        let tools: Vec<&Tool> = config
+            .tools
+            .iter()
+            .filter(|tool| read.contains(tool.name.as_str()))
+            .collect();
+        let deploy = own.and_then(|own| own.deploy.as_ref());
+        let environments = deploy.map(|_| &config.environments);
+        let commands: BTreeMap<&String, _> = deploy
+            .and_then(|deploy| deploy.extension.as_ref())
+            .and_then(|name| config.deploys.get_key_value(name))
+            .into_iter()
+            .collect();
+        hash::json(&(own, language, &config.check, tools, environments, commands))
     }
 }

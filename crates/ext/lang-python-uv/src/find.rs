@@ -49,8 +49,11 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
             Err(error) => return Err(ExtensionError::new(error.to_string())),
         };
         let text = String::from_utf8_lossy(&bytes);
-        let pyproject: Pyproject = toml_edit::de::from_str(&text)
-            .map_err(|error| ExtensionError::new(format!("{path} cannot be read: {error}")))?;
+        let pyproject: Pyproject = toml_edit::de::from_str(&text).map_err(|error| {
+            ExtensionError::new(format!(
+                "{path} cannot be read: {error}\n  fix: correct {path}"
+            ))
+        })?;
         read.push(path);
         manifests.push((folder.clone(), pyproject));
     }
@@ -104,7 +107,7 @@ fn members(
         let found = folder::members(folder, folders, &workspace.members, &workspace.exclude)
             .map_err(|reason| {
                 let path = folder::join(folder, MANIFEST);
-                ExtensionError::new(format!("[tool.uv.workspace] in {path}: {reason}"))
+                ExtensionError::new(format!("[tool.uv.workspace] in {path}: {reason}\n  fix: correct [tool.uv.workspace] in {path}"))
             })?;
         workspace_of.insert(folder.clone(), folder.clone());
         for member in found {
@@ -381,7 +384,9 @@ mod tests {
             .write("/work/acme/a/pyproject.toml", "[project\n");
         let error = answer(&mut world, &[".", "a"]).unwrap_err();
         assert!(
-            error.message.starts_with("a/pyproject.toml cannot be read"),
+            error
+                .to_string()
+                .starts_with("a/pyproject.toml cannot be read"),
             "{error}"
         );
     }

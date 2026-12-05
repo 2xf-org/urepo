@@ -22,7 +22,9 @@ pub enum ConfigError {
     #[error("no urepo.toml is in this folder or above it\n  fix: urepo init")]
     Missing,
     /// The file cannot be read.
-    #[error("cannot read urepo.toml: {reason}")]
+    #[error(
+        "cannot read urepo.toml: {reason}\n  fix: make urepo.toml a UTF-8 text file that urepo can read"
+    )]
     Unreadable {
         /// What the system reported.
         reason: String,

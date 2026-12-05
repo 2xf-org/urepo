@@ -1,26 +1,45 @@
 //! The `urepo` command: it reads the words that a person typed, runs one
 //! command, and prints what the design shows.
+//!
+//! Each command lives in its own file and builds one view, which it prints
+//! as text or as JSON. `COMMANDS` registers each command with one line.
 
 mod arguments;
+mod check;
+mod command;
 mod deploy;
+mod down;
 mod extensions;
 mod failure;
 mod help;
+mod init;
+mod install;
 mod list;
 mod report;
 mod repository;
 mod run;
 mod table;
+mod up;
 
 use std::io::Write as _;
 
 use urepo_sys::Sys;
 
+use crate::command::Command;
 use crate::failure::Failure;
 use crate::report::{Outcome, Report};
 
-/// The commands that the help lists and that this urepo does not run.
-const NOT_BUILT: [&str; 5] = ["up", "down", "init", "install", "check"];
+/// The commands, in the order of `urepo help`.
+const COMMANDS: [&Command; 8] = [
+    &run::COMMAND,
+    &list::COMMAND,
+    &up::COMMAND,
+    &down::COMMAND,
+    &deploy::COMMAND,
+    &init::COMMAND,
+    &install::COMMAND,
+    &check::COMMAND,
+];
 
 /// Runs the command that `sys` was started with, prints its output on
 /// standard output and its failure on standard error, and returns its exit
@@ -44,56 +63,39 @@ pub async fn main(sys: &dyn Sys) -> u8 {
 }
 
 async fn command(sys: &dyn Sys) -> Outcome {
-    let arguments = arguments::parse(&sys.arguments())?;
-    if arguments.version {
+    let arguments = arguments::parse(&sys.arguments(), &COMMANDS)?;
+    if arguments.has("--version") {
         return Ok(Report::of(format!("urepo {}\n", env!("CARGO_PKG_VERSION"))));
     }
-    let Some(command) = arguments.command.as_deref() else {
-        return Ok(Report::of(help::COMMAND.to_owned()));
+    let Some(name) = arguments.command.as_deref() else {
+        return Ok(Report::of(help::top(&COMMANDS)));
     };
-    match command {
-        "help" => help_of(arguments.words.first().map(String::as_str)),
-        _ if arguments.help => help_of(Some(command)),
-        "run" => {
-            arguments.only("run", &["--watch", "--all", "--dry-run", "--json", "--"])?;
-            run::run(sys, &arguments).await
-        }
-        "list" => {
-            arguments.only("list", &["--json"])?;
-            list::list(sys, &arguments).await
-        }
-        "deploy" => {
-            arguments.only(
-                "deploy",
-                &["--commit", "--approve", "--force", "--dry-run", "--json"],
-            )?;
-            deploy::deploy(sys, &arguments).await
-        }
-        other => Err(unknown(other)),
+    if name == "help" {
+        return help_of(arguments.words.first().map(String::as_str));
+    }
+    let command = find(name)?;
+    if arguments.help() {
+        return Ok(Report::of(command.help.to_owned()));
+    }
+    arguments.only(command)?;
+    (command.run)(sys, &arguments).await
+}
+
+/// The help of the command `name`, or of urepo when it is `None`.
+fn help_of(name: Option<&str>) -> Outcome {
+    match name {
+        None => Ok(Report::of(help::top(&COMMANDS))),
+        Some(name) => Ok(Report::of(find(name)?.help.to_owned())),
     }
 }
 
-/// The help of `command`, or of urepo when it is `None`.
-fn help_of(command: Option<&str>) -> Outcome {
-    let text = match command {
-        None => help::COMMAND,
-        Some("run") => help::RUN,
-        Some("list") => help::LIST,
-        Some("deploy") => help::DEPLOY,
-        Some(other) => return Err(unknown(other)),
-    };
-    Ok(Report::of(text.to_owned()))
-}
-
-/// The failure of a word that is no command that this urepo runs.
-fn unknown(command: &str) -> Failure {
-    if NOT_BUILT.contains(&command) {
-        Failure::usage(format!(
-            "urepo {command} is not built yet in this urepo\n  fix: use a urepo that has urepo {command}"
-        ))
-    } else {
-        Failure::usage(format!("{command} is not a command\n  fix: urepo help"))
-    }
+/// The command named `name`.
+fn find(name: &str) -> Result<&'static Command, Failure> {
+    COMMANDS
+        .iter()
+        .copied()
+        .find(|command| command.name == name)
+        .ok_or_else(|| Failure::usage(format!("{name} is not a command\n  fix: urepo help")))
 }
 
 #[cfg(test)]
@@ -101,23 +103,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_command_of_the_help_that_is_not_built_says_so() {
-        assert_eq!(
-            unknown("up").message,
-            "urepo up is not built yet in this urepo\n  fix: use a urepo that has urepo up"
-        );
-        assert_eq!(
-            unknown("build").message,
-            "build is not a command\n  fix: urepo help"
-        );
+    fn each_command_has_its_help_and_a_line_in_the_help_of_urepo() {
+        let top = help::top(&COMMANDS);
+        for command in COMMANDS {
+            assert!(
+                command
+                    .help
+                    .contains(&format!("Usage: urepo {} ", command.name)),
+                "{}",
+                command.help
+            );
+            assert!(
+                top.contains(&format!("{}   {}\n", command.name, command.summary))
+                    || top.contains(&format!("{} ", command.name)),
+                "{top}"
+            );
+        }
+        assert!(top.starts_with("Test and deploy the projects of a repository.\n"));
     }
 
     #[test]
-    fn each_built_command_has_its_help() {
-        for command in ["run", "list", "deploy"] {
-            let help = help_of(Some(command)).unwrap().out;
-            assert!(help.contains(&format!("Usage: urepo {command}")), "{help}");
-        }
-        assert_eq!(help_of(None).unwrap().out, help::COMMAND);
+    fn a_word_that_is_no_command_names_the_fix() {
+        assert_eq!(
+            find("build").err().map(|failure| failure.message),
+            Some("build is not a command\n  fix: urepo help".to_owned())
+        );
     }
 }

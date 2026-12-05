@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use urepo_api::Reason;
 
 use crate::hash;
-use crate::task::reason::Reason;
 
 /// Everything that can change the result of a task. Two runs with equal
 /// inputs give the same result, so the hash of the inputs is the key of the

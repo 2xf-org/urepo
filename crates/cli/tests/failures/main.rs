@@ -922,8 +922,10 @@ fn a_malformed_record_in_the_forge_is_refused() {
     );
 }
 
-/// An `auto` environment uses only its own secrets: the job of `dev`
-/// requests the deploy to `qa`, and does not run it.
+/// An `auto` environment uses only its own secrets: the job of `dev` deploys
+/// to `dev` only and asks for no other run, and the job of `qa`, which runs
+/// after it in the same run with the secrets of `qa`, deploys what `dev`
+/// made live.
 #[test]
 fn an_auto_environment_uses_only_its_own_secrets() {
     let mut repo = Repo::acme();
@@ -945,12 +947,24 @@ fn an_auto_environment_uses_only_its_own_secrets() {
     passes(&repo.urepo_with(&["deploy", "all@dev"], &variables));
     let deploys = repo.calls_of("wrangler deploy");
     assert!(
-        deploys
-            .iter()
-            .all(|call| call.starts_with("wrangler deploy --env dev ")),
+        !deploys.is_empty()
+            && deploys
+                .iter()
+                .all(|call| call.starts_with("wrangler deploy --env dev ")),
         "{deploys:?}"
     );
-    assert_eq!(repo.github.requests(), ["c@qa"]);
+    assert!(repo.github.requests().is_empty());
+    let mut variables = DEPLOY_JOB.to_vec();
+    variables.push(("CLOUDFLARE_API_TOKEN", "the-token-of-qa"));
+    passes(&repo.urepo_with(&["deploy", "c@qa", "--commit", &sha], &variables));
+    let deploys = repo.calls_of("wrangler deploy");
+    assert!(
+        deploys
+            .last()
+            .is_some_and(|call| call.starts_with("wrangler deploy --env qa ")),
+        "{deploys:?}"
+    );
+    assert!(repo.github.requests().is_empty());
 }
 
 /// A link to a folder does not stop a run.

@@ -1,5 +1,9 @@
 //! What `urepo.toml` decides: the seam between `config/` and the rest of
 //! the core.
+//!
+//! Every key of the design has a typed field here. A part that this urepo
+//! does not run yet is read all the same, and the command that needs it
+//! refuses it when it uses it.
 
 use std::collections::BTreeMap;
 
@@ -19,15 +23,20 @@ pub struct Config {
     pub name: String,
     /// The exact version of urepo that the repository uses.
     pub urepo: String,
-    /// Where projects are deployed, in order.
+    /// Where projects are deployed, in order, with what `[environment.<name>]`
+    /// decides of each.
     pub environments: Vec<Environment>,
     /// The tools that `[tools]` pins, by name.
     pub tools: Vec<Tool>,
-    /// The tasks that a pull request must pass, from `[check]`.
+    /// The tools that urepo does not know, from `[tool.<name>]`, by name.
+    pub sources: BTreeMap<String, ToolSource>,
+    /// The tasks that a pull request must pass, from `tasks` in `[check]`.
     pub check: Vec<String>,
     /// The CI runner of every job, from `runner` in `[check]`, or `None`
     /// for the default runner of the forge.
     pub runner: Option<String>,
+    /// The bucket that shares task results, from `[cache]`, or `None`.
+    pub cache: Option<CacheConfig>,
     /// Folders where urepo does not look for projects.
     pub ignore: Vec<String>,
     /// The variables that every task gets, from `[env]`.
@@ -37,12 +46,11 @@ pub struct Config {
     pub passthrough: Vec<String>,
     /// What the file decides for each language, by name, from `[lang.<name>]`.
     pub languages: BTreeMap<String, LanguageConfig>,
+    /// The deploy extensions of the file, by name, from `[deploy.<name>]`.
+    pub deploys: BTreeMap<String, DeployCommands>,
     /// What the file decides for each project, by name, from
     /// `[project.<name>]`.
     pub projects: BTreeMap<String, ProjectConfig>,
-    /// The keys that the file sets and that this urepo cannot run, such as
-    /// `cache`.
-    pub unsupported: Vec<String>,
 }
 
 impl Config {
@@ -56,23 +64,41 @@ impl Config {
     }
 }
 
+/// A tool that urepo does not know, from `[tool.<name>]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolSource {
+    /// The address of its archive, from `url`.
+    pub url: String,
+    /// The names of its programs, from `programs`.
+    pub programs: Vec<String>,
+}
+
+/// The bucket that shares task results with every laptop, from `[cache]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CacheConfig {
+    /// Its `s3://` address, from `bucket`.
+    pub bucket: String,
+    /// The address of its S3 service, from `endpoint`, or `None` for the
+    /// default service of the address.
+    pub endpoint: Option<String>,
+}
+
 /// What the file decides for one language, from `[lang.<name>]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LanguageConfig {
+    /// The file that makes a folder a project of a language that urepo does
+    /// not ship, from `detect`, such as `go.mod`.
+    pub detect: Option<String>,
     /// Tasks that every project of the language gets, or that replace its
-    /// own, by name.
+    /// own, by name, from `[lang.<name>.task]`.
     pub tasks: BTreeMap<String, TaskConfig>,
-    /// The keys that the file sets and that this urepo cannot run, such as
-    /// `lang.go.detect`.
-    pub unsupported: Vec<String>,
 }
 
 /// What the file decides for one project, from `[project.<name>]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectConfig {
-    /// The deploy extension, from `deploy` or from `use` in
-    /// `[project.<name>.deploy]`.
-    pub deploy: Option<String>,
+    /// How it is deployed, from `deploy`, or `None` when it is not deployed.
+    pub deploy: Option<DeployConfig>,
     /// Links that no manifest states.
     pub needs: Vec<String>,
     /// Links that urepo found and that the file does not want.
@@ -81,9 +107,52 @@ pub struct ProjectConfig {
     pub lang: Option<String>,
     /// Tasks that only this project has, or that replace its own, by name.
     pub tasks: BTreeMap<String, TaskConfig>,
-    /// The keys that the file sets and that this urepo cannot run, such as
-    /// `project.a.services`.
-    pub unsupported: Vec<String>,
+    /// Its local services, from `[project.<name>.services]`.
+    pub services: Option<ServicesConfig>,
+    /// The tool versions that only this project has, from
+    /// `[project.<name>.tools]`.
+    pub tools: Vec<Tool>,
+}
+
+/// How a project is deployed: `deploy = "<extension>"`, or the table
+/// `[project.<name>.deploy]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeployConfig {
+    /// The deploy extension, from the string `deploy` or from `use`, or
+    /// `None` when the table gives its own commands.
+    pub extension: Option<String>,
+    /// The other keys of the table, which the deploy extension reads, such
+    /// as `service`, by key.
+    pub settings: BTreeMap<String, String>,
+    /// The commands of the table. With an extension, only `verify` can be
+    /// set, as an extra check.
+    pub commands: DeployCommands,
+}
+
+/// A deploy given as commands, in `[deploy.<name>]` or in
+/// `[project.<name>.deploy]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeployCommands {
+    /// What makes a build, once per commit.
+    pub build: Vec<String>,
+    /// The files that `build` makes and `run` needs, from the root of the
+    /// repository.
+    pub keep: Vec<String>,
+    /// What puts the build in one environment.
+    pub run: Vec<String>,
+    /// What checks that the environment works, after each `run`.
+    pub verify: Vec<String>,
+}
+
+/// The local services of a project, from `[project.<name>.services]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServicesConfig {
+    /// The Compose file, from the folder of the project.
+    pub compose: Option<String>,
+    /// The names that get a host port each.
+    pub ports: Vec<String>,
+    /// The projects whose services start with these.
+    pub with: Vec<String>,
 }
 
 /// A task as the file writes it. A key that the file leaves out is `None`,
@@ -95,13 +164,21 @@ pub struct TaskConfig {
     pub run: Option<Vec<String>>,
     /// The tasks that finish first.
     pub after: Option<Vec<String>>,
+    /// Files to add to what the task reads, or to leave out with a leading
+    /// `!`.
+    pub inputs: Option<Vec<String>>,
     /// The files that the task writes, from the folder of the project.
     pub outputs: Option<Vec<String>>,
     /// The variables of the shell whose values the task reads.
     pub env: Option<Vec<String>>,
     /// The variables of the shell that the task gets, hidden in the output.
     pub secrets: Option<Vec<String>>,
-    /// The keys that the file sets and that this urepo cannot run, such as
-    /// `project.a.task.test.shards`.
-    pub unsupported: Vec<String>,
+    /// Whether the local services of the project start before the task.
+    pub services: Option<bool>,
+    /// How many CI jobs the task is split over.
+    pub shards: Option<u32>,
+    /// How many times the task runs again when it fails.
+    pub retries: Option<u32>,
+    /// The CI runner of the task.
+    pub runner: Option<String>,
 }

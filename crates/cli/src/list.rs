@@ -2,14 +2,43 @@
 
 use serde::Serialize;
 use urepo_api::{Project, TaskName};
-use urepo_core::task::Runner;
-use urepo_sys::Sys;
+use urepo_sys::{BoxFuture, Sys};
 
 use crate::arguments::Arguments;
+use crate::command::{Command, Opt};
 use crate::failure::Failure;
 use crate::report::{Outcome, Report};
 use crate::repository::Repository;
 use crate::table::Table;
+
+/// `urepo list`.
+pub(crate) const COMMAND: Command = Command {
+    name: "list",
+    summary: "Show projects and tasks",
+    help: HELP,
+    options: &[Opt::flag("--json")],
+    run: start,
+};
+
+/// `urepo list --help`.
+const HELP: &str = concat!(
+    "Show projects and tasks.\n",
+    "\n",
+    "Usage: urepo list [project] [options]\n",
+    "\n",
+    "Arguments:\n",
+    "  project   A project, such as a, with each of its links and tasks\n",
+    "            A workspace, such as engine, with each of its projects\n",
+    "            Nothing, for one row for each project\n",
+    "\n",
+    "Options:\n",
+    "  --json       Print the result as JSON\n",
+    "  -h, --help   Show help\n",
+);
+
+fn start<'a>(sys: &'a dyn Sys, arguments: &'a Arguments) -> BoxFuture<'a, Outcome> {
+    Box::pin(list(sys, arguments))
+}
 
 /// What `urepo list` shows: one row for each project.
 #[derive(Serialize)]
@@ -53,12 +82,12 @@ struct TaskRow {
 }
 
 /// Runs `urepo list`.
-pub(crate) async fn list(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
+async fn list(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     let repository = Repository::open(sys).await?;
     match arguments.words.as_slice() {
         [] => {
             let view = list_view(&repository.projects);
-            Ok(if arguments.json {
+            Ok(if arguments.json() {
                 Report::json(&view)
             } else {
                 Report::of(list_text(&view))
@@ -72,8 +101,8 @@ pub(crate) async fn list(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
                 .ok_or_else(|| {
                     Failure::usage(format!("{name} is not a project\n  fix: urepo list"))
                 })?;
-            let view = one_view(sys, &repository, project)?;
-            Ok(if arguments.json {
+            let view = one_view(sys, &repository, project).await?;
+            Ok(if arguments.json() {
                 Report::json(&view)
             } else {
                 Report::of(one_text(&view))
@@ -97,7 +126,7 @@ fn list_view(projects: &[Project]) -> ListView {
                     .iter()
                     .map(|link| link.project.clone())
                     .collect(),
-                deploys_with: project.deploy.clone(),
+                deploys_with: project.deploy_extension().map(str::to_owned),
                 tasks: project.tasks.iter().map(|task| task.name.clone()).collect(),
             })
             .collect(),
@@ -120,21 +149,19 @@ fn list_text(view: &ListView) -> String {
 
 /// Each link and each task of `project`, with where each comes from, and the
 /// state of each task.
-fn one_view(sys: &dyn Sys, repository: &Repository, project: &Project) -> Result<OneView, Failure> {
-    let runner = Runner::new(
-        sys,
-        &repository.root,
-        repository.cache.clone(),
-        &repository.config,
-        &repository.projects,
-        &repository.files,
-    );
+async fn one_view(
+    sys: &dyn Sys,
+    repository: &Repository,
+    project: &Project,
+) -> Result<OneView, Failure> {
     let names: Vec<TaskName> = project
         .tasks
         .iter()
         .map(|task| TaskName::new(&project.name, &task.name))
         .collect();
-    let planned = runner.plan(&names)?;
+    let planned = repository
+        .run_with(sys, async |runner| runner.plan(&names).await)
+        .await?;
     let tasks = project
         .tasks
         .iter()
@@ -158,7 +185,7 @@ fn one_view(sys: &dyn Sys, repository: &Repository, project: &Project) -> Result
     Ok(OneView {
         project: project.name.clone(),
         lang: project.lang.clone(),
-        deploys_with: project.deploy.clone(),
+        deploys_with: project.deploy_extension().map(str::to_owned),
         needs: project
             .needs
             .iter()
