@@ -140,6 +140,7 @@ fn make(
                 &checkout,
                 &tasks,
                 bucket.map(|bucket| bucket as &dyn Bucket),
+                &PLAIN,
             );
             let project = projects.iter().find(|found| found.name == project).unwrap();
             let build = match found {
@@ -279,8 +280,8 @@ fn a_machine_that_did_not_make_a_build_finds_it_in_the_bucket_and_only_whole() {
         );
         assert_eq!(
             world.files().read(there.join("c/index.html")),
-            Some(&b"c/index.html"[..]),
-            "the build holds its context"
+            None,
+            "the build holds only its kept files: git holds the rest"
         );
         for bytes in bucket.0.lock().unwrap().values_mut() {
             if bytes.as_slice() == b"page" {

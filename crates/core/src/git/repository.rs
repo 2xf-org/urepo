@@ -220,6 +220,28 @@ impl History for Repository<'_> {
         })
     }
 
+    fn commits<'a>(&'a self, digits: &'a str) -> BoxFuture<'a, Result<Vec<Commit>, HistoryError>> {
+        Box::pin(async move {
+            let prefix = format!("--disambiguate={digits}");
+            let ran = process::run(self.sys, &self.root, &["rev-parse", &prefix]).await?;
+            let mut found = Vec::new();
+            for object in ran
+                .stdout
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+            {
+                if let Some(commit) = self.commit(object).await?
+                    && commit.as_str() == object
+                    && !found.contains(&commit)
+                {
+                    found.push(commit);
+                }
+            }
+            Ok(found)
+        })
+    }
+
     fn on_main<'a>(&'a self, commit: &'a Commit) -> BoxFuture<'a, Result<bool, HistoryError>> {
         Box::pin(async move {
             let main = self.main_commit().await?;

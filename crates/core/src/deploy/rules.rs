@@ -33,10 +33,7 @@ impl Deployer<'_> {
             fix,
         };
         if !self.history.on_main(commit).await? {
-            return Err(refused(
-                format!("{} is not on main", commit.short()),
-                "merge it to main".to_owned(),
-            ));
+            return Err(self.not_on_main(project, index, commit));
         }
         let Some(marks) = self.extensions.forge.marks(self.sys, commit).await? else {
             return Err(DeployError::Unchecked {
@@ -113,6 +110,26 @@ impl Deployer<'_> {
             })
         } else {
             Err(self.never_ran(project, index, commit))
+        }
+    }
+
+    /// The refusal of a commit that is not on `main`.
+    pub(crate) fn not_on_main(
+        &self,
+        project: &Project,
+        index: usize,
+        commit: &Commit,
+    ) -> DeployError {
+        let environment = &self.config.environments[index].name;
+        DeployError::Refused {
+            project: project.name.clone(),
+            environment: environment.clone(),
+            commit: commit.short().to_owned(),
+            rule: format!("{} is not on main", commit.short()),
+            fix: format!(
+                "merge it into main, and run urepo deploy {}@{environment}",
+                project.name
+            ),
         }
     }
 

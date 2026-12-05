@@ -3,31 +3,30 @@
 //! environment its turn. A `run` is never stopped halfway, because it can
 //! hold a database migration.
 
-use std::path::PathBuf;
-
 use urepo_api::{
-    Build, Commit, DeployRecord, DeployState, ExtensionError, Project, ProjectPlace, RunQuestion,
+    Build, Commit, DeployRecord, DeployState, Entered, ExtensionError, Project, ProjectPlace,
+    RunQuestion,
 };
 
 use crate::deploy::commands;
 use crate::deploy::deployer::Deployer;
 use crate::deploy::error::DeployError;
-use crate::deploy::step::{Action, Mark, Step, Using};
+use crate::deploy::step::{Action, Mark, Source, Step, Using};
 
-/// A build, and the folder of its kept files.
+/// A build, and its folder.
 struct Ready {
     build: Build,
-    files: PathBuf,
+    entered: Entered,
     /// Whether the build was gone, and urepo made it again.
     remade: bool,
 }
 
 impl Deployer<'_> {
-    /// Deploys `step` in the deploy job: installs the dependencies of the
-    /// project, takes or makes the build, records the deploy, and has the
-    /// deploy extension run and verify the build. When the environment at
-    /// `index` already runs the build, it does nothing more.
-    /// A deploy that waits for an approval is recorded, and does not run.
+    /// Deploys `step` in the deploy job: takes or makes the build, records
+    /// the deploy, and has the deploy extension run and verify the build in
+    /// the folder of the build. When the environment at `index` already
+    /// runs the build, it does nothing more. A deploy that waits for an
+    /// approval is recorded, and does not run.
     ///
     /// It sets the action of `step`: deployed, already running, waiting, or
     /// failed with the end of what `run` or `verify` printed.
@@ -51,14 +50,67 @@ impl Deployer<'_> {
                 fix: "run the deploy job on a checkout of main".to_owned(),
             });
         }
-        self.tasks
-            .install(&project.name)
+        let ready = match self
+            .ready(project, using, index, step, source, &checkout)
             .await
-            .map_err(|error| DeployError::Part(ExtensionError::new(error.message)))?;
-        let ready = self
-            .ready(project, using, index, &step.to, source, &checkout)
-            .await?;
+        {
+            Ok(ready) => ready,
+            Err(error @ DeployError::Part(_)) => {
+                self.record_failed(project, index, step, mark).await?;
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
         step.remade = ready.remade;
+        let deployed = self.deploy_ready(project, using, &ready, mark, step).await;
+        self.builds.leave(&ready.entered)?;
+        deployed
+    }
+
+    /// Records a deploy of `step` whose build failed as failed, so the
+    /// environment shows `failed`. A deploy that waits
+    /// for an approval records nothing.
+    async fn record_failed(
+        &self,
+        project: &Project,
+        index: usize,
+        step: &Step,
+        mark: &Mark,
+    ) -> Result<(), DeployError> {
+        if mark.waits {
+            return Ok(());
+        }
+        let entry = DeployRecord {
+            id: String::new(),
+            environment: self.config.environments[index].name.clone(),
+            build: Build {
+                project: project.name.clone(),
+                commit: step.to.clone(),
+                digest: String::new(),
+                keep: Vec::new(),
+                image: None,
+            },
+            state: DeployState::Failed,
+            by: mark.by.clone(),
+            force: mark.force.clone(),
+        };
+        let forge = &self.extensions.forge;
+        let id = forge.add_record(self.sys, &entry).await?;
+        forge.set_state(self.sys, &id, DeployState::Failed).await?;
+        Ok(())
+    }
+
+    /// Records the deploy of `ready`, and runs and verifies it in its
+    /// folder.
+    async fn deploy_ready(
+        &self,
+        project: &Project,
+        using: &Using<'_>,
+        ready: &Ready,
+        mark: &Mark,
+        step: &mut Step,
+    ) -> Result<(), DeployError> {
+        let environment = step.environment.clone();
         let forge = &self.extensions.forge;
         let entry = DeployRecord {
             id: String::new(),
@@ -91,15 +143,7 @@ impl Deployer<'_> {
             step.action = Action::Runs;
             return Ok(());
         }
-        let question = RunQuestion {
-            root: self.root.clone(),
-            context: ready.files.clone(),
-            project: ProjectPlace::of(project),
-            environment,
-            from: step.from.clone(),
-            build: ready.build,
-            files: ready.files,
-        };
+        let question = question(project, &environment, step.from.clone(), ready);
         let deploy = using.deploy();
         let mut ran = deploy.run(self.sys, &question).await;
         if ran.is_ok() {
@@ -125,8 +169,9 @@ impl Deployer<'_> {
     }
 
     /// What the deploy extension says that `run` of `step` would change,
-    /// for `--dry-run`. It says nothing when the build is not on a machine
-    /// that urepo can reach, or when the extension has no preview.
+    /// for `--dry-run`, in the folder of the build. It says nothing for a
+    /// build that is not made yet, or when the extension has no preview.
+    /// A build that is gone is refused, as the deploy would refuse it.
     pub(crate) async fn preview(
         &self,
         project: &Project,
@@ -137,38 +182,49 @@ impl Deployer<'_> {
         let Some(source) = source.filter(|_| !using.per_environment) else {
             return Ok(None);
         };
-        let Some(files) = self.builds.files(&source.build).await? else {
-            return Ok(None);
+        let Some(entered) = self.builds.enter(&project.name, &source.build).await? else {
+            if remakes(step) {
+                return Ok(None);
+            }
+            return Err(self.gone(project, step));
         };
-        let question = RunQuestion {
-            root: self.root.clone(),
-            context: files.clone(),
-            project: ProjectPlace::of(project),
-            environment: step.environment.clone(),
-            from: step.from.clone(),
+        let ready = Ready {
             build: source.build.clone(),
-            files,
+            entered,
+            remade: false,
         };
-        match using.deploy().preview(self.sys, &question).await {
+        let question = question(project, &step.environment, step.from.clone(), &ready);
+        let previewed = using.deploy().preview(self.sys, &question).await;
+        self.builds.leave(&ready.entered)?;
+        match previewed {
             Ok(text) => Ok(Some(text.trim_end().to_owned()).filter(|text| !text.is_empty())),
             Err(ExtensionError::NotBuilt { .. }) => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
 
-    /// The build that the environment at `index` runs for `to`: the build of
-    /// the environment before, or a new build from the checkout when it is
-    /// `to`, or else from the files of `to`. A build whose kept files are on
-    /// no machine that urepo can reach is gone, and is made again.
+    /// The build that the environment at `index` runs for `step`, in its
+    /// folder.
+    ///
+    /// A later environment takes exactly the build that the environment
+    /// before runs, or ran: an image by its digest, kept files by their
+    /// content. When that build is gone, it is refused, except for a deploy
+    /// of a commit that the environment before ran at some time, such as a
+    /// rollback: then it is made again from the files of its commit, as a
+    /// new build. The first environment makes its build from the checkout,
+    /// or from the files of the commit when the checkout is another. A
+    /// project whose build names `{environment}` gets a build of its own in
+    /// each environment, made the same way.
     async fn ready(
         &self,
         project: &Project,
         using: &Using<'_>,
         index: usize,
-        to: &Commit,
+        step: &Step,
         source: Option<DeployRecord>,
         checkout: &Commit,
     ) -> Result<Ready, DeployError> {
+        let to = &step.to;
         let mut remade = false;
         if let Some(source) = source.filter(|_| !using.per_environment) {
             let build = source.build;
@@ -180,19 +236,32 @@ impl Deployer<'_> {
                     first: self.config.environments[0].name.clone(),
                 });
             }
-            if let Some(files) = self.builds.files(&build).await? {
+            if let Some(entered) = self.builds.enter(&project.name, &build).await? {
                 return Ok(Ready {
                     build,
-                    files,
+                    entered,
                     remade,
                 });
             }
+            if !remakes(step) {
+                return Err(self.gone(project, step));
+            }
             remade = true;
+        } else if index > 0 && !using.per_environment && !remakes(step) {
+            return Err(DeployError::NothingToTake {
+                project: project.name.clone(),
+                environment: step.environment.clone(),
+                before: self.config.environments[index - 1].name.clone(),
+            });
         }
         let environment = using
             .per_environment
             .then(|| self.config.environments[index].name.as_str());
         let build = if checkout == to {
+            self.tasks
+                .install(&project.name)
+                .await
+                .map_err(|error| DeployError::Part(ExtensionError::new(error.message)))?;
             self.builds
                 .make(project, using.deploy(), to, environment)
                 .await?
@@ -201,18 +270,64 @@ impl Deployer<'_> {
                 .remake(&project.name, using.deploy(), to, environment)
                 .await?
         };
-        let files = self.builds.files(&build).await?.ok_or_else(|| {
-            ExtensionError::new(format!(
-                "urepo cannot find the build of {} that it made at {}\n  fix: give urepo the right to write ~/.urepo/cache",
-                project.name,
-                to.short()
-            ))
-        })?;
+        let entered = self
+            .builds
+            .enter(&project.name, &build)
+            .await?
+            .ok_or_else(|| {
+                ExtensionError::new(format!(
+                    "urepo cannot find the build of {} that it made at {}\n  fix: give urepo the right to write ~/.urepo/cache",
+                    project.name,
+                    to.short()
+                ))
+            })?;
         Ok(Ready {
             build,
-            files,
+            entered,
             remade,
         })
+    }
+
+    /// The refusal of a deploy of `step` whose build is gone.
+    fn gone(&self, project: &Project, step: &Step) -> DeployError {
+        let fix = if self.config.cache.is_none() {
+            "add a bucket to [cache] in urepo.toml, so each machine finds the builds of the others"
+        } else {
+            "check bucket and endpoint in [cache] of urepo.toml"
+        };
+        DeployError::Gone {
+            project: project.name.clone(),
+            environment: step.environment.clone(),
+            commit: step.to.short().to_owned(),
+            before: step.before.clone().unwrap_or_default(),
+            fix: fix.to_owned(),
+        }
+    }
+}
+
+/// Whether the build of `step` is made again when it is gone: for a commit
+/// that the environment before ran at some time and runs no more, or never
+/// ran, which `--commit` names.
+fn remakes(step: &Step) -> bool {
+    step.named && step.source != Source::Runs
+}
+
+/// The question `run` of `ready` in `environment`, in the folder of the
+/// build.
+fn question(
+    project: &Project,
+    environment: &str,
+    from: Option<Commit>,
+    ready: &Ready,
+) -> RunQuestion {
+    RunQuestion {
+        root: ready.entered.root.clone(),
+        context: ready.entered.root.clone(),
+        project: ProjectPlace::of(project),
+        environment: environment.to_owned(),
+        from,
+        build: ready.build.clone(),
+        files: ready.entered.root.clone(),
     }
 }
 

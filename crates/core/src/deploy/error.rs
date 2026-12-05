@@ -134,17 +134,78 @@ pub enum DeployError {
         /// The name of the environment.
         environment: String,
     },
-    /// The first digits of a commit name no commit that urepo can see.
+    /// The build that the environment before runs is on no machine and in
+    /// no bucket that urepo can reach.
     #[error(
-        "{commit} names no commit that {project}@{environment} or the environment before it ran\n  fix: give the whole commit, as git rev-parse {commit} prints it"
+        "{project}@{environment} cannot take {commit}: the build of {project} that {before} runs is gone\n  fix: {fix}"
     )]
-    WholeCommit {
+    Gone {
         /// The name of the project.
         project: String,
         /// The name of the environment.
         environment: String,
+        /// The commit of the build, short.
+        commit: String,
+        /// The environment before it.
+        before: String,
+        /// What corrects it.
+        fix: String,
+    },
+    /// The environment runs what the one before it runs, and the newest
+    /// deploy to the one before failed.
+    #[error(
+        "{project}@{environment} runs {commit}, which {before} runs, and the newest deploy of {project} to {before} failed\n  fix: correct {project}, and merge the fix"
+    )]
+    BeforeFailed {
+        /// The name of the project.
+        project: String,
+        /// The name of the environment.
+        environment: String,
+        /// The commit that both run, short.
+        commit: String,
+        /// The environment before it.
+        before: String,
+    },
+    /// The digits of `--commit` name no commit of the repository.
+    #[error(
+        "{commit} names no commit of this repository\n  fix: git fetch origin main, and give a commit of main"
+    )]
+    NoCommit {
         /// The digits as given.
         commit: String,
+    },
+    /// The digits of `--commit` name more than one commit.
+    #[error(
+        "{commit} names more than one commit: {found}\n  fix: give more digits, such as {first}"
+    )]
+    Ambiguous {
+        /// The digits as given.
+        commit: String,
+        /// The whole commits that they name, joined with commas.
+        found: String,
+        /// The first of them, whole.
+        first: String,
+    },
+    /// The forge says that an environment runs a commit that `main` of this
+    /// clone does not hold.
+    #[error(
+        "{environment} runs {commit} of {project}, and main of this clone does not hold {commit}\n  fix: git fetch origin main"
+    )]
+    Behind {
+        /// The name of the project.
+        project: String,
+        /// The name of the environment.
+        environment: String,
+        /// The commit, short.
+        commit: String,
+    },
+    /// `--force` with no reason.
+    #[error(
+        "--force needs a reason, which the record keeps\n  fix: urepo deploy {address} --force \"the reason\""
+    )]
+    NoReason {
+        /// The deploy, such as `c@prod`.
+        address: String,
     },
     /// The forge, a deploy extension, or a part of the core did not answer,
     /// or answered that it is not built yet.

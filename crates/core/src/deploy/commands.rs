@@ -1,21 +1,20 @@
 //! A deploy extension made of the commands of the file: `build`, `keep`,
 //! `run`, and `verify` of `[project.<name>.deploy]` or of `[deploy.<name>]`.
 //!
-//! Each command runs with `sh` at the root of the repository, with `PATH`,
-//! `HOME`, `TMPDIR`, `LANG`, `TERM`, and the variables that `secrets` names,
-//! and with `{project}`, `{environment}`, `{commit}`,
-//! `{from}`, and `{context}` filled in. `run` finds the kept files of the
-//! build where `build` made them: urepo puts them back first.
+//! Each command runs with `sh`, with `PATH`, `HOME`, `TMPDIR`, `LANG`,
+//! `TERM`, and the variables that `secrets` names, and with `{project}`,
+//! `{environment}`, `{commit}`, `{from}`, and `{context}` filled in. `build`
+//! runs at the root of the repository at the commit of the build. `run` and
+//! `verify` run in the folder of the build: the repository at the commit of
+//! the build, with the kept files where `build` made them.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use urepo_api::{
     BuildAnswer, BuildQuestion, Deploy, DeployCommands, ExtensionError, RunAnswer, RunQuestion,
     Tasks,
 };
-use urepo_sys::{BoxFuture, Command, Found, Put, Sys, Variables};
-
-use crate::files;
+use urepo_sys::{BoxFuture, Command, Sys, Variables};
 
 /// How many lines of the end of the output of a command that fails urepo
 /// shows.
@@ -125,7 +124,6 @@ impl Deploy for Commands<'_> {
         question: &'a RunQuestion,
     ) -> BoxFuture<'a, Result<RunAnswer, ExtensionError>> {
         Box::pin(async move {
-            put_back(sys, &question.files, &question.root, &question.build.keep)?;
             run_all(
                 sys,
                 &question.root,
@@ -215,74 +213,4 @@ async fn run_all(
         }
     }
     Ok(())
-}
-
-/// Puts the kept files of a build, in `files`, back at their paths below
-/// `root`. A file goes only where nothing is, or where the same file is, so
-/// urepo changes no file that it did not write.
-fn put_back(
-    sys: &dyn Sys,
-    files: &Path,
-    root: &Path,
-    keep: &[String],
-) -> Result<(), ExtensionError> {
-    for kept in keep {
-        for file in files::below(sys, &files.join(kept)).map_err(machine)? {
-            let relative: PathBuf = if file.as_os_str().is_empty() {
-                PathBuf::from(kept)
-            } else {
-                Path::new(kept).join(file)
-            };
-            let wanted = content(sys, files, &relative).map_err(machine)?;
-            let there = content(sys, root, &relative).map_err(machine)?;
-            if there.is_some() && there == wanted {
-                continue;
-            }
-            if there.is_some() {
-                return Err(ExtensionError::new(format!(
-                    "{} is not the file that the build kept, and urepo does not write over it\n  fix: remove {}",
-                    relative.display(),
-                    relative.display()
-                )));
-            }
-            let from = files.join(&relative);
-            let put = match &wanted {
-                Some((Found::File { mode }, _)) => Put::File {
-                    from: &from,
-                    mode: *mode,
-                },
-                Some((Found::Link { target }, _)) => Put::Link { target },
-                Some((Found::Folder { .. } | Found::Other, _)) | None => continue,
-            };
-            sys.put_below(root, &relative, put).map_err(machine)?;
-        }
-    }
-    Ok(())
-}
-
-/// What is at `path` below `base`, with the hash of the bytes of a file.
-fn content(
-    sys: &dyn Sys,
-    base: &Path,
-    path: &Path,
-) -> urepo_sys::Result<Option<(Found, Option<String>)>> {
-    let Some(found) = sys.look_below(base, path)? else {
-        return Ok(None);
-    };
-    let hash = match found {
-        Found::File { .. } => {
-            let mut bytes = Vec::new();
-            sys.read_below(base, path, &mut |piece| bytes.extend_from_slice(piece))?;
-            Some(crate::hash::bytes(&bytes))
-        }
-        _ => None,
-    };
-    Ok(Some((found, hash)))
-}
-
-/// A file that cannot be read or written.
-fn machine(error: urepo_sys::Error) -> ExtensionError {
-    ExtensionError::new(format!(
-        "{error}\n  fix: give urepo the right to write the repository and ~/.urepo/cache"
-    ))
 }

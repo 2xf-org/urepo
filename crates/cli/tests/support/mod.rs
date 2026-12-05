@@ -264,6 +264,11 @@ impl Repo {
         self.flag(folder, "");
     }
 
+    /// Makes the program `program` fail in `folder`, and the others pass.
+    pub(crate) fn fail_program(&self, program: &str, folder: &str) {
+        self.flag(&format!("{program} in {folder}"), "");
+    }
+
     /// Makes the programs of `folder` fail one time, and pass after.
     pub(crate) fn flaky(&self, folder: &str) {
         self.flag(folder, ".flaky");
@@ -443,7 +448,8 @@ impl Repo {
     /// to `calls.log` when it starts, and a line that starts with `done`
     /// when it ends, and does what the file of its track says.
     ///
-    /// A program fails in a folder that has a flag, fails one time in a
+    /// A program fails in a folder that has a flag, or that has a flag of
+    /// its own name and the folder, fails one time in a
     /// folder with a `.flaky` flag, takes two seconds in a folder with a
     /// `.slow` flag, and hangs with a child in a folder with a `.hang` flag.
     /// A program that fails prints what the real one prints.
@@ -472,6 +478,9 @@ if [ -e '{flags}'/"$here".flaky ]; then
   fail "$@"
 fi
 if [ -e '{flags}'/"$here" ]; then
+  fail "$@"
+fi
+if [ -e '{flags}'/"$program in $here" ]; then
   fail "$@"
 fi
 {behaviour}

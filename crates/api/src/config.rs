@@ -134,9 +134,15 @@ pub struct DeployConfig {
     /// The other keys of the table, which the deploy extension reads, such
     /// as `service`, by key.
     pub settings: BTreeMap<String, String>,
-    /// The commands of the table. With an extension, only `verify` can be
-    /// set, as an extra check.
+    /// The commands of the table. With an extension, only `verify` and
+    /// `secrets` can be set: an extra check, and secrets beside those that
+    /// the extension names.
     pub commands: DeployCommands,
+    /// `after`: the projects whose deploy to an environment ends before the
+    /// deploy of this project to that environment starts, in one request or
+    /// wave. It orders the deploys and makes no link: no task runs again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<String>,
 }
 
 /// A deploy given as commands, in `[deploy.<name>]` or in

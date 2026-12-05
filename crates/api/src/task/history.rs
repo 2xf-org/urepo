@@ -53,6 +53,16 @@ pub trait History: Send + Sync {
         })
     }
 
+    /// The whole commits of the repository whose id starts with `digits`:
+    /// none, one, or more when the digits are too few to tell.
+    fn commits<'a>(&'a self, _digits: &'a str) -> BoxFuture<'a, Result<Vec<Commit>, HistoryError>> {
+        Box::pin(async {
+            Err(HistoryError {
+                message: "the commits of this history cannot be listed\n  fix: run urepo in a git repository".to_owned(),
+            })
+        })
+    }
+
     /// Whether `commit` is on `main`.
     fn on_main<'a>(&'a self, commit: &'a Commit) -> BoxFuture<'a, Result<bool, HistoryError>>;
 

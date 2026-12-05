@@ -154,7 +154,6 @@ fn zig(files: &[String]) -> ProgramLanguage {
         program: Program {
             name: "urepo-lang-zig".to_owned(),
             root: PathBuf::from(ROOT),
-            seen: Seen::Few,
             limit: LANGUAGE_LIMIT,
             pinned: in_bin(),
         },
@@ -413,22 +412,29 @@ fn a_program_that_its_tool_does_not_give_names_the_fix() {
     );
 }
 
+/// A deploy program sees `PATH`, `HOME`, and the secrets that the deploy
+/// table of the project names, and never the token of the forge, and starts
+/// in the root of the question.
 #[test]
-fn a_deploy_program_answers_build_run_and_verify_with_every_variable() {
+fn a_deploy_program_sees_only_the_secrets_of_its_project() {
     let mut world = world(1, &[("c/index.html", "")]);
+    world.set_variable("HOME", "/home/user");
+    world.set_variable("GITHUB_TOKEN", "forge-token");
+    world.set_variable("OTHER", "of-another-project");
     let asks = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&asks);
     world.process(move |invocation| {
         (invocation.command.program == FLY).then(|| {
             let asked = asked(invocation);
-            assert_eq!(
-                invocation
-                    .command
-                    .variables
-                    .get("SECRET")
-                    .map(String::as_str),
-                Some("kept")
-            );
+            let mut names: Vec<&str> = invocation
+                .command
+                .variables
+                .keys()
+                .map(String::as_str)
+                .collect();
+            names.sort_unstable();
+            assert_eq!(names, ["HOME", "PATH", "SECRET"]);
+            assert_eq!(invocation.command.folder, PathBuf::from("/tree/acme"));
             let answer = match asked.question {
                 Question::Build(_) => {
                     r#"{"version": 1, "keep": [], "image": "registry.fly.io/c@sha256:5b0e"}"#
@@ -444,20 +450,19 @@ fn a_deploy_program_answers_build_run_and_verify_with_every_variable() {
         program: Program {
             name: "urepo-deploy-fly".to_owned(),
             root: PathBuf::from(ROOT),
-            seen: Seen::All,
             limit: DEPLOY_LIMIT,
             pinned: in_bin(),
         },
     };
     let question = BuildQuestion {
-        root: PathBuf::from(ROOT),
+        root: PathBuf::from("/tree/acme"),
         context: PathBuf::from("/context"),
         project: ProjectPlace {
             name: "c".to_owned(),
             path: "c".to_owned(),
             settings: BTreeMap::new(),
             outputs: BTreeMap::new(),
-            secrets: Vec::new(),
+            secrets: vec!["SECRET".to_owned()],
         },
         commit: "3e1f0c2".parse().unwrap(),
         environment: None,

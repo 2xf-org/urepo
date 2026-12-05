@@ -82,8 +82,15 @@ fn local_at<'a>(
         projects,
         extensions,
     };
-    Local::new(&checkout, tasks, bucket)
+    Local::new(&checkout, tasks, bucket, &PLAIN)
 }
+
+/// The history that writes the folder of a build.
+static PLAIN: TestHistory = TestHistory {
+    more: Vec::new(),
+    checkout: None,
+    files: BTreeMap::new(),
+};
 
 /// What the forge holds.
 #[derive(Default)]
@@ -315,6 +322,31 @@ impl History for TestHistory {
 
     fn on_main<'a>(&'a self, commit: &'a Commit) -> BoxFuture<'a, Result<bool, HistoryError>> {
         Box::pin(async move { Ok(self.changes().iter().any(|change| &change.commit == commit)) })
+    }
+
+    fn commits<'a>(&'a self, digits: &'a str) -> BoxFuture<'a, Result<Vec<Commit>, HistoryError>> {
+        Box::pin(async move {
+            let mut known: Vec<Commit> = self
+                .changes()
+                .into_iter()
+                .map(|change| change.commit)
+                .collect();
+            known.push(commit(BRANCH));
+            Ok(known
+                .into_iter()
+                .filter(|known| known.as_str().starts_with(digits))
+                .collect())
+        })
+    }
+
+    /// The folder of a commit holds no file of git here: only what the
+    /// caller puts there.
+    fn tree<'a>(
+        &'a self,
+        _commit: &'a Commit,
+        folder: &'a Path,
+    ) -> BoxFuture<'a, Result<PathBuf, HistoryError>> {
+        Box::pin(async move { Ok(folder.to_path_buf()) })
     }
 
     fn read<'a>(
@@ -1076,15 +1108,21 @@ fn a_request_deploys_the_commit_that_it_names_or_is_refused() {
         );
         assert_eq!(
             results[4].as_ref().unwrap_err().to_string(),
-            "c@prod cannot take 3e1f: qa never ran it\n  fix: urepo deploy c@qa, or urepo deploy c@prod --commit 3e1f --force \"the reason\""
+            "c@prod cannot take 3e1f0c2: qa never ran it\n  fix: urepo deploy c@qa, or urepo deploy c@prod --commit 3e1f0c2 --force \"the reason\""
         );
     });
 }
 
+/// A later environment takes exactly the build that the one before runs:
+/// when its kept files are gone, or are not those of the build, it is
+/// refused, and nothing is built. A rollback to that commit makes a new
+/// build from the files of the commit, and says so.
 #[test]
-fn kept_files_that_are_not_those_of_the_build_are_made_again() {
+fn a_build_that_is_gone_is_refused_in_a_later_environment_and_made_again_only_for_a_rollback() {
     sim::check(|world| {
-        let extensions = extensions(forge(true, &["a", "c", "d"]), None);
+        let forge = forge(true, &["a", "c", "d"]);
+        let held = Arc::clone(&forge.held);
+        let extensions = extensions(forge, None);
         let tasks = TestTasks::default();
         deploy(world, &config(false), &extensions, &tasks, &["c@dev"])[0]
             .as_ref()
@@ -1098,11 +1136,28 @@ fn kept_files_that_are_not_those_of_the_build_are_made_again() {
         for path in kept {
             world.files_mut().write(&path, "changed");
         }
+        let records = held.lock().unwrap().deployments.len();
         let results = deploy(world, &config(false), &extensions, &tasks, &["c@qa"]);
-        let step = &results[0].as_ref().unwrap()[0];
-        assert_eq!(step.action, Action::Deployed);
-        assert!(step.remade, "the build is made again from its commit");
-        assert_eq!(tasks.ran.lock().unwrap().len(), 2);
+        assert_eq!(
+            results[0].as_ref().unwrap_err().to_string(),
+            "c@qa cannot take 7b9d4a5: the build of c that dev runs is gone\n  fix: add a bucket to [cache] in urepo.toml, so each machine finds the builds of the others"
+        );
+        assert_eq!(tasks.ran.lock().unwrap().len(), 1, "nothing is built");
+        assert_eq!(held.lock().unwrap().deployments.len(), records);
+        let mut newer = held.lock().unwrap().deployments.last().unwrap().clone();
+        newer.environment = "qa".to_owned();
+        held.lock().unwrap().deployments.push(newer);
+        let rollback = format!("c@qa {START}");
+        let results = deploy(world, &config(false), &extensions, &tasks, &[&rollback]);
+        let error = results[0].as_ref().unwrap_err();
+        assert!(
+            matches!(
+                error,
+                DeployError::Part(ExtensionError::NotBuilt { what })
+                    if what == "a build from the files of another commit"
+            ),
+            "a rollback makes the build again from its commit: {error}"
+        );
     });
 }
 
@@ -1156,8 +1211,9 @@ fn a_run_that_fails_leaves_the_environment_failed_and_not_live() {
         assert_eq!(failed.action, Action::Failed);
         assert_eq!(failed.failure.as_deref(), Some("  the host refused"));
         assert_eq!(
-            shown(results[1].as_ref().unwrap()),
-            ["c@qa 8d2c7f0 to 8d2c7f0 Runs"]
+            results[1].as_ref().unwrap_err().to_string(),
+            "c@qa runs 8d2c7f0, which dev runs, and the newest deploy of c to dev failed\n  fix: correct c, and merge the fix",
+            "a request never says that qa already runs it"
         );
         let projects = projects();
         let config = config(false);
@@ -1288,6 +1344,50 @@ fn all_goes_on_when_one_fails_and_what_needs_it_waits() {
         assert_eq!(held, ["b waits for a"]);
         assert!(deploys.failed());
     });
+}
+
+/// `after` of a deploy table orders the deploys of one wave and links
+/// nothing else: `c` goes after `a`, and waits when `a` fails.
+#[test]
+fn a_deploy_goes_after_the_deploys_that_after_names() {
+    for failing in [None, Some("a@dev")] {
+        sim::check(|world| {
+            let mut projects = projects();
+            projects[1].deploy.as_mut().unwrap().after = vec!["a".to_owned()];
+            let deploy = Arc::new(test_deploy(failing, None));
+            let extensions = Extensions {
+                languages: Vec::new(),
+                deploys: vec![Box::new(Shared(Arc::clone(&deploy)))],
+                forge: Box::new(forge(true, &["a", "c", "d"])),
+                services: Box::new(NoServices),
+            };
+            let tasks = TestTasks::default();
+            let results = deploy_all(
+                world,
+                &TestHistory::default(),
+                &projects,
+                &config(false),
+                &extensions,
+                &tasks,
+                &["all@dev"],
+            );
+            let deploys = results[0].as_ref().unwrap();
+            let spans = deploy.spans.lock().unwrap();
+            let span = |address: &str| spans.iter().find(|span| span.0 == address).cloned();
+            let a = span("a@dev").expect("a deploys");
+            match failing {
+                None => {
+                    let c = span("c@dev").expect("c deploys");
+                    assert!(c.1 >= a.2, "c starts after a ends: {spans:?}");
+                    assert!(!deploys.failed());
+                }
+                Some(_) => {
+                    assert!(span("c@dev").is_none(), "c waits for a");
+                    assert!(matches!(&deploys.held[0].why, Why::Waits(name) if name == "a"));
+                }
+            }
+        });
+    }
 }
 
 #[test]
@@ -1589,7 +1689,9 @@ fn a_commit_that_is_not_on_main_never_deploys() {
         let results = deploy(world, &config(false), &extensions, &tasks, &[&named]);
         assert_eq!(
             results[0].as_ref().unwrap_err().to_string(),
-            format!("c@qa cannot take {BRANCH}: {BRANCH} is not on main\n  fix: merge it to main")
+            format!(
+                "c@qa cannot take {BRANCH}: {BRANCH} is not on main\n  fix: merge it into main, and run urepo deploy c@qa"
+            )
         );
     });
 }

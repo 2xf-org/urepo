@@ -1,19 +1,21 @@
 //! Builds, the kept files of each in the cache of this machine and in the
-//! bucket of `[cache]`, and `{context}`.
+//! bucket of `[cache]`, `{context}`, and the folder of a build.
 //!
-//! A build lives in `builds/<name>/` of the cache: its kept files and its
-//! `{context}` at its commit, each at its path from the root of the
-//! repository, so `run` reads the project as it was when it was built. The
-//! name comes from the whole build. `{context}` of a project for `build`
-//! lives in `contexts/<digest>/`. Each folder appears whole or not at all.
+//! A build lives in `builds/<name>/` of the cache: its kept files, each at
+//! its path from the root of the repository. The name comes from the whole
+//! build. `{context}` of a project for `build` lives in
+//! `contexts/<digest>/`. The folder of a build, which a deploy uses, is the
+//! repository at the commit of the build, written from git in
+//! `trees/<random>/`, with the kept files. Each folder appears whole or not
+//! at all.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use urepo_api::path::{below, inside, join};
 use urepo_api::{
-    Bucket, Build, BuildQuestion, Builds, Commit, Deploy, ExtensionError, Forge, Project,
-    ProjectPlace, Tasks,
+    Bucket, Build, BuildQuestion, Builds, Commit, Deploy, Entered, ExtensionError, Forge, History,
+    Project, ProjectPlace, Tasks,
 };
 use urepo_sys::{BoxFuture, Found, Put, Sys, partial, place_folder};
 
@@ -35,17 +37,20 @@ pub struct Local<'local> {
     tasks: &'local dyn Tasks,
     forge: &'local dyn Forge,
     bucket: Option<&'local dyn Bucket>,
+    history: &'local dyn History,
 }
 
 impl<'local> Local<'local> {
     /// The builds of the repository of `checkout`, kept in `cache/builds/`
     /// of its `~/.urepo` and in `bucket`, made with the tasks of `tasks`,
-    /// with images in the registry of its forge.
+    /// with images in the registry of its forge, and with the files of each
+    /// commit from `history`.
     #[must_use]
     pub fn new(
         checkout: &Checkout<'local>,
         tasks: &'local dyn Tasks,
         bucket: Option<&'local dyn Bucket>,
+        history: &'local dyn History,
     ) -> Self {
         Self {
             sys: checkout.sys,
@@ -56,6 +61,7 @@ impl<'local> Local<'local> {
             tasks,
             forge: checkout.extensions.forge.as_ref(),
             bucket,
+            history,
         }
     }
 
@@ -136,15 +142,16 @@ impl<'local> Local<'local> {
                 image: None,
             },
         };
+        if build.keep.is_empty() {
+            return Ok(build);
+        }
         let sys = self.sys;
         let root = &self.root;
         let folder = self.folder(&build);
         if sys.metadata(&folder).map_err(machine)?.is_some() && !self.holds(&build)? {
             sys.remove(&folder).map_err(machine)?;
         }
-        let (chosen, empty) = self.context_files(project);
         place_folder(sys, &folder, |folder| {
-            fill_context(sys, root, folder, &chosen, &empty)?;
             files::copy(sys, root, folder, &build.keep).map(|_| ())
         })
         .map_err(machine)?;
@@ -214,24 +221,28 @@ impl<'local> Local<'local> {
         Ok(Some(hash::json(&entries)))
     }
 
-    /// Whether the folder of `build` is there and holds its kept files. The
-    /// folder of a build that keeps no files only says that urepo made it.
+    /// Whether the folder of `build` is there and holds its kept files, by
+    /// their content.
     fn holds(&self, build: &Build) -> Result<bool, ExtensionError> {
         let folder = self.folder(build);
         if self.sys.metadata(&folder).map_err(machine)?.is_none() {
             return Ok(false);
         }
-        if build.keep.is_empty() {
-            return Ok(true);
-        }
         Ok(self.digest(&folder, &build.keep)?.as_deref() == Some(build.digest.as_str()))
     }
 
     /// The folder of the kept files of `build`, from this machine or from
-    /// the bucket, or `None` when urepo made no such build, or its files are
-    /// in neither place.
+    /// the bucket, or `None` when its files are in neither place. A build
+    /// that keeps no files has an empty folder.
     async fn find(&self, build: &Build) -> Result<Option<PathBuf>, ExtensionError> {
         let folder = self.folder(build);
+        if build.keep.is_empty() {
+            if self.sys.metadata(&folder).map_err(machine)?.is_none() {
+                place_folder(self.sys, &folder, |_| Ok::<(), urepo_sys::Error>(()))
+                    .map_err(machine)?;
+            }
+            return Ok(Some(folder));
+        }
         if self.holds(build)? {
             return Ok(Some(folder));
         }
@@ -242,6 +253,32 @@ impl<'local> Local<'local> {
             return Ok(None);
         }
         Ok(self.holds(build)?.then_some(folder))
+    }
+
+    /// The folder of `build`: the repository at its commit, from git, in
+    /// `trees/<random>/<name of the folder of the repository>` of the cache,
+    /// with the kept files of the build. It is `None` when the build is
+    /// gone.
+    async fn enter_build(&self, build: &Build) -> Result<Option<Entered>, ExtensionError> {
+        let Some(files) = self.find(build).await? else {
+            return Ok(None);
+        };
+        let folder = self
+            .cache
+            .join("trees")
+            .join(format!("{:016x}", self.sys.random()));
+        let named = folder.join(self.root.file_name().unwrap_or_default());
+        let root = self
+            .history
+            .tree(&build.commit, &named)
+            .await
+            .map_err(|error| ExtensionError::new(error.message))?;
+        let entered = Entered { root, folder };
+        if let Err(error) = files::copy(self.sys, &files, &entered.root, &build.keep) {
+            self.leave(&entered)?;
+            return Err(machine(error));
+        }
+        Ok(Some(entered))
     }
 
     /// The files of `{context}` of `project`, from the root: the files that
@@ -330,6 +367,28 @@ impl Builds for Local<'_> {
         build: &'a Build,
     ) -> BoxFuture<'a, Result<Option<PathBuf>, ExtensionError>> {
         Box::pin(self.find(build))
+    }
+
+    /// The folder of `build`, without the dependencies of its project: the
+    /// command line installs them.
+    fn enter<'a>(
+        &'a self,
+        _project: &'a str,
+        build: &'a Build,
+    ) -> BoxFuture<'a, Result<Option<Entered>, ExtensionError>> {
+        Box::pin(self.enter_build(build))
+    }
+
+    fn leave(&self, entered: &Entered) -> Result<(), ExtensionError> {
+        if self
+            .sys
+            .metadata(&entered.folder)
+            .map_err(machine)?
+            .is_some()
+        {
+            self.sys.remove(&entered.folder).map_err(machine)?;
+        }
+        Ok(())
     }
 }
 

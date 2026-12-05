@@ -109,9 +109,12 @@ const SERVICES: [&str; 3] = ["compose", "ports", "with"];
 /// The keys of `[lang.<name>]`.
 const LANGUAGE: [&str; 2] = ["detect", "task"];
 
-/// The keys of `[deploy.<name>]`, and the keys of `[project.<name>.deploy]`
-/// that are not those of its deploy extension.
+/// The keys of `[deploy.<name>]`.
 const DEPLOY: [&str; 5] = ["build", "run", "verify", "keep", "secrets"];
+
+/// The keys of `[project.<name>.deploy]` that are not those of its deploy
+/// extension.
+const PROJECT_DEPLOY: [&str; 6] = ["build", "run", "verify", "keep", "secrets", "after"];
 
 /// The keys of a task table.
 const TASK: [&str; 10] = [
@@ -455,16 +458,16 @@ fn project_deploy(reader: &mut Reader<'_>, project: &Section<'_>) -> Option<Depl
     if table.table.contains_key("use") {
         for (key, _) in table.table.iter() {
             if DEPLOY_OLD.iter().any(|old| old.key == key) {
-                reader.unknown_key(&table, key, &DEPLOY, &DEPLOY_OLD);
+                reader.unknown_key(&table, key, &PROJECT_DEPLOY, &DEPLOY_OLD);
             } else if key != "use"
-                && !DEPLOY.contains(&key)
+                && !PROJECT_DEPLOY.contains(&key)
                 && let Some(value) = reader.string(&table, key)
             {
                 settings.insert(key.to_owned(), value);
             }
         }
     } else {
-        reader.known_keys(&table, &DEPLOY, &DEPLOY_OLD);
+        reader.known_keys(&table, &PROJECT_DEPLOY, &DEPLOY_OLD);
         if !table.table.contains_key("run") {
             reader.report(
                 table.line,
@@ -479,6 +482,7 @@ fn project_deploy(reader: &mut Reader<'_>, project: &Section<'_>) -> Option<Depl
     Some(DeployConfig {
         extension,
         settings,
+        after: reader.strings(&table, "after").unwrap_or_default(),
         commands: commands(reader, &table),
     })
 }

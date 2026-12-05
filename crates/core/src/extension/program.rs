@@ -1,7 +1,7 @@
 //! An extension that is a program: urepo starts it, writes one question to
 //! it as JSON, and reads one answer.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,25 +18,14 @@ use crate::extension::PinnedPrograms;
 /// shows.
 const SHOWN_LINES: usize = 10;
 
-/// Which variables of the caller a program sees.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Seen {
-    /// Only `PATH` and `HOME`, for a program whose answer urepo keeps.
-    Few,
-    /// Every variable, for a deploy, which reads the secrets of its
-    /// environment.
-    All,
-}
-
 /// The program of one extension, such as `urepo-lang-go`.
 #[derive(Clone)]
 pub(crate) struct Program {
     /// The name of the program, as `[tools]` pins it.
     pub(crate) name: String,
-    /// The folder that the program starts in: the root of the repository.
+    /// The folder that the program starts in when the question names no
+    /// other: the root of the repository.
     pub(crate) root: PathBuf,
-    /// The variables that it sees.
-    pub(crate) seen: Seen,
     /// How long urepo waits for one answer.
     pub(crate) limit: Duration,
     /// Where the pinned tools are.
@@ -53,7 +42,23 @@ impl Program {
         self.pinned.program(sys, &self.name).await
     }
 
-    /// Asks `question`, and reads the answer of its version.
+    /// Asks `question` in the root of the repository, with `PATH` and
+    /// `HOME` and no other variable, and reads the answer of its version.
+    ///
+    /// # Errors
+    ///
+    /// As [`ask_in`](Self::ask_in).
+    pub(crate) async fn ask<T: DeserializeOwned>(
+        &self,
+        sys: &dyn Sys,
+        question: Question,
+    ) -> Result<T, ExtensionError> {
+        self.ask_in(sys, question, &self.root, &[]).await
+    }
+
+    /// Asks `question` in `folder`, with `PATH`, `HOME`, and the variables
+    /// that `secrets` names, and no other variable, and reads the answer of
+    /// its version.
     ///
     /// # Errors
     ///
@@ -61,25 +66,24 @@ impl Program {
     /// program cannot start, when it fails or
     /// does not answer within the limit, and when urepo cannot read its
     /// answer or its version.
-    pub(crate) async fn ask<T: DeserializeOwned>(
+    pub(crate) async fn ask_in<T: DeserializeOwned>(
         &self,
         sys: &dyn Sys,
         question: Question,
+        folder: &Path,
+        secrets: &[&str],
     ) -> Result<T, ExtensionError> {
         let ask = asked_name(&question);
         let program = self.locate(sys).await?;
         let text = serde_json::to_vec(&Asked::new(question)).map_err(|error| {
             self.wrong(&ask, &format!("urepo cannot write the question: {error}"))
         })?;
-        let variables = match self.seen {
-            Seen::Few => Variables::only(sys, &["PATH", "HOME"]),
-            Seen::All => Variables::all(sys),
-        };
+        let variables = Variables::only(sys, &["PATH", "HOME"]).with_caller(sys, secrets);
         let mut child = sys
             .spawn(Command {
                 program: program.to_string_lossy().into_owned(),
                 arguments: Vec::new(),
-                folder: self.root.clone(),
+                folder: folder.to_path_buf(),
                 variables: variables.into(),
                 input: Input::Bytes(text),
                 output: Output::Captured,

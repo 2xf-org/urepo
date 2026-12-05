@@ -51,7 +51,7 @@ pub(crate) async fn deploy(
             .map(|&argument| argument.to_owned())
             .collect(),
         folder,
-        variables: variables(sys).into(),
+        variables: variables(sys, question).into(),
         input: Input::Closed,
         output: Output::Captured,
     };
@@ -101,8 +101,11 @@ fn program(sys: &dyn Sys, question: &RunQuestion) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("wrangler"))
 }
 
-/// The variables of `wrangler`: [`NEEDED`] and [`SECRETS`], and no other
-/// variable of the caller.
-fn variables(sys: &dyn Sys) -> Variables {
-    Variables::only(sys, &NEEDED).with_caller(sys, &SECRETS)
+/// The variables of `wrangler`: [`NEEDED`], [`SECRETS`], and the secrets
+/// that the deploy table of the project names, and no other variable of the
+/// caller.
+fn variables(sys: &dyn Sys, question: &RunQuestion) -> Variables {
+    let mut secrets: Vec<&str> = SECRETS.to_vec();
+    secrets.extend(question.project.secrets.iter().map(String::as_str));
+    Variables::only(sys, &NEEDED).with_caller(sys, &secrets)
 }

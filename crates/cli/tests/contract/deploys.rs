@@ -324,7 +324,7 @@ fn deploy_run_failed() {
     let repo = after_change_to_c();
     let run = repo.urepo(&["deploy", "c@qa"]);
     assert_eq!(run.status, 0, "{}", run.both());
-    repo.fail("c");
+    repo.fail_program("wrangler", "c");
     expect_with(&repo, "deploy-run-failed", 1, &support::DEPLOY_JOB);
 }
 

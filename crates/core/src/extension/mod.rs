@@ -24,7 +24,7 @@ use urepo_api::{Config, Deploy, ExtensionError, Extensions, FILE, Language};
 use urepo_sys::{BoxFuture, Sys};
 
 use crate::extension::file_language::FileLanguage;
-use crate::extension::program::{Program, Seen};
+use crate::extension::program::Program;
 use crate::extension::program_deploy::ProgramDeploy;
 use crate::extension::program_language::ProgramLanguage;
 use crate::{hash, words};
@@ -95,10 +95,9 @@ fn add_programs(
     languages: &mut Vec<Box<dyn Language>>,
     deploys: &mut Vec<Box<dyn Deploy>>,
 ) -> Result<(), ExtensionError> {
-    let program = |name: &str, seen: Seen, limit: Duration| Program {
+    let program = |name: &str, limit: Duration| Program {
         name: name.to_owned(),
         root: root.to_path_buf(),
-        seen,
         limit,
         pinned: Arc::clone(pinned),
     };
@@ -117,7 +116,7 @@ fn add_programs(
             });
             languages.push(Box::new(ProgramLanguage {
                 name: name.to_owned(),
-                program: program(&tool.name, Seen::Few, LANGUAGE_LIMIT),
+                program: program(&tool.name, LANGUAGE_LIMIT),
                 kept_at,
                 files: hash::json(&files),
                 kept: Mutex::new(None),
@@ -132,7 +131,7 @@ fn add_programs(
             }
             deploys.push(Box::new(ProgramDeploy {
                 name: name.to_owned(),
-                program: program(&tool.name, Seen::All, DEPLOY_LIMIT),
+                program: program(&tool.name, DEPLOY_LIMIT),
             }));
         }
     }

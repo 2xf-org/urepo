@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use urepo_api::{Bucket, Build, Builds, Commit, Deploy, ExtensionError, History};
+use urepo_api::{Bucket, Build, Builds, Commit, Deploy, Entered, ExtensionError, History};
 use urepo_core::deploy::build::Local;
 use urepo_core::deploy::{Action, Cell, Deployer, Deploys, Options, Row, Source, Step, Why};
 use urepo_core::task::cache;
@@ -162,17 +162,15 @@ async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     let json = arguments.json();
     let bucket = cache::bucket(sys, repository.config.cache.as_ref())
         .map_err(|error| Failure::usage(error.to_string()))?;
+    let bucket = bucket.as_ref().map(|bucket| bucket as &dyn Bucket);
     repository
         .run_with(sys, async |runner| {
             let builds = Builder {
                 sys,
-                local: Local::new(
-                    &repository.checkout(sys),
-                    runner,
-                    bucket.as_ref().map(|bucket| bucket as &dyn Bucket),
-                ),
+                local: Local::new(&repository.checkout(sys), runner, bucket, &history),
                 history: &history,
                 home: &repository.home,
+                bucket,
             };
             let deployer = Deployer {
                 sys,
@@ -365,8 +363,17 @@ fn step_view(step: &Step) -> StepView {
 /// A deploy as one sentence, with the commits that it carries below it when
 /// there are two or more, and the preview of `--dry-run`.
 fn sentence(step: &StepView) -> String {
+    let source = step
+        .before
+        .as_ref()
+        .map(|before| match step.source {
+            Some("ran") => format!(", which {before} ran"),
+            Some(_) => format!(", which {before} never ran"),
+            None => format!(", which {before} runs"),
+        })
+        .unwrap_or_default();
     if step.state == "already_runs" {
-        return format!("{} already runs {}.\n", step.deploy, step.to);
+        return format!("{} already runs {}{source}.\n", step.deploy, step.to);
     }
     let verb = if step.state == "can_go" {
         "can go"
@@ -377,15 +384,6 @@ fn sentence(step: &StepView) -> String {
         .from
         .as_ref()
         .map(|from| format!(" from {from}"))
-        .unwrap_or_default();
-    let source = step
-        .before
-        .as_ref()
-        .map(|before| match step.source {
-            Some("ran") => format!(", which {before} ran"),
-            Some(_) => format!(", which {before} never ran"),
-            None => format!(", which {before} runs"),
-        })
         .unwrap_or_default();
     let mut done = String::new();
     if let Some(reason) = &step.force {
@@ -434,7 +432,7 @@ fn sentence(step: &StepView) -> String {
 
 /// The builds of the repository: made from the checkout, or from the files
 /// of an older commit in a folder of their own, which leaves the checkout as
-/// it is.
+/// it is, and kept in the bucket of `[cache]` when the file names one.
 struct Builder<'a> {
     sys: &'a dyn Sys,
     local: Local<'a>,
@@ -442,6 +440,7 @@ struct Builder<'a> {
     /// `~/.urepo`, which holds the folder of an older commit while its
     /// build is made.
     home: &'a Path,
+    bucket: Option<&'a dyn Bucket>,
 }
 
 impl Builds for Builder<'_> {
@@ -487,9 +486,51 @@ impl Builds for Builder<'_> {
     ) -> BoxFuture<'a, Result<Option<PathBuf>, ExtensionError>> {
         self.local.files(build)
     }
+
+    /// The folder of `build`, with the dependencies of `project` installed
+    /// there, as at the commit of the build.
+    fn enter<'a>(
+        &'a self,
+        project: &'a str,
+        build: &'a Build,
+    ) -> BoxFuture<'a, Result<Option<Entered>, ExtensionError>> {
+        Box::pin(async move {
+            let Some(entered) = self.local.enter(project, build).await? else {
+                return Ok(None);
+            };
+            if let Err(error) = self.install(&entered.root, project, &build.commit).await {
+                self.local.leave(&entered)?;
+                return Err(error);
+            }
+            Ok(Some(entered))
+        })
+    }
+
+    fn leave(&self, entered: &Entered) -> Result<(), ExtensionError> {
+        self.local.leave(entered)
+    }
 }
 
 impl Builder<'_> {
+    /// Installs the dependencies of `project` in the repository at `root`,
+    /// the files of `commit`.
+    async fn install(
+        &self,
+        root: &Path,
+        project: &str,
+        commit: &Commit,
+    ) -> Result<(), ExtensionError> {
+        let old = Repository::open_in(self.sys, root)
+            .await
+            .map_err(|failure| unreadable(commit, project, &failure))?;
+        old.run_with(self.sys, async |runner| {
+            urepo_api::Tasks::install(runner, project)
+                .await
+                .map_err(|error| ExtensionError::new(error.message))
+        })
+        .await
+    }
+
     /// Writes the files of `commit` in `folder`, reads the repository there,
     /// and makes the build of `project` from it.
     async fn make_in(
@@ -507,13 +548,7 @@ impl Builder<'_> {
             .map_err(|error| ExtensionError::new(error.message))?;
         let old = Repository::open_in(self.sys, &root)
             .await
-            .map_err(|failure| {
-                ExtensionError::new(format!(
-                    "urepo cannot read the repository at {commit}: {reason}\n  fix: deploy a newer commit of {project}",
-                    commit = commit.short(),
-                    reason = failure.message.lines().next().unwrap_or_default(),
-                ))
-            })?;
+            .map_err(|failure| unreadable(commit, project, &failure))?;
         let found = old
             .projects
             .iter()
@@ -524,12 +559,23 @@ impl Builder<'_> {
                     commit = commit.short()
                 ))
             })?;
+        let history = git::Repository::new(self.sys, root.clone());
         old.run_with(self.sys, async |runner| {
-            let local = Local::new(&old.checkout(self.sys), runner, None);
+            let local = Local::new(&old.checkout(self.sys), runner, self.bucket, &history);
             local.make(found, deploy, commit, environment).await
         })
         .await
     }
+}
+
+/// The repository at `commit` cannot be read, so the deploy of `project`
+/// cannot use it.
+fn unreadable(commit: &Commit, project: &str, failure: &Failure) -> ExtensionError {
+    ExtensionError::new(format!(
+        "urepo cannot read the repository at {commit}: {reason}\n  fix: deploy a newer commit of {project}",
+        commit = commit.short(),
+        reason = failure.message.lines().next().unwrap_or_default(),
+    ))
 }
 
 /// The end of what a deploy that failed printed, for standard error.
@@ -557,7 +603,9 @@ impl From<DeployError> for Failure {
             | DeployError::NoProject { .. }
             | DeployError::NoEnvironment { .. }
             | DeployError::NotDeployed { .. }
-            | DeployError::NoExtension { .. } => Self::usage(error.to_string()),
+            | DeployError::NoExtension { .. }
+            | DeployError::NoReason { .. }
+            | DeployError::Ambiguous { .. } => Self::usage(error.to_string()),
             DeployError::NothingToTake { .. }
             | DeployError::NoChange { .. }
             | DeployError::Refused { .. }
@@ -565,7 +613,10 @@ impl From<DeployError> for Failure {
             | DeployError::BuildCommit { .. }
             | DeployError::Approver { .. }
             | DeployError::NoApproval { .. }
-            | DeployError::WholeCommit { .. }
+            | DeployError::Gone { .. }
+            | DeployError::BeforeFailed { .. }
+            | DeployError::NoCommit { .. }
+            | DeployError::Behind { .. }
             | DeployError::Part(_)
             | DeployError::History(_) => Self::failed(error.to_string()),
         }

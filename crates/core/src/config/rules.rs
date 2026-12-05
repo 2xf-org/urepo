@@ -46,6 +46,7 @@ impl Known {
 /// `known`, its names.
 pub(crate) fn problems(config: &Config, known: Option<&Known>) -> Vec<Problem> {
     let mut problems = values(config);
+    problems.extend(deploys_after(config));
     for (project, written) in &config.projects {
         problems.extend(waits(config, project, &written.tasks));
         if written.deploy.is_some() && config.environments.is_empty() {
@@ -446,6 +447,68 @@ fn waits(config: &Config, project: &str, tasks: &BTreeMap<String, TaskConfig>) -
     problems
 }
 
+/// The problems of `after` of each deploy table: a name that is not a
+/// project that is deployed, and deploys that wait for each other.
+fn deploys_after(config: &Config) -> Vec<Problem> {
+    let after = |project: &str| -> Vec<&str> {
+        config
+            .projects
+            .get(project)
+            .and_then(|written| written.deploy.as_ref())
+            .map(|deploy| deploy.after.iter().map(String::as_str).collect())
+            .unwrap_or_default()
+    };
+    let deployed = |project: &str| {
+        config
+            .projects
+            .get(project)
+            .is_some_and(|written| written.deploy.is_some())
+    };
+    let mut problems = Vec::new();
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    for project in config.projects.keys() {
+        let key = format!("project.{project}.deploy.after");
+        for name in after(project) {
+            if !deployed(name) {
+                problems.push(Problem {
+                    line: config.line(&key),
+                    message: format!("{key} names {name}, which is not a project that is deployed"),
+                    fix: format!("remove \"{name}\" from {key}"),
+                });
+            }
+        }
+        let waits_for = |project: &str| -> Vec<&str> {
+            after(project)
+                .into_iter()
+                .filter(|name| deployed(name))
+                .collect()
+        };
+        let Some(ring) = ring(project, &waits_for) else {
+            continue;
+        };
+        if ring.iter().any(|name| seen.contains(name)) {
+            continue;
+        }
+        seen.extend(ring.iter().copied());
+        let named: Vec<String> = ring
+            .iter()
+            .map(|name| format!("the deploy of {name}"))
+            .collect();
+        let message = if named.len() == 1 {
+            format!("{} waits for itself", named[0])
+        } else {
+            format!("{} wait for each other", all(&named))
+        };
+        let next = ring.get(1).copied().unwrap_or(project);
+        problems.push(Problem {
+            line: config.line(&key),
+            message,
+            fix: format!("remove \"{next}\" from {key}"),
+        });
+    }
+    problems
+}
+
 /// The tasks of a ring through `start`, in the order that each waits for
 /// the next, or `None` when `start` is on no ring.
 fn ring<'task>(
@@ -522,6 +585,28 @@ mod tests {
         assert_eq!(
             problems(text),
             "urepo.toml:6: a:x, a:y, and a:z wait for each other\n  fix: remove \"y\" from project.a.task.x.after, \"z\" from project.a.task.y.after, or \"x\" from project.a.task.z.after"
+        );
+    }
+
+    #[test]
+    fn after_of_a_deploy_names_only_deployed_projects_and_makes_no_ring() {
+        let text = "[project.a.deploy]\nuse = \"railway\"\nafter = [\"d\"]\n[project.d]\nlang = \"python\"\n";
+        assert_eq!(
+            problems(text),
+            "urepo.toml:6: project.a.deploy.after names d, which is not a project that is deployed\n  fix: remove \"d\" from project.a.deploy.after"
+        );
+        let text = "[project.a.deploy]\nuse = \"railway\"\nafter = [\"b\"]\n[project.b.deploy]\nuse = \"railway\"\nafter = [\"a\"]\n";
+        assert_eq!(
+            problems(text),
+            "urepo.toml:6: the deploy of a and the deploy of b wait for each other\n  fix: remove \"b\" from project.a.deploy.after"
+        );
+        let text = "name = \"acme\"\nurepo = \"1.0.0\"\nenvironments = [\"dev\"]\n[project.a.deploy]\nuse = \"railway\"\nafter = [\"b\"]\n[project.b]\ndeploy = \"railway\"\n";
+        let config = parse_known(text, &known()).unwrap();
+        let deploy = config.projects["a"].deploy.as_ref().unwrap();
+        assert_eq!(deploy.after, ["b"]);
+        assert!(
+            deploy.settings.is_empty(),
+            "after is no key of the extension"
         );
     }
 
