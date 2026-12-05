@@ -254,8 +254,7 @@ impl From<TaskError> for Failure {
             | TaskError::Unknown { .. }
             | TaskError::NoProject { .. }
             | TaskError::NoTask { .. }
-            | TaskError::Circle { .. }
-            | TaskError::Output { .. } => Self::usage(error.to_string()),
+            | TaskError::Circle { .. } => Self::usage(error.to_string()),
         }
     }
 }

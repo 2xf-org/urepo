@@ -486,22 +486,24 @@ fn a_task_whose_outputs_hold_a_tracked_file_fails_before_it_runs() {
         let config = config();
         let files = files();
         let tracked = files.clone();
-        let finished = world
+        let rows: Vec<String> = world
             .run(async |sys| {
                 with_runner(sys, &config, &projects, &files, &tracked, async |runner| {
                     runner
                         .run(&["c:test".parse().unwrap()], &Options::default())
                         .await
-                        .unwrap_err()
-                        .to_string()
+                        .unwrap()
                 })
                 .await
             })
             .finished()
-            .unwrap();
+            .unwrap()
+            .iter()
+            .map(row)
+            .collect();
         assert_eq!(
-            finished,
-            "c:build writes ., which is not below the folder of its project\n  fix: write outputs of c:build as paths in the folder of its project, such as dist"
+            rows[0],
+            "c:build failed (c:build writes \".\", which is not a path inside the folder of its project\n  fix: write each output of c:build as a path in the folder of its project, such as \"dist\", in urepo.toml) first run"
         );
         projects[1].tasks[0].outputs = vec!["dist".to_owned()];
         world
@@ -539,18 +541,23 @@ fn a_task_whose_outputs_hold_a_tracked_file_fails_before_it_runs() {
 }
 
 #[test]
-fn a_cached_output_comes_back_exactly_as_the_result_holds_it() {
+fn a_cached_output_is_never_put_back_over_a_file_that_urepo_did_not_write() {
     sim::check(|world| {
         prepare(world);
         let projects = projects("pass");
         run(world, &projects, &["c:build"]);
-        world.files_mut().write("/repo/c/dist/stale.js", "junk");
-        assert_eq!(run(world, &projects, &["c:build"]), ["c:build cached"]);
-        assert_eq!(world.files().read("/repo/c/dist/stale.js"), None);
+        world.files_mut().write("/repo/c/dist/stale.js", "mine");
         assert_eq!(
-            world.files().read("/repo/c/dist/index.html"),
-            Some(&b"<h1>"[..])
+            run(world, &projects, &["c:build"]),
+            ["c:build ran dist/stale.js changed"]
         );
+        assert_eq!(
+            world.files().read("/repo/c/dist/stale.js"),
+            Some(&b"mine"[..])
+        );
+        world.files_mut().remove("/repo/c/dist/stale.js");
+        world.files_mut().write("/repo/c/dist/index.html", "<h1>");
+        assert_eq!(run(world, &projects, &["c:build"]), ["c:build cached"]);
     });
 }
 
@@ -567,8 +574,8 @@ fn an_output_is_read_only_by_the_tasks_that_wait_for_its_task() {
             .write("/repo/c/dist/index.html", "edited by hand");
         assert_eq!(
             run_with(world, &config(), &projects, &files, &["c:test"]),
-            ["c:build cached", "c:test cached"],
-            "c:test reads dist through the key of c:build, which it waits for"
+            ["c:build ran dist/index.html changed", "c:test cached"],
+            "c:test reads dist through the key of c:build, which it waits for, and the build does not overwrite the edit"
         );
         assert_eq!(
             world.files().read("/repo/c/dist/index.html"),

@@ -20,19 +20,6 @@ pub fn inside(path: &str, folder: &str) -> bool {
     folder == "." || path == folder || path.starts_with(&format!("{folder}/"))
 }
 
-/// Whether `path` names something below a folder: relative, not empty, not
-/// `.`, and with no `..`. The outputs of a task are such paths from the
-/// folder of its project.
-#[must_use]
-pub fn stays_below(path: &str) -> bool {
-    let relative = !path.starts_with('/') && !path.starts_with('\\') && !path.contains(':');
-    let parts: Vec<&str> = path.split(['/', '\\']).collect();
-    relative
-        && !path.trim().is_empty()
-        && parts.iter().all(|part| *part != "..")
-        && parts.iter().any(|part| !part.is_empty() && *part != ".")
-}
-
 /// `path` from `folder`, when `path` is below it.
 #[must_use]
 pub fn below<'path>(path: &'path str, folder: &str) -> Option<&'path str> {
@@ -122,27 +109,6 @@ pub fn members(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_a_path_below_a_folder_stays_below_it() {
-        for path in ["dist", "dist/assets", "./dist", "a.b/c"] {
-            assert!(stays_below(path), "{path}");
-        }
-        for path in [
-            "",
-            " ",
-            ".",
-            "./",
-            "..",
-            "../a",
-            "a/../../b",
-            "/etc",
-            "C:/x",
-            "\\x",
-        ] {
-            assert!(!stays_below(path), "{path}");
-        }
-    }
 
     #[test]
     fn a_path_is_inside_its_folders_and_not_a_sibling() {

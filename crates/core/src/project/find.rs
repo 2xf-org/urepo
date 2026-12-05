@@ -102,15 +102,7 @@ pub async fn find(
                 source,
             })?;
         let lang = chosen.language.name();
-        let tasks = tasks::tasks(config, name, lang, answer.tasks).map_err(|error| match error {
-            tasks::Error::Project(error) => error,
-            tasks::Error::Output { task, output } => ProjectError::Language {
-                lang: lang.to_owned(),
-                source: ExtensionError::new(format!(
-                    "it gives {name}:{task} the output {output:?}, which is not below the folder of {name}\n  fix: set outputs of {name}:{task} in [project.{name}.task.{task}] of urepo.toml"
-                )),
-            },
-        })?;
+        let tasks = tasks::tasks(config, name, lang, answer.tasks)?;
         if path == "." && tasks.is_empty() {
             continue;
         }
@@ -131,6 +123,7 @@ pub async fn find(
         });
     }
     check_root(config, &projects)?;
+    tasks::outputs(&mut projects)?;
     projects.sort_by(|left, right| left.name.cmp(&right.name));
     check_tasks(config, &projects)?;
     Ok(projects)

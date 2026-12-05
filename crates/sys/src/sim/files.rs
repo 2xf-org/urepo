@@ -498,9 +498,15 @@ impl Files {
             match self.kind(&at) {
                 Some(Kind::Folder) => {}
                 Some(Kind::Link) => {
-                    return Err(failure(action, &full, "a name on its way is a symbolic link"));
+                    return Err(failure(
+                        action,
+                        &full,
+                        "a name on its way is a symbolic link",
+                    ));
                 }
-                Some(Kind::File) => return Err(failure(action, &full, "a name on its way is a file")),
+                Some(Kind::File) => {
+                    return Err(failure(action, &full, "a name on its way is a file"));
+                }
                 None if way == Way::Make => self.insert(&at, Content::Folder),
                 None => return Ok(None),
             }

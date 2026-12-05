@@ -61,16 +61,6 @@ pub enum TaskError {
         /// The option, such as `--watch`.
         option: String,
     },
-    /// An output of a task is not a path below the folder of its project.
-    #[error(
-        "{task} writes {output}, which is not below the folder of its project\n  fix: write outputs of {task} as paths in the folder of its project, such as dist"
-    )]
-    Output {
-        /// The task.
-        task: String,
-        /// The output as the task gives it.
-        output: String,
-    },
     /// A part of the core that the run asks did not answer, such as the key
     /// of a task or the pinned tools.
     #[error("{0}")]

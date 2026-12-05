@@ -2,25 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use urepo_api::path::{inside, stays_below};
-use urepo_api::{Config, FILE, FoundTask, Task, TaskConfig};
+use urepo_api::{Config, ExtensionError, FILE, FoundTask, Project, Task, TaskConfig};
 
+use crate::output::{self, Against, Refusal};
 use crate::project::error::ProjectError;
-
-/// Why the tasks of a project cannot be joined with the file.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Error {
-    /// A task of the file is wrong.
-    Project(ProjectError),
-    /// A language gives a task an output that is not below the folder of
-    /// the project.
-    Output {
-        /// The name of the task.
-        task: String,
-        /// The output as the language gives it.
-        output: String,
-    },
-}
 
 /// The tasks of the project `name` of the language `lang`, from `found`,
 /// then `[lang.<lang>.task]`, then `[project.<name>.task]`. Check tasks come
@@ -34,15 +19,9 @@ pub(crate) fn tasks(
     name: &str,
     lang: &str,
     found: Vec<FoundTask>,
-) -> Result<Vec<Task>, Error> {
+) -> Result<Vec<Task>, ProjectError> {
     let mut tasks: BTreeMap<String, Task> = BTreeMap::new();
     for found in found {
-        if let Some(output) = found.outputs.iter().find(|output| !stays_below(output)) {
-            return Err(Error::Output {
-                task: found.name,
-                output: output.clone(),
-            });
-        }
         let mut task = Task::new(found.name.clone(), found.run, found.from);
         task.after = found.after;
         task.outputs = found.outputs;
@@ -65,7 +44,7 @@ pub(crate) fn tasks(
             let key = format!("{key}.{task_name}");
             let task = match tasks.remove(task_name) {
                 Some(task) => change(config, task, written),
-                None => new_task(config, task_name, written, &key).map_err(Error::Project)?,
+                None => new_task(config, task_name, written, &key)?,
             };
             tasks.insert(task_name.clone(), task);
         }
@@ -77,48 +56,83 @@ pub(crate) fn tasks(
         }
     }
     ordered.extend(tasks.into_values());
-    overlapping(name, &ordered).map_err(Error::Project)?;
     Ok(ordered)
 }
 
-/// Refuses two tasks of the project `name` whose outputs are one path, or
-/// one inside the other. A restore of one would replace the files of the
+/// Puts each output of each task of `projects` in its normal form, and
+/// refuses an output that breaks the rule of outputs against the folders of
+/// the projects, and two tasks of one project whose outputs are one path,
+/// or one inside the other. A restore of one would replace the files of the
 /// other.
+pub(crate) fn outputs(projects: &mut [Project]) -> Result<(), ProjectError> {
+    let paths: Vec<String> = projects
+        .iter()
+        .map(|project| project.path.clone())
+        .collect();
+    let folders: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let against = Against {
+        folders: &folders,
+        ..Against::default()
+    };
+    for project in projects.iter_mut() {
+        for task in &mut project.tasks {
+            let mut normal = Vec::with_capacity(task.outputs.len());
+            for written in &task.outputs {
+                let name = format!("{}:{}", project.name, task.name);
+                match output::check(&against, &project.path, written) {
+                    Ok(output) => normal.push(output),
+                    Err(Refusal::NotInside) if task.from != FILE => {
+                        return Err(ProjectError::Language {
+                            lang: project.lang.clone(),
+                            source: ExtensionError::new(format!(
+                                "it gives {name} the output {written:?}, which is not below the folder of {project}\n  fix: set outputs of {name} in [project.{project}.task.{task}] of urepo.toml",
+                                project = project.name,
+                                task = task.name,
+                            )),
+                        });
+                    }
+                    Err(refusal) => {
+                        return Err(ProjectError::Output {
+                            message: refusal.explain(&name, written),
+                        });
+                    }
+                }
+            }
+            task.outputs = normal;
+        }
+        overlapping(&project.name, &project.tasks)?;
+    }
+    Ok(())
+}
+
+/// Refuses two tasks of the project `name` whose outputs are one path, or
+/// one inside the other, with no regard to case.
 fn overlapping(name: &str, tasks: &[Task]) -> Result<(), ProjectError> {
-    let outputs: Vec<(&str, String)> = tasks
+    let outputs: Vec<(&str, &str)> = tasks
         .iter()
         .flat_map(|task| {
             task.outputs
                 .iter()
-                .map(move |output| (task.name.as_str(), plain(output)))
+                .map(move |output| (task.name.as_str(), output.as_str()))
         })
         .collect();
     for (index, (first, first_output)) in outputs.iter().enumerate() {
         for (second, second_output) in &outputs[index + 1..] {
             if first != second
-                && (inside(first_output, second_output) || inside(second_output, first_output))
+                && (output::holds(first_output, second_output)
+                    || output::holds(second_output, first_output))
             {
                 return Err(ProjectError::SharedOutput {
                     project: name.to_owned(),
                     first: (*first).to_owned(),
-                    first_output: first_output.clone(),
+                    first_output: (*first_output).to_owned(),
                     second: (*second).to_owned(),
-                    second_output: second_output.clone(),
+                    second_output: (*second_output).to_owned(),
                 });
             }
         }
     }
     Ok(())
-}
-
-/// `output` with no `.` names and no `/` at its ends, so that two ways to
-/// write one path compare equal.
-fn plain(output: &str) -> String {
-    output
-        .split(['/', '\\'])
-        .filter(|name| !name.is_empty() && *name != ".")
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 /// `task`, with each key that `written` sets. A task that the file changes
@@ -304,47 +318,74 @@ mod tests {
         assert_eq!(tasks[1].name, "migrate");
     }
 
+    /// The projects `c`, and `sub` in the folder `c/sub`, with the tasks
+    /// of `c` that write `outputs`.
+    fn projects(outputs: &[(&str, &[&str])]) -> Vec<Project> {
+        let project = |name: &str, path: &str, tasks: Vec<Task>| Project {
+            name: name.to_owned(),
+            path: path.to_owned(),
+            lang: "js".to_owned(),
+            workspace: urepo_api::Workspace::default(),
+            locked: None,
+            needs: Vec::new(),
+            deploy: None,
+            tasks,
+            services: None,
+            tools: Vec::new(),
+        };
+        let tasks = outputs
+            .iter()
+            .map(|(name, outputs)| {
+                let mut task = Task::new(*name, vec!["gen".to_owned()], FILE);
+                task.outputs = outputs.iter().map(|output| (*output).to_owned()).collect();
+                task
+            })
+            .collect();
+        vec![
+            project("c", "c", tasks),
+            project("sub", "c/sub", Vec::new()),
+        ]
+    }
+
     #[test]
     fn two_tasks_cannot_write_one_output_or_one_inside_the_other() {
-        let with_outputs = |name: &str, outputs: &[&str]| FoundTask {
-            outputs: outputs.iter().map(|output| (*output).to_owned()).collect(),
-            ..found(name, "gen")
-        };
-        for (one, two) in [("gen", "./gen/"), ("gen", "gen/sub"), ("gen/sub", "gen")] {
-            let error = tasks(
-                &config(),
-                "c",
-                "js",
-                vec![
-                    with_outputs("one", &["dist", one]),
-                    with_outputs("two", &[two]),
-                ],
-            )
-            .unwrap_err();
-            let Error::Project(error) = error else {
-                panic!("{error:?}");
-            };
+        let pairs = [
+            ("gen", "./gen/", "gen"),
+            ("gen", "gen/sub", "gen/sub"),
+            ("gen/sub", "gen", "gen"),
+            ("gen", "Gen", "Gen"),
+        ];
+        for (one, two, shown) in pairs {
+            let mut found = projects(&[("one", &["dist", one]), ("two", &[two])]);
+            let error = outputs(&mut found).unwrap_err();
             assert_eq!(
                 error.to_string(),
                 format!(
-                    "c:one writes {} and c:two writes {}, so one holds the other\n  fix: give c:one and c:two outputs that do not hold each other, in [project.c.task] of urepo.toml",
-                    plain(one),
-                    plain(two)
+                    "c:one writes {} and c:two writes {shown}, so one holds the other\n  fix: give c:one and c:two outputs that do not hold each other, in [project.c.task] of urepo.toml",
+                    one.trim_end_matches('/')
                 )
             );
         }
-        assert!(
-            tasks(
-                &config(),
-                "c",
-                "js",
-                vec![
-                    with_outputs("one", &["gen"]),
-                    with_outputs("two", &["general"])
-                ],
-            )
-            .is_ok()
-        );
+        let mut found = projects(&[("one", &["./gen/."]), ("two", &["general"])]);
+        assert_eq!(outputs(&mut found), Ok(()));
+        assert_eq!(found[0].tasks[0].outputs, ["gen"]);
+    }
+
+    #[test]
+    fn an_output_cannot_hold_or_lie_in_the_folder_of_another_project() {
+        for (written, place) in [
+            ("sub", "holds"),
+            ("./sub/.", "holds"),
+            ("SUB/dist", "is in"),
+        ] {
+            let mut found = projects(&[("gen", &[written])]);
+            assert_eq!(
+                outputs(&mut found).unwrap_err().to_string(),
+                format!(
+                    "c:gen writes {written}, which {place} c/sub, the folder of another project\n  fix: give c:gen an output that holds no other project and is in no other project, in urepo.toml"
+                )
+            );
+        }
     }
 
     #[test]
@@ -357,9 +398,9 @@ mod tests {
         config.projects.insert("a".to_owned(), project);
         assert_eq!(
             tasks(&config, "a", "python", Vec::new()),
-            Err(Error::Project(ProjectError::NoCommand {
+            Err(ProjectError::NoCommand {
                 key: "project.a.task.migrate".to_owned()
-            }))
+            })
         );
     }
 }

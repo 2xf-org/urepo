@@ -37,16 +37,15 @@ fn names<'path>(action: &'static str, base: &Path, path: &'path Path) -> Result<
 fn temporary(name: &OsStr) -> std::ffi::OsString {
     let nonce = getrandom::u64()
         .expect("the system's random source never fails once the system has booted");
-    crate::replace::partial(Path::new(name), nonce)
-        .into_os_string()
+    crate::replace::partial(Path::new(name), nonce).into_os_string()
 }
 
 #[cfg(unix)]
 mod calls {
     use std::ffi::OsStr;
     use std::io::{self, Read as _, Write as _};
-    use std::os::unix::ffi::OsStrExt as _;
     use std::os::fd::OwnedFd;
+    use std::os::unix::ffi::OsStrExt as _;
     use std::path::Path;
 
     use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags};
@@ -146,7 +145,8 @@ mod calls {
                 }))
             }
             Some(FileType::Directory) => {
-                let opened = rustix::fs::openat(&folder, name, FOLDER, Mode::empty()).map_err(read)?;
+                let opened =
+                    rustix::fs::openat(&folder, name, FOLDER, Mode::empty()).map_err(read)?;
                 let mut entries = Vec::new();
                 for entry in Dir::read_from(&opened).map_err(read)? {
                     let entry = entry.map_err(read)?;
@@ -154,9 +154,8 @@ mod calls {
                     if bytes == b"." || bytes == b".." {
                         continue;
                     }
-                    let name = String::from_utf8(bytes.to_vec()).map_err(|_| {
-                        blocked("list", &full, "a name in it is not UTF-8")
-                    })?;
+                    let name = String::from_utf8(bytes.to_vec())
+                        .map_err(|_| blocked("list", &full, "a name in it is not UTF-8"))?;
                     let found = match entry.file_type() {
                         FileType::Unknown => kind(&opened, OsStr::new(&name))
                             .map_err(read)?
@@ -210,7 +209,11 @@ mod calls {
                 rustix::fs::openat(
                     &folder,
                     &partial,
-                    OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                    OFlags::WRONLY
+                        | OFlags::CREATE
+                        | OFlags::EXCL
+                        | OFlags::NOFOLLOW
+                        | OFlags::CLOEXEC,
                     Mode::from_bits_truncate(mode),
                 )
                 .map_err(io::Error::from)
@@ -271,7 +274,12 @@ mod calls {
     /// The folder that holds the last name of `path`, checked name by name
     /// without following a link, or `None` when a name is missing and
     /// `create` is false.
-    fn holder(action: &'static str, base: &Path, path: &Path, create: bool) -> Result<Option<PathBuf>> {
+    fn holder(
+        action: &'static str,
+        base: &Path,
+        path: &Path,
+        create: bool,
+    ) -> Result<Option<PathBuf>> {
         let names = names(action, base, path)?;
         let full = base.join(path);
         let mut folder = base.to_path_buf();
@@ -279,7 +287,11 @@ mod calls {
             folder.push(name);
             match fs::symlink_metadata(&folder) {
                 Ok(metadata) if metadata.file_type().is_symlink() => {
-                    return Err(blocked(action, &full, "a name on its way is a symbolic link"));
+                    return Err(blocked(
+                        action,
+                        &full,
+                        "a name on its way is a symbolic link",
+                    ));
                 }
                 Ok(metadata) if !metadata.is_dir() => {
                     return Err(blocked(action, &full, "a name on its way is a file"));
@@ -329,9 +341,8 @@ mod calls {
         let partial = folder.join(temporary(name));
         let made = match put {
             Put::File { bytes, .. } => fs::write(&partial, bytes),
-            Put::Link { target } => files::link(target, &partial).map_err(|_| {
-                std::io::Error::other("cannot make the link")
-            }),
+            Put::Link { target } => files::link(target, &partial)
+                .map_err(|_| std::io::Error::other("cannot make the link")),
         };
         if let Err(error) = made.and_then(|()| fs::rename(&partial, &at)) {
             let _ = fs::remove_file(&partial);

@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use toml_edit::Item;
-use urepo_api::path::stays_below;
 use urepo_api::{
     CacheConfig, Config, DeployCommands, DeployConfig, Environment, FILE, LanguageConfig,
     ProjectConfig, ServicesConfig, TaskConfig, Tool, ToolSource,
@@ -13,6 +12,7 @@ use urepo_sys::{Error, Sys};
 
 use crate::config::problem::ConfigError;
 use crate::config::reader::{self, Reader, Section};
+use crate::output::{self, Against};
 
 /// The keys at the top of the file.
 const TOP: [&str; 14] = [
@@ -403,7 +403,7 @@ fn task(
     reader.known_keys(&table, &TASK);
     let outputs = reader.strings(&table, "outputs");
     for output in outputs.iter().flatten() {
-        if !stays_below(output) {
+        if output::check(&Against::default(), ".", output).is_err() {
             reader.report(
                 reader.key_line(&table, "outputs"),
                 format!(

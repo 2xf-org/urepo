@@ -86,35 +86,6 @@ fn is_link(sys: &dyn Sys, path: &Path) -> urepo_sys::Result<bool> {
         .is_some_and(|metadata| metadata.kind == Kind::Link))
 }
 
-/// The first name on the way from `base` to `path`, a path from `base`,
-/// that is a symbolic link, as a path from `base`, or `None` when no name
-/// is. The walk ends at the first name that is not there, or that is a file.
-///
-/// # Errors
-///
-/// When a name cannot be inspected.
-pub(crate) fn link_on_the_way(
-    sys: &dyn Sys,
-    base: &Path,
-    path: &str,
-) -> urepo_sys::Result<Option<String>> {
-    let mut walked = String::from(".");
-    let mut at = base.to_path_buf();
-    for name in path
-        .split(['/', '\\'])
-        .filter(|name| !name.is_empty() && *name != ".")
-    {
-        at.push(name);
-        walked = join(&walked, name);
-        match sys.metadata(&at)? {
-            Some(metadata) if metadata.kind == Kind::Link => return Ok(Some(walked)),
-            Some(metadata) if metadata.kind == Kind::Folder => {}
-            Some(_) | None => return Ok(None),
-        }
-    }
-    Ok(None)
-}
-
 /// The first symbolic link at or below `path`, a path from `base`, whose
 /// target is not in `path`, as the link and its target. A target that is
 /// absolute, or that leaves `path` through `..`, is not in it.

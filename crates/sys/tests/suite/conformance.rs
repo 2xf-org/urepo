@@ -97,7 +97,10 @@ fn assert_below_contract(sys: &dyn Sys, root: &Path) {
         bytes,
         executable: false,
     };
-    assert_eq!(sys.put_below(root, Path::new("out/a/x"), file(b"x")), Ok(()));
+    assert_eq!(
+        sys.put_below(root, Path::new("out/a/x"), file(b"x")),
+        Ok(())
+    );
     assert_eq!(
         sys.look_below(root, Path::new("out/a/x")),
         Ok(Some(Found::File {
@@ -150,8 +153,14 @@ fn assert_below_contract(sys: &dyn Sys, root: &Path) {
     sys.link(Path::new("outside"), &root.join("swapped"))
         .expect("links");
     assert!(sys.look_below(root, Path::new("swapped/keep")).is_err());
-    assert!(sys.put_below(root, Path::new("swapped/keep"), file(b"no")).is_err());
-    assert!(sys.put_below(root, Path::new("swapped/new"), file(b"no")).is_err());
+    assert!(
+        sys.put_below(root, Path::new("swapped/keep"), file(b"no"))
+            .is_err()
+    );
+    assert!(
+        sys.put_below(root, Path::new("swapped/new"), file(b"no"))
+            .is_err()
+    );
     assert!(sys.remove_below(root, Path::new("swapped/keep")).is_err());
     assert_eq!(sys.read(&root.join("outside/keep")), Ok(b"mine".to_vec()));
     assert_eq!(sys.metadata(&root.join("outside/new")), Ok(None));
@@ -159,7 +168,10 @@ fn assert_below_contract(sys: &dyn Sys, root: &Path) {
     // A link at the last name is replaced or removed, never followed.
     sys.link(Path::new("outside/keep"), &root.join("out/last"))
         .expect("links");
-    assert_eq!(sys.put_below(root, Path::new("out/last"), file(b"new")), Ok(()));
+    assert_eq!(
+        sys.put_below(root, Path::new("out/last"), file(b"new")),
+        Ok(())
+    );
     assert_eq!(sys.read(&root.join("outside/keep")), Ok(b"mine".to_vec()));
     sys.remove(&root.join("out/last")).expect("removes");
     sys.link(Path::new("../outside/keep"), &root.join("out/last"))
@@ -168,7 +180,10 @@ fn assert_below_contract(sys: &dyn Sys, root: &Path) {
     assert_eq!(sys.read(&root.join("outside/keep")), Ok(b"mine".to_vec()));
 
     // A folder is never replaced or removed, and a missing path is nothing.
-    assert!(sys.put_below(root, Path::new("out/a"), file(b"no")).is_err());
+    assert!(
+        sys.put_below(root, Path::new("out/a"), file(b"no"))
+            .is_err()
+    );
     assert!(sys.remove_below(root, Path::new("out/a")).is_err());
     assert_eq!(sys.look_below(root, Path::new("out/gone/x")), Ok(None));
     assert_eq!(sys.remove_below(root, Path::new("out/gone/x")), Ok(()));

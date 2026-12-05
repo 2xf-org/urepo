@@ -149,7 +149,10 @@ impl Describe for Vec<Entry> {
 impl Describe for Found {
     fn describe(&self) -> String {
         match self {
-            Self::File { bytes: content, executable } => {
+            Self::File {
+                bytes: content,
+                executable,
+            } => {
                 format!("file {} executable={executable}", bytes(content))
             }
             Self::Link { target } => format!("link {}", target.display()),

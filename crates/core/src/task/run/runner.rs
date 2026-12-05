@@ -8,16 +8,17 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use futures::stream::FuturesUnordered;
-use urepo_api::path::{self, inside, join};
+use urepo_api::path::join;
 use urepo_api::{
-    Config, Key, Keys, Port, Ports, Project, Reason, Results, Task, TaskName, TaskOutcome, Tasks,
-    TasksError, Tools, Waits,
+    Config, Key, Keys, Port, Ports, Project, Reason, Restore, Results, Task, TaskName, TaskOutcome,
+    TaskResult, Tasks, TasksError, Tools, Waits,
 };
 use urepo_sys::{BoxFuture, Command, Sys, Variables};
 
 use crate::files;
 use crate::hash;
 use crate::links::{self, ByName};
+use crate::output::{self, Against};
 use crate::task::run::error::TaskError;
 use crate::task::run::order::{self, Order};
 use crate::task::run::outcome::{Finished, Planned, State};
@@ -107,7 +108,8 @@ pub struct Runner<'runner> {
     config: &'runner Config,
     all: &'runner [Project],
     projects: ByName<'runner>,
-    tracked: BTreeSet<&'runner str>,
+    folders: Vec<&'runner str>,
+    tracked: &'runner [String],
     parts: Parts<'runner>,
     cached: BTreeSet<TaskName>,
     checks: BTreeSet<TaskName>,
@@ -126,6 +128,10 @@ impl<'runner> Runner<'runner> {
         parts: Parts<'runner>,
     ) -> Self {
         let all = projects;
+        let folders = projects
+            .iter()
+            .map(|project| project.path.as_str())
+            .collect();
         let projects = links::by_name(projects);
         let checks: Vec<TaskName> = projects
             .values()
@@ -152,7 +158,8 @@ impl<'runner> Runner<'runner> {
             config,
             all,
             projects,
-            tracked: tracked.iter().map(String::as_str).collect(),
+            folders,
+            tracked,
             parts,
             cached,
             checks,
@@ -180,16 +187,10 @@ impl<'runner> Runner<'runner> {
         let prepared = self.prepare(selected).await?;
         let mut planned = Vec::with_capacity(prepared.order.tasks.len());
         for task in &prepared.order.tasks {
-            let cached = self.cached.contains(task)
-                && self
-                    .parts
-                    .results
-                    .has(&prepared.keys[task].key, self.machine_only(task))
-                    .await;
-            let reason = if cached {
-                None
-            } else {
-                Some(self.why(&prepared, task).await)
+            let reason = match self.restore(&prepared, task, false).await? {
+                Restore::Done => None,
+                Restore::Blocked { path } => Some(Reason::File(path)),
+                Restore::Missing => Some(self.why(&prepared, task).await),
             };
             planned.push(Planned {
                 task: task.clone(),
@@ -206,12 +207,13 @@ impl<'runner> Runner<'runner> {
     }
 
     /// Runs `selected` and each task that they wait for. A cached task is
-    /// not run, and its outputs are put back. A task that waits for a task
-    /// that failed is skipped. Before a task runs, the dependencies of the
-    /// workspace of its project, and of each project that it needs, are
+    /// not run, and its outputs are put back, unless they hold a file that
+    /// urepo did not put there: then the task runs. A task that waits for a
+    /// task that failed is skipped. Before a task runs, the dependencies of
+    /// the workspace of its project, and of each project that it needs, are
     /// installed, when what they come from changed. A task fails before it
-    /// runs when a symbolic link is on the way to an output, or when an output
-    /// holds a file that git tracks.
+    /// runs, and after it ran, when a symbolic link is on the way to an
+    /// output, or when an output holds a file that git tracks.
     ///
     /// The result lists the tasks that ran, failed, or were skipped, in the
     /// order of the run, then the cached tasks by name.
@@ -259,6 +261,7 @@ impl<'runner> Runner<'runner> {
             .cloned()
             .collect();
         let mut installs: BTreeMap<String, Install> = BTreeMap::new();
+        let mut blocked: BTreeMap<TaskName, Reason> = BTreeMap::new();
         let mut running: FuturesUnordered<Running<'_>> = FuturesUnordered::new();
         let mut done = |finished: &mut BTreeMap<TaskName, Finished>,
                         ready: &mut VecDeque<TaskName>,
@@ -294,9 +297,15 @@ impl<'runner> Runner<'runner> {
                     done(&mut finished, &mut ready, result);
                     continue;
                 }
-                if self.restore(&prepared, &task).await? {
-                    done(&mut finished, &mut ready, quiet(task, State::Cached));
-                    continue;
+                match self.restore(&prepared, &task, true).await? {
+                    Restore::Done => {
+                        done(&mut finished, &mut ready, quiet(task, State::Cached));
+                        continue;
+                    }
+                    Restore::Blocked { path } => {
+                        blocked.insert(task.clone(), Reason::File(path));
+                    }
+                    Restore::Missing => {}
                 }
                 let project = self.project_of(&task)?;
                 let mut read = vec![project];
@@ -376,7 +385,8 @@ impl<'runner> Runner<'runner> {
                     }
                 }
                 Work::Task(task, ended) => {
-                    let result = self.ended(&prepared, task, ended).await;
+                    let reason = blocked.remove(&task);
+                    let result = self.ended(&prepared, task, ended, reason).await;
                     done(&mut finished, &mut ready, result);
                 }
             }
@@ -392,27 +402,23 @@ impl<'runner> Runner<'runner> {
         Ok(shown)
     }
 
-    /// Why `task` fails before it runs, or `None` when it can run. A
-    /// symbolic link on the way to an output would let urepo write outside
-    /// the project, and an output that holds a file that git tracks would
-    /// let urepo change a file of the repository.
+    /// Why `task` fails before it runs, or after it ran, or `None` when it
+    /// can run: an output breaks the rule of outputs on the disk as it is
+    /// now. A symbolic link on the way to an output would let urepo write
+    /// outside the project, and an output that holds a file that git tracks
+    /// would let urepo change a file of the repository.
     fn output_problem(&self, name: &TaskName) -> Result<Option<String>, TaskError> {
         let (project, task) = self.task(name)?;
-        for output in &task.outputs {
-            let output_path = join(&project.path, output);
-            if let Some(link) = files::link_on_the_way(self.sys, &self.root, &output_path)? {
-                return Ok(Some(format!(
-                    "{name} writes {output} through {link}, a symbolic link\n  fix: make {link} a folder, or remove \"{output}\" from outputs of {name} in urepo.toml"
-                )));
-            }
-            let tracked = self.tracked.iter().find(|file| inside(file, &output_path));
-            if let Some(file) = tracked {
-                return Ok(Some(format!(
-                    "{name} writes {output}, which holds {file}, a file that git tracks\n  fix: remove \"{output}\" from outputs of {name} in urepo.toml, or git rm --cached {file}"
-                )));
-            }
-        }
-        Ok(None)
+        let against = Against {
+            folders: &self.folders,
+            tracked: self.tracked,
+            disk: Some((self.sys, &self.root)),
+        };
+        Ok(task.outputs.iter().find_map(|written| {
+            output::check(&against, &project.path, written)
+                .err()
+                .map(|refusal| refusal.explain(&name.to_string(), written))
+        }))
     }
 
     /// Why `task`, which ran and passed, fails all the same: a symbolic link
@@ -432,23 +438,26 @@ impl<'runner> Runner<'runner> {
         })
     }
 
-    /// Whether the result of `task` came back from the cache, with its
-    /// outputs.
-    async fn restore(&self, prepared: &Prepared, name: &TaskName) -> Result<bool, TaskError> {
+    /// What a restore of the result of `task` did, or would do when
+    /// `write` is false. A task that urepo does not cache has no result.
+    async fn restore(
+        &self,
+        prepared: &Prepared,
+        name: &TaskName,
+        write: bool,
+    ) -> Result<Restore, TaskError> {
         if !self.cached.contains(name) {
-            return Ok(false);
+            return Ok(Restore::Missing);
         }
         let (project, task) = self.task(name)?;
-        Ok(self
-            .parts
-            .results
-            .restore(
-                &prepared.keys[name].key,
-                self.machine_only(name),
-                &self.root.join(&project.path),
-                &task.outputs,
-            )
-            .await)
+        let result = TaskResult {
+            task: name,
+            key: &prepared.keys[name].key,
+            machine: self.machine_only(name),
+            project: &project.path,
+            outputs: &task.outputs,
+        };
+        Ok(self.parts.results.restore(&result, write).await)
     }
 
     /// Why `task` runs: it is not cached, or what changed since its last run
@@ -464,25 +473,42 @@ impl<'runner> Runner<'runner> {
     }
 
     /// The result of `task`, which ran and ended, kept when it passed and is
-    /// cached.
-    async fn ended(&self, prepared: &Prepared, name: TaskName, mut ended: Ended) -> Finished {
-        let reason = self.why(prepared, &name).await;
-        if ended.passed
-            && let Some(output) = self.leaving_output(&name)
-        {
-            ended.passed = false;
-            ended.output = output;
+    /// cached. It ran for `reason`, or for what changed since its last run.
+    async fn ended(
+        &self,
+        prepared: &Prepared,
+        name: TaskName,
+        mut ended: Ended,
+        reason: Option<Reason>,
+    ) -> Finished {
+        let reason = match reason {
+            Some(reason) => reason,
+            None => self.why(prepared, &name).await,
+        };
+        if ended.passed {
+            let problem = match self.output_problem(&name) {
+                Ok(problem) => problem.or_else(|| self.leaving_output(&name)),
+                Err(error) => Some(error.to_string()),
+            };
+            if let Some(output) = problem {
+                ended.passed = false;
+                ended.output = output;
+            }
         }
         if ended.passed
             && self.cached.contains(&name)
             && let Ok((project, task)) = self.task(&name)
         {
             let key = &prepared.keys[&name];
-            let folder = self.root.join(&project.path);
+            let result = TaskResult {
+                task: &name,
+                key: &key.key,
+                machine: self.machine_only(&name),
+                project: &project.path,
+                outputs: &task.outputs,
+            };
             let results = self.parts.results;
-            results
-                .save(&key.key, self.machine_only(&name), &folder, &task.outputs)
-                .await;
+            results.save(&result).await;
             results.set_last(&name, &key.inputs).await;
         }
         let state = if ended.passed {
@@ -529,14 +555,6 @@ impl<'runner> Runner<'runner> {
                     task: name.to_string(),
                     key: (*key).to_owned(),
                 });
-            }
-            for output in &task.outputs {
-                if !path::stays_below(output) {
-                    return Err(TaskError::Output {
-                        task: name.to_string(),
-                        output: output.clone(),
-                    });
-                }
             }
         }
         let waits: Vec<Waits> = order

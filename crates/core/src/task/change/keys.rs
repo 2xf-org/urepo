@@ -3,12 +3,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use urepo_api::path::{below, inside, join};
+use urepo_api::path::{below, join};
 use urepo_api::{Config, ExtensionError, Key, Keys, Project, Reason, Task, TaskName, Tools, Waits};
 use urepo_sys::{BoxFuture, Kind, Sys};
 
 use crate::hash;
 use crate::links::{self, ByName};
+use crate::output;
 use crate::task::change::inputs::{Inputs, Pinned};
 
 /// What a project gives each task that reads it.
@@ -191,7 +192,7 @@ impl<'change> Change<'change> {
             let Some(relative) = below(file, &project.path) else {
                 continue;
             };
-            if !outputs.iter().any(|output| inside(relative, output))
+            if !outputs.iter().any(|output| output::holds(output, relative))
                 && let Some(found) = self.file(file)?
             {
                 hashes.insert(relative.to_owned(), found);

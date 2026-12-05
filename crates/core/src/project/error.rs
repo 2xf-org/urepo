@@ -68,6 +68,13 @@ pub enum ProjectError {
         /// The folder of the other project.
         path: String,
     },
+    /// An output of a task holds the folder of another project, or lies in
+    /// it.
+    #[error("{message}")]
+    Output {
+        /// What is wrong, with the fix.
+        message: String,
+    },
     /// Two tasks of one project write one output, or one inside the other.
     #[error(
         "{project}:{first} writes {first_output} and {project}:{second} writes {second_output}, so one holds the other\n  fix: give {project}:{first} and {project}:{second} outputs that do not hold each other, in [project.{project}.task] of urepo.toml"
