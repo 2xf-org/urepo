@@ -1,0 +1,13 @@
+[package]
+name = "urepo-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "The six primitives of urepo, and the questions of its four extension points"
+
+[lints]
+workspace = true

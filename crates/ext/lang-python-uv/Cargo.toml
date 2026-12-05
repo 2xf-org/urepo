@@ -1,0 +1,13 @@
+[package]
+name = "urepo-lang-python-uv"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "The language extension of urepo for uv workspaces"
+
+[lints]
+workspace = true

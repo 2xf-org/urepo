@@ -3,9 +3,18 @@ resolver = "3"
 # Every package is listed so nothing joins the workspace by accident. Each one
 # also needs a group in crates/policies/layers.toml.
 members = [
+    "crates/api",
     "crates/cli",
     "crates/core",
     "crates/ext",
+    "crates/ext/lang-rust-cargo",
+    "crates/ext/lang-python-uv",
+    "crates/ext/lang-js-npm",
+    "crates/ext/deploy-railway",
+    "crates/ext/deploy-wrangler",
+    "crates/ext/deploy-pulumi",
+    "crates/ext/forge-github",
+    "crates/ext/services-compose",
     "crates/sys",
     "crates/policies",
 ]
@@ -22,9 +31,18 @@ categories = ["command-line-utilities", "development-tools", "development-tools:
 [workspace.dependencies]
 # The crates release together, so each names the others at exactly the
 # workspace's version.
+urepo-api = { path = "crates/api", version = "=202612.4.7" }
 urepo-core = { path = "crates/core", version = "=202612.4.7" }
 urepo-ext = { path = "crates/ext", version = "=202612.4.7" }
 urepo-sys = { path = "crates/sys", version = "=202612.4.7" }
+urepo-lang-rust-cargo = { path = "crates/ext/lang-rust-cargo", version = "=202612.4.7" }
+urepo-lang-python-uv = { path = "crates/ext/lang-python-uv", version = "=202612.4.7" }
+urepo-lang-js-npm = { path = "crates/ext/lang-js-npm", version = "=202612.4.7" }
+urepo-deploy-railway = { path = "crates/ext/deploy-railway", version = "=202612.4.7" }
+urepo-deploy-wrangler = { path = "crates/ext/deploy-wrangler", version = "=202612.4.7" }
+urepo-deploy-pulumi = { path = "crates/ext/deploy-pulumi", version = "=202612.4.7" }
+urepo-forge-github = { path = "crates/ext/forge-github", version = "=202612.4.7" }
+urepo-services-compose = { path = "crates/ext/services-compose", version = "=202612.4.7" }
 
 anyhow = "1.0"
 # BLAKE3, the hash of keys, records and the graph's cached answers.

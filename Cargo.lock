@@ -1796,6 +1796,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
+name = "urepo-api"
+version = "202612.4.7"
+
+[[package]]
 name = "urepo-cli"
 version = "202612.4.7"
 dependencies = [
@@ -1830,6 +1834,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "urepo-deploy-pulumi"
+version = "202612.4.7"
+
+[[package]]
+name = "urepo-deploy-railway"
+version = "202612.4.7"
+
+[[package]]
+name = "urepo-deploy-wrangler"
+version = "202612.4.7"
+
+[[package]]
 name = "urepo-ext"
 version = "202612.4.7"
 dependencies = [
@@ -1845,6 +1861,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "urepo-forge-github"
+version = "202612.4.7"
+
+[[package]]
+name = "urepo-lang-js-npm"
+version = "202612.4.7"
+
+[[package]]
+name = "urepo-lang-python-uv"
+version = "202612.4.7"
+
+[[package]]
+name = "urepo-lang-rust-cargo"
+version = "202612.4.7"
+
+[[package]]
 name = "urepo-policies"
 version = "202612.4.7"
 dependencies = [
@@ -1854,6 +1886,10 @@ dependencies = [
  "tempfile",
  "toml_edit",
 ]
+
+[[package]]
+name = "urepo-services-compose"
+version = "202612.4.7"
 
 [[package]]
 name = "urepo-sys"

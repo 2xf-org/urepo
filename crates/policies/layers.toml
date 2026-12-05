@@ -11,23 +11,46 @@ name = "sys"
 paths = ["crates/sys"]
 may_use = ["sys"]
 
-# Layer 1: every domain rule of urepo, written against the seam.
+# The contract: the six primitives as types, and the questions of the four extension points.
+[[group]]
+name = "api"
+paths = ["crates/api"]
+may_use = []
+
+# Layer 1: every domain rule of urepo, written against the seam and the contract.
 [[group]]
 name = "core"
 paths = ["crates/core"]
-may_use = ["sys"]
+may_use = ["sys", "api"]
 
-# Layer 2: the extensions compiled into the command.
+# Layer 2: one package for each extension, written against the seam and the contract. This group
+# comes before `ext`, because these packages sit in folders inside `crates/ext`.
+[[group]]
+name = "extensions"
+paths = [
+    "crates/ext/lang-rust-cargo",
+    "crates/ext/lang-python-uv",
+    "crates/ext/lang-js-npm",
+    "crates/ext/deploy-railway",
+    "crates/ext/deploy-wrangler",
+    "crates/ext/deploy-pulumi",
+    "crates/ext/forge-github",
+    "crates/ext/services-compose",
+]
+may_use = ["sys", "api"]
+
+# The old package of the extensions, until the packages above replace it.
 [[group]]
 name = "ext"
 paths = ["crates/ext"]
 may_use = ["sys", "core"]
 
-# The `urepo` command, built on the three crates above.
+# The `urepo` command: the core, and each extension that ships. `ext` stays until the
+# command no longer uses it.
 [[group]]
 name = "cli"
 paths = ["crates/cli"]
-may_use = ["sys", "core", "ext"]
+may_use = ["sys", "core", "extensions", "ext"]
 
 [[group]]
 name = "policies"
