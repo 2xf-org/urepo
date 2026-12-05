@@ -73,6 +73,7 @@ fn build_question() -> BuildQuestion {
         commit: "3e1f0c2".parse().unwrap(),
         environment: None,
         registry: None,
+        registry_login: None,
     }
 }
 

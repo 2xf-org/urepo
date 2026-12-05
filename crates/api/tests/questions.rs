@@ -156,6 +156,7 @@ fn build() {
             commit: "3e1f0c2".parse().unwrap(),
             environment: None,
             registry: Some("ghcr.io/acme/acme/c".to_owned()),
+            registry_login: None,
         }),
     );
     assert_answer(

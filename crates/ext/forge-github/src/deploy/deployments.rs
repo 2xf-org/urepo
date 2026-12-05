@@ -1,12 +1,26 @@
-//! Deploys as GitHub deployments: the task `urepo:<project>`, the build in
-//! the payload, and the state as the newest status.
+//! Deploys as GitHub deployments: the task `urepo:<project>`, the run of
+//! the deploy job in the payload, and the newest status for people to see.
+//! What urepo trusts of a deploy is in the artifact of that run, in
+//! `record`.
 
-use futures::future;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Mutex;
+
 use serde::Deserialize;
 use serde_json::{Value, json};
-use urepo_api::{Build, DeployRecord, DeployState, ExtensionError};
+use urepo_api::{DeployRecord, DeployState, ExtensionError};
+use urepo_sys::{Sys, percent_encode};
 
+use super::record::{self, Run};
 use crate::api::Api;
+
+/// The deployments that one call reads, the most that GitHub gives.
+const PAGE: usize = 100;
+
+/// What the runs that ended left, by their id. A run that ended does not
+/// change, so one command reads each one time.
+pub(crate) type Runs = Mutex<BTreeMap<String, Run>>;
 
 #[derive(Deserialize)]
 struct Listed {
@@ -14,11 +28,6 @@ struct Listed {
     sha: String,
     #[serde(default)]
     payload: Value,
-}
-
-#[derive(Deserialize)]
-struct Status {
-    state: String,
 }
 
 #[derive(Deserialize)]
@@ -31,112 +40,105 @@ fn task(project: &str) -> String {
     format!("urepo:{project}")
 }
 
-/// The deploys of `project` to `environment`, newest first. The statuses of
-/// the deployments are read together.
+/// The run of this job, and the folder where it writes its deploys, in a
+/// deploy job.
+pub(crate) struct Own<'own> {
+    pub(crate) run: &'own str,
+    pub(crate) folder: &'own Path,
+}
+
+/// The deploys of `project` to `environment`, newest first by the id of
+/// their deployments, as the runs of the deploy workflow of `main` left
+/// them. It reads every page of the deployments.
 ///
-/// A deployment whose payload has no `build` is the deploy of another tool
-/// with the same task, such as an older urepo, and is left out. Leaving one
-/// out can only make a rule refuse more.
+/// Nothing of a deployment or its statuses counts but the run that it
+/// names. A deployment that names no run of that workflow is left out: an
+/// older urepo, another tool, or anyone with write access made it. A
+/// deployment of such a run counts as the deploy that the run wrote for it,
+/// and as nothing when the run wrote none, so a job that stopped blocks no
+/// later deploy. When the run ended and its deploys expired, urepo cannot
+/// know that deploy, nor what ran before it, so the list ends there. Leaving
+/// a deploy out can only make a rule refuse more.
 pub(crate) async fn list(
     api: &Api<'_>,
+    sys: &dyn Sys,
+    runs: &Runs,
+    own: Option<Own<'_>>,
     project: &str,
     environment: &str,
 ) -> Result<Vec<DeployRecord>, ExtensionError> {
-    let listed: Vec<Listed> = api
-        .get(&format!(
-            "{}?task={}&environment={environment}&per_page=100",
-            api.repository("/deployments"),
-            task(project)
-        ))
-        .await?;
-    let ours: Vec<Listed> = listed
-        .into_iter()
-        .filter(|deployment| deployment.payload.get("build").is_some())
-        .collect();
-    let states = future::try_join_all(ours.iter().map(|deployment| async move {
-        let statuses: Vec<Status> = api
+    let mut listed: Vec<Listed> = Vec::new();
+    for page in 1.. {
+        let found: Vec<Listed> = api
             .get(&format!(
-                "{}?per_page=1",
-                api.repository(&format!("/deployments/{}/statuses", deployment.id))
+                "{}?task={}&environment={}&per_page={PAGE}&page={page}",
+                api.repository("/deployments"),
+                percent_encode(&task(project)),
+                percent_encode(environment),
             ))
             .await?;
-        Ok::<DeployState, ExtensionError>(
-            statuses
-                .first()
-                .map_or(DeployState::Waiting, |status| state_of(&status.state)),
-        )
-    }))
-    .await?;
-    ours.into_iter()
-        .zip(states)
-        .map(|(deployment, state)| read(project, environment, deployment, state))
-        .collect()
-}
-
-/// The deploy that `deployment` records, or why urepo does not trust it.
-fn read(
-    project: &str,
-    environment: &str,
-    deployment: Listed,
-    state: DeployState,
-) -> Result<DeployRecord, ExtensionError> {
-    let malformed = || {
-        ExtensionError::new(format!(
-            "the GitHub deployment {} of {project} to {environment} names no build, so urepo trusts no deploy of it\n  fix: remove that deployment on GitHub",
-            deployment.id
-        ))
-    };
-    let commit = deployment.sha.parse().map_err(|_| {
-        ExtensionError::new(format!(
-            "GitHub gave {} where a commit was expected\n  fix: remove that deployment on GitHub",
-            deployment.sha
-        ))
-    })?;
-    let payload = &deployment.payload;
-    let digest = payload
-        .get("build")
-        .and_then(Value::as_str)
-        .filter(|build| !build.is_empty())
-        .ok_or_else(malformed)?;
-    let image = match payload.get("image") {
-        None | Some(Value::Null) => None,
-        Some(image) => Some(image.as_str().ok_or_else(malformed)?.to_owned()),
-    };
-    let keep = payload
-        .get("keep")
-        .and_then(Value::as_array)
-        .filter(|keep| !keep.is_empty() || image.is_some())
-        .ok_or_else(malformed)?
-        .iter()
-        .map(|kept| kept.as_str().map(str::to_owned).ok_or_else(malformed))
-        .collect::<Result<Vec<String>, ExtensionError>>()?;
-    Ok(DeployRecord {
-        id: deployment.id.to_string(),
-        environment: environment.to_owned(),
-        build: Build {
-            project: project.to_owned(),
-            commit,
-            digest: digest.to_owned(),
-            keep,
-            image,
-        },
-        state,
-        by: payload.get("by").and_then(Value::as_str).map(str::to_owned),
-        force: payload
-            .get("force")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-    })
+        let last = found.len() < PAGE;
+        listed.extend(found);
+        if last {
+            break;
+        }
+    }
+    listed.sort_by_key(|deployment| std::cmp::Reverse(deployment.id));
+    let mut read_now: BTreeMap<String, Run> = BTreeMap::new();
+    let mut deploys = Vec::new();
+    for deployment in listed {
+        let Some(id) = deployment.payload.get("run_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let id = id.to_owned();
+        let cached = runs.lock().expect("no reader panics").get(&id).cloned();
+        let run = match cached.or_else(|| read_now.get(&id).cloned()) {
+            Some(run) => run,
+            None => {
+                let folder = own
+                    .as_ref()
+                    .filter(|own| own.run == id)
+                    .map(|own| own.folder);
+                let run = record::run(api, sys, &id, folder).await?;
+                if run.completed || !run.trusted {
+                    runs.lock()
+                        .expect("no reader panics")
+                        .insert(id.clone(), run.clone());
+                }
+                read_now.insert(id.clone(), run.clone());
+                run
+            }
+        };
+        if !run.trusted {
+            continue;
+        }
+        let key = deployment.id.to_string();
+        if let Some(deploy) = run.deploys.get(&key) {
+            let same = deploy.environment == environment
+                && deploy.build.project == project
+                && deploy.build.commit.as_str() == deployment.sha;
+            if same {
+                deploys.push(deploy.clone());
+            }
+            continue;
+        }
+        if run.completed && !run.readable {
+            break;
+        }
+    }
+    Ok(deploys)
 }
 
 /// Creates a GitHub deployment of `deployment`, with its state as its first
 /// status, and returns its id. In a job, the payload names the run of the
-/// job, `GITHUB_RUN_ID`, so the job `finish` of that run can end a deploy
-/// that the job left running.
+/// job, `GITHUB_RUN_ID`, where urepo finds the deploy that it trusts, and
+/// the job writes the deploy in `folder`, which it uploads to that run.
 pub(crate) async fn add(
     api: &Api<'_>,
+    sys: &dyn Sys,
     deployment: &DeployRecord,
     run: Option<String>,
+    folder: Option<&Path>,
 ) -> Result<String, ExtensionError> {
     let build = &deployment.build;
     let body = json!({
@@ -157,16 +159,34 @@ pub(crate) async fn add(
     });
     let created: Created = api.post(&api.repository("/deployments"), &body).await?;
     let id = created.id.to_string();
-    set_state(api, &id, deployment.state).await?;
+    if let Some(folder) = folder {
+        let written = DeployRecord {
+            id: id.clone(),
+            ..deployment.clone()
+        };
+        record::write(sys, folder, &written)?;
+    }
+    set_status(api, &id, deployment.state).await?;
     Ok(id)
 }
 
-/// Adds a status with `state` to the deployment `id`.
+/// Sets the state of the deploy `id`: in `folder`, when this job wrote it,
+/// and as a new status of its deployment.
 pub(crate) async fn set_state(
     api: &Api<'_>,
+    sys: &dyn Sys,
     id: &str,
     state: DeployState,
+    folder: Option<&Path>,
 ) -> Result<(), ExtensionError> {
+    if let Some(folder) = folder {
+        record::set_state(sys, folder, id, state)?;
+    }
+    set_status(api, id, state).await
+}
+
+/// Adds a status with `state` to the deployment `id`, for people to see.
+async fn set_status(api: &Api<'_>, id: &str, state: DeployState) -> Result<(), ExtensionError> {
     let body = json!({ "state": status_of(state) });
     let _status: Value = api
         .post(
@@ -175,17 +195,6 @@ pub(crate) async fn set_state(
         )
         .await?;
     Ok(())
-}
-
-/// The state of a status of GitHub. GitHub makes a deployment that an
-/// environment ran `inactive` when a newer one succeeds, so it ran too.
-fn state_of(status: &str) -> DeployState {
-    match status {
-        "success" | "inactive" => DeployState::Succeeded,
-        "failure" | "error" => DeployState::Failed,
-        "in_progress" => DeployState::Running,
-        _ => DeployState::Waiting,
-    }
 }
 
 /// The status of GitHub for `state`.

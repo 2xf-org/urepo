@@ -3,17 +3,30 @@
 
 mod deployments;
 mod person;
+mod record;
 mod workflow;
+
+use std::path::PathBuf;
 
 use serde::Deserialize;
 use serde_json::json;
-use urepo_api::{DeployRecord, DeployState, ExtensionError, ForgeDeploys, Job, Person, Request};
-use urepo_sys::{BoxFuture, Method, Sys};
+use urepo_api::{
+    DeployRecord, DeployState, ExtensionError, ForgeDeploys, Job, Person, RegistryLogin, Request,
+};
+use urepo_sys::{BoxFuture, Method, Sys, percent_encode};
 
 use crate::GitHub;
 use crate::api::Api;
 
+pub(crate) use deployments::Runs;
 pub(crate) use workflow::file;
+
+/// The host of the registry of GitHub.
+const REGISTRY: &str = "ghcr.io";
+
+/// The variable that holds the token of a job, which can push to the
+/// registry when the job has `packages: write`.
+const JOB_TOKEN: &str = "GITHUB_TOKEN";
 
 /// The events that start the deploy workflow.
 const DEPLOY_EVENTS: [&str; 3] = ["workflow_dispatch", "repository_dispatch", "workflow_run"];
@@ -25,9 +38,14 @@ impl ForgeDeploys for GitHub {
         project: &'a str,
         environment: &'a str,
     ) -> BoxFuture<'a, Result<Vec<DeployRecord>, ExtensionError>> {
-        Box::pin(
-            async move { deployments::list(&self.api(sys).await?, project, environment).await },
-        )
+        Box::pin(async move {
+            let own = self.own(sys)?;
+            let own = own
+                .as_ref()
+                .map(|(run, folder)| deployments::Own { run, folder });
+            let api = self.api(sys).await?;
+            deployments::list(&api, sys, &self.runs, own, project, environment).await
+        })
     }
 
     fn add_record<'a>(
@@ -36,10 +54,10 @@ impl ForgeDeploys for GitHub {
         deployment: &'a DeployRecord,
     ) -> BoxFuture<'a, Result<String, ExtensionError>> {
         Box::pin(async move {
-            let run = sys
-                .variable("GITHUB_RUN_ID")
-                .filter(|run| !run.trim().is_empty());
-            deployments::add(&self.api(sys).await?, deployment, run).await
+            let own = self.own(sys)?;
+            let (run, folder) = own.map_or((None, None), |(run, folder)| (Some(run), Some(folder)));
+            let api = self.api(sys).await?;
+            deployments::add(&api, sys, deployment, run, folder.as_deref()).await
         })
     }
 
@@ -49,7 +67,11 @@ impl ForgeDeploys for GitHub {
         id: &'a str,
         state: DeployState,
     ) -> BoxFuture<'a, Result<(), ExtensionError>> {
-        Box::pin(async move { deployments::set_state(&self.api(sys).await?, id, state).await })
+        Box::pin(async move {
+            let folder = self.own(sys)?.map(|(_, folder)| folder);
+            let api = self.api(sys).await?;
+            deployments::set_state(&api, sys, id, state, folder.as_deref()).await
+        })
     }
 
     fn request<'a>(
@@ -79,7 +101,22 @@ impl ForgeDeploys for GitHub {
         Box::pin(async move {
             self.api(sys).await?;
             let settings = self.settings.get().expect("the API read the settings");
-            Ok(format!("ghcr.io/{}/{project}", settings.repository).to_lowercase())
+            Ok(format!("{REGISTRY}/{}/{project}", settings.repository).to_lowercase())
+        })
+    }
+
+    /// In a job of GitHub Actions, docker logs in to `ghcr.io` as the actor
+    /// of the run, with the token of the job, `GITHUB_TOKEN`. On a laptop,
+    /// docker uses its own login.
+    fn registry_login(&self, sys: &dyn Sys) -> Option<RegistryLogin> {
+        let variable = |name: &str| sys.variable(name).filter(|value| !value.trim().is_empty());
+        if variable("GITHUB_ACTIONS").as_deref() != Some("true") || variable(JOB_TOKEN).is_none() {
+            return None;
+        }
+        Some(RegistryLogin {
+            host: REGISTRY.to_owned(),
+            user: variable("GITHUB_ACTOR").unwrap_or_else(|| "urepo".to_owned()),
+            password: JOB_TOKEN.to_owned(),
         })
     }
 
@@ -89,9 +126,11 @@ impl ForgeDeploys for GitHub {
 
     /// A job of GitHub Actions has `GITHUB_ACTIONS` set to `true`. Its
     /// branch is the head branch of a pull request, or else the branch of
-    /// `GITHUB_REF`. It deploys when it runs a workflow file of `main`, on
-    /// `main`, for an event of the deploy workflow. The check workflow runs
-    /// on a push or a pull request.
+    /// `GITHUB_REF`. It deploys when it runs the deploy workflow of `main`,
+    /// on `main`, for an event of the deploy workflow. The check workflow
+    /// runs on a push or a pull request. The variables are a guard and not a
+    /// boundary: the branch rules of each environment keep its secrets from
+    /// other branches, and the record trusts only runs of that workflow.
     fn job(&self, sys: &dyn Sys) -> Job {
         let variable = |name: &str| sys.variable(name).unwrap_or_default();
         if variable("GITHUB_ACTIONS") != "true" {
@@ -109,9 +148,30 @@ impl ForgeDeploys for GitHub {
         };
         let deploys = branch == "main"
             && reference == "refs/heads/main"
-            && variable("GITHUB_WORKFLOW_REF").ends_with("@refs/heads/main")
+            && variable("GITHUB_WORKFLOW_REF")
+                .ends_with("/.github/workflows/deploy.yml@refs/heads/main")
             && DEPLOY_EVENTS.contains(&variable("GITHUB_EVENT_NAME").as_str());
         Job::Ci { branch, deploys }
+    }
+}
+
+impl GitHub {
+    /// In a deploy job, its run, `GITHUB_RUN_ID`, and the folder where it
+    /// writes its deploys, `UREPO_DEPLOYS`. Elsewhere `None`.
+    fn own(&self, sys: &dyn Sys) -> Result<Option<(String, PathBuf)>, ExtensionError> {
+        if !matches!(self.job(sys), Job::Ci { deploys: true, .. }) {
+            return Ok(None);
+        }
+        let run = sys
+            .variable("GITHUB_RUN_ID")
+            .filter(|run| !run.trim().is_empty());
+        match (run, record::folder(sys)) {
+            (Some(run), Some(folder)) => Ok(Some((run, folder))),
+            _ => Err(ExtensionError::new(format!(
+                "this deploy job cannot keep its deploys, because GITHUB_RUN_ID or {} is not set\n  fix: urepo init, to write the deploy workflow again",
+                record::FOLDER
+            ))),
+        }
     }
 }
 
@@ -166,7 +226,7 @@ struct Branches {
 /// `Ok` when the GitHub environment `environment` accepts deploys only from
 /// `main`: its policy names branches, and the only one is `main`.
 async fn only_main(api: &Api<'_>, environment: &str) -> Result<(), ExtensionError> {
-    let path = format!("/environments/{environment}");
+    let path = format!("/environments/{}", percent_encode(environment));
     let found: Environment = api.get(&api.repository(&path)).await?;
     let custom = found.deployment_branch_policy
         == Some(Policy {

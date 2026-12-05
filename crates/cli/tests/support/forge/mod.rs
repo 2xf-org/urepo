@@ -7,6 +7,8 @@
 mod check;
 mod deploy;
 
+pub(crate) use deploy::RUN;
+
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};

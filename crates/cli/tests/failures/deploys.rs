@@ -219,7 +219,8 @@ fn a_deploy_never_takes_the_build_of_another_commit() {
     );
 }
 
-/// A record in the forge that urepo cannot read is refused.
+/// A deploy that a run of the deploy workflow wrote in a form that urepo
+/// cannot read is refused, and the fix names the run.
 #[test]
 fn a_malformed_record_in_the_forge_is_refused() {
     let repo = started();
@@ -234,14 +235,44 @@ fn a_malformed_record_in_the_forge_is_refused() {
     let run = repo.urepo(&["deploy"]);
     assert_eq!(run.status, 1, "{}", run.both());
     assert!(
-        run.err
-            .contains("of c to qa names no build, so urepo trusts no deploy of it")
+        run.err.contains("the deploy workflow wrote cannot be read")
+            && run.err.contains("  fix: delete the artifact ")
             && run
                 .err
-                .ends_with("  fix: remove that deployment on GitHub\n"),
+                .ends_with(", and deploy to that environment again\n"),
         "{}",
         run.err
     );
+}
+
+/// A GitHub deployment that no deploy job of `main` wrote, from anyone
+/// with write access, counts for no rule: not as a deploy that succeeded,
+/// and not as the build that the next environment takes.
+#[test]
+fn a_deployment_that_no_deploy_job_of_main_wrote_counts_for_nothing() {
+    let mut repo = started();
+    repo.append("c/index.html", "<p>new</p>\n");
+    let sha = repo.commit("3e1f0c2");
+    repo.github.mark(&sha, &PROJECTS);
+    for run in [None, Some("17")] {
+        let mut payload = json!({"build": "0b5e", "keep": ["c/dist"]});
+        if let Some(run) = run {
+            payload["run_id"] = json!(run);
+        } else {
+            payload["run_id"] = json!(null);
+        }
+        repo.github
+            .deployment("c", "dev", &sha, payload, &["success"]);
+    }
+    let status = repo.urepo(&["deploy"]);
+    assert!(
+        row(&status.out, "c").starts_with("c         8d2c7f0"),
+        "{}",
+        status.out
+    );
+    let refused = repo.urepo(&["deploy", "c@qa", "--commit", &sha]);
+    assert_eq!(refused.status, 1, "{}", refused.both());
+    assert!(repo.github.dispatches().is_empty(), "nothing is requested");
 }
 
 /// An `auto` environment uses only its own secrets: the job of `dev` deploys
@@ -289,9 +320,9 @@ fn an_auto_environment_uses_only_its_own_secrets() {
     assert!(repo.github.requests().is_empty());
 }
 
-/// The script of the job `finish` of the deploy workflow, as GitHub reads
-/// it, with the variables of its step.
-fn finish_step() -> (String, Vec<(String, String)>) {
+/// The script of step `position` of the job `job` of the deploy workflow,
+/// as GitHub reads it, with the variables of the step.
+fn deploy_step(job: &str, position: usize) -> (String, Vec<(String, String)>) {
     use saphyr::{LoadableYamlNode, Scalar, Yaml};
     let text = include_str!("../../../ext/forge-github/tests/golden/deploy.yml");
     let documents = Yaml::load_from_str(text).expect("the workflow is YAML");
@@ -303,9 +334,12 @@ fn finish_step() -> (String, Vec<(String, String)>) {
         other => panic!("{other:?} is not a string"),
     };
     let jobs = get(&documents[0], "jobs").expect("the workflow has jobs");
-    let finish = get(&jobs, "finish").expect("the workflow has the job finish");
-    let steps = get(&finish, "steps").expect("finish has steps");
-    let step = steps.as_sequence_get(0).expect("finish has a step").clone();
+    let found = get(&jobs, job).expect("the workflow has the job");
+    let steps = get(&found, "steps").expect("the job has steps");
+    let step = steps
+        .as_sequence_get(position)
+        .expect("the job has the step")
+        .clone();
     let script = string(get(&step, "run"));
     let env = get(&step, "env").expect("the step has variables");
     let variables = env
@@ -317,8 +351,44 @@ fn finish_step() -> (String, Vec<(String, String)>) {
     (script, variables)
 }
 
+/// The projects that the job `deploy-qa` of the deploy workflow puts back
+/// the results of, for a run with `requested`, `project`, and `before`.
+fn projects_of_the_job(requested: &str, project: &str, before: &str) -> String {
+    let (script, variables) = deploy_step("deploy-qa", 2);
+    let folder = tempfile::tempdir().expect("a temporary folder opens");
+    let output = folder.path().join("output");
+    let mut command = Command::new("bash");
+    command
+        .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", &script])
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("GITHUB_OUTPUT", &output);
+    for (name, value) in variables {
+        let given = match name.as_str() {
+            "REQUESTED" => requested,
+            "PROJECT" => project,
+            "BEFORE" => before,
+            _ => panic!("{name} reads {value}, which the test does not know"),
+        };
+        command.env(name, given);
+    }
+    assert!(command.status().expect("bash runs").success());
+    fs::read_to_string(output).expect("the step writes its output")
+}
+
+/// A deploy job puts back the results of only the projects that it
+/// deploys: the requested one, or those that the job before deployed.
+#[test]
+fn a_deploy_job_lists_only_the_projects_that_it_deploys() {
+    assert_eq!(projects_of_the_job("true", "c", "[]"), "list= c \n");
+    let before =
+        r#"[{"project": "a", "commit": "7b9d4a5"}, {"project": "b", "commit": "7b9d4a5"}]"#;
+    assert_eq!(projects_of_the_job("false", "all", before), "list= a b \n");
+    assert_eq!(projects_of_the_job("false", "all", "[]"), "list=  \n");
+}
+
 /// A deploy job reaches its time limit while a deploy runs: the job
-/// `finish` of its run ends that deploy as `failed`, leaves the deploys of
+/// `finish` of its run writes that deploy as `failed`, leaves the deploys of
 /// other runs alone, and the next deploy goes at once.
 #[test]
 fn the_job_finish_ends_a_deploy_that_its_job_left_running_as_failed() {
@@ -328,13 +398,13 @@ fn the_job_finish_ends_a_deploy_that_its_job_left_running_as_failed() {
         .github
         .requested_commit()
         .expect("a request names its commit");
-    let build = json!({"build": "0b5e", "keep": ["c/dist"], "run_id": "77"});
+    let build = json!({"build": "0b5e", "keep": ["c/dist"], "run_id": "9077"});
     repo.github
         .deployment("c", "qa", &commit, build, &["in_progress"]);
-    let other = json!({"build": "0b5e", "keep": ["a/dist"], "run_id": "78"});
+    let other = json!({"build": "0b5e", "keep": ["a/dist"], "run_id": "9078"});
     repo.github
         .deployment("a", "qa", &commit, other, &["in_progress"]);
-    let (script, variables) = finish_step();
+    let (script, variables) = deploy_step("finish", 0);
     let mut command = Command::new("bash");
     command
         .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", &script])
@@ -344,8 +414,11 @@ fn the_job_finish_ends_a_deploy_that_its_job_left_running_as_failed() {
         .env("GITHUB_REPOSITORY", "acme/acme");
     for (name, value) in variables {
         let given = match value.as_str() {
-            "${{ github.token }}" => "acme-token",
-            "${{ github.run_id }}" => "77",
+            "${{ github.token }}" => "acme-token".to_owned(),
+            "${{ github.run_id }}" => "9077".to_owned(),
+            "${{ runner.temp }}/urepo-deploys" => {
+                repo.github.deploys_folder().display().to_string()
+            }
             _ => panic!("{name} reads {value}, which the test does not know"),
         };
         command.env(name, given);
@@ -356,6 +429,7 @@ fn the_job_finish_ends_a_deploy_that_its_job_left_running_as_failed() {
         "{}",
         String::from_utf8_lossy(&finished.stderr)
     );
+    repo.github.end_run("9077");
     let last = |project: &str| {
         repo.github
             .deployments(project, "qa")
@@ -368,8 +442,10 @@ fn the_job_finish_ends_a_deploy_that_its_job_left_running_as_failed() {
         Some("in_progress"),
         "a deploy of another run stays"
     );
+    let status = repo.urepo(&["deploy"]);
+    assert!(row(&status.out, "c").contains("failed"), "{}", status.out);
     let mut variables = DEPLOY_JOB.to_vec();
-    variables.push(("GITHUB_RUN_ID", "79"));
+    variables.push(("GITHUB_RUN_ID", "9079"));
     passes(&repo.urepo_with(&["deploy", "c@qa", "--commit", &commit], &variables));
     assert_eq!(last("c").as_deref(), Some("success"));
     assert_eq!(
@@ -377,7 +453,7 @@ fn the_job_finish_ends_a_deploy_that_its_job_left_running_as_failed() {
             .payloads("c", "qa")
             .last()
             .map(|payload| payload["run_id"].clone()),
-        Some(json!("79")),
+        Some(json!("9079")),
         "a deploy names the run of its job"
     );
 }

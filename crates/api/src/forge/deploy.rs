@@ -10,7 +10,11 @@ use crate::{Build, Commit, ExtensionError};
 /// of each deploy, a `request` for a deploy, and the facts of the job that
 /// urepo runs in.
 pub trait ForgeDeploys: Send + Sync {
-    /// `record`: each deploy of `project` to `environment`, newest first.
+    /// `record`: each deploy of `project` to `environment`, newest first,
+    /// as only a deploy job of `main` can have written it. A deploy that
+    /// anyone else could have written, or that a job left without an end,
+    /// is not in it, so it counts for no rule and blocks no later deploy.
+    /// When the forge no longer holds a deploy, the list ends before it.
     fn record<'a>(
         &'a self,
         sys: &'a dyn Sys,
@@ -63,6 +67,13 @@ pub trait ForgeDeploys: Send + Sync {
         ExtensionError::later("the registry of the forge")
     }
 
+    /// How docker logs in to the registry of [`registry`](Self::registry)
+    /// here, or `None` when it needs no login from urepo, such as on a
+    /// laptop where docker already has one.
+    fn registry_login(&self, _sys: &dyn Sys) -> Option<RegistryLogin> {
+        None
+    }
+
     /// The person who asks for a deploy: on a laptop, the login of the
     /// forge on that machine; in a job of the forge, the people who started
     /// its run.
@@ -73,6 +84,18 @@ pub trait ForgeDeploys: Send + Sync {
     /// Where this process runs, as the forge knows it: on a machine of a
     /// person, or in a job of the forge for a branch.
     fn job(&self, sys: &dyn Sys) -> Job;
+}
+
+/// What docker needs to log in to the registry of a forge.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegistryLogin {
+    /// The host of the registry, such as `ghcr.io`.
+    pub host: String,
+    /// The user to log in as.
+    pub user: String,
+    /// The name of the variable that holds the password, such as
+    /// `GITHUB_TOKEN`. The password itself never leaves that variable.
+    pub password: String,
 }
 
 /// The person who asks for a deploy, as the forge knows them.

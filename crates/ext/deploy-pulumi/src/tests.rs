@@ -119,6 +119,7 @@ fn a_build_makes_nothing() {
         commit: COMMIT.parse().unwrap(),
         environment: None,
         registry: Some("ghcr.io/acme/acme/infra".to_owned()),
+        registry_login: None,
     };
     let answer = world
         .run(async |sys| Pulumi.build(sys, &question, &NoTasks).await)

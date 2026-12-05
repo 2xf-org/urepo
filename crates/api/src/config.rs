@@ -152,6 +152,10 @@ pub struct DeployCommands {
     pub run: Vec<String>,
     /// What checks that the environment works, after each `run`.
     pub verify: Vec<String>,
+    /// The secrets of the environment in the forge that the deploy commands
+    /// get, by name, as `secrets` of a task.
+    #[serde(default)]
+    pub secrets: Vec<String>,
 }
 
 /// The local services of a project, from `[project.<name>.services]`.

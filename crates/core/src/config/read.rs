@@ -111,7 +111,7 @@ const LANGUAGE: [&str; 2] = ["detect", "task"];
 
 /// The keys of `[deploy.<name>]`, and the keys of `[project.<name>.deploy]`
 /// that are not those of its deploy extension.
-const DEPLOY: [&str; 4] = ["build", "run", "verify", "keep"];
+const DEPLOY: [&str; 5] = ["build", "run", "verify", "keep", "secrets"];
 
 /// The keys of a task table.
 const TASK: [&str; 10] = [
@@ -375,7 +375,34 @@ fn commands(reader: &mut Reader<'_>, table: &Section<'_>) -> DeployCommands {
         keep: reader.strings(table, "keep").unwrap_or_default(),
         run: reader.run(table, "run").unwrap_or_default(),
         verify: reader.run(table, "verify").unwrap_or_default(),
+        secrets: deploy_secrets(reader, table),
     }
+}
+
+/// `secrets` of a deploy: names of secrets of the forge, each a letter or
+/// `_` and then letters, digits, or `_`, and none that starts with `GITHUB_`.
+fn deploy_secrets(reader: &mut Reader<'_>, table: &Section<'_>) -> Vec<String> {
+    let secrets = reader.strings(table, "secrets").unwrap_or_default();
+    for name in &secrets {
+        let mut characters = name.chars();
+        let named = characters
+            .next()
+            .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+            && characters.all(|character| character.is_ascii_alphanumeric() || character == '_')
+            && !name.to_ascii_uppercase().starts_with("GITHUB_");
+        if !named {
+            let line = reader.key_line(table, "secrets");
+            reader.report(
+                line,
+                format!(
+                    "{} names the secret {name:?}, which is not a name of a secret",
+                    table.key("secrets")
+                ),
+                "use letters, digits, and _, start with a letter, and do not start with GITHUB_",
+            );
+        }
+    }
+    secrets
 }
 
 /// `[project.<name>]`.

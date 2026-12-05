@@ -74,6 +74,7 @@ impl<'local> Local<'local> {
             commit: commit.clone(),
             environment: environment.map(str::to_owned),
             registry: self.registry(&project.name).await?,
+            registry_login: self.forge.registry_login(self.sys),
         };
         let answer = deploy
             .build(self.sys, &question, self.tasks)

@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   plan:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -52,17 +52,16 @@ jobs:
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.environment == 'dev' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    environment:
-      name: dev
-      deployment: false
+    environment: dev
     concurrency:
-      group: deploy-${{ needs.plan.outputs.project }}-dev
+      group: deploy-dev
       cancel-in-progress: false
       queue: max
     permissions:
       contents: read
       actions: read
       deployments: write
+      packages: write
     outputs:
       deployed: ${{ steps.deploy.outputs.deployed }}
     steps:
@@ -75,6 +74,21 @@ jobs:
         run: |
           curl -fsSL https://github.com/2xf-org/urepo/releases/download/v202701.1.0/install.sh | UREPO_VERSION=202701.1.0 sh
           echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
+      - id: projects
+        name: List the projects of this job
+        env:
+          REQUESTED: ${{ needs.plan.outputs.environment == 'dev' }}
+          PROJECT: ${{ needs.plan.outputs.project }}
+          BEFORE: '[]'
+        run: |
+          if [ "$REQUESTED" = true ] && [ "$PROJECT" != all ]; then
+            list="$PROJECT"
+          elif [ "$REQUESTED" = true ]; then
+            list=""
+          else
+            list=$(jq -r '[.[].project] | join(" ")' <<< "${BEFORE:-[]}")
+          fi
+          echo "list= $list " >> "$GITHUB_OUTPUT"
       - id: deploy
         name: Deploy
         env:
@@ -84,13 +98,9 @@ jobs:
           APPROVE: ${{ github.event.client_payload.approve == true && 'yes' || '' }}
           FORCE: ${{ github.event.client_payload.force }}
           BEFORE: '[]'
+          UREPO_DEPLOYS: ${{ runner.temp }}/urepo-deploys
           GITHUB_TOKEN: ${{ github.token }}
-          SECRETS: ${{ toJSON(secrets) }}
         run: |
-          while IFS= read -r -d '' name && IFS= read -r -d '' value; do
-            export "$name=$value"
-          done < <(jq -j 'to_entries[] | select(.key != "github_token") | .key, "\u0000", .value, "\u0000"' <<< "$SECRETS")
-          unset SECRETS
           status=0
           if [ "$REQUESTED" = true ]; then
             urepo deploy "$PROJECT@dev" ${COMMIT:+--commit "$COMMIT"} ${APPROVE:+--approve} ${FORCE:+--force "$FORCE"} --json >> deploys.jsonl || status=1
@@ -104,17 +114,22 @@ jobs:
           jq -r '.held[] | "\(.deploy) \(.state): \(.reason)"' deploys.json >&2
           echo "deployed=$(jq -c '[.deploys[] | select(.action == "deployed") | {project: (.deploy | split("@")[0]), commit: .to}]' deploys.json)" >> "$GITHUB_OUTPUT"
           exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: urepo-deploys-dev-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/urepo-deploys
+          if-no-files-found: ignore
+          retention-days: 90
 
   deploy-qa:
     needs: [plan, deploy-dev]
     if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.plan.outputs.environment == 'qa' || (needs.deploy-dev.outputs.deployed != '' && needs.deploy-dev.outputs.deployed != '[]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    environment:
-      name: qa
-      deployment: false
+    environment: qa
     concurrency:
-      group: deploy-${{ needs.plan.outputs.project }}-qa
+      group: deploy-qa
       cancel-in-progress: false
       queue: max
     permissions:
@@ -133,6 +148,21 @@ jobs:
         run: |
           curl -fsSL https://github.com/2xf-org/urepo/releases/download/v202701.1.0/install.sh | UREPO_VERSION=202701.1.0 sh
           echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
+      - id: projects
+        name: List the projects of this job
+        env:
+          REQUESTED: ${{ needs.plan.outputs.environment == 'qa' }}
+          PROJECT: ${{ needs.plan.outputs.project }}
+          BEFORE: ${{ needs.deploy-dev.outputs.deployed }}
+        run: |
+          if [ "$REQUESTED" = true ] && [ "$PROJECT" != all ]; then
+            list="$PROJECT"
+          elif [ "$REQUESTED" = true ]; then
+            list=""
+          else
+            list=$(jq -r '[.[].project] | join(" ")' <<< "${BEFORE:-[]}")
+          fi
+          echo "list= $list " >> "$GITHUB_OUTPUT"
       - id: deploy
         name: Deploy
         env:
@@ -142,13 +172,9 @@ jobs:
           APPROVE: ${{ github.event.client_payload.approve == true && 'yes' || '' }}
           FORCE: ${{ github.event.client_payload.force }}
           BEFORE: ${{ needs.deploy-dev.outputs.deployed }}
+          UREPO_DEPLOYS: ${{ runner.temp }}/urepo-deploys
           GITHUB_TOKEN: ${{ github.token }}
-          SECRETS: ${{ toJSON(secrets) }}
         run: |
-          while IFS= read -r -d '' name && IFS= read -r -d '' value; do
-            export "$name=$value"
-          done < <(jq -j 'to_entries[] | select(.key != "github_token") | .key, "\u0000", .value, "\u0000"' <<< "$SECRETS")
-          unset SECRETS
           status=0
           if [ "$REQUESTED" = true ]; then
             urepo deploy "$PROJECT@qa" ${COMMIT:+--commit "$COMMIT"} ${APPROVE:+--approve} ${FORCE:+--force "$FORCE"} --json >> deploys.jsonl || status=1
@@ -162,17 +188,22 @@ jobs:
           jq -r '.held[] | "\(.deploy) \(.state): \(.reason)"' deploys.json >&2
           echo "deployed=$(jq -c '[.deploys[] | select(.action == "deployed") | {project: (.deploy | split("@")[0]), commit: .to}]' deploys.json)" >> "$GITHUB_OUTPUT"
           exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: urepo-deploys-qa-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/urepo-deploys
+          if-no-files-found: ignore
+          retention-days: 90
 
   deploy-prod:
     needs: [plan]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.environment == 'prod' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    environment:
-      name: prod
-      deployment: false
+    environment: prod
     concurrency:
-      group: deploy-${{ needs.plan.outputs.project }}-prod
+      group: deploy-prod
       cancel-in-progress: false
       queue: max
     permissions:
@@ -191,6 +222,21 @@ jobs:
         run: |
           curl -fsSL https://github.com/2xf-org/urepo/releases/download/v202701.1.0/install.sh | UREPO_VERSION=202701.1.0 sh
           echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
+      - id: projects
+        name: List the projects of this job
+        env:
+          REQUESTED: ${{ needs.plan.outputs.environment == 'prod' }}
+          PROJECT: ${{ needs.plan.outputs.project }}
+          BEFORE: '[]'
+        run: |
+          if [ "$REQUESTED" = true ] && [ "$PROJECT" != all ]; then
+            list="$PROJECT"
+          elif [ "$REQUESTED" = true ]; then
+            list=""
+          else
+            list=$(jq -r '[.[].project] | join(" ")' <<< "${BEFORE:-[]}")
+          fi
+          echo "list= $list " >> "$GITHUB_OUTPUT"
       - id: deploy
         name: Deploy
         env:
@@ -200,13 +246,9 @@ jobs:
           APPROVE: ${{ github.event.client_payload.approve == true && 'yes' || '' }}
           FORCE: ${{ github.event.client_payload.force }}
           BEFORE: '[]'
+          UREPO_DEPLOYS: ${{ runner.temp }}/urepo-deploys
           GITHUB_TOKEN: ${{ github.token }}
-          SECRETS: ${{ toJSON(secrets) }}
         run: |
-          while IFS= read -r -d '' name && IFS= read -r -d '' value; do
-            export "$name=$value"
-          done < <(jq -j 'to_entries[] | select(.key != "github_token") | .key, "\u0000", .value, "\u0000"' <<< "$SECRETS")
-          unset SECRETS
           status=0
           if [ "$REQUESTED" = true ]; then
             urepo deploy "$PROJECT@prod" ${COMMIT:+--commit "$COMMIT"} ${APPROVE:+--approve} ${FORCE:+--force "$FORCE"} --json >> deploys.jsonl || status=1
@@ -220,6 +262,13 @@ jobs:
           jq -r '.held[] | "\(.deploy) \(.state): \(.reason)"' deploys.json >&2
           echo "deployed=$(jq -c '[.deploys[] | select(.action == "deployed") | {project: (.deploy | split("@")[0]), commit: .to}]' deploys.json)" >> "$GITHUB_OUTPUT"
           exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: urepo-deploys-prod-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/urepo-deploys
+          if-no-files-found: ignore
+          retention-days: 90
 
   finish:
     needs: [deploy-dev, deploy-qa, deploy-prod]
@@ -227,19 +276,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       deployments: write
     steps:
-      - name: End each deploy that its job left running as failed
+      - name: Write each deploy that its job left running as failed
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RUN: ${{ github.run_id }}
+          FOLDER: ${{ runner.temp }}/urepo-deploys
         run: |
           api() { curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
           deployments="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/deployments"
-          for id in $(api "$deployments?per_page=100" | jq --arg run "$RUN" '.[] | select((.task | startswith("urepo:")) and .payload.run_id == $run) | .id'); do
+          mkdir -p "$FOLDER"
+          api "$deployments?per_page=100" | jq -c --arg run "$RUN" '.[] | select((.task | startswith("urepo:")) and .payload.run_id == $run and (.payload.build | type) == "string")' | while IFS= read -r deployment; do
+            id=$(jq -r .id <<< "$deployment")
             state=$(api "$deployments/$id/statuses?per_page=1" | jq -r '.[0].state // ""')
             if [ "$state" = in_progress ]; then
               api -X POST "$deployments/$id/statuses" -d '{"state": "failure", "description": "its job ended before the deploy did"}' > /dev/null
+              jq '{id: (.id | tostring), environment: .environment, build: {project: (.task | ltrimstr("urepo:")), commit: .sha, digest: .payload.build, keep: (.payload.keep // []), image: .payload.image}, state: "failed", by: .payload.by, force: .payload.force}' <<< "$deployment" > "$FOLDER/$id.json"
               echo "deployment $id failed, because its job ended before it"
             fi
           done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: urepo-deploys-finish-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/urepo-deploys
+          if-no-files-found: ignore
+          retention-days: 90

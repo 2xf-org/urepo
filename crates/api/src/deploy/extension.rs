@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use urepo_sys::{BoxFuture, Sys};
 
-use crate::{Build, Commit, ExtensionError, Project, Tasks};
+use crate::{Build, Commit, ExtensionError, Project, RegistryLogin, Tasks};
 
 /// An extension that deploys to one kind of host, such as
 /// `urepo-deploy-wrangler`.
@@ -139,6 +139,10 @@ pub struct BuildQuestion {
     /// both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub registry: Option<String>,
+    /// How docker logs in to `registry`, or `None` when urepo does not log
+    /// it in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry_login: Option<RegistryLogin>,
 }
 
 /// The answer to `build`.

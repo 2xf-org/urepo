@@ -1,7 +1,8 @@
       - uses: actions/cache/restore@v4
+        if: contains(steps.projects.outputs.list, ' @PROJECT@ ')
         with:
           path: |
             ~/.urepo/cache
             !~/.urepo/cache/machine
-          key: urepo-${{ runner.os }}-@PROJECT@-${{ github.sha }}
-          restore-keys: urepo-${{ runner.os }}-@PROJECT@-
+          key: urepo-${{ runner.os }}-@PROJECT@@${{ needs.plan.outputs.commit || github.sha }}
+          restore-keys: urepo-${{ runner.os }}-@PROJECT@@

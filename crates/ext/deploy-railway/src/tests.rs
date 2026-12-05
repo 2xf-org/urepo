@@ -430,6 +430,7 @@ fn build_question(settings: &[(&str, &str)], registry: Option<&str>) -> BuildQue
         commit: "7b9d4a5".parse().unwrap(),
         environment: None,
         registry: registry.map(str::to_owned),
+        registry_login: None,
     }
 }
 
@@ -483,9 +484,13 @@ fn a_build_pushes_one_image_from_the_context_and_answers_with_its_digest() {
 fn a_build_in_a_forge_job_logs_in_to_the_registry_of_the_forge() {
     let mut world = World::new(2);
     world.set_variable("GITHUB_TOKEN", "job-token");
-    world.set_variable("GITHUB_ACTOR", "mara");
     let started = docker(&mut world);
-    let question = build_question(&[], Some("ghcr.io/acme/acme/a"));
+    let mut question = build_question(&[], Some("ghcr.io/acme/acme/a"));
+    question.registry_login = Some(urepo_api::RegistryLogin {
+        host: "ghcr.io".to_owned(),
+        user: "mara".to_owned(),
+        password: "GITHUB_TOKEN".to_owned(),
+    });
     world
         .run(async |sys| Railway.build(sys, &question, &NoTasks).await)
         .finished()

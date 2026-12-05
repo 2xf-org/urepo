@@ -433,7 +433,7 @@ fn a_job_on_main_saves_the_results_of_each_deployed_project_for_the_deploy() {
     );
     let deploy = &checks_of(&acme(), &projects)[1].text;
     assert!(
-        deploy.contains("restore-keys: urepo-${{ runner.os }}-c-\n"),
+        deploy.contains("restore-keys: urepo-${{ runner.os }}-c@\n"),
         "the deploy puts back what the check saved"
     );
 }

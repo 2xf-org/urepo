@@ -8,9 +8,10 @@
 //! - The marks of a commit are the artifact `urepo-marks` of a run on `main`
 //!   for that commit, started by a push or a dispatch. Only such a run can
 //!   write it.
-//! - The record of each deploy is a GitHub deployment with the task
-//!   `urepo:<project>` and the build in its payload, and its state is the
-//!   newest status of that deployment.
+//! - Each deploy is a GitHub deployment with the task `urepo:<project>` and
+//!   its run in the payload, for people to see. What urepo trusts of it is
+//!   the artifact `urepo-deploys-*` that its job uploads to that run, a run
+//!   of the deploy workflow on `main`. Only such a run can write it.
 //! - A request is a `repository_dispatch` event, `urepo-deploy`, which runs
 //!   the deploy workflow of `main`.
 //!
@@ -45,6 +46,7 @@ const DEFAULT_RUNNER: &str = "ubuntu-latest";
 pub struct GitHub {
     root: PathBuf,
     settings: OnceLock<Settings>,
+    runs: deploy::Runs,
 }
 
 impl GitHub {
@@ -54,6 +56,7 @@ impl GitHub {
         Self {
             root: root.to_path_buf(),
             settings: OnceLock::new(),
+            runs: deploy::Runs::default(),
         }
     }
 

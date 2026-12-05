@@ -28,7 +28,6 @@ fn deploy_c_to_qa_and_prod() {
 }
 
 #[test]
-#[ignore = "D3/E4: needs the registry of GitHub, which D1 adds"]
 fn deploy_after_change_to_a_and_d() {
     expect(
         &after_change_to_a_and_d(),
@@ -38,7 +37,6 @@ fn deploy_after_change_to_a_and_d() {
 }
 
 #[test]
-#[ignore = "D3/E4: needs the registry of GitHub, which D1 adds"]
 fn deploy_a_to_qa_and_prod() {
     let repo = after_change_to_a_and_d();
     for expected in support::read_golden(GOLDEN, "deploy-a-to-qa-and-prod.txt") {
@@ -56,7 +54,6 @@ fn deploy_a_to_qa_and_prod() {
 }
 
 #[test]
-#[ignore = "D3/E4: needs the registry of GitHub, which D1 adds"]
 fn deploy_b_to_qa() {
     let mut repo = after_change_to_a_and_d();
     request_and_play(&repo, "a@qa");

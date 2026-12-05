@@ -426,6 +426,8 @@ impl Repo {
             .env("GITHUB_TOKEN", "acme-token")
             .env("GITHUB_REPOSITORY", REPOSITORY)
             .envs(stand_ins::railway::variables(self.folder.path()))
+            .env("GITHUB_RUN_ID", forge::RUN)
+            .env("UREPO_DEPLOYS", self.github.deploys_folder())
             .envs(variables.iter().copied());
         command
     }

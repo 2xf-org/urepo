@@ -432,6 +432,7 @@ fn a_deploy_program_answers_build_run_and_verify_with_every_variable() {
         commit: "3e1f0c2".parse().unwrap(),
         environment: None,
         registry: None,
+        registry_login: None,
     };
     let answer = world
         .run(async |sys| fly.build(sys, &question, &NoTasks).await)

@@ -26,14 +26,16 @@ use crate::fill;
 const CHECK: &str = include_str!("check.yml");
 
 /// The step of a job that saves its task results under the name of
-/// `@PROJECT@`, where the deploy workflow finds the build of the check.
+/// `@PROJECT@`, where the deploy workflow finds the build of the check. A
+/// name of a project holds no `@`, so the name of one project never starts
+/// the name of another.
 const SAVE_BUILD: &str = r"      - uses: actions/cache/save@v4
         if: github.ref == 'refs/heads/main' && matrix.shard == '' && contains(matrix.projects, '@PROJECT@')
         with:
           path: |
             ~/.urepo/cache
             !~/.urepo/cache/machine
-          key: urepo-${{ runner.os }}-@PROJECT@-${{ github.sha }}
+          key: urepo-${{ runner.os }}-@PROJECT@@${{ github.sha }}
 ";
 
 /// The check workflow of a repository with `config` and `projects`.

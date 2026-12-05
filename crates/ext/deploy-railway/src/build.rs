@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use urepo_api::path::join;
-use urepo_api::{BuildAnswer, BuildQuestion, ExtensionError};
+use urepo_api::{BuildAnswer, BuildQuestion, ExtensionError, RegistryLogin};
 use urepo_sys::{Command, Input, Output, Sys, Variables};
 
 use crate::{DOCKERFILE, IMAGE};
@@ -14,13 +14,6 @@ const DOCKER: &str = "docker";
 
 /// The platform of Railway's machines.
 const PLATFORM: &str = "linux/amd64";
-
-/// The variable that holds the token of the forge, which can push to its
-/// registry.
-const FORGE_TOKEN: &str = "GITHUB_TOKEN";
-
-/// The variable that holds the login of the person or app of the forge job.
-const FORGE_ACTOR: &str = "GITHUB_ACTOR";
 
 /// Builds the image of the project, pushes it, and answers with the image at
 /// its digest.
@@ -32,8 +25,8 @@ pub(crate) async fn build(
     let image = match (project.settings.get(IMAGE), &question.registry) {
         (Some(image), _) => image.clone(),
         (None, Some(registry)) => {
-            if let Some(token) = sys.variable(FORGE_TOKEN) {
-                login(sys, question, registry, token).await?;
+            if let Some(login) = &question.registry_login {
+                log_in(sys, question, login).await?;
             }
             registry.clone()
         }
@@ -97,23 +90,27 @@ pub(crate) async fn build(
     })
 }
 
-/// Logs docker in to the host of `registry` with the token of the forge.
-async fn login(
+/// Logs docker in to the registry of the forge, as `login` says, with the
+/// password in its variable.
+async fn log_in(
     sys: &dyn Sys,
     question: &BuildQuestion,
-    registry: &str,
-    token: String,
+    login: &RegistryLogin,
 ) -> Result<(), ExtensionError> {
-    let host = registry.split('/').next().unwrap_or(registry).to_owned();
-    let user = sys
-        .variable(FORGE_ACTOR)
-        .unwrap_or_else(|| "urepo".to_owned());
-    let arguments = ["login", &host, "--username", &user, "--password-stdin"].map(str::to_owned);
+    let host = &login.host;
+    let password = sys.variable(&login.password).ok_or_else(|| {
+        ExtensionError::new(format!(
+            "docker cannot log in to {host}, because {} is not set\n  fix: give the deploy job of the forge {}, then deploy again",
+            login.password, login.password
+        ))
+    })?;
+    let arguments =
+        ["login", host, "--username", &login.user, "--password-stdin"].map(str::to_owned);
     docker(
         sys,
         &question.context,
         &arguments,
-        Input::Bytes(token.into_bytes()),
+        Input::Bytes(password.into_bytes()),
     )
     .await
     .map_err(|output| {

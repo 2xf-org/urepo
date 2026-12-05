@@ -216,7 +216,6 @@ fn a_change_to_d_runs_the_tasks_of_each_project_that_needs_it() {
 }
 
 #[test]
-#[ignore = "integration: needs D3/E4, as a and b deploy with urepo-deploy-railway"]
 fn a_and_b_go_from_a_change_to_a_deploy() {
     let mut repo = start();
     repo.append("c/index.html", "<p>new</p>\n");
