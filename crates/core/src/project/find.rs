@@ -412,7 +412,7 @@ fn needs(
             .get(&link.path)
             .cloned()
             .unwrap_or_else(|| format!("{}/", link.path));
-        if &needed != name && !found.iter().any(|known| known.project == needed) {
+        if needed != name && !found.iter().any(|known| known.project == needed) {
             found.push(Link {
                 project: needed,
                 from: link.from.clone(),
@@ -613,17 +613,21 @@ mod tests {
     #[test]
     fn a_project_cannot_need_itself_or_need_and_be_without_one_project() {
         let mut config = Config::default();
-        let mut lib = ProjectConfig::default();
-        lib.needs = vec!["lib".to_owned()];
+        let lib = ProjectConfig {
+            needs: vec!["lib".to_owned()],
+            ..ProjectConfig::default()
+        };
         config.projects.insert("lib".to_owned(), lib);
         assert_eq!(
             found(&config).unwrap_err().to_string(),
             "project.lib.needs names lib, the project itself\n  fix: remove \"lib\" from project.lib.needs"
         );
         let mut config = Config::default();
-        let mut web = ProjectConfig::default();
-        web.needs = vec!["lib".to_owned()];
-        web.without = vec!["lib".to_owned()];
+        let web = ProjectConfig {
+            needs: vec!["lib".to_owned()],
+            without: vec!["lib".to_owned()],
+            ..ProjectConfig::default()
+        };
         config.projects.insert("service/web".to_owned(), web);
         assert_eq!(
             found(&config).unwrap_err().to_string(),
@@ -634,8 +638,10 @@ mod tests {
     #[test]
     fn without_must_name_a_link_of_a_manifest() {
         let mut config = Config::default();
-        let mut lib = ProjectConfig::default();
-        lib.without = vec!["service/web".to_owned()];
+        let lib = ProjectConfig {
+            without: vec!["service/web".to_owned()],
+            ..ProjectConfig::default()
+        };
         config.projects.insert("lib".to_owned(), lib);
         assert_eq!(
             found(&config).unwrap_err().to_string(),

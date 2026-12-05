@@ -83,7 +83,7 @@ fn is_variable(name: &str) -> bool {
 
 /// Whether `version` is an exact version, such as `24.18.0` or
 /// `1.0.0-rc.1`: two or more numbers with `.` between them, and a part after
-/// `-` when it is a pre-release.
+/// `-`, such as `rc.1`.
 fn is_exact(version: &str) -> bool {
     let (numbers, pre) = version.split_once('-').unwrap_or((version, "x"));
     let parts: Vec<&str> = numbers.split('.').collect();
