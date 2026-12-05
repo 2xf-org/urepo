@@ -5,13 +5,15 @@ use std::path::Path;
 
 use toml_edit::Item;
 use urepo_api::{
-    CacheConfig, Config, DeployCommands, DeployConfig, Environment, FILE, LanguageConfig,
+    CacheConfig, Config, DeployCommands, DeployConfig, Environment, FILE, LanguageConfig, Project,
     ProjectConfig, ServicesConfig, TaskConfig, Tool, ToolSource,
 };
 use urepo_sys::{Error, Sys};
 
 use crate::config::problem::ConfigError;
-use crate::config::reader::{self, Reader, Section};
+use crate::config::reader::{self, Fix, Old, Reader, Section};
+use crate::config::rules::{self, Known};
+use crate::links;
 use crate::output::{self, Against, Refusal};
 
 /// The keys at the top of the file.
@@ -30,6 +32,58 @@ const TOP: [&str; 14] = [
     "project",
     "lang",
     "deploy",
+];
+
+/// The keys of the old design at the top of the file.
+const TOP_OLD: [Old; 4] = [
+    Old {
+        key: "ambient",
+        fix: Fix::Write("passthrough"),
+    },
+    Old {
+        key: "release",
+        fix: Fix::Say(
+            "write deploy in [project.<name>] of each project that is deployed, and remove [release]",
+        ),
+    },
+    Old {
+        key: "store",
+        fix: Fix::Say("write [cache]"),
+    },
+    Old {
+        key: "workspace",
+        fix: Fix::Say("write name and urepo at the top of urepo.toml, and remove [workspace]"),
+    },
+];
+
+/// The keys of the old design in `[project.<name>]`.
+const PROJECT_OLD: [Old; 1] = [Old {
+    key: "depends",
+    fix: Fix::Write("needs"),
+}];
+
+/// The keys of the old design in `[project.<name>.deploy]`.
+const DEPLOY_OLD: [Old; 1] = [Old {
+    key: "apply",
+    fix: Fix::Write("run"),
+}];
+
+/// The keys of the old design in a task table.
+const TASK_OLD: [Old; 3] = [
+    Old {
+        key: "cache",
+        fix: Fix::Say(
+            "remove it. A task that is not a check task and has no outputs runs each time",
+        ),
+    },
+    Old {
+        key: "local",
+        fix: Fix::Say("remove it. A task that is not in [check] never runs in CI"),
+    },
+    Old {
+        key: "pass",
+        fix: Fix::Write("env"),
+    },
 ];
 
 /// The keys of `[environment.<name>]`.
@@ -65,13 +119,13 @@ const TASK: [&str; 10] = [
     "runner",
 ];
 
-/// Reads `urepo.toml` at `root`.
+/// Reads `urepo.toml` at `root`, with each rule, as [`parse_known`] does.
 ///
 /// # Errors
 ///
 /// [`ConfigError::Missing`] when the file is not there, and the other
 /// variants when it cannot be read or breaks a rule of its form.
-pub fn read(sys: &dyn Sys, root: &Path) -> Result<Config, ConfigError> {
+pub fn read(sys: &dyn Sys, root: &Path, known: &Known) -> Result<Config, ConfigError> {
     let bytes = match sys.read(&root.join(FILE)) {
         Ok(bytes) => bytes,
         Err(Error::NotFound { .. }) => return Err(ConfigError::Missing),
@@ -84,35 +138,60 @@ pub fn read(sys: &dyn Sys, root: &Path) -> Result<Config, ConfigError> {
     let text = String::from_utf8(bytes).map_err(|_| ConfigError::Unreadable {
         reason: "it is not UTF-8 text".to_owned(),
     })?;
-    parse(&text)
+    parse_known(&text, known)
 }
 
 /// Checks that no `urepo.toml` is below the root, among `files`, the files of
-/// the repository from its root.
+/// the repository from its root, which hold `projects`.
 ///
 /// # Errors
 ///
 /// [`ConfigError::Nested`] for the first `urepo.toml` below the root.
-pub fn check_files(files: &[String]) -> Result<(), ConfigError> {
+pub fn check_files(files: &[String], projects: &[Project]) -> Result<(), ConfigError> {
     let nested = files
         .iter()
         .find(|file| file.ends_with(&format!("/{FILE}")));
     match nested {
-        Some(path) => Err(ConfigError::Nested { path: path.clone() }),
+        Some(path) => Err(ConfigError::Nested {
+            path: path.clone(),
+            project: links::owner(projects, path).map(|project| project.name.clone()),
+        }),
         None => Ok(()),
     }
 }
 
-/// Reads the text of a `urepo.toml`.
+/// Reads the text of a `urepo.toml`, with each rule that needs no
+/// extension.
 ///
 /// # Errors
 ///
 /// [`ConfigError::Problems`] with every problem of the text.
 pub fn parse(text: &str) -> Result<Config, ConfigError> {
+    parse_with(text, None)
+}
+
+/// Reads the text of a `urepo.toml`, with each rule, also that each
+/// language, deploy extension, and tool that it names is one of `known`.
+///
+/// # Errors
+///
+/// [`ConfigError::Problems`] with every problem of the text.
+pub fn parse_known(text: &str, known: &Known) -> Result<Config, ConfigError> {
+    parse_with(text, Some(known))
+}
+
+fn parse_with(text: &str, known: Option<&Known>) -> Result<Config, ConfigError> {
     let mut reader = Reader::new(text);
     let config = reader.document().map(|document| {
         let top = Reader::top(&document);
-        top_level(&mut reader, &top)
+        let mut config = top_level(&mut reader, &top);
+        config.lines = reader.lines(&top);
+        if reader.is_clean() {
+            for problem in rules::problems(&config, known) {
+                reader.report(problem.line, problem.message, problem.fix);
+            }
+        }
+        config
     });
     let problems = reader.into_problems();
     match config {
@@ -122,7 +201,7 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
 }
 
 fn top_level(reader: &mut Reader<'_>, top: &Section<'_>) -> Config {
-    reader.known_keys(top, &TOP);
+    reader.known_keys(top, &TOP, &TOP_OLD);
     let name = reader.string(top, "name");
     if name.is_none() && top.table.get("name").is_none() {
         reader.missing(
@@ -140,11 +219,18 @@ fn top_level(reader: &mut Reader<'_>, top: &Section<'_>) -> Config {
         );
     }
     let check = reader.section(top, "check").map(|check| {
-        reader.known_keys(&check, &CHECK);
-        (
-            reader.strings(&check, "tasks").unwrap_or_default(),
-            reader.string(&check, "runner"),
-        )
+        reader.known_keys(&check, &CHECK, &[]);
+        let tasks = reader.strings(&check, "tasks").unwrap_or_default();
+        for (index, task) in tasks.iter().enumerate() {
+            if tasks[..index].contains(task) {
+                reader.report(
+                    reader.key_line(&check, "tasks"),
+                    format!("check.tasks names {task} two times"),
+                    "write each task one time",
+                );
+            }
+        }
+        (tasks, reader.string(&check, "runner"))
     });
     let (check, runner) = check.unwrap_or_default();
     Config {
@@ -162,6 +248,7 @@ fn top_level(reader: &mut Reader<'_>, top: &Section<'_>) -> Config {
         languages: languages(reader, top),
         deploys: deploys(reader, top),
         projects: projects(reader, top),
+        lines: BTreeMap::new(),
     }
 }
 
@@ -173,7 +260,7 @@ fn environments(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<Environment> 
             reader.report(
                 reader.key_line(top, "environments"),
                 format!("environments names {name} two times"),
-                format!("remove the second \"{name}\" from environments"),
+                "write each environment one time",
             );
         }
     }
@@ -187,7 +274,7 @@ fn environments(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<Environment> 
         })
         .collect();
     for (name, table) in reader.sections(top, "environment") {
-        reader.known_keys(&table, &ENVIRONMENT);
+        reader.known_keys(&table, &ENVIRONMENT, &[]);
         let Some(environment) = environments
             .iter_mut()
             .find(|environment| environment.name == name)
@@ -219,7 +306,7 @@ fn tools(reader: &mut Reader<'_>, section: &Section<'_>) -> Vec<Tool> {
 fn sources(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, ToolSource> {
     let mut sources = BTreeMap::new();
     for (name, table) in reader.sections(top, "tool") {
-        reader.known_keys(&table, &TOOL);
+        reader.known_keys(&table, &TOOL, &[]);
         let source = ToolSource {
             url: reader.string(&table, "url").unwrap_or_default(),
             programs: reader.strings(&table, "programs").unwrap_or_default(),
@@ -232,7 +319,7 @@ fn sources(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, ToolS
 /// `[cache]`.
 fn cache(reader: &mut Reader<'_>, top: &Section<'_>) -> Option<CacheConfig> {
     let table = reader.section(top, "cache")?;
-    reader.known_keys(&table, &CACHE);
+    reader.known_keys(&table, &CACHE, &[]);
     Some(CacheConfig {
         bucket: reader.string(&table, "bucket").unwrap_or_default(),
         endpoint: reader.string(&table, "endpoint"),
@@ -261,7 +348,7 @@ fn string_table(
 fn languages(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, LanguageConfig> {
     let mut languages = BTreeMap::new();
     for (name, table) in reader.sections(top, "lang") {
-        reader.known_keys(&table, &LANGUAGE);
+        reader.known_keys(&table, &LANGUAGE, &[]);
         let language = LanguageConfig {
             detect: reader.string(&table, "detect"),
             tasks: tasks(reader, &table),
@@ -275,7 +362,7 @@ fn languages(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, Lan
 fn deploys(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, DeployCommands> {
     let mut deploys = BTreeMap::new();
     for (name, table) in reader.sections(top, "deploy") {
-        reader.known_keys(&table, &DEPLOY);
+        reader.known_keys(&table, &DEPLOY, &[]);
         deploys.insert(name.to_owned(), commands(reader, &table));
     }
     deploys
@@ -295,7 +382,7 @@ fn commands(reader: &mut Reader<'_>, table: &Section<'_>) -> DeployCommands {
 fn projects(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, ProjectConfig> {
     let mut projects = BTreeMap::new();
     for (name, table) in reader.sections(top, "project") {
-        reader.known_keys(&table, &PROJECT);
+        reader.known_keys(&table, &PROJECT, &PROJECT_OLD);
         let project = ProjectConfig {
             deploy: project_deploy(reader, &table),
             needs: reader.strings(&table, "needs").unwrap_or_default(),
@@ -313,7 +400,7 @@ fn projects(reader: &mut Reader<'_>, top: &Section<'_>) -> BTreeMap<String, Proj
 /// `[project.<name>.services]`.
 fn services(reader: &mut Reader<'_>, project: &Section<'_>) -> Option<ServicesConfig> {
     let table = reader.section(project, "services")?;
-    reader.known_keys(&table, &SERVICES);
+    reader.known_keys(&table, &SERVICES, &[]);
     Some(ServicesConfig {
         compose: reader.string(&table, "compose"),
         ports: reader.strings(&table, "ports").unwrap_or_default(),
@@ -339,9 +426,11 @@ fn project_deploy(reader: &mut Reader<'_>, project: &Section<'_>) -> Option<Depl
     let table = reader.as_section(project, "deploy", item)?;
     let extension = reader.string(&table, "use");
     let mut settings = BTreeMap::new();
-    if extension.is_some() {
+    if table.table.contains_key("use") {
         for (key, _) in table.table.iter() {
-            if key != "use"
+            if DEPLOY_OLD.iter().any(|old| old.key == key) {
+                reader.unknown_key(&table, key, &DEPLOY, &DEPLOY_OLD);
+            } else if key != "use"
                 && !DEPLOY.contains(&key)
                 && let Some(value) = reader.string(&table, key)
             {
@@ -349,7 +438,7 @@ fn project_deploy(reader: &mut Reader<'_>, project: &Section<'_>) -> Option<Depl
             }
         }
     } else {
-        reader.known_keys(&table, &DEPLOY);
+        reader.known_keys(&table, &DEPLOY, &DEPLOY_OLD);
         if !table.table.contains_key("run") {
             reader.report(
                 table.line,
@@ -400,7 +489,7 @@ fn task(
         });
     }
     let table = reader.as_section(tasks, name, item)?;
-    reader.known_keys(&table, &TASK);
+    reader.known_keys(&table, &TASK, &TASK_OLD);
     let outputs = reader.strings(&table, "outputs");
     for output in outputs.iter().flatten() {
         if output::check(&Against::default(), ".", output) == Err(Refusal::NotInside) {
@@ -576,18 +665,34 @@ mod tests {
             "name = \"acme\"\nurepo = \"1.0.0\"\nenvironments = [\"dev\", \"qa\", \"dev\"]\n";
         assert_eq!(
             problems(text),
-            "urepo.toml:3: environments names dev two times\n  fix: remove the second \"dev\" from environments"
+            "urepo.toml:3: environments names dev two times\n  fix: write each environment one time"
         );
     }
 
     #[test]
     fn a_urepo_toml_below_the_root_is_refused() {
         let files = ["urepo.toml", "a/app.py", "a/urepo.toml"].map(str::to_owned);
+        let a = Project {
+            name: "a".to_owned(),
+            path: "a".to_owned(),
+            lang: "python".to_owned(),
+            workspace: urepo_api::Workspace::default(),
+            locked: None,
+            needs: Vec::new(),
+            deploy: None,
+            tasks: Vec::new(),
+            services: None,
+            tools: Vec::new(),
+        };
         assert_eq!(
-            check_files(&files).unwrap_err().to_string(),
-            "a/urepo.toml is a urepo.toml below the root, and urepo reads only the one at the root\n  fix: move its content into the root urepo.toml, and remove a/urepo.toml"
+            check_files(&files, &[a]).unwrap_err().to_string(),
+            "a/urepo.toml: urepo reads only the urepo.toml at the root\n  fix: move its keys to [project.a] of urepo.toml, and remove a/urepo.toml"
         );
-        assert!(check_files(&files[..2]).is_ok());
+        assert_eq!(
+            check_files(&files, &[]).unwrap_err().to_string(),
+            "a/urepo.toml: urepo reads only the urepo.toml at the root\n  fix: move its keys into urepo.toml, and remove a/urepo.toml"
+        );
+        assert!(check_files(&files[..2], &[]).is_ok());
     }
 
     #[test]
@@ -598,6 +703,82 @@ mod tests {
         assert_eq!(
             test.run.as_deref(),
             Some(&["uv run --locked pytest -q".to_owned()][..])
+        );
+    }
+}
+
+#[cfg(test)]
+mod more_tests {
+    use super::*;
+
+    fn problems(text: &str) -> String {
+        match parse(text) {
+            Ok(_) => panic!("the text was accepted"),
+            Err(error) => error.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_use_that_is_not_a_string_is_one_problem() {
+        let text = "name = \"acme\"\nurepo = \"1.0.0\"\nenvironments = [\"dev\"]\n[project.a.deploy]\nuse = 5\n";
+        assert_eq!(
+            problems(text),
+            "urepo.toml:5: project.a.deploy.use is not a string\n  fix: give project.a.deploy.use a string"
+        );
+    }
+
+    #[test]
+    fn a_key_written_two_times_names_the_line_to_remove() {
+        assert_eq!(
+            problems("name = \"acme\"\nurepo = \"1.0.0\"\nname = \"b\"\n"),
+            "urepo.toml:3: name is written two times\n  fix: remove line 3"
+        );
+    }
+
+    #[test]
+    fn retries_below_zero_says_what_it_wants() {
+        let text = "name = \"acme\"\nurepo = \"1.0.0\"\n[project.a.task.test]\nrun = \"t\"\nretries = -1\n";
+        assert_eq!(
+            problems(text),
+            "urepo.toml:5: project.a.task.test.retries is not a whole number of 0 or more\n  fix: give project.a.task.test.retries a whole number of 0 or more"
+        );
+    }
+
+    #[test]
+    fn values_that_cannot_be_used_are_problems_of_the_file() {
+        let base = "name = \"acme\"\nurepo = \"1.0.0\"\nenvironments = [\"dev\"]\n";
+        let cases = [
+            (
+                "[project.a]\nneeds = []\n[tools]\nnode = \"latest\"\n",
+                "urepo.toml:7: tools.node is \"latest\", which is not an exact version\n  fix: write the exact version of node, such as node = \"1.2.3\"",
+            ),
+            (
+                "[cache]\nbucket = \"http://x\"\n",
+                "urepo.toml:5: cache.bucket is \"http://x\", which is not an s3:// address\n  fix: write bucket = \"s3://<the name of the bucket>\"",
+            ),
+            (
+                "passthrough = [\"1 bad\"]\n",
+                "urepo.toml:4: passthrough names \"1 bad\", which is not the name of a variable\n  fix: write a name of letters, digits, and _ that does not start with a digit",
+            ),
+        ];
+        for (text, error) in cases {
+            assert_eq!(problems(&format!("{base}{text}")), error, "{text}");
+        }
+        assert_eq!(
+            problems("name = \"acme\"\nurepo = \"latest\"\n"),
+            "urepo.toml:2: urepo is \"latest\", which is not an exact version\n  fix: write the exact version of urepo, such as urepo = \"202701.1.0\""
+        );
+        assert_eq!(
+            problems("name = \"acme\"\nurepo = \"1.0.0\"\nenvironments = [\"q a\"]\n"),
+            "urepo.toml:3: environments names \"q a\", which is not a name that you can type\n  fix: write each environment with letters, digits, _, and -"
+        );
+        assert_eq!(
+            problems("name = \"my app\"\nurepo = \"1.0.0\"\n"),
+            "urepo.toml:1: name is \"my app\", which is not a name that you can type: write letters, digits, ., _, and -\n  fix: write name = \"<the name of the repository>\""
+        );
+        assert_eq!(
+            problems("name = \"acme\"\nurepo = \"1.0.0\"\n[project.c]\ndeploy = \"wrangler\"\n"),
+            "urepo.toml:4: project.c.deploy needs environments\n  fix: add environments = [\"dev\"] at the top"
         );
     }
 }

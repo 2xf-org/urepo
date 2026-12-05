@@ -6,12 +6,14 @@ use std::path::Path;
 use urepo_api::path::inside;
 use urepo_api::{
     Config, ExtensionError, FILE, FindQuestion, FoundProject, Language, Link, Project,
-    TasksQuestion, Workspace,
+    TasksQuestion, Workspace, is_project_name,
 };
 use urepo_sys::Sys;
 
 use crate::project::error::ProjectError;
 use crate::project::folders;
+use crate::project::kept;
+use crate::project::rings;
 use crate::project::tasks;
 use crate::words;
 
@@ -54,7 +56,9 @@ pub async fn find(
             lang: language.name().to_owned(),
             source,
         };
-        let answer = language.find(sys, &question).await.map_err(failed)?;
+        let answer = kept::find(sys, language.as_ref(), &question, files)
+            .await
+            .map_err(failed)?;
         for project in answer.projects {
             if config
                 .ignore
@@ -82,6 +86,7 @@ pub async fn find(
         }
     }
     let names = names(&config.name, found.keys().map(String::as_str));
+    check_typed(&names)?;
     check_names(config, &names)?;
     let mut projects = Vec::with_capacity(found.len());
     for (path, candidates) in found {
@@ -111,7 +116,7 @@ pub async fn find(
             name: name.clone(),
             path,
             lang: lang.to_owned(),
-            needs: needs(config, name, &chosen.project, &names),
+            needs: needs(config, name, &chosen.project, &names)?,
             deploy: written.and_then(|written| written.deploy.clone()),
             tasks,
             services: written.and_then(|written| written.services.clone()),
@@ -125,6 +130,7 @@ pub async fn find(
     check_root(config, &projects)?;
     tasks::outputs(&mut projects)?;
     projects.sort_by(|left, right| left.name.cmp(&right.name));
+    rings::check(config, &projects)?;
     check_tasks(config, &projects)?;
     Ok(projects)
 }
@@ -169,6 +175,23 @@ fn names<'path>(
         names.insert(path, name);
     }
     names
+}
+
+/// Checks that the name of each folder project can be typed back.
+fn check_typed(names: &BTreeMap<String, String>) -> Result<(), ProjectError> {
+    match names
+        .iter()
+        .find(|(path, name)| *path != "." && !is_project_name(name))
+    {
+        Some((path, name)) => Err(ProjectError::File {
+            line: None,
+            message: format!(
+                "the folder {path} holds a project named {name}, which cannot be typed back: a name holds letters, digits, ., _, and -, and is not all"
+            ),
+            fix: format!("rename the folder {path}, or add \"{path}\" to ignore in urepo.toml"),
+        }),
+        None => Ok(()),
+    }
 }
 
 /// Checks that no folder project has the name of the repository when the
@@ -216,47 +239,76 @@ fn choose<'language>(
     })
 }
 
-/// Checks that each project that the file names exists.
+/// Checks that each project that the file names exists: each
+/// `[project.<name>]`, and each name of `needs` and `without`.
 fn check_names(config: &Config, names: &BTreeMap<String, String>) -> Result<(), ProjectError> {
-    let known: Vec<&str> = names.values().map(String::as_str).collect();
-    let unknown = |name: &str, key: String, fix: String| {
-        let close = words::close(name, &known);
-        ProjectError::Unknown {
-            name: name.to_owned(),
-            key,
-            close: if close.is_empty() {
-                String::new()
-            } else {
-                format!(". Close names: {}", close.join(", "))
-            },
-            fix,
-        }
-    };
+    let mut known: Vec<&str> = names.values().map(String::as_str).collect();
+    known.sort_unstable();
     for (name, written) in &config.projects {
         if !known.contains(&name.as_str()) {
-            return Err(unknown(
-                name,
-                format!("project.{name}"),
-                format!("rename [project.{name}] to the name that urepo list shows, or remove it"),
-            ));
+            let table = format!("project.{name}");
+            let close: Vec<String> = words::nearest_close(name, &known)
+                .iter()
+                .map(|close| format!("[project.{close}]"))
+                .collect();
+            let fix = match close.as_slice() {
+                [] => format!("remove [{table}]"),
+                [one] => format!("write {one}, or remove [{table}]"),
+                many => format!("write one of {}, or remove [{table}]", many.join(", ")),
+            };
+            return Err(ProjectError::File {
+                line: config.line(&table),
+                message: format!("{table} matches no project"),
+                fix,
+            });
+        }
+        if written.needs.contains(name) {
+            let key = format!("project.{name}.needs");
+            return Err(ProjectError::File {
+                line: config.line(&key),
+                message: format!("{key} names {name}, the project itself"),
+                fix: format!("remove \"{name}\" from {key}"),
+            });
+        }
+        if let Some(both) = written
+            .without
+            .iter()
+            .find(|unwanted| written.needs.contains(unwanted))
+        {
+            let key = format!("project.{name}.without");
+            return Err(ProjectError::File {
+                line: config.line(&key),
+                message: format!("{key} names {both}, which project.{name}.needs adds"),
+                fix: format!(
+                    "remove \"{both}\" from project.{name}.needs, or from project.{name}.without"
+                ),
+            });
         }
         for (key, listed) in [("needs", &written.needs), ("without", &written.without)] {
+            let key = format!("project.{name}.{key}");
             if let Some(missing) = listed
                 .iter()
                 .find(|needed| !known.contains(&needed.as_str()))
             {
-                return Err(unknown(
-                    missing,
-                    format!("project.{name}.{key}"),
-                    format!("write a name that urepo list shows in project.{name}.{key}"),
-                ));
+                let remove = format!("remove \"{missing}\" from {key}");
+                let fix = match words::nearest_close(missing, &known).as_slice() {
+                    [] => remove,
+                    [one] => format!("{remove}, or write {one}"),
+                    many => format!("{remove}, or write one of {}", many.join(", ")),
+                };
+                return Err(ProjectError::File {
+                    line: config.line(&key),
+                    message: format!("{key} names {missing}, which is not a project"),
+                    fix,
+                });
             }
         }
     }
     Ok(())
 }
 
-/// Checks that each task of `[check]` is a task of a project.
+/// Checks that each task of `[check]` is a task of a project, and that each
+/// `after` of the file names a task that exists.
 fn check_tasks(config: &Config, projects: &[Project]) -> Result<(), ProjectError> {
     if projects.is_empty() {
         return Ok(());
@@ -265,43 +317,116 @@ fn check_tasks(config: &Config, projects: &[Project]) -> Result<(), ProjectError
         .iter()
         .flat_map(|project| project.tasks.iter().map(|task| task.name.as_str()))
         .collect();
-    match config
+    if let Some(task) = config
         .check
         .iter()
         .find(|task| !known.contains(task.as_str()))
     {
-        Some(task) => Err(ProjectError::NoCheckTask { task: task.clone() }),
-        None => Ok(()),
+        return Err(ProjectError::File {
+            line: config.line("check.tasks"),
+            message: format!("check.tasks names {task}, and no project has a task {task}"),
+            fix: format!("remove \"{task}\" from check.tasks"),
+        });
     }
+    for project in projects {
+        let layers = [
+            (
+                format!("lang.{}.task", project.lang),
+                config.languages.get(&project.lang).map(|lang| &lang.tasks),
+            ),
+            (
+                format!("project.{}.task", project.name),
+                config.projects.get(&project.name).map(|own| &own.tasks),
+            ),
+        ];
+        for (table, tasks) in layers {
+            for (task, written) in tasks.into_iter().flatten() {
+                let key = format!("{table}.{task}.after");
+                for after in written.after.iter().flatten() {
+                    if let Some(missing) = missing(projects, &known, project, after) {
+                        return Err(ProjectError::File {
+                            line: config.line(&key),
+                            message: format!("{key} names {after}, and {missing}"),
+                            fix: format!("remove \"{after}\" from {key}"),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
-/// The links of the project `name`: those of its manifest to a folder that
-/// holds a project, less `without`, and those of `needs`.
+/// What is missing for `after` of a task of `project`, such as `q is not a
+/// project`, or `None` when the task that it names exists.
+fn missing(
+    projects: &[Project],
+    known: &BTreeSet<&str>,
+    project: &Project,
+    after: &str,
+) -> Option<String> {
+    if let Some(task) = after.strip_prefix('^') {
+        return (!known.contains(task)).then(|| format!("no project has a task {task}"));
+    }
+    let (owner, task) = match after.split_once(':') {
+        Some((owner, task)) => match projects.iter().find(|found| found.name == owner) {
+            Some(found) => (found, task),
+            None => return Some(format!("{owner} is not a project")),
+        },
+        None => (project, after),
+    };
+    owner
+        .task(task)
+        .is_none()
+        .then(|| format!("{} has no task {task}", owner.name))
+}
+
+/// The links of the project `name`: those of its manifest, less `without`,
+/// and those of `needs`. A link of a manifest to a folder that holds no
+/// project, or that `ignore` hides, stays as a link to that folder, written
+/// with a last `/`, such as `vendor/d/`, so its files are not forgotten.
+///
+/// # Errors
+///
+/// When `without` names a project that no manifest link of `name` reaches.
 fn needs(
     config: &Config,
     name: &str,
     project: &FoundProject,
     names: &BTreeMap<String, String>,
-) -> Vec<Link> {
+) -> Result<Vec<Link>, ProjectError> {
     let written = config.projects.get(name);
     let without = written
         .map(|written| written.without.as_slice())
         .unwrap_or_default();
-    let mut links: Vec<Link> = Vec::new();
+    let mut found: Vec<Link> = Vec::new();
     for link in &project.needs {
-        let Some(needed) = names.get(&link.path) else {
-            continue;
-        };
-        if needed != name
-            && !without.contains(needed)
-            && !links.iter().any(|known| &known.project == needed)
-        {
-            links.push(Link {
-                project: needed.clone(),
+        let needed = names
+            .get(&link.path)
+            .cloned()
+            .unwrap_or_else(|| format!("{}/", link.path));
+        if &needed != name && !found.iter().any(|known| known.project == needed) {
+            found.push(Link {
+                project: needed,
                 from: link.from.clone(),
             });
         }
     }
+    if let Some(unwanted) = without
+        .iter()
+        .find(|unwanted| !found.iter().any(|link| &link.project == *unwanted))
+    {
+        let key = format!("project.{name}.without");
+        return Err(ProjectError::File {
+            line: config.line(&key),
+            message: format!("{key} names {unwanted}, which {name} does not need"),
+            fix: format!("remove \"{unwanted}\" from {key}"),
+        });
+    }
+    let mut links: Vec<Link> = found
+        .into_iter()
+        .filter(|link| !without.contains(&link.project))
+        .collect();
     for needed in written
         .map(|written| written.needs.as_slice())
         .unwrap_or_default()
@@ -314,7 +439,7 @@ fn needs(
         }
     }
     links.sort_by(|left, right| left.project.cmp(&right.project));
-    links
+    Ok(links)
 }
 
 #[cfg(test)]
@@ -417,7 +542,10 @@ mod tests {
         assert_eq!(
             shown,
             [
-                ("console/web".to_owned(), vec!["lib".to_owned()]),
+                (
+                    "console/web".to_owned(),
+                    vec!["gone/".to_owned(), "lib".to_owned()]
+                ),
                 ("lib".to_owned(), vec![]),
                 ("service/web".to_owned(), vec!["lib".to_owned()]),
             ]
@@ -432,7 +560,7 @@ mod tests {
             .insert("libs".to_owned(), ProjectConfig::default());
         assert_eq!(
             found(&config).unwrap_err().to_string(),
-            "urepo.toml names the project libs in project.libs, and no folder holds it. Close names: lib\n  fix: rename [project.libs] to the name that urepo list shows, or remove it"
+            "project.libs matches no project\n  fix: write [project.lib], or remove [project.libs]"
         );
     }
 
@@ -444,8 +572,81 @@ mod tests {
         };
         assert_eq!(
             found(&config).unwrap_err().to_string(),
-            "[check] names the task lint, and no project has it\n  fix: remove \"lint\" from tasks in [check] of urepo.toml"
+            "check.tasks names lint, and no project has a task lint\n  fix: remove \"lint\" from check.tasks"
         );
+    }
+
+    #[test]
+    fn an_after_of_the_file_must_name_a_task_that_exists() {
+        for (after, missing) in [
+            ("q:build", "q is not a project"),
+            ("lib:build", "lib has no task build"),
+            ("zz", "lib has no task zz"),
+            ("^nope", "no project has a task nope"),
+        ] {
+            let mut config = Config::default();
+            let mut lib = ProjectConfig::default();
+            lib.tasks.insert(
+                "test".to_owned(),
+                urepo_api::TaskConfig {
+                    after: Some(vec![after.to_owned()]),
+                    ..urepo_api::TaskConfig::default()
+                },
+            );
+            config.projects.insert("lib".to_owned(), lib);
+            assert_eq!(
+                found(&config).unwrap_err().to_string(),
+                format!(
+                    "project.lib.task.test.after names {after}, and {missing}\n  fix: remove \"{after}\" from project.lib.task.test.after"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn a_project_cannot_need_itself_or_need_and_be_without_one_project() {
+        let mut config = Config::default();
+        let mut lib = ProjectConfig::default();
+        lib.needs = vec!["lib".to_owned()];
+        config.projects.insert("lib".to_owned(), lib);
+        assert_eq!(
+            found(&config).unwrap_err().to_string(),
+            "project.lib.needs names lib, the project itself\n  fix: remove \"lib\" from project.lib.needs"
+        );
+        let mut config = Config::default();
+        let mut web = ProjectConfig::default();
+        web.needs = vec!["lib".to_owned()];
+        web.without = vec!["lib".to_owned()];
+        config.projects.insert("service/web".to_owned(), web);
+        assert_eq!(
+            found(&config).unwrap_err().to_string(),
+            "project.service/web.without names lib, which project.service/web.needs adds\n  fix: remove \"lib\" from project.service/web.needs, or from project.service/web.without"
+        );
+    }
+
+    #[test]
+    fn without_must_name_a_link_of_a_manifest() {
+        let mut config = Config::default();
+        let mut lib = ProjectConfig::default();
+        lib.without = vec!["service/web".to_owned()];
+        config.projects.insert("lib".to_owned(), lib);
+        assert_eq!(
+            found(&config).unwrap_err().to_string(),
+            "project.lib.without names service/web, which lib does not need\n  fix: remove \"service/web\" from project.lib.without"
+        );
+    }
+
+    #[test]
+    fn a_folder_whose_name_cannot_be_typed_back_is_refused() {
+        for folder in ["x:y", "p@q", "my app", "all"] {
+            let names = BTreeMap::from([(folder.to_owned(), folder.to_owned())]);
+            assert_eq!(
+                check_typed(&names).unwrap_err().to_string(),
+                format!(
+                    "the folder {folder} holds a project named {folder}, which cannot be typed back: a name holds letters, digits, ., _, and -, and is not all\n  fix: rename the folder {folder}, or add \"{folder}\" to ignore in urepo.toml"
+                )
+            );
+        }
     }
 
     /// A language that finds a project at the root, with tasks or not, and

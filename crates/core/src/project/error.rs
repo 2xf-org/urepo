@@ -28,34 +28,19 @@ pub enum ProjectError {
         /// The name of the other language.
         second: String,
     },
-    /// The file names a project that urepo did not find.
+    /// The file breaks a rule about the projects, at a line or not.
     #[error(
-        "urepo.toml names the project {name} in {key}, and no folder holds it{close}\n  fix: {fix}"
+        "{}{message}\n  fix: {fix}",
+        line.map_or_else(String::new, |line| format!("urepo.toml:{line}: "))
     )]
-    Unknown {
-        /// The name as the file writes it.
-        name: String,
-        /// The key that names it, such as `project.a.needs`.
-        key: String,
-        /// The names of projects that are spelled like it, as a sentence that
-        /// starts with `. `, or nothing.
-        close: String,
+    File {
+        /// The line of `urepo.toml`, or `None` when the problem has no line
+        /// in it.
+        line: Option<usize>,
+        /// What is wrong.
+        message: String,
         /// What corrects it.
         fix: String,
-    },
-    /// `[check]` names a task that no project has.
-    #[error(
-        "[check] names the task {task}, and no project has it\n  fix: remove \"{task}\" from tasks in [check] of urepo.toml"
-    )]
-    NoCheckTask {
-        /// The name of the task.
-        task: String,
-    },
-    /// A task of the file has no command.
-    #[error("{key} has no command\n  fix: add run = \"<command>\" to [{key}] in urepo.toml")]
-    NoCommand {
-        /// The key of the task, such as `project.a.task.migrate`.
-        key: String,
     },
     /// A folder project has the name of the repository, which the project
     /// at the root takes.

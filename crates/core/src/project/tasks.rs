@@ -196,8 +196,10 @@ fn new_task(
     key: &str,
 ) -> Result<Task, ProjectError> {
     let Some(run) = &written.run else {
-        return Err(ProjectError::NoCommand {
-            key: key.to_owned(),
+        return Err(ProjectError::File {
+            line: config.line(key),
+            message: format!("{key} has no command"),
+            fix: format!("add run = \"<command>\" to [{key}]"),
         });
     };
     let task = Task::new(name, run.clone(), FILE);
@@ -412,8 +414,10 @@ mod tests {
         config.projects.insert("a".to_owned(), project);
         assert_eq!(
             tasks(&config, "a", "python", Vec::new()),
-            Err(ProjectError::NoCommand {
-                key: "project.a.task.migrate".to_owned()
+            Err(ProjectError::File {
+                line: None,
+                message: "project.a.task.migrate has no command".to_owned(),
+                fix: "add run = \"<command>\" to [project.a.task.migrate]".to_owned(),
             })
         );
     }

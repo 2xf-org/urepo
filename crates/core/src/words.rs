@@ -25,17 +25,6 @@ pub(crate) fn edit_distance(left: &str, right: &str) -> usize {
     previous[right.len()]
 }
 
-/// The words of `known` within two edits of `word`, nearest first.
-pub(crate) fn close<'known>(word: &str, known: &[&'known str]) -> Vec<&'known str> {
-    let mut close: Vec<(usize, &str)> = known
-        .iter()
-        .map(|candidate| (edit_distance(word, candidate), *candidate))
-        .filter(|(distance, _)| *distance <= 2)
-        .collect();
-    close.sort_unstable();
-    close.into_iter().map(|(_, candidate)| candidate).collect()
-}
-
 /// The words of `known` within two edits of `word` that are nearest to it.
 /// Several tie when they are as near as each other.
 pub(crate) fn nearest_close<'known>(word: &str, known: &[&'known str]) -> Vec<&'known str> {
@@ -72,10 +61,5 @@ mod tests {
         assert_eq!(nearest("environment", &known), Some("environments"));
         assert_eq!(nearest("chek", &known), Some("check"));
         assert_eq!(nearest("anything", &[]), None);
-    }
-
-    #[test]
-    fn close_words_are_within_two_edits() {
-        assert_eq!(close("web", &["webs", "api", "wb", "site"]), ["wb", "webs"]);
     }
 }

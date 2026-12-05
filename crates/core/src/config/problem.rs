@@ -31,11 +31,14 @@ pub enum ConfigError {
     },
     /// A `urepo.toml` is below the root.
     #[error(
-        "{path} is a urepo.toml below the root, and urepo reads only the one at the root\n  fix: move its content into the root urepo.toml, and remove {path}"
+        "{path}: urepo reads only the urepo.toml at the root\n  fix: move its keys {}, and remove {path}",
+        project.as_ref().map_or_else(|| "into urepo.toml".to_owned(), |project| format!("to [project.{project}] of urepo.toml"))
     )]
     Nested {
         /// Its path from the root.
         path: String,
+        /// The project whose folder holds it, or `None`.
+        project: Option<String>,
     },
     /// The file has problems.
     #[error("{}", lines(problems))]

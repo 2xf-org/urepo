@@ -4,6 +4,7 @@
 //! every value against its type. It goes on after a problem, so that one
 //! error reports them all.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use toml_edit::{Document, Item, Key, TableLike, Value};
@@ -18,6 +19,22 @@ pub(crate) const BOOLEAN: &str = "true or false";
 pub(crate) const TABLE: &str = "a table";
 pub(crate) const RUN: &str = "a string or a list of strings";
 pub(crate) const STRING_OR_TABLE: &str = "a string or a table";
+
+/// A key of the old design in one table, and what corrects it.
+pub(crate) struct Old {
+    /// The key as the old design writes it.
+    pub(crate) key: &'static str,
+    /// What corrects it.
+    pub(crate) fix: Fix,
+}
+
+/// The fix of a key of the old design.
+pub(crate) enum Fix {
+    /// Write this key of the same table in its place.
+    Write(&'static str),
+    /// These words.
+    Say(&'static str),
+}
 
 /// A table of the file, with where it is.
 pub(crate) struct Section<'document> {
@@ -62,11 +79,23 @@ impl<'source> Reader<'source> {
             Err(error) => {
                 let line = self.line(error.span());
                 let reason = error.message().trim_end().to_owned();
-                self.report(
-                    line,
-                    format!("this is not TOML: {reason}"),
-                    "correct the line",
-                );
+                let twice = error
+                    .span()
+                    .filter(|_| reason == "duplicate key")
+                    .and_then(|span| self.source.get(span))
+                    .map(|key| key.trim().trim_matches('"').to_owned());
+                match (twice, line) {
+                    (Some(key), Some(line)) => self.report(
+                        Some(line),
+                        format!("{key} is written two times"),
+                        format!("remove line {line}"),
+                    ),
+                    _ => self.report(
+                        line,
+                        format!("this is not TOML: {reason}"),
+                        "correct the line",
+                    ),
+                }
                 None
             }
         }
@@ -97,6 +126,12 @@ impl<'source> Reader<'source> {
         });
     }
 
+    /// Whether the file has no problem of its form so far, so that the rules
+    /// of its values read what the file means.
+    pub(crate) fn is_clean(&self) -> bool {
+        self.problems.is_empty()
+    }
+
     /// Every problem found, in the order of the file.
     pub(crate) fn into_problems(mut self) -> Vec<Problem> {
         self.problems.sort_by_key(|problem| problem.line);
@@ -117,25 +152,70 @@ impl<'source> Reader<'source> {
         self.line(key_span.or_else(item_span)).or(section.line)
     }
 
-    /// Notes every key of `section` that is not in `known`, with the known
-    /// key nearest in spelling as its fix.
-    pub(crate) fn known_keys(&mut self, section: &Section<'_>, known: &[&str]) {
+    /// Notes every key of `section` that is not in `known`. The fix of a
+    /// key of the old design, in `old`, names what replaces it, and the fix
+    /// of any other key is the known key nearest in spelling.
+    pub(crate) fn known_keys(&mut self, section: &Section<'_>, known: &[&str], old: &[Old]) {
         for (key, _) in section.table.iter() {
-            if known.contains(&key) {
-                continue;
+            if !known.contains(&key) {
+                self.unknown_key(section, key, known, old);
             }
-            let line = self.key_line(section, key);
-            let fix = match words::nearest(key, known) {
+        }
+    }
+
+    /// Notes that `key` of `section` is not a key of the file, with the
+    /// fix that `old` gives it, or else the key of `known` nearest in
+    /// spelling.
+    pub(crate) fn unknown_key(
+        &mut self,
+        section: &Section<'_>,
+        key: &str,
+        known: &[&str],
+        old: &[Old],
+    ) {
+        let line = self.key_line(section, key);
+        let fix = if let Some(old) = old.iter().find(|old| old.key == key) {
+            match old.fix {
+                Fix::Write(new) => format!("write {}", section.key(new)),
+                Fix::Say(words) => words.to_owned(),
+            }
+        } else {
+            match words::nearest(key, known) {
                 Some(nearest) if words::edit_distance(key, nearest) <= 2 => {
                     format!("write {}", section.key(nearest))
                 }
                 _ => "remove it".to_owned(),
+            }
+        };
+        self.report(
+            line,
+            format!("{} is not a key of urepo.toml", section.key(key)),
+            fix,
+        );
+    }
+
+    /// The line of each key and table below `section`, by its dotted path.
+    pub(crate) fn lines(&self, section: &Section<'_>) -> BTreeMap<String, usize> {
+        let mut lines = BTreeMap::new();
+        self.add_lines(section.table, &section.path, &mut lines);
+        lines
+    }
+
+    fn add_lines(&self, table: &dyn TableLike, path: &str, lines: &mut BTreeMap<String, usize>) {
+        for (key, item) in table.iter() {
+            let path = if path.is_empty() {
+                key.to_owned()
+            } else {
+                format!("{path}.{key}")
             };
-            self.report(
-                line,
-                format!("{} is not a key of urepo.toml", section.key(key)),
-                fix,
-            );
+            let key_span = table.key(key).and_then(Key::span);
+            let header = item.as_table().and_then(|table| table.span());
+            if let Some(line) = self.line(header.or(key_span)) {
+                lines.insert(path.clone(), line);
+            }
+            if let Some(child) = item.as_table_like() {
+                self.add_lines(child, &path, lines);
+            }
         }
     }
 
@@ -237,13 +317,8 @@ impl<'source> Reader<'source> {
             .and_then(|number| u32::try_from(number).ok())
             .filter(|number| *number >= least);
         if number.is_none() {
-            let wants = if least == 0 {
-                "a whole number".to_owned()
-            } else {
-                format!("a whole number of {least} or more")
-            };
             if item.as_integer().is_some() {
-                self.wrong_type(section, key, &wants);
+                self.wrong_type(section, key, &format!("a whole number of {least} or more"));
             } else {
                 self.wrong_type(section, key, "a whole number");
             }

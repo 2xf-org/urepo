@@ -15,7 +15,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use urepo_core::config::parse;
+use urepo_core::config::{Known, parse_known};
 
 /// The cases that need the projects of `acme`, and run in the tests of the
 /// command.
@@ -28,6 +28,26 @@ const WITH_PROJECTS: [&str; 6] = [
     "urepo-toml-below-root",
 ];
 
+/// The names of the extensions that ship with urepo, and of the tools that
+/// it knows.
+fn known() -> Known {
+    let names = |names: &[&str]| names.iter().map(|&name| name.to_owned()).collect();
+    Known {
+        languages: names(&["rust", "python", "js"]),
+        deploys: names(&["railway", "wrangler", "pulumi"]),
+        tools: names(&[
+            "python",
+            "node",
+            "uv",
+            "pnpm",
+            "bun",
+            "pulumi",
+            "railway",
+            "cargo-nextest",
+        ]),
+    }
+}
+
 fn folder() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/file_errors")
 }
@@ -37,7 +57,7 @@ fn case(name: &str) {
     let cases = folder().join("cases");
     let text = fs::read_to_string(cases.join(format!("{name}.toml"))).expect("the input is there");
     let wanted = fs::read_to_string(cases.join(format!("{name}.txt"))).expect("the error is there");
-    match parse(&text) {
+    match parse_known(&text, &known()) {
         Ok(_) => panic!("{name}.toml loads, and it must give:\n{wanted}"),
         Err(error) => assert_eq!(format!("{error}\n"), wanted, "{name}.toml"),
     }
@@ -46,15 +66,15 @@ fn case(name: &str) {
 #[test]
 fn the_file_of_acme_loads() {
     let text = include_str!("../../../../examples/acme/urepo.toml");
-    let config = parse(text).expect("the file of acme loads");
+    let config = parse_known(text, &known()).expect("the file of acme loads");
     assert_eq!(config.name, "acme");
 }
 
 #[test]
 fn a_file_with_every_key_of_the_design_loads() {
     let text = fs::read_to_string(folder().join("every-key.toml")).expect("the file is there");
-    let config =
-        parse(&text).unwrap_or_else(|error| panic!("every-key.toml does not load:\n{error}"));
+    let config = parse_known(&text, &known())
+        .unwrap_or_else(|error| panic!("every-key.toml does not load:\n{error}"));
     assert_eq!(config.environments[2].approve, ["mara"]);
     assert_eq!(config.sources["hello"].programs, ["hello"]);
     assert_eq!(
@@ -102,19 +122,16 @@ fn every_case_has_a_test() {
 }
 
 #[test]
-#[ignore = "P3: the slice does not check that two tasks wait for each other"]
 fn after_cycle() {
     case("after-cycle");
 }
 
 #[test]
-#[ignore = "P3: the slice does not refuse a check task named two times"]
 fn check_task_twice() {
     case("check-task-twice");
 }
 
 #[test]
-#[ignore = "P3: the file does not check the name of a deploy extension"]
 fn deploy_extension_unknown() {
     case("deploy-extension-unknown");
 }
@@ -125,13 +142,11 @@ fn environment_not_listed() {
 }
 
 #[test]
-#[ignore = "P3: the slice does not refuse an environment named two times"]
 fn environment_twice() {
     case("environment-twice");
 }
 
 #[test]
-#[ignore = "P3: the file does not check the name of a language"]
 fn lang_unknown() {
     case("lang-unknown");
 }
@@ -142,55 +157,46 @@ fn missing_name() {
 }
 
 #[test]
-#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_ambient() {
     case("old-ambient");
 }
 
 #[test]
-#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_apply() {
     case("old-apply");
 }
 
 #[test]
-#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_cache_false() {
     case("old-cache-false");
 }
 
 #[test]
-#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_depends() {
     case("old-depends");
 }
 
 #[test]
-#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_local() {
     case("old-local");
 }
 
 #[test]
-#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_pass() {
     case("old-pass");
 }
 
 #[test]
-#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_release() {
     case("old-release");
 }
 
 #[test]
-#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_store() {
     case("old-store");
 }
 
 #[test]
-#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_workspace() {
     case("old-workspace");
 }
@@ -241,7 +247,6 @@ fn unknown_key_in_tool() {
 }
 
 #[test]
-#[ignore = "P3: the slice does not check the names of [tools]"]
 fn unknown_tool() {
     case("unknown-tool");
 }

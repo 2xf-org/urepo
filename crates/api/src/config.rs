@@ -50,9 +50,20 @@ pub struct Config {
     /// What the file decides for each project, by name, from
     /// `[project.<name>]`.
     pub projects: BTreeMap<String, ProjectConfig>,
+    /// The line of each key and table of the file, from 1, by its dotted
+    /// path, such as `project.a.needs`, for an error that names its line.
+    #[serde(skip)]
+    pub lines: BTreeMap<String, usize>,
 }
 
 impl Config {
+    /// The line of the key or table at the dotted `path`, such as
+    /// `project.a.needs`, or `None` when the file does not write it.
+    #[must_use]
+    pub fn line(&self, path: &str) -> Option<usize> {
+        self.lines.get(path).copied()
+    }
+
     /// The environment named `name`, with its place in the order.
     #[must_use]
     pub fn environment(&self, name: &str) -> Option<(usize, &Environment)> {
