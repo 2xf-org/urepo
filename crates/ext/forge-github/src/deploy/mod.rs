@@ -39,12 +39,8 @@ impl ForgeDeploys for GitHub {
         environment: &'a str,
     ) -> BoxFuture<'a, Result<Vec<DeployRecord>, ExtensionError>> {
         Box::pin(async move {
-            let own = self.own(sys)?;
-            let own = own
-                .as_ref()
-                .map(|(run, folder)| deployments::Own { run, folder });
-            let api = self.api(sys).await?;
-            deployments::list(&api, sys, &self.runs, own, project, environment).await
+            let own = self.own(sys)?.map(|(_, folder)| folder);
+            deployments::list(self, sys, own.as_deref(), project, environment).await
         })
     }
 
@@ -125,29 +121,28 @@ impl ForgeDeploys for GitHub {
     }
 
     /// A job of GitHub Actions has `GITHUB_ACTIONS` set to `true`. Its
-    /// branch is the head branch of a pull request, or else the branch of
-    /// `GITHUB_REF`. It deploys when it runs the deploy workflow of `main`,
-    /// on `main`, for an event of the deploy workflow. The check workflow
-    /// runs on a push or a pull request. The variables are a guard and not a
-    /// boundary: the branch rules of each environment keep its secrets from
-    /// other branches, and the record trusts only runs of that workflow.
+    /// branch is the branch of `GITHUB_REF`; a pull request, a merge queue,
+    /// and a tag give a name that is never `main`, such as `pull/7/merge` or
+    /// `tags/main`. It deploys when it runs the deploy workflow of `main`,
+    /// on the branch `main`, for an event of the deploy workflow. The
+    /// variables are a guard and not a boundary: the branch rules of each
+    /// environment keep its secrets from other branches, and the record
+    /// trusts only runs whose head commit is on `main`.
     fn job(&self, sys: &dyn Sys) -> Job {
         let variable = |name: &str| sys.variable(name).unwrap_or_default();
         if variable("GITHUB_ACTIONS") != "true" {
             return Job::Laptop;
         }
         let reference = variable("GITHUB_REF");
-        let head = variable("GITHUB_HEAD_REF");
-        let branch = if head.is_empty() {
-            reference
-                .strip_prefix("refs/heads/")
+        let branch_ref = variable("GITHUB_REF_TYPE") == "branch";
+        let branch = match reference.strip_prefix("refs/heads/") {
+            Some(branch) if branch_ref => branch.to_owned(),
+            _ => reference
+                .strip_prefix("refs/")
                 .unwrap_or(&reference)
-                .to_owned()
-        } else {
-            head
+                .to_owned(),
         };
         let deploys = branch == "main"
-            && reference == "refs/heads/main"
             && variable("GITHUB_WORKFLOW_REF")
                 .ends_with("/.github/workflows/deploy.yml@refs/heads/main")
             && DEPLOY_EVENTS.contains(&variable("GITHUB_EVENT_NAME").as_str());
@@ -230,24 +225,52 @@ struct Branches {
     branch_policies: Vec<Branch>,
 }
 
-/// `Ok` when the GitHub environment `environment` accepts deploys only from
-/// `main`: its policy names branches, and the only one is `main`.
+/// Whether `main` is protected, as anyone who can read the repository
+/// sees it.
+#[derive(Deserialize)]
+struct MainBranch {
+    #[serde(default)]
+    protected: bool,
+}
+
+/// `Ok` when `main` is protected, and the GitHub environment `environment`
+/// accepts deploys only from `main`: its policy names branches, and the
+/// only one is `main`. An environment with no policy accepts every branch.
 async fn only_main(api: &Api<'_>, environment: &str) -> Result<(), ExtensionError> {
+    let main: MainBranch = api.get(&api.repository("/branches/main")).await?;
+    if !main.protected {
+        return Err(ExtensionError::new(
+            "main is not protected, so anyone who can push can deploy\n  fix: on GitHub, protect main with a required review and the required check result, in Settings, Branches",
+        ));
+    }
     let path = format!("/environments/{}", percent_encode(environment));
-    let found: Environment = api.get(&api.repository(&path)).await?;
+    let every_branch = || {
+        ExtensionError::new(format!(
+            "{environment} accepts deploys from every branch\n  fix: on GitHub, let {environment} accept only main, in Settings, Environments, {environment}, Deployment branches"
+        ))
+    };
+    let Some(found) = api.find::<Environment>(&api.repository(&path)).await? else {
+        return Err(every_branch());
+    };
     let custom = found.deployment_branch_policy
         == Some(Policy {
             protected_branches: false,
             custom_branch_policies: true,
         });
-    let branches: Branches = api
-        .get(&api.repository(&format!("{path}/deployment-branch-policies")))
-        .await?;
+    if !custom {
+        return Err(every_branch());
+    }
+    let Some(branches) = api
+        .find::<Branches>(&api.repository(&format!("{path}/deployment-branch-policies")))
+        .await?
+    else {
+        return Err(every_branch());
+    };
     let main = [Branch {
         name: "main".to_owned(),
         kind: "branch".to_owned(),
     }];
-    if custom && branches.branch_policies == main {
+    if branches.branch_policies == main {
         Ok(())
     } else {
         Err(ExtensionError::new(format!(

@@ -61,6 +61,18 @@ pub(crate) fn json_answer(call: &str, value: &Value) -> (String, (u16, Vec<u8>))
     (call.to_owned(), (200, serde_json::to_vec(value).unwrap()))
 }
 
+/// Makes `git rev-list --first-parent` of `main` in `world` answer each
+/// commit of `line`: each commit that `main` pointed at.
+pub(crate) fn main_line(world: &mut World, line: &[&str]) {
+    let listed: String = line.iter().map(|commit| format!("{commit}\n")).collect();
+    world.process(move |invocation| {
+        let command = &invocation.command;
+        let lists = command.program == "git"
+            && command.arguments.first().map(String::as_str) == Some("rev-list");
+        lists.then(|| Behaviour::exit(0).stdout(listed.clone()))
+    });
+}
+
 pub(crate) fn commit() -> Commit {
     "3e1f0c2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".parse().unwrap()
 }

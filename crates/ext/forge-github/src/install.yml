@@ -1,0 +1,31 @@
+      - name: Install urepo
+        env:
+          VERSION: @VERSION@
+        run: |
+          case "$(uname -s)-$(uname -m)" in
+            Linux-x86_64) platform=linux-x86_64 ;;
+            Linux-aarch64 | Linux-arm64) platform=linux-aarch64 ;;
+            Darwin-x86_64) platform=macos-x86_64 ;;
+            Darwin-arm64) platform=macos-aarch64 ;;
+            *) echo "urepo has no build for $(uname -s) $(uname -m) here" >&2; exit 1 ;;
+          esac
+          read -r url sum < <(awk -v version="\"$VERSION\"" -v platform="\"$platform\"" '
+            /^\[\[archive\]\]/ { tool = ""; v = ""; p = ""; u = "" }
+            $1 == "tool" { tool = $3 }
+            $1 == "version" { v = $3 }
+            $1 == "platform" { p = $3 }
+            $1 == "url" { u = $3 }
+            $1 == "sha256" && tool == "\"urepo\"" && v == version && p == platform { gsub(/"/, "", u); gsub(/"/, "", $3); print u, $3 }
+          ' urepo.lock) || true
+          if [ -z "${sum:-}" ]; then
+            echo "urepo.lock holds no checksum of urepo $VERSION for $platform" >&2
+            echo "  fix: run urepo install on your machine, and commit urepo.lock" >&2
+            exit 1
+          fi
+          archive="$RUNNER_TEMP/urepo.tar.gz"
+          curl -fsSL -o "$archive" "$url"
+          echo "$sum  $archive" | shasum -a 256 -c - > /dev/null
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          mkdir -p "$HOME/.urepo/bin"
+          cp "$RUNNER_TEMP/$(basename "$url" .tar.gz)/urepo" "$HOME/.urepo/bin/urepo"
+          echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"

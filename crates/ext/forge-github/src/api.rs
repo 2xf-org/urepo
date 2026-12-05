@@ -48,6 +48,39 @@ impl<'api> Api<'api> {
         target: &str,
         body: Option<&Value>,
     ) -> Result<Response, ExtensionError> {
+        let response = self.answer(method, target, body).await?;
+        if (200..300).contains(&response.status) {
+            return Ok(response);
+        }
+        Err(refusal(&shown(method, target), &response))
+    }
+
+    /// Sends a `GET` to `target`, and reads the JSON of the response, or
+    /// `None` when GitHub answers that it has no such thing.
+    ///
+    /// # Errors
+    ///
+    /// As [`get`](Self::get), for every other failure.
+    pub(crate) async fn find<T: DeserializeOwned>(
+        &self,
+        target: &str,
+    ) -> Result<Option<T>, ExtensionError> {
+        let response = self.answer(Method::Get, target, None).await?;
+        match response.status {
+            404 => Ok(None),
+            200..300 => read(target, &response).map(Some),
+            _ => Err(refusal(&shown(Method::Get, target), &response)),
+        }
+    }
+
+    /// The response to a request to `target`, a path of the API or a whole
+    /// address, whatever its status.
+    async fn answer(
+        &self,
+        method: Method,
+        target: &str,
+        body: Option<&Value>,
+    ) -> Result<Response, ExtensionError> {
         let url = if target.starts_with('/') {
             format!("{}{target}", self.settings.api)
         } else {
@@ -75,30 +108,18 @@ impl<'api> Api<'api> {
             headers,
             body,
         };
-        let shown = format!(
-            "{} {}",
-            method.as_str(),
-            target.split('?').next().unwrap_or(target)
-        );
-        let response =
-            match future::select(pin!(self.sys.http(request)), pin!(self.sys.sleep(TIMEOUT))).await
-            {
-                Either::Left((response, _)) => response.map_err(|error| {
-                    ExtensionError::new(format!(
-                        "GitHub did not answer {shown}: {error}\n  fix: check the network, and run the command again"
-                    ))
-                })?,
-                Either::Right(((), _)) => {
-                    return Err(ExtensionError::new(format!(
-                        "GitHub did not answer {shown} in {} seconds\n  fix: try again, and see https://www.githubstatus.com when it fails again",
-                        TIMEOUT.as_secs()
-                    )));
-                }
-            };
-        if (200..300).contains(&response.status) {
-            return Ok(response);
+        let shown = shown(method, target);
+        match future::select(pin!(self.sys.http(request)), pin!(self.sys.sleep(TIMEOUT))).await {
+            Either::Left((response, _)) => response.map_err(|error| {
+                ExtensionError::new(format!(
+                    "GitHub did not answer {shown}: {error}\n  fix: check the network, and run the command again"
+                ))
+            }),
+            Either::Right(((), _)) => Err(ExtensionError::new(format!(
+                "GitHub did not answer {shown} in {} seconds\n  fix: try again, and see https://www.githubstatus.com when it fails again",
+                TIMEOUT.as_secs()
+            ))),
         }
-        Err(refusal(&shown, &response))
     }
 
     /// Sends a `GET` to `target`, and reads the JSON of the response.
@@ -126,6 +147,15 @@ impl<'api> Api<'api> {
         let response = self.send(Method::Post, target, Some(body)).await?;
         read(target, &response)
     }
+}
+
+/// `METHOD path` of a request, without its query, as an error names it.
+fn shown(method: Method, target: &str) -> String {
+    format!(
+        "{} {}",
+        method.as_str(),
+        target.split('?').next().unwrap_or(target)
+    )
 }
 
 /// The JSON of `response`.

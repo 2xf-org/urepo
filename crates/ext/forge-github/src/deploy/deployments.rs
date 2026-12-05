@@ -1,7 +1,7 @@
 //! Deploys as GitHub deployments: the task `urepo:<project>`, the run of
-//! the deploy job in the payload, and the newest status for people to see.
-//! What urepo trusts of a deploy is in the artifact of that run, in
-//! `record`.
+//! the deploy job in the payload, and the newest status, for people to see.
+//! What urepo trusts of a deploy is in the artifact of its run, in
+//! `record`, and urepo never reads a deployment to find it.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,25 +10,15 @@ use std::sync::Mutex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use urepo_api::{DeployRecord, DeployState, ExtensionError};
-use urepo_sys::{Sys, percent_encode};
+use urepo_sys::Sys;
 
-use super::record::{self, Run};
+use super::record::{self, Uploaded};
+use crate::GitHub;
 use crate::api::Api;
 
-/// The deployments that one call reads, the most that GitHub gives.
-const PAGE: usize = 100;
-
-/// What the runs that ended left, by their id. A run that ended does not
-/// change, so one command reads each one time.
-pub(crate) type Runs = Mutex<BTreeMap<String, Run>>;
-
-#[derive(Deserialize)]
-struct Listed {
-    id: u64,
-    sha: String,
-    #[serde(default)]
-    payload: Value,
-}
+/// What the trusted runs uploaded, by environment. One command reads each
+/// environment one time.
+pub(crate) type Runs = Mutex<BTreeMap<String, Uploaded>>;
 
 #[derive(Deserialize)]
 struct Created {
@@ -40,93 +30,41 @@ fn task(project: &str) -> String {
     format!("urepo:{project}")
 }
 
-/// The run of this job, and the folder where it writes its deploys, in a
-/// deploy job.
-pub(crate) struct Own<'own> {
-    pub(crate) run: &'own str,
-    pub(crate) folder: &'own Path,
-}
-
-/// The deploys of `project` to `environment`, newest first by the id of
-/// their deployments, as the runs of the deploy workflow of `main` left
-/// them. It reads every page of the deployments.
-///
-/// Nothing of a deployment or its statuses counts but the run that it
-/// names. A deployment that names no run of that workflow is left out: an
-/// older urepo, another tool, or anyone with write access made it. A
-/// deployment of such a run counts as the deploy that the run wrote for it,
-/// and as nothing when the run wrote none, so a job that stopped blocks no
-/// later deploy. When the run ended and its deploys expired, urepo cannot
-/// know that deploy, nor what ran before it, so the list ends there. Leaving
-/// a deploy out can only make a rule refuse more.
+/// The deploys of `project` to `environment`, newest first, as the trusted
+/// runs of the deploy workflow left them, with those that this job wrote in
+/// `own`. When the deploys of a trusted run expired, urepo cannot know
+/// them, nor what ran before them, so the list ends there. Leaving a deploy
+/// out can only make a rule refuse more.
 pub(crate) async fn list(
-    api: &Api<'_>,
+    forge: &GitHub,
     sys: &dyn Sys,
-    runs: &Runs,
-    own: Option<Own<'_>>,
+    own: Option<&Path>,
     project: &str,
     environment: &str,
 ) -> Result<Vec<DeployRecord>, ExtensionError> {
-    let mut listed: Vec<Listed> = Vec::new();
-    for page in 1.. {
-        let found: Vec<Listed> = api
-            .get(&format!(
-                "{}?task={}&environment={}&per_page={PAGE}&page={page}",
-                api.repository("/deployments"),
-                percent_encode(&task(project)),
-                percent_encode(environment),
-            ))
-            .await?;
-        let last = found.len() < PAGE;
-        listed.extend(found);
-        if last {
-            break;
+    let cached = forge
+        .runs
+        .lock()
+        .expect("no reader panics")
+        .get(environment)
+        .cloned();
+    let uploaded = match cached {
+        Some(uploaded) => uploaded,
+        None => {
+            let uploaded = record::uploaded(forge, sys, environment).await?;
+            forge
+                .runs
+                .lock()
+                .expect("no reader panics")
+                .insert(environment.to_owned(), uploaded.clone());
+            uploaded
         }
-    }
-    listed.sort_by_key(|deployment| std::cmp::Reverse(deployment.id));
-    let mut read_now: BTreeMap<String, Run> = BTreeMap::new();
-    let mut deploys = Vec::new();
-    for deployment in listed {
-        let Some(id) = deployment.payload.get("run_id").and_then(Value::as_str) else {
-            continue;
-        };
-        let id = id.to_owned();
-        let cached = runs.lock().expect("no reader panics").get(&id).cloned();
-        let run = match cached.or_else(|| read_now.get(&id).cloned()) {
-            Some(run) => run,
-            None => {
-                let folder = own
-                    .as_ref()
-                    .filter(|own| own.run == id)
-                    .map(|own| own.folder);
-                let run = record::run(api, sys, &id, folder).await?;
-                if run.completed || !run.trusted {
-                    runs.lock()
-                        .expect("no reader panics")
-                        .insert(id.clone(), run.clone());
-                }
-                read_now.insert(id.clone(), run.clone());
-                run
-            }
-        };
-        if !run.trusted {
-            continue;
-        }
-        let key = deployment.id.to_string();
-        if let Some(deploy) = run.deploys.get(&key) {
-            let same = deploy.environment == environment
-                && deploy.build.project == project
-                && deploy.build.commit.as_str() == deployment.sha;
-            if same {
-                deploys.push(deploy.clone());
-            }
-            continue;
-        }
-        if run.completed && !run.readable {
-            break;
-        }
-    }
-    Ok(deploys)
+    };
+    let written = match own {
+        Some(folder) => record::written(sys, folder)?,
+        None => Vec::new(),
+    };
+    Ok(record::of(&uploaded, written, project, environment))
 }
 
 /// Creates a GitHub deployment of `deployment`, with its state as its first

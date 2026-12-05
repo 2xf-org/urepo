@@ -6,25 +6,13 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 use urepo_api::{
-    Build, Config, DeployConfig, DeployRecord, DeployState, Environment, ForgeChecks, ForgeDeploys,
-    Job, Person, Project, Request, Workspace,
+    Build, DeployConfig, DeployRecord, DeployState, ForgeChecks, ForgeDeploys, Job, Person,
+    Project, Request, Workspace,
 };
 use urepo_sys::sim::{Behaviour, World};
 
 use crate::GitHub;
-use crate::tests::{acme, checks, commit, json_answer, parsed, world};
-
-/// The call that lists page `page` of the deployments of `c` to `qa`.
-fn deployments_call(page: usize) -> String {
-    format!(
-        "GET /repos/acme/acme/deployments?task=urepo%3Ac&environment=qa&per_page=100&page={page}"
-    )
-}
-
-/// A deployment of `c` at `sha` that names the run `run`, or no run.
-fn deployment(id: u64, sha: &str, run: Option<&str>) -> Value {
-    json!({"id": id, "sha": sha, "payload": {"build": "forged", "keep": ["c/dist"], "run_id": run}})
-}
+use crate::tests::{acme, checks, commit, json_answer, main_line, parsed, world};
 
 /// A deploy of `c` to `qa` as a deploy job writes it.
 fn written(id: &str, sha: &str, digest: &str, state: &str) -> Value {
@@ -53,269 +41,360 @@ fn archive(deploys: &[Value]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-/// The answers of GitHub for the run `id` of `path` on `branch` for
-/// `event`, with `status` and the artifacts `(name, expired, deploys)`.
-fn run_answers(
-    id: &str,
-    run: (&str, &str, &str, &str),
-    artifacts: &[(&str, bool, Vec<Value>)],
-) -> Vec<(String, (u16, Vec<u8>))> {
-    let (path, branch, event, status) = run;
-    let mut answers = vec![
-        json_answer(
-            &format!("GET /repos/acme/acme/actions/runs/{id}"),
-            &json!({"id": 1, "path": path, "head_branch": branch, "event": event, "status": status}),
-        ),
-        json_answer(
-            &format!("GET /repos/acme/acme/actions/runs/{id}/artifacts?per_page=100"),
-            &json!({"artifacts": artifacts.iter().map(|(name, expired, _)| json!({
-                "name": name,
-                "expired": expired,
-                "archive_download_url": format!("https://api.github.com/download/{id}/{name}"),
-            })).collect::<Vec<_>>()}),
-        ),
-    ];
-    for (name, _, deploys) in artifacts {
-        answers.push((
-            format!("GET /download/{id}/{name}"),
-            (200, archive(deploys)),
-        ));
+/// A run of the deploy workflow, as GitHub lists it.
+#[derive(Clone)]
+struct Run {
+    id: u64,
+    path: &'static str,
+    branch: &'static str,
+    event: &'static str,
+    head: &'static str,
+}
+
+/// A trusted run `id` of the deploy workflow on `main`.
+const fn trusted(id: u64) -> Run {
+    Run {
+        id,
+        path: ".github/workflows/deploy.yml",
+        branch: "main",
+        event: "repository_dispatch",
+        head: NEW,
+    }
+}
+
+/// One artifact `urepo-deploys-qa-<attempt>` of `run`, with `deploys`.
+struct Uploaded {
+    run: Run,
+    attempt: u32,
+    expired: bool,
+    deploys: Vec<Value>,
+}
+
+/// The answers of GitHub with `uploaded`: the lists of the artifacts by
+/// name, up to the first attempt that has none, each run, and each archive.
+fn answers_of(uploaded: &[Uploaded]) -> BTreeMap<String, (u16, Vec<u8>)> {
+    let mut answers = BTreeMap::new();
+    let attempts = uploaded.iter().map(|one| one.attempt).max().unwrap_or(0);
+    for attempt in 1..=attempts + 1 {
+        let listed: Vec<Value> = uploaded
+            .iter()
+            .enumerate()
+            .filter(|(_, one)| one.attempt == attempt)
+            .map(|(index, one)| {
+                json!({
+                    "id": 100 + index,
+                    "name": format!("urepo-deploys-qa-{attempt}"),
+                    "expired": one.expired,
+                    "archive_download_url": format!("https://api.github.com/download/{index}"),
+                    "workflow_run": {"id": one.run.id},
+                })
+            })
+            .collect();
+        answers.extend([json_answer(
+            &format!(
+                "GET /repos/acme/acme/actions/artifacts?name=urepo-deploys-qa-{attempt}&per_page=100&page=1"
+            ),
+            &json!({"artifacts": listed}),
+        )]);
+    }
+    for (index, one) in uploaded.iter().enumerate() {
+        let run = &one.run;
+        answers.extend([
+            json_answer(
+                &format!("GET /repos/acme/acme/actions/runs/{}", run.id),
+                &json!({"id": run.id, "path": run.path, "head_branch": run.branch, "event": run.event, "head_sha": run.head}),
+            ),
+            (
+                format!("GET /download/{index}"),
+                (200, archive(&one.deploys)),
+            ),
+        ]);
     }
     answers
 }
 
-const DEPLOY_RUN: (&str, &str, &str, &str) = (
-    ".github/workflows/deploy.yml",
-    "main",
-    "repository_dispatch",
-    "completed",
-);
-
-/// The deploys of `c` to `qa` that GitHub with `answers` gives.
-fn record_of(answers: Vec<(String, (u16, Vec<u8>))>) -> Result<Vec<DeployRecord>, String> {
-    let (mut world, _) = world(answers.into_iter().collect());
+/// The deploys of `c` to `qa` that GitHub with `answers` gives, when `main`
+/// pointed at `OLD` and `NEW`, and each call that urepo made.
+fn record_with(
+    answers: BTreeMap<String, (u16, Vec<u8>)>,
+) -> (Result<Vec<DeployRecord>, String>, Vec<String>) {
+    let (mut world, seen) = world(answers);
+    main_line(&mut world, &[NEW, OLD]);
     let forge = GitHub::new(Path::new("/work/acme"));
-    world
+    let record = world
         .run(async |sys| forge.record(sys, "c", "qa").await)
         .finished()
         .unwrap()
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string());
+    let calls = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|call| call.call.clone())
+        .collect();
+    (record, calls)
+}
+
+/// The deploys of `c` to `qa` that GitHub with `uploaded` gives.
+fn record_of(uploaded: &[Uploaded]) -> Result<Vec<DeployRecord>, String> {
+    record_with(answers_of(uploaded)).0
 }
 
 const OLD: &str = "8d2c7f0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const NEW: &str = "3e1f0c2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
-#[test]
-fn the_record_is_what_the_deploy_runs_of_main_wrote_and_not_the_deployments() {
-    let mut answers = vec![json_answer(
-        &deployments_call(1),
-        &json!([
-            deployment(4, NEW, Some("501")),
-            deployment(3, NEW, Some("500")),
-            deployment(2, OLD, Some("500")),
-            deployment(1, OLD, None),
-        ]),
-    )];
-    answers.extend(run_answers(
-        "501",
-        (
-            ".github/workflows/deploy.yml",
-            "feature",
-            "workflow_dispatch",
-            "completed",
-        ),
-        &[],
-    ));
-    answers.extend(run_answers(
-        "500",
-        DEPLOY_RUN,
-        &[(
-            "urepo-deploys-qa-1",
-            false,
-            vec![written("3", NEW, "b2", "succeeded")],
-        )],
-    ));
-    let deploys = record_of(answers).unwrap();
-    let found: Vec<(&str, &str, &str, DeployState)> = deploys
+fn digests(record: &[DeployRecord]) -> Vec<(&str, &str, DeployState)> {
+    record
         .iter()
         .map(|deploy| {
             (
                 deploy.id.as_str(),
-                deploy.build.commit.as_str(),
                 deploy.build.digest.as_str(),
                 deploy.state,
             )
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn the_record_is_what_the_trusted_runs_uploaded_and_never_a_deployment() {
+    let uploaded = [
+        Uploaded {
+            run: trusted(9),
+            attempt: 1,
+            expired: false,
+            deploys: vec![written("40", NEW, "b2", "succeeded")],
+        },
+        Uploaded {
+            run: trusted(5),
+            attempt: 1,
+            expired: false,
+            deploys: vec![
+                written("31", OLD, "b1", "succeeded"),
+                json!({"id": "32", "environment": "prod", "build": {"project": "c", "commit": OLD, "digest": "p", "keep": [], "image": null}, "state": "succeeded"}),
+            ],
+        },
+    ];
+    let (record, calls) = record_with(answers_of(&uploaded));
     assert_eq!(
-        found,
-        [("3", NEW, "b2", DeployState::Succeeded)],
-        "4 is of a run of a branch, 2 is not in the artifact, and 1 names no run"
+        digests(&record.unwrap()),
+        [
+            ("40", "b2", DeployState::Succeeded),
+            ("31", "b1", DeployState::Succeeded)
+        ]
+    );
+    assert!(
+        calls.iter().all(|call| !call.contains("/deployments")),
+        "{calls:?}"
     );
 }
 
+/// A deployment can name any run, even a path to a run of another
+/// repository. urepo reads no deployment: it finds each run by the number
+/// that the list of artifacts of this repository gives, so a forged
+/// deployment can neither hide a deploy nor lead urepo elsewhere.
 #[test]
-fn a_run_of_another_workflow_branch_or_event_counts_for_nothing() {
-    for run in [
-        (".github/workflows/check.yml", "main", "push", "completed"),
-        (
-            ".github/workflows/deploy.yml",
-            "feature",
-            "repository_dispatch",
-            "completed",
-        ),
-        (".github/workflows/deploy.yml", "main", "push", "completed"),
-        (
-            ".github/workflows/deploy.yml",
-            "main",
-            "pull_request",
-            "completed",
-        ),
-    ] {
-        let mut answers = vec![json_answer(
-            &deployments_call(1),
-            &json!([deployment(3, NEW, Some("500"))]),
-        )];
-        answers.extend(run_answers(
-            "500",
-            run,
-            &[(
-                "urepo-deploys-qa-1",
-                false,
-                vec![written("3", NEW, "b2", "succeeded")],
-            )],
-        ));
-        assert_eq!(record_of(answers).unwrap(), [], "{run:?}");
+fn a_deployment_can_neither_hide_a_deploy_nor_lead_urepo_to_another_repository() {
+    let uploaded = [Uploaded {
+        run: trusted(9),
+        attempt: 1,
+        expired: false,
+        deploys: vec![written("40", NEW, "b2", "succeeded")],
+    }];
+    let mut answers = answers_of(&uploaded);
+    answers.extend([json_answer(
+        "GET /repos/acme/acme/deployments?task=urepo%3Ac&environment=qa&per_page=100&page=1",
+        &json!([
+            {"id": 50, "sha": NEW, "payload": {"run_id": "../../../../../repos/evil/x/actions/runs/7"}},
+            {"id": 49, "sha": NEW, "payload": {"run_id": "8"}},
+        ]),
+    )]);
+    let (record, calls) = record_with(answers);
+    assert_eq!(
+        digests(&record.unwrap()),
+        [("40", "b2", DeployState::Succeeded)]
+    );
+    for call in &calls {
+        assert!(
+            call.starts_with("GET /repos/acme/acme/actions/") || call.starts_with("GET /download/"),
+            "{call}"
+        );
+        assert!(!call.contains("evil") && !call.contains(".."), "{call}");
     }
 }
 
 #[test]
-fn a_deploy_that_its_job_left_running_failed_and_what_its_job_wrote_wins_over_finish() {
-    for (job, finish, expected) in [
-        ("running", None, DeployState::Failed),
-        ("running", Some("failed"), DeployState::Failed),
-        ("succeeded", Some("failed"), DeployState::Succeeded),
-    ] {
-        let mut answers = vec![json_answer(
-            &deployments_call(1),
-            &json!([deployment(3, NEW, Some("500"))]),
-        )];
-        let mut artifacts = vec![(
-            "urepo-deploys-qa-1",
-            false,
-            vec![written("3", NEW, "b2", job)],
-        )];
-        if let Some(finish) = finish {
-            artifacts.push((
-                "urepo-deploys-finish-1",
-                false,
-                vec![written("3", NEW, "b2", finish)],
-            ));
-        }
-        answers.extend(run_answers("500", DEPLOY_RUN, &artifacts));
-        let deploys = record_of(answers).unwrap();
-        assert_eq!(deploys.len(), 1);
-        assert_eq!(deploys[0].state, expected, "{job} {finish:?}");
+fn a_run_of_another_workflow_branch_or_event_or_off_the_line_of_main_counts_for_nothing() {
+    let merged_branch = "5a5a5a5aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let others = [
+        Run {
+            path: ".github/workflows/other.yml",
+            ..trusted(7)
+        },
+        Run {
+            branch: "feature",
+            ..trusted(7)
+        },
+        Run {
+            event: "push",
+            ..trusted(7)
+        },
+        Run {
+            event: "pull_request",
+            ..trusted(7)
+        },
+        Run {
+            head: merged_branch,
+            ..trusted(7)
+        },
+    ];
+    for run in others {
+        let shown = format!("{} {} {} {}", run.path, run.branch, run.event, run.head);
+        let uploaded = [Uploaded {
+            run,
+            attempt: 1,
+            expired: false,
+            deploys: vec![written("40", NEW, "forged", "succeeded")],
+        }];
+        assert_eq!(record_of(&uploaded), Ok(Vec::new()), "{shown}");
     }
+}
+
+#[test]
+fn a_deploy_that_an_artifact_holds_as_running_failed_unless_an_attempt_holds_its_end() {
+    let running = |attempt| Uploaded {
+        run: trusted(9),
+        attempt,
+        expired: false,
+        deploys: vec![written("40", NEW, "b2", "running")],
+    };
+    assert_eq!(
+        digests(&record_of(&[running(1)]).unwrap()),
+        [("40", "b2", DeployState::Failed)]
+    );
+    let ended = Uploaded {
+        run: trusted(9),
+        attempt: 2,
+        expired: false,
+        deploys: vec![written("40", NEW, "b2", "succeeded")],
+    };
+    assert_eq!(
+        digests(&record_of(&[running(1), ended]).unwrap()),
+        [("40", "b2", DeployState::Succeeded)]
+    );
 }
 
 #[test]
 fn when_the_deploys_of_a_run_expired_urepo_knows_nothing_older() {
-    let mut answers = vec![json_answer(
-        &deployments_call(1),
-        &json!([
-            deployment(3, NEW, Some("600")),
-            deployment(2, OLD, Some("500"))
-        ]),
-    )];
-    answers.extend(run_answers(
-        "600",
-        DEPLOY_RUN,
-        &[("urepo-deploys-qa-1", true, Vec::new())],
-    ));
-    answers.extend(run_answers(
-        "500",
-        DEPLOY_RUN,
-        &[(
-            "urepo-deploys-qa-1",
-            false,
-            vec![written("2", OLD, "b1", "succeeded")],
-        )],
-    ));
-    assert_eq!(record_of(answers).unwrap(), []);
-}
-
-#[test]
-fn a_run_that_goes_on_blocks_nothing_with_what_it_did_not_write() {
-    let mut answers = vec![json_answer(
-        &deployments_call(1),
-        &json!([deployment(3, NEW, Some("500"))]),
-    )];
-    let running = (
-        ".github/workflows/deploy.yml",
-        "main",
-        "repository_dispatch",
-        "in_progress",
+    let one = |run: u64, expired: bool, id: &str| Uploaded {
+        run: trusted(run),
+        attempt: 1,
+        expired,
+        deploys: vec![written(id, OLD, id, "succeeded")],
+    };
+    let record = record_of(&[one(9, false, "40"), one(5, true, "30"), one(3, false, "20")]);
+    assert_eq!(
+        digests(&record.unwrap()),
+        [("40", "40", DeployState::Succeeded)]
     );
-    answers.extend(run_answers("500", running, &[]));
-    assert_eq!(record_of(answers).unwrap(), []);
+    let untrusted = Uploaded {
+        run: Run {
+            branch: "feature",
+            ..trusted(8)
+        },
+        attempt: 1,
+        expired: true,
+        deploys: Vec::new(),
+    };
+    let record = record_of(&[one(9, false, "40"), untrusted, one(3, false, "20")]);
+    assert_eq!(
+        record.unwrap().len(),
+        2,
+        "an expired artifact of a run that urepo does not trust hides nothing"
+    );
 }
 
+/// Over many made-up records, the record holds exactly the deploys of `c`
+/// to `qa` of the trusted runs newer than the newest trusted run that
+/// expired, newest first.
 #[test]
-fn every_page_of_deployments_is_read_and_the_newest_id_comes_first() {
-    let mut first: Vec<Value> = (3..103).map(|id| deployment(id, NEW, None)).collect();
-    first.insert(0, deployment(2, OLD, Some("500")));
-    first.truncate(100);
-    let mut answers = vec![
-        json_answer(&deployments_call(1), &json!(first)),
-        json_answer(
-            &deployments_call(2),
-            &json!([deployment(500, NEW, Some("500"))]),
-        ),
-    ];
-    answers.extend(run_answers(
-        "500",
-        DEPLOY_RUN,
-        &[(
-            "urepo-deploys-qa-1",
-            false,
-            vec![
-                written("2", OLD, "b1", "succeeded"),
-                written("500", NEW, "b2", "succeeded"),
-            ],
-        )],
-    ));
-    let ids: Vec<String> = record_of(answers)
-        .unwrap()
-        .into_iter()
-        .map(|deploy| deploy.id)
-        .collect();
-    assert_eq!(ids, ["500", "2"]);
+fn the_record_holds_exactly_the_deploys_of_trusted_runs_over_many_seeds() {
+    for seed in 0..200_u64 {
+        let mut state = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        let mut next = |below: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % below
+        };
+        let mut uploaded = Vec::new();
+        let mut expected: Vec<(u64, String)> = Vec::new();
+        let mut cut = 0;
+        let count = next(6);
+        for index in 0..count {
+            let id = 10 + index;
+            let run = match next(4) {
+                0 => Run {
+                    branch: "feature",
+                    ..trusted(id)
+                },
+                1 => Run {
+                    head: "5a5a5a5aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    ..trusted(id)
+                },
+                _ => trusted(id),
+            };
+            let trusted_run = run.branch == "main" && run.head == NEW;
+            let expired = next(5) == 0;
+            let deploy = format!("{}", 100 + index);
+            if trusted_run && expired {
+                cut = cut.max(id);
+            }
+            if trusted_run && !expired {
+                expected.push((id, deploy.clone()));
+            }
+            uploaded.push(Uploaded {
+                run,
+                attempt: 1,
+                expired,
+                deploys: vec![written(&deploy, NEW, "b", "succeeded")],
+            });
+        }
+        let mut expected: Vec<String> = expected
+            .into_iter()
+            .filter(|(run, _)| *run > cut)
+            .map(|(_, deploy)| deploy)
+            .collect();
+        expected.reverse();
+        let found: Vec<String> = record_of(&uploaded)
+            .unwrap()
+            .into_iter()
+            .map(|deploy| deploy.id)
+            .collect();
+        assert_eq!(found, expected, "seed {seed}");
+    }
 }
 
 #[test]
 fn a_deploy_that_cannot_be_read_names_its_run_and_the_fix() {
-    let mut answers = vec![json_answer(
-        &deployments_call(1),
-        &json!([deployment(3, NEW, Some("500"))]),
-    )];
-    answers.extend(run_answers(
-        "500",
-        DEPLOY_RUN,
-        &[(
-            "urepo-deploys-qa-1",
-            false,
-            vec![json!({"id": "3", "build": 5})],
-        )],
-    ));
-    let error = record_of(answers).unwrap_err();
+    let mut answers = answers_of(&[Uploaded {
+        run: trusted(9),
+        attempt: 1,
+        expired: false,
+        deploys: Vec::new(),
+    }]);
+    answers.insert(
+        "GET /download/0".to_owned(),
+        (200, archive(&[json!({"id": "40", "state": "nonsense"})])),
+    );
+    let error = record_with(answers).0.unwrap_err();
     assert!(
-        error.starts_with("the deploys that run 500 of the deploy workflow wrote cannot be read"),
+        error.starts_with("the deploys that run 9 of the deploy workflow wrote cannot be read: "),
         "{error}"
     );
     assert!(
         error.ends_with(
-            "\n  fix: delete the artifact urepo-deploys-qa-1 of run 500 on GitHub, and deploy to that environment again"
+            "\n  fix: delete the artifact urepo-deploys-qa-1 of run 9 on GitHub, and deploy to qa again"
         ),
         "{error}"
     );
@@ -323,9 +402,10 @@ fn a_deploy_that_cannot_be_read_names_its_run_and_the_fix() {
 
 /// The variables of a deploy job of the run `9`, which writes its deploys
 /// in `/job/deploys`.
-const IN_A_DEPLOY_JOB: [(&str, &str); 6] = [
+const IN_A_DEPLOY_JOB: [(&str, &str); 7] = [
     ("GITHUB_ACTIONS", "true"),
     ("GITHUB_REF", "refs/heads/main"),
+    ("GITHUB_REF_TYPE", "branch"),
     (
         "GITHUB_WORKFLOW_REF",
         "acme/acme/.github/workflows/deploy.yml@refs/heads/main",
@@ -343,22 +423,10 @@ fn a_deploy_job_writes_each_deploy_that_it_makes_and_reads_it_back_before_the_up
             "POST /repos/acme/acme/deployments/42/statuses",
             &json!({"id": 1}),
         ),
-        json_answer(
-            &deployments_call(1),
-            &json!([{"id": 42, "sha": NEW, "payload": {"build": "b2", "run_id": "9"}}]),
-        ),
     ]);
-    answers.extend(run_answers(
-        "9",
-        (
-            ".github/workflows/deploy.yml",
-            "main",
-            "repository_dispatch",
-            "in_progress",
-        ),
-        &[],
-    ));
+    answers.extend(answers_of(&[]));
     let (mut world, seen) = world(answers);
+    main_line(&mut world, &[NEW]);
     for (name, value) in IN_A_DEPLOY_JOB {
         world.set_variable(name, value);
     }
@@ -409,7 +477,7 @@ fn a_deploy_job_writes_each_deploy_that_it_makes_and_reads_it_back_before_the_up
 #[test]
 fn a_deploy_job_that_cannot_keep_its_deploys_refuses_to_deploy() {
     let (mut world, seen) = world(BTreeMap::new());
-    for (name, value) in &IN_A_DEPLOY_JOB[..5] {
+    for (name, value) in &IN_A_DEPLOY_JOB[..6] {
         world.set_variable(*name, *value);
     }
     let forge = GitHub::new(Path::new("/work/acme"));
@@ -495,9 +563,23 @@ fn only_a_deploy_event_on_main_deploys_here_and_a_job_knows_its_branch() {
             "acme/acme/.github/workflows/deploy.yml@refs/heads/main",
         ),
         ("GITHUB_EVENT_NAME", "workflow_run"),
+        ("GITHUB_REF_TYPE", "branch"),
     ];
     assert_eq!(job(&deploy_job), ci("main", true));
-    assert_eq!(job(&deploy_job[..3]), ci("main", false));
+    let mut no_event = deploy_job;
+    no_event[3] = ("GITHUB_EVENT_NAME", "");
+    assert_eq!(job(&no_event), ci("main", false));
+    let mut tag = deploy_job;
+    tag[1] = ("GITHUB_REF", "refs/tags/main");
+    tag[4] = ("GITHUB_REF_TYPE", "tag");
+    assert_eq!(
+        job(&tag),
+        ci("tags/main", false),
+        "a tag named main is no branch"
+    );
+    let mut typeless = deploy_job;
+    typeless[4] = ("GITHUB_REF_TYPE", "");
+    assert_eq!(job(&typeless), ci("heads/main", false));
     let mut branch = deploy_job;
     branch[1] = ("GITHUB_REF", "refs/heads/feature");
     assert_eq!(job(&branch), ci("feature", false));
@@ -513,14 +595,15 @@ fn only_a_deploy_event_on_main_deploys_here_and_a_job_knows_its_branch() {
     let pull_request = [
         ("GITHUB_ACTIONS", "true"),
         ("GITHUB_REF", "refs/pull/7/merge"),
+        ("GITHUB_REF_TYPE", "branch"),
         ("GITHUB_HEAD_REF", "main"),
-        ("GITHUB_EVENT_NAME", "repository_dispatch"),
-        (
-            "GITHUB_WORKFLOW_REF",
-            "acme/acme/.github/workflows/deploy.yml@refs/heads/main",
-        ),
+        ("GITHUB_EVENT_NAME", "pull_request"),
     ];
-    assert_eq!(job(&pull_request), ci("main", false));
+    assert_eq!(
+        job(&pull_request),
+        ci("pull/7/merge", false),
+        "a pull request from a branch main of a fork is not main"
+    );
     assert_eq!(job(&[]), Job::Laptop);
 }
 
@@ -583,34 +666,43 @@ fn an_automatic_environment_deploys_in_the_same_run_and_asks_for_no_other_run() 
     assert_eq!(text.matches("contents: read").count(), 4);
 }
 
+/// Each deploy job puts back one entry of the results of the check, the
+/// same for one project and for 300, and names no project.
 #[test]
-fn a_deploy_job_puts_back_the_check_results_of_each_deployed_project() {
-    let project = |name: &str, deploy: Option<DeployConfig>| Project {
-        name: name.to_owned(),
-        path: name.to_owned(),
+fn a_deploy_job_puts_back_one_entry_of_the_results_for_any_number_of_projects() {
+    let project = |name: String| Project {
+        name,
+        path: "site".to_owned(),
         lang: "js".to_owned(),
         workspace: Workspace::default(),
         locked: None,
         needs: Vec::new(),
-        deploy,
+        deploy: Some(DeployConfig {
+            extension: Some("wrangler".to_owned()),
+            ..DeployConfig::default()
+        }),
         tasks: Vec::new(),
         services: None,
         tools: Vec::new(),
         failure: None,
     };
-    let wrangler = DeployConfig {
-        extension: Some("wrangler".to_owned()),
-        ..DeployConfig::default()
-    };
-    let projects = [project("site", Some(wrangler)), project("design", None)];
     let forge = GitHub::new(Path::new("/work/acme"));
-    let files = World::new(5)
-        .run(async |sys| forge.checks(sys, &acme(), &projects))
-        .finished()
-        .unwrap()
-        .unwrap();
-    let text = &files[1].text;
-    let workflow = parsed(text);
+    let text = |count: usize| {
+        let projects: Vec<Project> = (0..count)
+            .map(|index| project(format!("site{index}")))
+            .collect();
+        World::new(5)
+            .run(async |sys| forge.checks(sys, &acme(), &projects))
+            .finished()
+            .unwrap()
+            .unwrap()
+            .remove(1)
+            .text
+    };
+    let one = text(1);
+    assert_eq!(one.len(), text(300).len());
+    assert!(!one.contains("site0"));
+    let workflow = parsed(&one);
     for environment in ["dev", "qa", "prod"] {
         let steps = workflow["jobs"][format!("deploy-{environment}")]["steps"]
             .as_array()
@@ -622,23 +714,12 @@ fn a_deploy_job_puts_back_the_check_results_of_each_deployed_project() {
                 step["uses"] == "actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830"
             })
             .collect();
-        assert_eq!(restores.len(), 1, "only site is deployed");
-        assert_eq!(
-            restores[0]["if"], "contains(steps.projects.outputs.list, ' site ')",
-            "{environment} puts back site only when it deploys site"
-        );
+        assert_eq!(restores.len(), 1, "{environment}");
         assert_eq!(
             restores[0]["with"]["key"],
-            "urepo-${{ runner.os }}-site@${{ needs.plan.outputs.commit || github.sha }}"
+            "urepo-results-${{ runner.os }}-${{ needs.plan.outputs.commit || github.sha }}"
         );
-        assert_eq!(
-            restores[0]["with"]["restore-keys"], "urepo-${{ runner.os }}-site@",
-            "a name of a project holds no @, so it never starts the name of another"
-        );
-        let list = steps.iter().find(|step| step["id"] == "projects").unwrap();
-        assert!(list["run"].as_str().unwrap().contains("list=\"site\""));
     }
-    assert!(!text.contains("design"), "design is not deployed");
 }
 
 #[test]
@@ -655,25 +736,6 @@ fn an_environment_without_auto_deploys_only_on_a_request_for_it() {
         );
     }
     assert!(!text.contains("deploy-dev.outputs"));
-}
-
-#[test]
-fn the_deploy_workflow_of_acme_is_its_golden_file() {
-    let config = Config {
-        urepo: "202701.1.0".to_owned(),
-        environments: ["dev", "qa", "prod"]
-            .iter()
-            .map(|name| Environment {
-                name: (*name).to_owned(),
-                auto: *name == "dev" || *name == "qa",
-                approve: Vec::new(),
-            })
-            .collect(),
-        ..Config::default()
-    };
-    let files = checks(&mut World::new(5), &config);
-    assert_eq!(files[1].path, ".github/workflows/deploy.yml");
-    assert_eq!(files[1].text, include_str!("../../tests/golden/deploy.yml"));
 }
 
 #[test]
@@ -734,7 +796,7 @@ fn each_deploy_job_runs_in_its_environment_in_its_queue_with_only_the_named_secr
     );
     let plan = workflow["jobs"]["plan"]["if"].as_str().unwrap();
     assert!(
-        plan.starts_with("github.ref == 'refs/heads/main' && "),
+        plan.starts_with("github.ref == 'refs/heads/main' && github.ref_type == 'branch' && "),
         "only main deploys: {plan}"
     );
     for guard in [
@@ -750,7 +812,7 @@ fn each_deploy_job_runs_in_its_environment_in_its_queue_with_only_the_named_secr
         assert_eq!(
             job["concurrency"],
             json!({
-                "group": format!("deploy-{environment}"),
+                "group": format!("${{{{ github.workflow_ref }}}}-{environment}"),
                 "cancel-in-progress": false,
                 "queue": "max",
             }),
@@ -793,7 +855,11 @@ fn each_deploy_job_runs_in_its_environment_in_its_queue_with_only_the_named_secr
                 step["uses"] == "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
             })
             .unwrap();
-        assert_eq!(upload["if"], "always()");
+        assert_eq!(
+            upload["if"],
+            "always() && github.ref == 'refs/heads/main' && github.ref_type == 'branch'",
+            "only a job on the branch main writes the record"
+        );
         assert_eq!(
             upload["with"]["path"], deploy["env"]["UREPO_DEPLOYS"],
             "{environment} uploads the deploys that urepo wrote"
@@ -981,19 +1047,11 @@ fn a_deploy_job_has_a_time_limit_and_the_job_finish_ends_what_it_left_running() 
         json!({"actions": "read", "deployments": "write"})
     );
     assert_eq!(finish["environment"], Value::Null, "finish gets no secret");
-    let step = &finish["steps"][0];
+    let steps = finish["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 1, "finish writes nothing that urepo trusts");
+    let step = &steps[0];
     assert_eq!(step["env"]["RUN"], "${{ github.run_id }}");
     assert_eq!(step["env"]["GITHUB_TOKEN"], "${{ github.token }}");
-    let upload = &finish["steps"][1];
-    assert_eq!(
-        upload["uses"],
-        "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
-    );
-    assert_eq!(upload["with"]["path"], step["env"]["FOLDER"]);
-    assert_eq!(
-        upload["with"]["name"], "urepo-deploys-finish-${{ github.run_attempt }}",
-        "the deploys that finish writes are in the record that urepo trusts"
-    );
 }
 
 #[test]

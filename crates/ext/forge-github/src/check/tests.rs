@@ -6,14 +6,13 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 use urepo_api::{
-    Config, DeployConfig, Environment, ForgeChecks, ForgeFile, Mark, Marks, Project, Task,
-    Workspace,
+    Config, DeployConfig, ForgeChecks, ForgeFile, Mark, Marks, Project, Task, Workspace,
 };
 use urepo_sys::sim::World;
 use zip::write::SimpleFileOptions;
 
 use crate::GitHub;
-use crate::tests::{acme, checks, commit, json_answer, parsed, world};
+use crate::tests::{acme, checks, commit, json_answer, main_line, parsed, world};
 
 fn marks_archive(marks: &str) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -28,25 +27,30 @@ fn marks_archive(marks: &str) -> Vec<u8> {
 
 fn runs_call() -> String {
     format!(
-        "GET /repos/acme/acme/actions/runs?head_sha={}&branch=main&status=completed&per_page=100",
+        "GET /repos/acme/acme/actions/workflows/check.yml/runs?head_sha={}&branch=main&status=completed&per_page=100",
         commit()
     )
 }
 
-fn run(branch: &str, event: &str) -> Value {
+fn run(branch: &str, event: &str, path: &str) -> Value {
     json!({"workflow_runs": [{
         "id": 7,
+        "path": path,
         "head_sha": commit().as_str(),
         "head_branch": branch,
         "event": event,
     }]})
 }
 
+const CHECK: &str = ".github/workflows/check.yml";
+
 #[test]
 fn the_marks_of_a_commit_come_from_its_check_on_main() {
     for event in ["push", "workflow_dispatch"] {
         assert_eq!(
-            marks_of(&run("main", event)).unwrap().projects["c"],
+            marks_of(&run("main", event, CHECK), &[commit().as_str()])
+                .unwrap()
+                .projects["c"],
             Mark::Failed,
             "{event}"
         );
@@ -54,13 +58,13 @@ fn the_marks_of_a_commit_come_from_its_check_on_main() {
 }
 
 /// The marks that the forge reads when the runs of the commit are `runs`,
-/// and run 7 left the artifact.
-fn marks_of(runs: &Value) -> Option<Marks> {
+/// run 7 left the artifact, and `main` pointed at each of `line`.
+fn marks_of(runs: &Value, line: &[&str]) -> Option<Marks> {
     let answers = BTreeMap::from([
         json_answer(&runs_call(), runs),
         json_answer(
-            "GET /repos/acme/acme/actions/runs/7/artifacts?name=urepo-marks",
-            &json!({"artifacts": [{"name": "urepo-marks", "expired": false, "archive_download_url": "https://api.github.com/artifacts/9/zip"}]}),
+            "GET /repos/acme/acme/actions/runs/7/artifacts?name=urepo-marks&per_page=100",
+            &json!({"artifacts": [{"id": 9, "name": "urepo-marks", "expired": false, "archive_download_url": "https://api.github.com/artifacts/9/zip"}]}),
         ),
         (
             "GET /artifacts/9/zip".to_owned(),
@@ -68,6 +72,7 @@ fn marks_of(runs: &Value) -> Option<Marks> {
         ),
     ]);
     let (mut world, _) = world(answers);
+    main_line(&mut world, line);
     let forge = GitHub::new(Path::new("/work/acme"));
     world
         .run(async |sys| forge.marks(sys, &commit()).await)
@@ -77,27 +82,51 @@ fn marks_of(runs: &Value) -> Option<Marks> {
 }
 
 #[test]
-fn a_run_from_another_branch_or_event_leaves_no_marks() {
-    for (branch, event) in [
-        ("feature", "push"),
-        ("main", "pull_request"),
-        ("main", "workflow_run"),
+fn a_run_from_another_branch_event_or_workflow_leaves_no_marks() {
+    for (branch, event, path) in [
+        ("feature", "push", CHECK),
+        ("main", "pull_request", CHECK),
+        ("main", "workflow_run", CHECK),
+        ("main", "push", ".github/workflows/other.yml"),
     ] {
-        assert_eq!(marks_of(&run(branch, event)), None, "{branch} {event}");
+        assert_eq!(
+            marks_of(&run(branch, event, path), &[commit().as_str()]),
+            None,
+            "{branch} {event} {path}"
+        );
     }
 }
 
+/// A run on a tag `main` gives the branch name `main` too. Its commit was
+/// never on the line of `main`, so its marks count for nothing, even after
+/// a merge makes that commit part of the history of `main`.
 #[test]
-fn each_job_installs_the_pinned_urepo() {
+fn a_run_on_a_tag_named_main_leaves_no_marks() {
+    let merge = "9a9a9a9aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    assert_eq!(marks_of(&run("main", "push", CHECK), &[merge]), None);
+}
+
+#[test]
+fn each_job_installs_the_pinned_urepo_after_a_check_against_the_lock() {
     let mut world = World::new(5);
     let files = checks(&mut world, &acme());
     for file in &files {
-        assert!(
-            file.text
-                .contains("releases/download/v202701.1.0/install.sh | UREPO_VERSION=202701.1.0 sh"),
-            "{}",
-            file.path
-        );
+        let workflow = parsed(&file.text);
+        for (name, job) in workflow["jobs"].as_object().unwrap() {
+            let Some(install) = job["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|step| step["name"] == "Install urepo")
+            else {
+                continue;
+            };
+            assert_eq!(install["env"]["VERSION"], "202701.1.0", "{name}");
+            let script = install["run"].as_str().unwrap();
+            assert!(script.contains("' urepo.lock)"), "{name}: {script}");
+            assert!(script.contains("shasum -a 256 -c -"), "{name}: {script}");
+            assert!(!script.contains("install.sh"), "{name}: {script}");
+        }
     }
 }
 
@@ -121,25 +150,6 @@ fn the_check_keeps_the_cache_without_what_stays_on_one_machine() {
         }
     }
     assert_eq!(kept, 4, "plan and run put back, run and result keep");
-}
-
-#[test]
-fn the_check_workflow_of_acme_is_its_golden_file() {
-    let config = Config {
-        urepo: "202701.1.0".to_owned(),
-        environments: ["dev", "qa", "prod"]
-            .iter()
-            .map(|name| Environment {
-                name: (*name).to_owned(),
-                auto: *name == "dev" || *name == "qa",
-                approve: Vec::new(),
-            })
-            .collect(),
-        ..Config::default()
-    };
-    let files = checks(&mut World::new(5), &config);
-    assert_eq!(files[0].path, ".github/workflows/check.yml");
-    assert_eq!(files[0].text, include_str!("../../tests/golden/check.yml"));
 }
 
 /// The check workflow of `acme`, read as GitHub reads it.
@@ -193,8 +203,13 @@ fn the_result_job_runs_always_and_reads_the_result_of_every_other_job() {
 }
 
 #[test]
-fn a_pull_request_gets_no_secret_and_only_main_writes_a_mark_a_status_or_the_cache() {
+fn a_pull_request_gets_no_secret_and_only_main_writes_a_mark_or_the_cache() {
     let workflow = check_workflow();
+    assert_eq!(
+        workflow["env"]["MAIN"],
+        "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' }}",
+        "a tag or a pull request named main is not the branch main"
+    );
     let events = workflow["on"].as_object().unwrap();
     assert!(!events.contains_key("pull_request_target"));
     assert_eq!(workflow["permissions"], json!({"contents": "read"}));
@@ -205,16 +220,12 @@ fn a_pull_request_gets_no_secret_and_only_main_writes_a_mark_a_status_or_the_cac
     );
     for (name, job) in workflow["jobs"].as_object().unwrap() {
         let permissions = &job["permissions"];
-        assert!(
-            *permissions == Value::Null
-                || *permissions == json!({"contents": "read", "statuses": "write"}),
-            "{name} adds a permission: {permissions}"
-        );
+        assert_eq!(*permissions, Value::Null, "{name} adds a permission");
         for step in job["steps"].as_array().unwrap() {
             if writes(step) {
                 let only_main = step["if"]
                     .as_str()
-                    .is_some_and(|condition| condition.contains("github.ref == 'refs/heads/main'"));
+                    .is_some_and(|condition| condition.contains("env.MAIN == 'true'"));
                 assert!(only_main, "{name} writes on a pull request too: {step}");
             }
         }
@@ -328,7 +339,14 @@ fn the_plan_puts_back_the_results_of_main_before_it_plans() {
         save["uses"],
         "actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830"
     );
-    assert_eq!(save["with"]["key"], step["with"]["key"]);
+    assert_eq!(
+        save["with"]["key"],
+        format!(
+            "{}-${{{{ github.run_attempt }}}}",
+            step["with"]["key"].as_str().unwrap()
+        ),
+        "each attempt saves its own entry, which the next run finds by its start"
+    );
 }
 
 #[test]
@@ -392,10 +410,15 @@ fn each_workspace_keeps_the_folders_of_its_language_by_its_lockfile() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|step| step["id"] == "keep")
+        .find(|step| step["name"] == "Put back the folders that the languages keep")
         .unwrap();
     assert_eq!(restore["if"], "matrix.keep != ''");
     assert_eq!(restore["with"]["path"], "${{ matrix.keep }}");
+    assert_eq!(
+        restore["with"]["restore-keys"],
+        "urepo-keep-${{ runner.os }}-${{ steps.lock.outputs.lock }}-",
+        "a job starts from the folders of the last run with the same lockfiles"
+    );
     let save = run
         .as_array()
         .unwrap()
@@ -408,39 +431,35 @@ fn each_workspace_keeps_the_folders_of_its_language_by_its_lockfile() {
     assert_eq!(save["with"]["key"], restore["with"]["key"]);
 }
 
+/// A job has the same steps for one project and for 300, and no step
+/// names a project.
 #[test]
-fn a_job_on_main_saves_the_results_of_each_deployed_project_for_the_deploy() {
+fn the_steps_of_a_job_do_not_grow_with_the_projects() {
     let wrangler = DeployConfig {
         extension: Some("wrangler".to_owned()),
         ..DeployConfig::default()
     };
-    let projects = [project("c", Some(wrangler)), project("d", None)];
-    let text = checks_of(&acme(), &projects).remove(0).text;
-    let workflow = parsed(&text);
-    let saves: Vec<&Value> = workflow["jobs"]["run"]["steps"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|step| {
-            step["with"]["key"]
-                .as_str()
-                .is_some_and(|key| key.starts_with("urepo-${{ runner.os }}-"))
-        })
-        .collect();
-    assert_eq!(saves.len(), 1, "only c is deployed");
-    assert_eq!(
-        saves[0]["uses"],
-        "actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830"
-    );
-    assert_eq!(
-        saves[0]["if"],
-        "github.ref == 'refs/heads/main' && matrix.shard == '' && contains(matrix.projects, 'c')"
-    );
-    let deploy = &checks_of(&acme(), &projects)[1].text;
-    assert!(
-        deploy.contains("restore-keys: urepo-${{ runner.os }}-c@\n"),
-        "the deploy puts back what the check saved"
-    );
+    let count = |projects: usize| {
+        let projects: Vec<Project> = (0..projects)
+            .map(|index| project(&format!("site{index}"), Some(wrangler.clone())))
+            .collect();
+        let files = checks_of(&acme(), &projects);
+        files
+            .iter()
+            .map(|file| {
+                let workflow = parsed(&file.text);
+                let steps: usize = workflow["jobs"]
+                    .as_object()
+                    .unwrap()
+                    .values()
+                    .map(|job| job["steps"].as_array().map_or(0, Vec::len))
+                    .sum();
+                assert!(!file.text.contains("site1"), "{}", file.path);
+                steps
+            })
+            .collect::<Vec<usize>>()
+    };
+    assert_eq!(count(1), count(300));
 }
 
 #[test]
@@ -460,20 +479,36 @@ fn a_file_without_environments_has_no_deploy_workflow_and_no_rules() {
 }
 
 #[test]
-fn the_rules_name_each_environment() {
+fn the_rules_name_each_environment_the_protection_of_main_and_the_tag_main() {
     let forge = GitHub::new(Path::new("/work/acme"));
     let mut config = acme();
     let rules = forge.rules(&config).unwrap();
     assert_eq!(
         rules.heading,
-        "Only main deploys when GitHub holds two rules:"
+        "Only main deploys when GitHub holds these rules:"
     );
-    assert_eq!(rules.rules[0].rule, "dev, qa, and prod accept only main");
+    let shown: Vec<(&str, &str)> = rules
+        .rules
+        .iter()
+        .map(|rule| (rule.rule.as_str(), rule.place.as_str()))
+        .collect();
     assert_eq!(
-        rules.rules[0].place,
-        "Settings, Environments, Deployment branches"
+        shown,
+        [
+            (
+                "dev, qa, and prod accept only main",
+                "Settings, Environments, Deployment branches"
+            ),
+            (
+                "main is protected, with a review and the check result required",
+                "Settings, Branches"
+            ),
+            (
+                "no one can make a tag named main",
+                "Settings, Rules, Rulesets"
+            ),
+        ]
     );
-    assert_eq!(rules.rules[1].rule, "main is protected");
     config.environments.truncate(2);
     assert_eq!(
         forge.rules(&config).unwrap().rules[0].rule,
@@ -484,6 +519,66 @@ fn the_rules_name_each_environment() {
         forge.rules(&config).unwrap().rules[0].rule,
         "dev accepts only main"
     );
+}
+
+/// With a bucket, the key that writes it lives in the environment `main`,
+/// and each deploy environment holds a key of its own.
+#[test]
+fn the_rules_of_a_bucket_keep_its_key_in_the_environments() {
+    let forge = GitHub::new(Path::new("/work/acme"));
+    let mut config = acme();
+    config.cache = Some(urepo_api::CacheConfig {
+        bucket: "s3://acme-cache".to_owned(),
+        endpoint: None,
+    });
+    let rules = forge.rules(&config).unwrap();
+    assert_eq!(
+        rules.heading,
+        "Only main deploys and writes the bucket when GitHub holds these rules:"
+    );
+    let shown: Vec<&str> = rules.rules.iter().map(|rule| rule.rule.as_str()).collect();
+    assert_eq!(
+        shown[3..],
+        [
+            "the environment main accepts only main, and holds AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY of a key that writes the bucket",
+            "dev holds a key that writes the bucket, and qa and prod one that reads it, with the same names",
+            "no secret of the repository has the name of a key of the bucket",
+        ]
+    );
+    config.environments.clear();
+    assert_eq!(
+        forge.rules(&config).unwrap().heading,
+        "Only main writes the bucket when GitHub holds these rules:"
+    );
+}
+
+/// With a bucket, only the jobs of a push to the branch `main` run in the
+/// environment `main`, and only they get its key.
+#[test]
+fn only_a_check_of_a_push_to_main_gets_the_key_of_the_bucket() {
+    let mut config = acme();
+    config.cache = Some(urepo_api::CacheConfig {
+        bucket: "s3://acme-cache".to_owned(),
+        endpoint: None,
+    });
+    let workflow = parsed(&checks(&mut World::new(5), &config)[0].text);
+    for job in ["plan", "run"] {
+        assert_eq!(
+            workflow["jobs"][job]["environment"],
+            "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && 'main' || '' }}",
+            "{job}"
+        );
+    }
+    assert_eq!(workflow["jobs"]["result"]["environment"], Value::Null);
+    let text = checks(&mut World::new(5), &config)[0].text.clone();
+    assert_eq!(
+        text.matches("AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}")
+            .count(),
+        2,
+        "the plan and the tasks read the bucket"
+    );
+    let plain = parsed(&checks(&mut World::new(5), &acme())[0].text);
+    assert_eq!(plain["jobs"]["plan"]["environment"], Value::Null);
 }
 
 /// A project `name` in its own folder and workspace, with no task.
@@ -518,10 +613,8 @@ fn checks_of(config: &Config, projects: &[Project]) -> Vec<ForgeFile> {
 
 #[test]
 fn each_action_of_the_workflows_is_pinned_by_its_commit_with_its_version() {
-    for text in [
-        include_str!("../../tests/golden/check.yml"),
-        include_str!("../../tests/golden/deploy.yml"),
-    ] {
+    for file in checks(&mut World::new(5), &acme()) {
+        let text = file.text.as_str();
         for line in text.lines().filter(|line| line.contains("- uses: ")) {
             let (_, action) = line.split_once("uses: ").expect("a step uses an action");
             let (name, rest) = action.split_once('@').expect("an action names its version");

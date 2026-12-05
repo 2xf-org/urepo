@@ -3,24 +3,25 @@
 //! It has one job for each environment, in their order, and each job runs in
 //! the GitHub environment of the same name. The deploy step gets only the
 //! secrets that the deploys name, so it gets only the secrets of that
-//! environment that a deploy reads. After a check of `main` passes, the job
-//! of the first environment deploys every project that changed. The job of
-//! a later environment with `auto` runs after the job before it, in the same
-//! run, and deploys what that job made live. A request from a person, from
-//! the form or from `urepo deploy`, is a run of its own, and only the job of
-//! its environment, and the automatic jobs after it, deploy in it. No job
-//! asks for another run, and no job can write the contents of the
-//! repository.
+//! environment that a deploy reads, and the key of the bucket of `[cache]`
+//! when the file names one. After a check of `main` passes, the job of the
+//! first environment deploys every project that changed. The job of a later
+//! environment with `auto` runs after the job before it, in the same run,
+//! and deploys what that job made live. A request from a person, from the
+//! form or from `urepo deploy`, is a run of its own, and only the job of its
+//! environment, and the automatic jobs after it, deploy in it. No job asks
+//! for another run, and no job can write the contents of the repository.
 //!
-//! Each job puts back the task results that the check saved for each project
-//! that it deploys, so a deploy uses the build of the check. The jobs of one
-//! environment wait in the queue of its concurrency group, so two deploys of
-//! one project to one environment never run together, and a request that
-//! waits is never cancelled by a newer one. Each job uploads the deploys
-//! that it wrote as an artifact of its run, which is the record that urepo
-//! trusts. A job that reaches its time limit, or is cancelled, uploads
-//! nothing for the deploy that it did not end: the job `finish` writes that
-//! deploy as `failed`.
+//! Each job has the same steps for any number of projects. It puts back one
+//! entry of the task results of the check, so a deploy uses the build of the
+//! check, and `urepo deploy` deploys the projects in waves. The jobs of one
+//! environment wait in one queue of the deploy workflow of `main`, so two
+//! deploys to one environment never run together, and a request that waits
+//! is never cancelled by a newer one. Each job uploads the deploys that it
+//! wrote as an artifact of its run, when its ref is the branch `main`; that
+//! is the record that urepo trusts. A job that reaches its time limit, or is
+//! cancelled, still uploads, and a deploy that it left running reads as
+//! failed. The job `finish` shows such a deploy as failed on GitHub.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -28,6 +29,9 @@ use std::fmt::Write as _;
 use urepo_api::{Config, Environment, ExtensionError, ForgeFile, Project};
 
 use crate::fill;
+
+/// The time limit of one deploy job, for all the deploys of the job.
+pub(crate) const MINUTES: u32 = 120;
 
 /// The workflow, up to the list of environments of its form.
 const HEAD: &str = r#"# urepo writes this file from urepo.toml. Do not change it.
@@ -60,7 +64,7 @@ permissions:
 
 jobs:
   plan:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository))
+    if: github.ref == 'refs/heads/main' && github.ref_type == 'branch' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: @RUNNER@
     timeout-minutes: 5
     outputs:
@@ -83,17 +87,16 @@ const PLAN_END: &str = r#"          COMMIT: ${{ github.event.client_payload.comm
 "#;
 
 /// The job of one environment, with `@ENVIRONMENT@`, `@NEEDS@`, `@IF@`,
-/// `@BEFORE@`, `@ALL@`, the steps that put back the results of the check,
-/// and the secrets of the deploys to fill.
+/// `@BEFORE@`, `@MINUTES@`, and the secrets of the deploys to fill.
 const JOB: &str = r#"
   deploy-@ENVIRONMENT@:
     needs: [@NEEDS@]
     if: @IF@
     runs-on: @RUNNER@
-    timeout-minutes: 60
+    timeout-minutes: @MINUTES@
     environment: @ENVIRONMENT@
     concurrency:
-      group: deploy-@ENVIRONMENT@
+      group: ${{ github.workflow_ref }}-@ENVIRONMENT@
       cancel-in-progress: false
       queue: max
     permissions:
@@ -108,26 +111,17 @@ const JOB: &str = r#"
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - name: Install urepo
-        run: |
-          curl -fsSL https://github.com/2xf-org/urepo/releases/download/v@VERSION@/install.sh | UREPO_VERSION=@VERSION@ sh
-          echo "$HOME/.urepo/bin" >> "$GITHUB_PATH"
-      - id: projects
-        name: List the projects of this job
-        env:
-          REQUESTED: ${{ needs.plan.outputs.environment == '@ENVIRONMENT@' }}
-          PROJECT: ${{ needs.plan.outputs.project }}
-          BEFORE: @BEFORE@
-        run: |
-          if [ "$REQUESTED" = true ] && [ "$PROJECT" != all ]; then
-            list="$PROJECT"
-          elif [ "$REQUESTED" = true ]; then
-            list="@ALL@"
-          else
-            list=$(jq -r '[.[].project] | join(" ")' <<< "${BEFORE:-[]}")
-          fi
-          echo "list= $list " >> "$GITHUB_OUTPUT"
-@PUT_BACK@      - id: deploy
+@INSTALL@      - name: Put back the task results of the check
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.urepo/cache
+            !~/.urepo/cache/machine
+          key: urepo-results-${{ runner.os }}-${{ needs.plan.outputs.commit || github.sha }}
+          restore-keys: |
+            urepo-results-${{ runner.os }}-${{ needs.plan.outputs.commit || github.sha }}-
+            urepo-results-${{ runner.os }}-
+      - id: deploy
         name: Deploy
         env:
           REQUESTED: ${{ needs.plan.outputs.environment == '@ENVIRONMENT@' }}
@@ -152,10 +146,10 @@ const JOB: &str = r#"
           jq -r '.deploys[] | "\(.deploy) \(.state) \(.to)"' deploys.json
           jq -r '.held[] | "\(.deploy) \(.state): \(.reason)"' deploys.json >&2
           jq -r '.errors[] | "\(.problem)\n  fix: \(.fix)"' deploys.json >&2
-          echo "deployed=$(jq -c '[.deploys[] | select(.state == "deployed") | {project: (.deploy | split("@")[0]), commit: .to}]' deploys.json)" >> "$GITHUB_OUTPUT"
+          echo "deployed=$(jq -c '[.deploys[] | select(.state == "deployed") | {project: (.deploy | split("@")[0]), commit}]' deploys.json)" >> "$GITHUB_OUTPUT"
           exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
         with:
           name: urepo-deploys-@ENVIRONMENT@-${{ github.run_attempt }}
           path: ${{ runner.temp }}/urepo-deploys
@@ -163,10 +157,11 @@ const JOB: &str = r#"
           retention-days: 90
 "#;
 
-/// The job that writes each deploy that a job of this run left running,
-/// such as one that reached its time limit or was cancelled, as `failed`,
-/// with `@NEEDS@` to fill. It finds the deploys by the run in the payload of
-/// their deployments, and uploads them as an artifact of its run.
+/// The job that shows each deploy that a job of this run left running, such
+/// as one that reached its time limit or was cancelled, as failed on
+/// GitHub, with `@NEEDS@` to fill. It finds the deployments by the run in
+/// their payload, among those made since the run started, and changes only
+/// what people see: the record already holds such a deploy as failed.
 const FINISH: &str = r#"
   finish:
     needs: [@NEEDS@]
@@ -177,35 +172,28 @@ const FINISH: &str = r#"
       actions: read
       deployments: write
     steps:
-      - name: Write each deploy that its job left running as failed
+      - name: Show each deploy that its job left running as failed
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RUN: ${{ github.run_id }}
-          FOLDER: ${{ runner.temp }}/urepo-deploys
         run: |
           api() { curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
-          deployments="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/deployments"
-          mkdir -p "$FOLDER"
-          api "$deployments?per_page=100" | jq -c --arg run "$RUN" '.[] | select((.task | startswith("urepo:")) and .payload.run_id == $run and (.payload.build | type) == "string")' | while IFS= read -r deployment; do
-            id=$(jq -r .id <<< "$deployment")
-            state=$(api "$deployments/$id/statuses?per_page=1" | jq -r '.[0].state // ""')
-            if [ "$state" = in_progress ]; then
-              api -X POST "$deployments/$id/statuses" -d '{"state": "failure", "description": "its job ended before the deploy did"}' > /dev/null
-              jq '{id: (.id | tostring), environment: .environment, build: {project: (.task | ltrimstr("urepo:")), commit: .sha, digest: .payload.build, keep: (.payload.keep // []), image: .payload.image}, state: "failed", by: .payload.by, force: .payload.force}' <<< "$deployment" > "$FOLDER/$id.json"
-              echo "deployment $id failed, because its job ended before it"
-            fi
+          repository="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
+          started=$(api "$repository/actions/runs/$RUN" | jq -r .run_started_at)
+          page=1
+          while :; do
+            listed=$(api "$repository/deployments?per_page=100&page=$page")
+            jq -r --arg run "$RUN" --arg started "$started" '.[] | select(.created_at >= $started and (.task | startswith("urepo:")) and .payload.run_id == $run) | .id' <<< "$listed" | while read -r id; do
+              state=$(api "$repository/deployments/$id/statuses?per_page=1" | jq -r '.[0].state // ""')
+              if [ "$state" = in_progress ]; then
+                api -X POST "$repository/deployments/$id/statuses" -d '{"state": "failure", "description": "its job ended before the deploy did"}' > /dev/null
+                echo "deployment $id failed, because its job ended before it"
+              fi
+            done
+            jq -e --arg started "$started" 'length == 100 and (.[-1].created_at >= $started)' <<< "$listed" > /dev/null || break
+            page=$((page + 1))
           done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: urepo-deploys-finish-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/urepo-deploys
-          if-no-files-found: ignore
-          retention-days: 90
 "#;
-
-/// The step that puts back the task results that the check job of
-/// `@PROJECT@` saved, so a deploy uses the build of the check.
-const PUT_BACK: &str = include_str!("put-back.yml");
 
 /// The deploy workflow of a repository with `config`, which deploys the
 /// deployed ones of `projects`. The file names at least one environment.
@@ -228,24 +216,18 @@ pub(crate) fn file(config: &Config, projects: &[Project]) -> ForgeFile {
         .iter()
         .filter(|project| project.deploy.is_some())
         .collect();
-    let put_back: String = deployed
-        .iter()
-        .map(|project| PUT_BACK.replace("@PROJECT@", &project.name))
-        .collect();
-    let all: Vec<&str> = deployed
-        .iter()
-        .map(|project| project.name.as_str())
-        .collect();
-    let secrets: String = secrets(config, &deployed)
+    let mut secrets: String = secrets(config, &deployed)
         .iter()
         .map(|name| format!("          {name}: ${{{{ secrets.{name} }}}}\n"))
         .collect();
+    if config.cache.is_some() {
+        secrets.push_str(&crate::bucket_keys());
+    }
     let mut before: Option<&Environment> = None;
     for environment in &config.environments {
         text.push_str(
             &job(environment, before)
-                .replace("@PUT_BACK@", &put_back)
-                .replace("@ALL@", &all.join(" "))
+                .replace("@MINUTES@", &MINUTES.to_string())
                 .replace("@SECRETS@", &secrets),
         );
         before = Some(environment);

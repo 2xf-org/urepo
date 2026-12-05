@@ -94,7 +94,12 @@ impl Settings {
 }
 
 /// What `program` with `arguments` prints, trimmed, when it succeeds.
-async fn output(sys: &dyn Sys, root: &Path, program: &str, arguments: &[&str]) -> Option<String> {
+pub(crate) async fn output(
+    sys: &dyn Sys,
+    root: &Path,
+    program: &str,
+    arguments: &[&str],
+) -> Option<String> {
     let command = Command {
         program: program.to_owned(),
         arguments: arguments

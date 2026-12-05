@@ -34,7 +34,7 @@ impl ForgeChecks for GitHub {
         sys: &'a dyn Sys,
         commit: &'a Commit,
     ) -> BoxFuture<'a, Result<Option<Marks>, ExtensionError>> {
-        Box::pin(async move { marks::read(&self.api(sys).await?, commit).await })
+        Box::pin(marks::read(self, sys, commit))
     }
 
     fn rules(&self, config: &Config) -> Option<ForgeRules> {

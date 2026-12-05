@@ -1,17 +1,24 @@
 //! The check workflow.
 //!
-//! The job `plan` puts back the task results of `main`, and plans the jobs
-//! from the JSON of `urepo run --dry-run`: one job for each workspace that
-//! has work, on each runner that its tasks name, and one more for each shard
-//! of a task that has work. Each job puts back the task results of `main`,
-//! and the folders that the language of its workspace keeps. Only a run on
-//! `main` saves them, writes the marks, and sets a commit status for each
-//! project. The job `result` passes only when every job passed and no task
-//! would fail before it runs. A project whose task would fail before it runs
-//! gets no job and a failed mark, and the other projects run. GitHub runs
-//! at most 256 jobs of one matrix, so above that the plan joins the jobs of
-//! several workspaces. A job gets a secret only when a task names it in
-//! `secrets`, and GitHub gives none to a pull request from a fork.
+//! The job `plan` checks that the workflows agree with `urepo.toml`, puts
+//! back the task results of `main`, and plans the jobs from the JSON of
+//! `urepo run --dry-run`: one unit for each workspace that has work, on each
+//! runner that its tasks name, and one more for each shard of a task that
+//! has work. GitHub runs at most 256 jobs of one matrix, so above that the
+//! plan joins units, shards too, into at most 256 jobs. Each job has the
+//! same steps for any number of projects: it puts back one entry of task
+//! results and one of the folders that the languages keep, runs each of its
+//! units, and writes the mark of each project from the results of the
+//! tasks of that project. The table of each unit goes to the summary of
+//! the run. Only a check of a push to the branch `main` uploads the marks
+//! and the new results, and saves the kept folders. The job `result` passes
+//! only when every job passed and no task would fail before it runs, writes
+//! the marks, and saves one entry of task results for the run. A project
+//! whose task would fail before it runs gets no job and a failed mark, and
+//! the other projects run. A job gets a secret only when a task names it in
+//! `secrets`, and GitHub gives none to a pull request from a fork. With a
+//! bucket in `[cache]`, the jobs of a push to `main` run in the GitHub
+//! environment `main`, which holds the key of the bucket.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -21,22 +28,14 @@ use urepo_api::{Config, ForgeFile, Project};
 
 use crate::fill;
 
-/// The check workflow, with `@RUNNER@`, `@VERSION@`, `@RUN_ON@`,
-/// `@RUNNERS@`, `@WORKSPACES@`, `@SECRETS@`, and `@SAVE_BUILDS@` to fill.
+/// The check workflow, with `@RUNNER@`, `@VERSION@`, `@INSTALL@`,
+/// `@RUN_ON@`, `@RUNNERS@`, `@WORKSPACES@`, `@SECRETS@`, `@ENVIRONMENT@`,
+/// and `@BUCKET@` to fill.
 const CHECK: &str = include_str!("check.yml");
 
-/// The step of a job that saves its task results under the name of
-/// `@PROJECT@`, where the deploy workflow finds the build of the check. A
-/// name of a project holds no `@`, so the name of one project never starts
-/// the name of another.
-const SAVE_BUILD: &str = r"      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        if: github.ref == 'refs/heads/main' && matrix.shard == '' && contains(matrix.projects, '@PROJECT@')
-        with:
-          path: |
-            ~/.urepo/cache
-            !~/.urepo/cache/machine
-          key: urepo-${{ runner.os }}-@PROJECT@@${{ github.sha }}
-";
+/// The GitHub environment that holds the key of the bucket, which only the
+/// jobs of a push to `main` use.
+const MAIN_ENVIRONMENT: &str = "    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && 'main' || '' }}\n";
 
 /// The check workflow of a repository with `config` and `projects`.
 pub(crate) fn file(config: &Config, projects: &[Project]) -> ForgeFile {
@@ -46,23 +45,25 @@ pub(crate) fn file(config: &Config, projects: &[Project]) -> ForgeFile {
     } else {
         "${{ matrix.runner }}"
     };
-    let mut save_builds = String::new();
-    for project in projects.iter().filter(|project| project.deploy.is_some()) {
-        save_builds.push_str(&SAVE_BUILD.replace("@PROJECT@", &project.name));
-    }
     let mut secrets = String::new();
     for name in secrets_of(projects) {
         let _ = writeln!(secrets, "          {name}: ${{{{ secrets.{name} }}}}");
     }
+    let (environment, bucket) = if config.cache.is_some() {
+        (MAIN_ENVIRONMENT, crate::bucket_keys())
+    } else {
+        ("", String::new())
+    };
     let text = CHECK
         .replace("@SECRETS@", &secrets)
+        .replace("@ENVIRONMENT@", environment)
+        .replace("@BUCKET@", &bucket)
         .replace("@RUN_ON@", run_on)
         .replace("@RUNNERS@", &quoted(&json!(runners).to_string()))
         .replace(
             "@WORKSPACES@",
             &quoted(&json!(workspaces(projects)).to_string()),
-        )
-        .replace("@SAVE_BUILDS@", &save_builds);
+        );
     ForgeFile {
         path: ".github/workflows/check.yml".to_owned(),
         text: fill(&text, config),
