@@ -122,7 +122,7 @@ impl Repo {
     /// `examples/acme` as one commit, named `8d2c7f0` as in the design.
     pub(crate) fn acme() -> Self {
         let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/acme");
-        Self::from_folder(&examples, "acme", true)
+        Self::from_folder(&examples, "acme", /* commit */ true)
     }
 
     /// The fixture `name` of `tests/fixtures/<name>/tree` as one commit,
@@ -132,13 +132,13 @@ impl Repo {
             .join("tests/fixtures")
             .join(name)
             .join("tree");
-        Self::from_folder(&tree, name, true)
+        Self::from_folder(&tree, name, /* commit */ true)
     }
 
     /// `examples/acme` with no `urepo.toml`, and nothing committed yet.
     pub(crate) fn acme_without_file() -> Self {
         let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/acme");
-        let mut repo = Self::from_folder(&examples, "acme", false);
+        let mut repo = Self::from_folder(&examples, "acme", /* commit */ false);
         repo.remove("urepo.toml");
         repo.commit("8d2c7f0");
         repo

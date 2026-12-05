@@ -19,7 +19,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
-use crate::support::{Repo, read_golden};
+use crate::support::Repo;
 
 /// The folder of the golden files, relative to the package.
 const GOLDEN: &str = "tests/contract/golden";
@@ -51,7 +51,7 @@ fn start() -> Repo {
 /// Runs each command of the golden file `name`, and checks that it passes
 /// and prints what the file holds.
 fn check(repo: &Repo, name: &str) {
-    for expected in read_golden(GOLDEN, &format!("{name}.txt")) {
+    for expected in support::read_golden(GOLDEN, &format!("{name}.txt")) {
         let run = repo.urepo(&expected.words());
         assert_eq!(
             run.status, 0,
@@ -149,7 +149,7 @@ fn c_goes_from_a_change_to_a_deploy() {
     check(&repo, "deploy-after-change-to-c");
 
     // 2. Deploy c: a request from a laptop, then the deploy job.
-    let mut expected = read_golden(GOLDEN, "deploy-c-to-qa-and-prod.txt").into_iter();
+    let mut expected = support::read_golden(GOLDEN, "deploy-c-to-qa-and-prod.txt").into_iter();
     for (address, environment) in [("c@qa", "qa"), ("c@prod", "prod")] {
         let expected = expected.next().expect("the golden file has the command");
         assert_eq!(expected.arguments, ["deploy", address]);
@@ -195,7 +195,7 @@ fn a_change_to_d_runs_the_tasks_of_each_project_that_needs_it() {
     check(&repo, "run-dry-run");
 
     repo.fail("d");
-    let expected = read_golden(GOLDEN, "run-failed.txt").remove(0);
+    let expected = support::read_golden(GOLDEN, "run-failed.txt").remove(0);
     let failed = repo.urepo(&["run", "test"]);
     assert_eq!(failed.status, 1);
     assert_eq!(failed.out, repo.shown(&expected.output));
@@ -238,7 +238,7 @@ fn a_and_b_go_from_a_change_to_a_deploy() {
     check(&repo, "deploy-after-change-to-a-and-d");
 
     // 4. Deploy a.
-    for expected in read_golden(GOLDEN, "deploy-a-to-qa-and-prod.txt") {
+    for expected in support::read_golden(GOLDEN, "deploy-a-to-qa-and-prod.txt") {
         let words = expected.words();
         if let [_, address] = words.as_slice() {
             let run = repo.urepo(&words);

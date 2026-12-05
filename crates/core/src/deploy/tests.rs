@@ -561,7 +561,7 @@ fn rule_two_refuses_a_commit_that_the_environment_before_never_ran() {
         let tasks = TestTasks::default();
         let projects = projects();
         let config = config(false);
-        let refused = world
+        let (ran, never) = world
             .run(async |sys| {
                 let deployer = Deployer {
                     sys,
@@ -581,9 +581,9 @@ fn rule_two_refuses_a_commit_that_the_environment_before_never_ran() {
             })
             .finished()
             .unwrap();
-        assert_eq!(refused.0, Ok(()));
+        assert_eq!(ran, Ok(()));
         assert_eq!(
-            refused.1.unwrap_err().to_string(),
+            never.unwrap_err().to_string(),
             "c@qa cannot take 3e1f0c2: dev never ran it\n  fix: urepo deploy c@dev, or urepo deploy c@qa --commit 3e1f0c2 --force \"the reason\""
         );
     });
@@ -884,7 +884,7 @@ fn two_deploys_of_one_project_to_one_environment_run_one_after_the_other() {
         let config = config(false);
         world.files_mut().write("/repo/a/dist/index.html", "a");
         world.files_mut().write("/repo/c/dist/index.html", "c");
-        let results = world
+        let (first, second, other) = world
             .run(async |sys| {
                 let deployer = Deployer {
                     sys,
@@ -897,14 +897,14 @@ fn two_deploys_of_one_project_to_one_environment_run_one_after_the_other() {
                     tasks: &tasks,
                 };
                 futures::join!(
-                    deployer.deploy("c@dev", None, false),
-                    deployer.deploy("c@dev", None, false),
-                    deployer.deploy("a@dev", None, false),
+                    deployer.deploy("c@dev", None, /* dry_run */ false),
+                    deployer.deploy("c@dev", None, /* dry_run */ false),
+                    deployer.deploy("a@dev", None, /* dry_run */ false),
                 )
             })
             .finished()
             .unwrap();
-        assert!(results.0.is_ok() && results.1.is_ok() && results.2.is_ok());
+        assert!(first.is_ok() && second.is_ok() && other.is_ok());
         assert!(deploy.overlaps.lock().unwrap().is_empty());
         let runs = deploy.runs.lock().unwrap().len();
         assert_eq!(runs, 3);

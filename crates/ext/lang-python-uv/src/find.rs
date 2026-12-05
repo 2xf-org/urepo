@@ -6,7 +6,7 @@ use urepo_api::path as folder;
 use urepo_api::{ExtensionError, FindAnswer, FindQuestion, FoundLink, FoundProject, Workspace};
 use urepo_sys::{Error, Sys};
 
-use crate::pyproject::{Pyproject, PythonProject, Source, normalized};
+use crate::pyproject::{self, Pyproject, PythonProject, Source};
 
 /// The manifest of a project.
 const MANIFEST: &str = "pyproject.toml";
@@ -124,10 +124,13 @@ fn members(
             .unwrap_or_else(|| folder.clone());
         let mut sources = BTreeMap::new();
         for (name, source) in root_sources.get(&workspace).into_iter().flatten() {
-            sources.insert(normalized(name), (workspace.clone(), source.clone()));
+            sources.insert(
+                pyproject::normalized(name),
+                (workspace.clone(), source.clone()),
+            );
         }
         for (name, source) in pyproject.tool.uv.sources {
-            sources.insert(normalized(&name), (folder.clone(), source));
+            sources.insert(pyproject::normalized(&name), (folder.clone(), source));
         }
         members.push(Member {
             folder,
@@ -163,7 +166,7 @@ fn links(member: &Member, members: &[Member]) -> Vec<FoundLink> {
         if source.is_workspace() {
             targets.extend(members.iter().filter(|other| {
                 other.workspace == member.workspace
-                    && normalized(&other.project.name) == requirement
+                    && pyproject::normalized(&other.project.name) == requirement
             }));
         }
         for path in source.paths() {

@@ -186,14 +186,14 @@ mod tests {
         world
             .run(async |sys| {
                 let cache = Cache::new(sys, PathBuf::from("/cache"), Path::new("/repo"));
-                assert_eq!(cache.entry("k", false), None);
+                assert_eq!(cache.entry("k", /* machine */ false), None);
                 cache
                     .save("k", false, Path::new("/repo/c"), &["dist".to_owned()])
                     .unwrap();
                 sys.remove(Path::new("/repo/c/dist")).unwrap();
-                let entry = cache.entry("k", false).unwrap();
+                let entry = cache.entry("k", /* machine */ false).unwrap();
                 assert_eq!(entry.outputs, ["dist/index.html"]);
-                assert_eq!(cache.entry("k", true), None);
+                assert_eq!(cache.entry("k", /* machine */ true), None);
                 cache
                     .restore("k", false, &entry, Path::new("/repo/c"))
                     .unwrap();
@@ -213,7 +213,7 @@ mod tests {
         world
             .run(async |sys| {
                 let cache = Cache::new(sys, PathBuf::from("/cache"), Path::new("/repo"));
-                assert_eq!(cache.entry("k", false), None);
+                assert_eq!(cache.entry("k", /* machine */ false), None);
             })
             .finished()
             .unwrap();
@@ -227,8 +227,8 @@ mod tests {
             .run(async |sys| {
                 let cache = Cache::new(sys, PathBuf::from("/cache"), Path::new("/repo"));
                 cache.save("k", true, Path::new("/repo/a"), &[]).unwrap();
-                assert!(cache.entry("k", true).is_some());
-                assert_eq!(cache.entry("k", false), None);
+                assert!(cache.entry("k", /* machine */ true).is_some());
+                assert_eq!(cache.entry("k", /* machine */ false), None);
             })
             .finished()
             .unwrap();

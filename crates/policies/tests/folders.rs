@@ -25,7 +25,7 @@ impl Reached {
     fn add_use(&mut self, tree: &UseTree, under_crate: bool) {
         match tree {
             UseTree::Path(path) if !under_crate && path.ident == "crate" => {
-                self.add_use(&path.tree, true);
+                self.add_use(&path.tree, /* under_crate */ true);
             }
             UseTree::Path(path) if under_crate => {
                 self.found.insert(path.ident.to_string());
@@ -48,7 +48,7 @@ impl Reached {
 
 impl Visit<'_> for Reached {
     fn visit_item_use(&mut self, item: &syn::ItemUse) {
-        self.add_use(&item.tree, false);
+        self.add_use(&item.tree, /* under_crate */ false);
     }
 
     fn visit_path(&mut self, path: &syn::Path) {

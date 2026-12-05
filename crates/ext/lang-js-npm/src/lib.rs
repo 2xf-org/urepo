@@ -25,9 +25,11 @@ use crate::package::Package;
 /// The tools that each script reads: Node and its package manager.
 const TOOLS: [&str; 2] = ["node", "npm"];
 
-/// The script that makes the files of a project, and the folder that it
-/// writes.
-const BUILD: (&str, &str) = ("build", "dist");
+/// The script that makes the files of a project.
+const BUILD: &str = "build";
+
+/// The folder that the script `build` writes.
+const BUILD_OUTPUT: &str = "dist";
 
 /// The script that runs the tests of a project.
 const TEST: &str = "test";
@@ -65,13 +67,13 @@ impl Language for Npm {
                 .map(|script| FoundTask {
                     name: script.clone(),
                     run: vec![format!("npm run {script}")],
-                    after: if script == BUILD.0 || script == TEST {
+                    after: if script == BUILD || script == TEST {
                         vec![format!("^{script}")]
                     } else {
                         Vec::new()
                     },
-                    outputs: if script == BUILD.0 {
-                        vec![BUILD.1.to_owned()]
+                    outputs: if script == BUILD {
+                        vec![BUILD_OUTPUT.to_owned()]
                     } else {
                         Vec::new()
                     },

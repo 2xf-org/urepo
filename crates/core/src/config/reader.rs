@@ -9,7 +9,7 @@ use std::ops::Range;
 use toml_edit::{Document, Item, Key, TableLike, Value};
 
 use crate::config::problem::Problem;
-use crate::words::{edit_distance, nearest};
+use crate::words;
 
 /// What a key wants, as messages write it.
 pub(crate) const STRING: &str = "a string";
@@ -124,8 +124,8 @@ impl<'source> Reader<'source> {
                 continue;
             }
             let line = self.key_line(section, key);
-            let fix = match nearest(key, known) {
-                Some(nearest) if edit_distance(key, nearest) <= 2 => {
+            let fix = match words::nearest(key, known) {
+                Some(nearest) if words::edit_distance(key, nearest) <= 2 => {
                     format!("write {}", section.key(nearest))
                 }
                 _ => "remove it".to_owned(),

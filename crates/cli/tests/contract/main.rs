@@ -29,7 +29,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::support::{Repo, read_golden};
+use crate::support::Repo;
 
 /// The folder of the golden files, relative to the package.
 const GOLDEN: &str = "tests/contract/golden";
@@ -56,7 +56,7 @@ fn expect_with(repo: &Repo, name: &str, status: i32, variables: &[(&str, &str)])
 
 /// The same, in `folder`.
 fn expect_in(repo: &Repo, folder: &Path, name: &str, status: i32, variables: &[(&str, &str)]) {
-    for expected in read_golden(GOLDEN, &format!("{name}.txt")) {
+    for expected in support::read_golden(GOLDEN, &format!("{name}.txt")) {
         assert_eq!(expected.program, "urepo", "{name}.txt runs urepo");
         let words = repo.real_words(&expected);
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
@@ -80,7 +80,7 @@ fn expect_in(repo: &Repo, folder: &Path, name: &str, status: i32, variables: &[(
 /// Runs the command of the golden file `name`, which prints JSON, and
 /// checks that it prints the same value, with each `seconds` as 0.
 fn expect_json(repo: &Repo, name: &str) {
-    for expected in read_golden(GOLDEN, &format!("{name}.txt")) {
+    for expected in support::read_golden(GOLDEN, &format!("{name}.txt")) {
         let run = repo.urepo(&expected.words());
         assert_eq!(
             run.status, 0,
@@ -196,7 +196,7 @@ fn with_services(repo: &mut Repo) {
 fn help() {
     let repo = Repo::acme();
     expect(&repo, "help", 0);
-    let help = read_golden(GOLDEN, "help.txt").remove(0).output;
+    let help = support::read_golden(GOLDEN, "help.txt").remove(0).output;
     for words in [&[][..], &["--help"], &["-h"]] {
         assert_eq!(
             repo.urepo(words).out,
@@ -289,7 +289,7 @@ fn deploy_after_change_to_c() {
 fn deploy_c_to_qa_and_prod() {
     let repo = after_change_to_c();
     let mut environments = ["qa", "prod"].into_iter();
-    for expected in read_golden(GOLDEN, "deploy-c-to-qa-and-prod.txt") {
+    for expected in support::read_golden(GOLDEN, "deploy-c-to-qa-and-prod.txt") {
         let run = repo.urepo(&expected.words());
         assert_eq!(run.both(), repo.shown(&expected.output));
         assert_eq!(run.status, 0);
@@ -349,7 +349,7 @@ fn deploy_after_change_to_a_and_d() {
 #[ignore = "E4: not built yet"]
 fn deploy_a_to_qa_and_prod() {
     let repo = after_change_to_a_and_d();
-    for expected in read_golden(GOLDEN, "deploy-a-to-qa-and-prod.txt") {
+    for expected in support::read_golden(GOLDEN, "deploy-a-to-qa-and-prod.txt") {
         let run = repo.urepo(&expected.words());
         assert_eq!(run.both(), repo.shown(&expected.output));
         assert_eq!(run.status, 0);
@@ -473,7 +473,7 @@ fn run_install_failed() {
 fn up_a() {
     let mut repo = Repo::acme();
     with_services(&mut repo);
-    let expected = read_golden(GOLDEN, "up-a.txt").remove(0);
+    let expected = support::read_golden(GOLDEN, "up-a.txt").remove(0);
     let printed = repo.until_lines(&repo.root(), &expected.words(), 2);
     assert_eq!(printed, repo.shown(&expected.output));
 }
@@ -870,7 +870,7 @@ fn approve_in_prod() -> Repo {
 fn deploy_waits_for_approval() {
     let repo = approve_in_prod();
     repo.login("ann");
-    let mut expected = read_golden(GOLDEN, "deploy-waits-for-approval.txt").into_iter();
+    let mut expected = support::read_golden(GOLDEN, "deploy-waits-for-approval.txt").into_iter();
     let request = expected.next().expect("the request");
     let run = repo.urepo(&request.words());
     assert_eq!(run.both(), repo.shown(&request.output));
@@ -1006,7 +1006,7 @@ fn up_two_worktrees() {
     let mut repo = Repo::acme();
     with_services(&mut repo);
     let other = repo.worktree("acme-2");
-    let mut expected = read_golden(GOLDEN, "up-two-worktrees.txt").into_iter();
+    let mut expected = support::read_golden(GOLDEN, "up-two-worktrees.txt").into_iter();
     let mut ports = Vec::new();
     for folder in [repo.root(), other] {
         let command = expected.next().expect("two commands");
@@ -1060,7 +1060,7 @@ fn install_lock_behind_in_ci() {
 fn tool_not_in_the_lock() {
     let repo = Repo::acme();
     repo.replace("urepo.toml", "node   = \"24.18.0\"", "node   = \"24.19.0\"");
-    let expected = read_golden(GOLDEN, "tool-not-in-the-lock.txt").remove(0);
+    let expected = support::read_golden(GOLDEN, "tool-not-in-the-lock.txt").remove(0);
     let bin = repo.outside().join("home/.urepo/bin");
     let output = std::process::Command::new(bin.join(&expected.program))
         .args(&expected.arguments)
@@ -1175,7 +1175,7 @@ fn run_failed_json() {
     let repo = started();
     repo.append("d/prices.py", "\n\nTAX = 0.2\n");
     repo.fail("d");
-    let expected = read_golden(GOLDEN, "run-failed-json.txt").remove(0);
+    let expected = support::read_golden(GOLDEN, "run-failed-json.txt").remove(0);
     let run = repo.urepo(&expected.words());
     assert_eq!(run.status, 1);
     let printed: Value = serde_json::from_str(&run.out).expect("urepo prints JSON");
@@ -1200,7 +1200,7 @@ fn deploy_request_json() {
 fn up_json() {
     let mut repo = Repo::acme();
     with_services(&mut repo);
-    let expected = read_golden(GOLDEN, "up-json.txt").remove(0);
+    let expected = support::read_golden(GOLDEN, "up-json.txt").remove(0);
     let printed = repo.until_lines(&repo.root(), &expected.words(), 4);
     let printed: Value = serde_json::from_str(&printed).expect("urepo prints JSON");
     let wanted: Value = serde_json::from_str(&repo.shown(&expected.output)).expect("JSON");
@@ -1248,7 +1248,7 @@ fn check_json() {
         "environments = [\"dev\", \"qa\", \"prod\"]",
         "environments = [\"dev\", \"qa\", \"staging\", \"prod\"]",
     );
-    let expected = read_golden(GOLDEN, "check-json.txt").remove(0);
+    let expected = support::read_golden(GOLDEN, "check-json.txt").remove(0);
     let run = repo.urepo(&expected.words());
     let printed: Value = serde_json::from_str(&run.out).expect("urepo prints JSON");
     let wanted: Value = serde_json::from_str(&expected.output).expect("JSON");
