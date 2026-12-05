@@ -233,8 +233,8 @@ fn put_back(
             } else {
                 Path::new(kept).join(file)
             };
-            let wanted = sys.look_below(files, &relative).map_err(machine)?;
-            let there = sys.look_below(root, &relative).map_err(machine)?;
+            let wanted = content(sys, files, &relative).map_err(machine)?;
+            let there = content(sys, root, &relative).map_err(machine)?;
             if there.is_some() && there == wanted {
                 continue;
             }
@@ -245,18 +245,39 @@ fn put_back(
                     relative.display()
                 )));
             }
+            let from = files.join(&relative);
             let put = match &wanted {
-                Some(Found::File { bytes, executable }) => Put::File {
-                    bytes,
-                    executable: *executable,
+                Some((Found::File { mode }, _)) => Put::File {
+                    from: &from,
+                    mode: *mode,
                 },
-                Some(Found::Link { target }) => Put::Link { target },
-                Some(Found::Folder { .. }) | None => continue,
+                Some((Found::Link { target }, _)) => Put::Link { target },
+                Some((Found::Folder { .. } | Found::Other, _)) | None => continue,
             };
             sys.put_below(root, &relative, put).map_err(machine)?;
         }
     }
     Ok(())
+}
+
+/// What is at `path` below `base`, with the hash of the bytes of a file.
+fn content(
+    sys: &dyn Sys,
+    base: &Path,
+    path: &Path,
+) -> urepo_sys::Result<Option<(Found, Option<String>)>> {
+    let Some(found) = sys.look_below(base, path)? else {
+        return Ok(None);
+    };
+    let hash = match found {
+        Found::File { .. } => {
+            let mut bytes = Vec::new();
+            sys.read_below(base, path, &mut |piece| bytes.extend_from_slice(piece))?;
+            Some(crate::hash::bytes(&bytes))
+        }
+        _ => None,
+    };
+    Ok(Some((found, hash)))
 }
 
 /// A file that cannot be read or written.

@@ -11,7 +11,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use urepo_api::{Bucket, Build, ExtensionError};
-use urepo_sys::{Found, Put, Sys, place_folder};
+use urepo_sys::{Found, Put, Sys, partial, place_folder};
 
 use crate::deploy::build::local::machine;
 use crate::files;
@@ -58,7 +58,11 @@ pub(crate) async fn put(
     for path in files::below(sys, folder).map_err(machine)? {
         let shown = path.to_string_lossy().replace('\\', "/");
         match sys.look_below(folder, &path).map_err(machine)? {
-            Some(Found::File { bytes, executable }) => {
+            Some(Found::File { mode }) => {
+                let mut bytes = Vec::new();
+                sys.read_below(folder, &path, &mut |piece| bytes.extend_from_slice(piece))
+                    .map_err(machine)?;
+                let executable = mode & 0o111 != 0;
                 let hash = hash::bytes(&bytes);
                 bucket
                     .put(&file_name(&hash), &bytes)
@@ -77,6 +81,14 @@ pub(crate) async fn put(
                 executable: false,
                 link: Some(target.to_string_lossy().into_owned()),
             }),
+            Some(Found::Other) => {
+                return Err(machine(urepo_sys::Error::File {
+                    action: "keep",
+                    path: folder.join(&path),
+                    reason: "it is a FIFO, a socket, or a device, which urepo never opens"
+                        .to_owned(),
+                }));
+            }
             Some(Found::Folder { .. }) | None => {}
         }
     }
@@ -122,16 +134,24 @@ pub(crate) async fn get(
     }
     place_folder(sys, folder, |placed| {
         for (kept, bytes) in &fetched {
-            let put = match &kept.link {
-                Some(target) => Put::Link {
-                    target: Path::new(target),
-                },
-                None => Put::File {
-                    bytes,
-                    executable: kept.executable,
-                },
-            };
-            sys.put_below(placed, Path::new(&kept.path), put)?;
+            let path = Path::new(&kept.path);
+            match &kept.link {
+                Some(target) => sys.put_below(
+                    placed,
+                    path,
+                    Put::Link {
+                        target: Path::new(target),
+                    },
+                )?,
+                None => {
+                    let from = partial(&placed.join("file"), sys.random());
+                    sys.write_new(&from, bytes)?;
+                    let mode = if kept.executable { 0o755 } else { 0o644 };
+                    let put = sys.put_below(placed, path, Put::File { from: &from, mode });
+                    sys.remove(&from)?;
+                    put?;
+                }
+            }
         }
         Ok::<(), urepo_sys::Error>(())
     })

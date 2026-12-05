@@ -15,7 +15,7 @@ use urepo_api::{
     Bucket, Build, BuildQuestion, Builds, Commit, Deploy, ExtensionError, Forge, Project,
     ProjectPlace, Tasks,
 };
-use urepo_sys::{BoxFuture, Found, Put, Sys, place_folder};
+use urepo_sys::{BoxFuture, Found, Put, Sys, partial, place_folder};
 
 use crate::checkout::Checkout;
 use crate::deploy::build::bucket;
@@ -203,11 +203,8 @@ impl<'local> Local<'local> {
                     .join(file)
                     .to_string_lossy()
                     .replace('\\', "/");
-                let found = self
-                    .sys
-                    .look_below(base, Path::new(&relative))
-                    .map_err(machine)?;
-                entries.push((relative, content(found)));
+                let found = content(self.sys, base, Path::new(&relative)).map_err(machine)?;
+                entries.push((relative, found));
             }
         }
         if entries.is_empty() {
@@ -300,11 +297,8 @@ impl<'local> Local<'local> {
         let (chosen, empty) = self.context_files(project);
         let mut entries: Vec<(String, String)> = Vec::new();
         for file in &chosen {
-            let found = self
-                .sys
-                .look_below(&self.root, Path::new(file))
-                .map_err(machine)?;
-            entries.push((file.clone(), content(found)));
+            let found = content(self.sys, &self.root, Path::new(file)).map_err(machine)?;
+            entries.push((file.clone(), found));
         }
         let digest = hash::json(&(entries, &empty));
         let folder = self.cache.join("contexts").join(&digest);
@@ -349,26 +343,48 @@ fn fill_context(
     empty: &[String],
 ) -> urepo_sys::Result<()> {
     files::copy(sys, root, folder, chosen)?;
-    for file in empty {
-        let put = Put::File {
-            bytes: &[],
-            executable: false,
-        };
-        sys.put_below(folder, Path::new(file), put)?;
+    if empty.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    let nothing = partial(folder, sys.random());
+    sys.write_new(&nothing, b"")?;
+    let put = empty.iter().try_for_each(|file| {
+        let put = Put::File {
+            from: &nothing,
+            mode: 0o644,
+        };
+        sys.put_below(folder, Path::new(file), put)
+    });
+    sys.remove(&nothing)?;
+    put
 }
 
-/// What a digest reads of a file: the hash of its bytes and its executable
-/// bit, or the target of a link, which is never followed.
-fn content(found: Option<Found>) -> String {
-    match found {
-        Some(Found::File { bytes, executable }) => {
-            format!("file {} {executable}", hash::bytes(&bytes))
+/// What a digest reads of the file at `path` below `base`: the hash of its
+/// bytes and its executable bit, or the target of a link, which is never
+/// followed.
+///
+/// # Errors
+///
+/// When the file cannot be read, or it is a FIFO, a socket, or a device.
+fn content(sys: &dyn Sys, base: &Path, path: &Path) -> urepo_sys::Result<String> {
+    Ok(match sys.look_below(base, path)? {
+        Some(Found::File { mode }) => {
+            let mut hasher = blake3::Hasher::new();
+            sys.read_below(base, path, &mut |piece| {
+                hasher.update(piece);
+            })?;
+            format!("file {} {}", hasher.finalize().to_hex(), mode & 0o111 != 0)
         }
         Some(Found::Link { target }) => format!("link {}", target.display()),
+        Some(Found::Other) => {
+            return Err(urepo_sys::Error::File {
+                action: "read",
+                path: base.join(path),
+                reason: "it is a FIFO, a socket, or a device, which urepo never opens".to_owned(),
+            });
+        }
         Some(Found::Folder { .. }) | None => "none".to_owned(),
-    }
+    })
 }
 
 /// The name of `build` in the cache and in the bucket: the hash of the whole
