@@ -91,7 +91,7 @@ Today urepo is five packages: `sys`, `core`, `ext`, `cli`, and `policies`, with 
 crates/
 ├── sys/         the only code that touches the outside world
 ├── api/         the six primitives, and the questions of the four extension points
-├── core/        project/  task/  deploy/  service/  tool/  config/  extension/
+├── core/        project/  task/  deploy/  service/  tool/  config/  extension/  git/
 ├── cli/         the eight commands
 ├── policies/    the tests that hold the rules
 └── ext/
@@ -105,7 +105,7 @@ crates/
     └── services-compose/
 ```
 
-Everything is under `crates/`, as it is today. There are 13 packages: five at the top, and eight extensions. A folder under `crates/ext/` has the name of its package without the `urepo-` prefix. The folders inside `core/` follow the primitives, so a person who knows the design knows where the code is.
+Everything is under `crates/`, as it is today. The packages of the old design stay in `crates/old-core`, `crates/old-cli`, and `crates/old-ext` as the source to copy from, until the integrator deletes them. There are 13 packages: five at the top, and eight extensions. A folder under `crates/ext/` has the name of its package without the `urepo-` prefix. The folders inside `core/` follow the primitives, so a person who knows the design knows where the code is.
 
 | Package | Folder | Holds | Comes from |
 | --- | --- | --- | --- |
@@ -192,6 +192,8 @@ The slice proves two things that types cannot prove. The questions of the extens
 | C3. The words on the screen | The help of the eight commands, and each output that the design shows | One golden file for each, written by hand from the design. The slice already prints three of them |
 | C4. The acceptance test | `examples/acme` with the five steps of the design's example as one test. The failure cases of Phase 2 as tests. Two more repositories with the shape of 2xf and of a large repository | The tests exist. The steps that the slice covers pass, and the others fail |
 
+The contracts live in `crates/api/tests/golden` (C1), `crates/core/tests/file_errors` (C2), `crates/cli/tests/contract` (C3), and `crates/cli/tests/acceptance`, `crates/cli/tests/failures`, and `crates/cli/tests/fixtures` (C4). The three test targets of `crates/cli` share `crates/cli/tests/support`. [`CONTRACT.md`](CONTRACT.md) is the reference of all four: the types of `crates/api`, the owner of each folder, the tests that each workstream turns on, and how the tests run.
+
 C3 is what keeps the swarm honest. The design shows what `urepo list`, `urepo run`, and `urepo deploy` print. Those outputs are files in the repository, and the code of Phase 1 must produce them exactly. A golden file changes only with the design.
 
 ### The layers
@@ -208,7 +210,7 @@ An Opus reviewer that did not write the slice checks it, and C1 to C4, against t
 
 ## Phase 1: workstreams
 
-Each row is one Opus agent. There are 24, in three waves. A wave starts when the wave before it is merged. Inside a wave, every workstream runs at the same time. "Reuses" names the code of today's urepo that the agent copies, with its tests.
+Each row is one Opus agent. There are 24, in three waves. A wave starts when the wave before it is merged. Inside a wave, every workstream runs at the same time. "Reuses" names the code of the old design that the agent copies, with its tests. That code is in `crates/old-core`, `crates/old-cli`, and `crates/old-ext`. [`CONTRACT.md`](CONTRACT.md) names the tests that each workstream turns on: each waits with `#[ignore = "<id>: ..."]`.
 
 ### The three waves
 
@@ -228,16 +230,16 @@ These ten own folders inside `crates/core/src`.
 
 | ID | Workstream | Owns | Reuses | Done when |
 | --- | --- | --- | --- | --- |
-| K1 | Projects and links | `project/` | `graph/`, `ignore/` | The answers of the language extensions join with `needs` and `without` from the file. A manifest that cannot be read fails its own project, and each project that needs it is `skipped`. Two projects with one name are an error that names both folders. A project that is renamed or deleted leaves nothing behind. An answer is kept until a file that it came from changes |
-| K2 | What changed | `task/change/` | `key/` | Each task has a key from its command, files, tools, variables, operating system, and processor. Each rerun has one of the six reasons of the design. A lockfile change touches only the projects that use the changed package, and every project of that lockfile when the extension cannot tell. The commit to compare with is right for a pull request, a merge queue, a push, and a shallow clone. On a laptop, files that git does not track yet count |
-| K3 | Running tasks | `task/run/` | `run/` | Order with `after` and `^`. The states `ran`, `cached`, `failed`, and `skipped`. `shards`, with the shard given to the task. `retries`, `services`, `--watch`, `--all`, and arguments after `--`. A task runs at most one time in a run, over many seeds. A stop from the keyboard ends every task and its children. The log of each task is kept |
-| K4 | The cache | `task/cache/` | `store/` | The local cache trims itself. A bucket that speaks S3 shares it with laptops, and the forge keeps it between CI runs. Only `main` writes. Files download only when something needs them. A cache that does not answer never fails a run, and a damaged entry counts as not there |
-| K5 | Builds | `deploy/build/` | `release/` | A build is made one time per commit. It is made one time per environment when its command names the environment. `{context}` holds the project, what it needs, the root files of its workspace, and the manifest of every other member. A build is known by its digest. It is kept while an environment runs it, and one build back The kept files of a build live in the bucket of `[cache]`, so `qa` and `prod` deploy from a machine that did not make the build. `{context}` is a folder of its own, and not the root of the repository. |
-| K6 | Deploys | `deploy/` | `release/` | The two rules hold over many seeds. Two requests for one project and one environment run one after the other. `verify`, `auto`, `approve`, `--force`, and `--commit` work. A deploy is never cancelled halfway. After a `run` that fails, the environment shows `failed`, and urepo does not claim to know what it runs. `all@qa` goes in the order of the links, and one failure stops only the projects that need it. `build`, `run`, and `verify` from the file work as a deploy extension |
-| K7 | Tools | `tool/` | `tool/` | A new pin updates the lock on a laptop, and fails in CI. A tool installs the first time a task needs it. The folder on `PATH` gives the pinned program inside a repository, and steps aside outside one, on Linux, macOS, and Windows. The eight tools are data files A task runs with the pinned tools on its `PATH`. Its key holds the version of each pinned tool, in place of `PATH` and of the program that `PATH` gives, so the reason says `node 24.18.0 is new`. |
-| K8 | Services | `service/` | `stack/ports/`, `stack/worktree.rs` | A worktree claims a block of ports and keeps it. Two worktrees never get the same block, also when both start at the same time. `with` starts the services of a different project |
-| K9 | The file and `check` | `config/` | `config/reader.rs`, `config/problem.rs`, `check/` | Every rule of contract C2 holds. `urepo check` reads only the repository, and each problem names its fix |
-| K10 | Loading extensions | `extension/` | `ext/local.rs`, `core/extension/registry.rs` | It reads `[lang.<name>]` and `[deploy.<name>]` from the file. It runs a program named `urepo-lang-<name>` or `urepo-deploy-<name>`, asks it in JSON, and checks the version of the answer |
+| K1 | Projects and links | `project/` | `crates/old-core/src/graph`, `crates/old-core/src/ignore` | The answers of the language extensions join with `needs` and `without` from the file. A manifest that cannot be read fails its own project, and each project that needs it is `skipped`. Two projects with one name are an error that names both folders. A project that is renamed or deleted leaves nothing behind. An answer is kept until a file that it came from changes |
+| K2 | What changed | `task/change/`, `git/` | `crates/old-core/src/key`, `crates/old-core/src/git` | Each task has a key from its command, files, tools, variables, operating system, and processor. Each rerun has one of the reasons in the table of the design. A lockfile change touches only the projects that use the changed package, and every project of that lockfile when the extension cannot tell. The commit to compare with is right for a pull request, a merge queue, a push, and a shallow clone. On a laptop, files that git does not track yet count |
+| K3 | Running tasks | `task/run/` | `crates/old-core/src/run` | Order with `after` and `^`. The states `ran`, `cached`, `failed`, and `skipped`. `shards`, with the shard given to the task. `retries`, `services`, `--watch`, `--all`, and arguments after `--`. A task runs at most one time in a run, over many seeds. Two runs that start in one checkout at the same time run each task one time. A stop from the keyboard ends every task and its children. The log of each task is kept |
+| K4 | The cache | `task/cache/` | `crates/old-core/src/store` | The local cache trims itself. A bucket that speaks S3 shares it with laptops, and the forge keeps it between CI runs. Only `main` writes. Files download only when something needs them. A cache that does not answer never fails a run, and a damaged entry counts as not there |
+| K5 | Builds | `deploy/build/` | `crates/old-core/src/release` | A build is made one time per commit. It is made one time per environment when its command names the environment. `{context}` holds the project, what it needs, the root files of its workspace, and the manifest of every other member. A build is known by its digest. It is kept while an environment runs it, and one build back. The kept files of a build live in the bucket of `[cache]`, so `qa` and `prod` deploy from a machine that did not make the build. `{context}` is a folder of its own that holds only those files, and not the root of the repository |
+| K6 | Deploys | `deploy/` | `crates/old-core/src/release` | The two rules hold over many seeds. Two requests for one project and one environment run one after the other. `verify`, `auto`, `approve`, `--force`, and `--commit` work. A deploy is never cancelled halfway. After a `run` that fails, the environment shows `failed`, and urepo does not claim to know what it runs. `all@qa` goes in the order of the links, and one failure stops only the projects that need it. `build`, `run`, and `verify` from the file work as a deploy extension. A change to `urepo.toml` changes a project only when it changes a part of the file that the project reads |
+| K7 | Tools | `tool/` | `crates/old-core/src/tool` | A new pin updates the lock on a laptop, and fails in CI. A tool installs the first time a task needs it. The folder on `PATH` gives the pinned program inside a repository, and steps aside outside one, on Linux, macOS, and Windows. The eight tools are data files. A task runs with the pinned tools on its `PATH`. Its key holds the version of each pinned tool that it reads, in place of `PATH` and of the program that `PATH` gives, so the reason says `node 24.18.0 is new` |
+| K8 | Services | `service/` | `crates/old-core/src/stack/ports`, `crates/old-core/src/stack/worktree.rs` | A worktree claims a block of ports and keeps it. Two worktrees never get the same block, also when both start at the same time. `with` starts the services of a different project |
+| K9 | The file and `check` | `config/` | `crates/old-core/src/config/reader.rs`, `crates/old-core/src/config/problem.rs`, `crates/old-core/src/check` | Every rule of contract C2 holds. `urepo check` reads only the repository, and each problem names its fix |
+| K10 | Loading extensions | `extension/` | `crates/old-ext/src/local.rs`, `crates/old-core/src/extension/registry.rs` | It reads `[lang.<name>]` and `[deploy.<name>]` from the file. It runs a program named `urepo-lang-<name>` or `urepo-deploy-<name>`, asks it in JSON, and checks the version of the answer |
 
 ### The extensions
 
@@ -245,25 +247,25 @@ Each language and each deploy extension owns one folder under `crates/ext/`. Two
 
 | ID | Workstream | Owns | Reuses | Done when |
 | --- | --- | --- | --- | --- |
-| E1 | `lang-rust-cargo` | `crates/ext/lang-rust-cargo` | `ext/cargo.rs`, `ext/members.rs` | It finds each crate of a Cargo workspace as a project, with its links and its four tasks, on the layouts of 2xf and of the large fixture. It names the workspace that the crates share, the locked crates that each project uses, the root files that a build needs, and the folders to keep between runs. Its `test` task takes a shard |
-| E2 | `lang-python-uv` | `crates/ext/lang-python-uv` | `ext/uv.rs` | The same for uv workspaces and path links, on the layout of the large fixture |
-| E3 | `lang-js-npm` | `crates/ext/lang-js-npm` | `ext/js.rs` | The same for npm, pnpm, Yarn, and Bun. Each script of `package.json` is a task |
+| E1 | `lang-rust-cargo` | `crates/ext/lang-rust-cargo` | `crates/old-ext/src/cargo.rs`, `crates/old-ext/src/members.rs` | It finds each crate of a Cargo workspace as a project, with its links and its four tasks, on the layouts of 2xf and of the large fixture. It names the workspace that the crates share, the locked crates that each project uses, the root files that a build needs, and the folders to keep between runs. Its `test` task takes a shard |
+| E2 | `lang-python-uv` | `crates/ext/lang-python-uv` | `crates/old-ext/src/uv.rs` | The same for uv workspaces and path links, on the layout of the large fixture |
+| E3 | `lang-js-npm` | `crates/ext/lang-js-npm` | `crates/old-ext/src/js.rs` | The same for npm, pnpm, Yarn, and Bun. Each script of `package.json` is a task |
 | E4 | `deploy-railway` | `crates/ext/deploy-railway` | None | It builds an image from `{context}`, and records its digest. It sets the service to that digest, and waits until Railway reports the deploy healthy. It finds the service by the name of the project, or by `service` in the file, in the Railway environment of the token |
 | E5 | `deploy-wrangler` | `crates/ext/deploy-wrangler` | None | It keeps the files of the `build` task. It deploys them to the Worker of an environment, with no second build, unless the build names the environment |
-| E6 | `deploy-pulumi` | `crates/ext/deploy-pulumi` | `ext/pulumi.rs` | It runs `pulumi up` on the stack of an environment, at the commit, and shows a preview for `--dry-run`. It has no build, and its guide says what that means for a roll back |
-| E7 | `forge-github`: checks | `crates/ext/forge-github/src/check` | `ext/github/`, `core/ci`, `core/init` | It writes the check workflow, with one job for each workspace that has work, and one more for each shard. One required check passes only when every job passed. A job that is missing, cancelled, or skipped fails it. It marks each project on the commit, and only a run on `main` can write a mark. It keeps task results, and the kept folders of each language, between runs. A pull request from a fork gets no secret and writes nothing The plan job reads the task results of `main`, so it starts a job only for a project that has work. |
-| E8 | `forge-github`: deploys | `crates/ext/forge-github/src/deploy` | `ext/github/`, `core/actions` | It writes the deploy workflow with its form. The workflow runs only from `main`. It records each deploy as a deployment, with its state. It holds a request that waits for an approval, and takes the approval only from a named person. A deploy that hangs ends as `failed` at the time limit of its job. It uses the login of `gh` A `finish` job ends a deploy that its job left running as `failed`, so the next deploy of that project to that environment does not wait for it. |
-| E9 | `services-compose` | `crates/ext/services-compose` | `ext/compose.rs` | `up`, `down`, and `status` for the Compose files of the selected projects, in one Compose project per worktree |
+| E6 | `deploy-pulumi` | `crates/ext/deploy-pulumi` | `crates/old-ext/src/pulumi.rs` | It runs `pulumi up` on the stack of an environment, at the commit, and shows a preview for `--dry-run`. It has no build, and its guide says what that means for a roll back |
+| E7 | `forge-github`: checks | `crates/ext/forge-github/src/check` | `crates/old-ext/src/github`, `crates/old-core/src/ci`, `crates/old-core/src/init` | It writes the check workflow, with one job for each workspace that has work, and one more for each shard. One required check passes only when every job passed. A job that is missing, cancelled, or skipped fails it. It marks each project on the commit, and only a run on `main` can write a mark. It keeps task results, and the kept folders of each language, between runs. A pull request from a fork gets no secret and writes nothing. The plan job reads the task results of `main`, so it starts a job only for a project that has work |
+| E8 | `forge-github`: deploys | `crates/ext/forge-github/src/deploy` | `crates/old-ext/src/github`, `crates/old-core/src/actions` | It writes the deploy workflow with its form. The workflow runs only from `main`. It records each deploy as a deployment, with its state. It holds a request that waits for an approval, and takes the approval only from a named person. A deploy that hangs ends as `failed` at the time limit of its job. It uses the login of `gh`. A `finish` job ends a deploy that its job left running as `failed`, so the next deploy of that project to that environment does not wait for it. The simulated forge of `crates/cli/tests/support/forge.rs` answers the approval of a deploy |
+| E9 | `services-compose` | `crates/ext/services-compose` | `crates/old-ext/src/compose.rs` | `up`, `down`, and `status` for the Compose files of the selected projects, in one Compose project per worktree |
 
 ### The surface
 
 | ID | Workstream | Owns | Reuses | Done when |
 | --- | --- | --- | --- | --- |
-| S1 | The eight commands | `crates/cli` | `cli/table.rs`, `cli/progress.rs`, `cli/exit.rs` | Each golden file of contract C3 matches, byte for byte. `--json` and `--dry-run` work where the design says |
+| S1 | The eight commands | `crates/cli/src` | `crates/old-cli/src/table.rs`, `crates/old-cli/src/progress.rs`, `crates/old-cli/src/exit.rs` | It builds `up`, `down`, `init`, `install`, and `check`, each with its help. Each golden file of contract C3 matches, byte for byte. `--json` and `--dry-run` work where the design says |
 | S2 | The installer | `install.sh`, `install.ps1` | Today's installers | It installs urepo and puts the tools folder on `PATH`, on a laptop and on a CI runner |
-| S3 | Policies | `crates/policies` | `crates/policies` | Tests fail for a package that breaks the layers, an extension with a wrong name, and an inside word in any golden file |
+| S3 | Policies | `crates/policies` | The policies that are there | Tests fail for a package that breaks the layers, an extension with a wrong name, and an inside word in any golden file |
 | S4 | Docs | `README.md`, `docs/` | The structure of the branch `claude/docs-rewrite` | A README with the `acme` example, a tutorial that is the acceptance test in prose, one guide per primitive, and a reference for the commands and the file. All in ASD-STE100 |
-| S5 | The acceptance tests | `examples/acme`, `crates/cli/tests/acceptance` | `cli/tests/suite/support` | The five steps of the design's example run against the real program, with a simulated forge. Each failure case of Phase 2 is a test. The two repositories with the shape of 2xf and of a large repository are fixtures |
+| S5 | The acceptance tests | `examples/acme`, `crates/cli/tests/acceptance`, `crates/cli/tests/support`, `crates/cli/tests/fixtures` | `crates/old-cli/tests/suite/support` | The five steps of the design's example run against the real program, with a simulated forge. Each failure case of Phase 2 is a test. The two repositories with the shape of 2xf and of a large repository are fixtures |
 
 ### The integrator
 
@@ -367,15 +369,18 @@ You build one part of urepo. Read these first, in this order:
 1. AGENTS.md
 2. design/DESIGN.md, the sections: <sections>
 3. design/PLAN.md, "Ground rules for every agent", and the row <ID>
+4. design/CONTRACT.md, and the tests of <ID> in its section 3
 
 Your workstream: <ID>, <name>, in wave <n>.
 You own: <folders>. Write nowhere else.
-You build against: crates/api, and the golden files in <path>. Do not change them.
+You build against: crates/api, design/CONTRACT.md, and the golden files in <path>.
+                  Do not change them.
 You start from: the branch redesign, where the slice and the earlier waves run.
 Reuse: <modules of today's urepo>. Copy the code and its tests into your folders.
        Do not delete the old code. The integrator does that.
-Done when: <the "Done when" of the row>, and the acceptance tests pass
-           as far as they did before your change.
+Done when: <the "Done when" of the row>, each test with the ignore <ID>
+           passes with its ignore removed, and every other test passes
+           as far as it did before your change.
 
 If the design is wrong or silent, or you need a change outside your folders,
 stop and report it. Do not work around it.

@@ -2,7 +2,7 @@
 
 urepo turns a commit into tested and deployed projects, in a repository that holds many projects. It has a small core and extensions: the core knows what a commit changes, tests only those projects, and deploys each one through its environments.
 
-[`design/DESIGN.md`](design/DESIGN.md) is the specification. [`design/PLAN.md`](design/PLAN.md) is the build plan. The tree still holds code, docs, and tests of the old design. That code is being replaced: do not extend it, and do not delete it before the plan says so.
+[`design/DESIGN.md`](design/DESIGN.md) is the specification. [`design/PLAN.md`](design/PLAN.md) is the build plan. [`design/CONTRACT.md`](design/CONTRACT.md) is the contract that each workstream builds against: the types of `crates/api`, the owner of each folder, and the tests that each workstream turns on. The tree still holds code, docs, and tests of the old design. That code is being replaced: do not extend it, and do not delete it before the plan says so.
 
 ## Words
 
