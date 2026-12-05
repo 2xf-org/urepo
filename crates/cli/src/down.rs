@@ -1,12 +1,16 @@
 //! `urepo down`: stop the local services of this worktree.
-//!
-//! It is not built yet: its help prints, and the command refuses to run.
 
+use serde::Serialize;
+use urepo_core::service;
 use urepo_sys::{BoxFuture, Sys};
 
 use crate::arguments::Arguments;
-use crate::command::{self, Command, Opt};
-use crate::render::report::Outcome;
+use crate::command::{Command, Opt};
+use crate::failure::Failure;
+use crate::render::report::{Outcome, Report};
+use crate::render::table::Table;
+use crate::repository::Repository;
+use crate::up;
 
 /// `urepo down`.
 pub(crate) const COMMAND: Command = Command {
@@ -14,7 +18,7 @@ pub(crate) const COMMAND: Command = Command {
     summary: "Stop local services",
     help: HELP,
     options: &[Opt::flag("--json")],
-    run,
+    run: start,
 };
 
 /// `urepo down --help`.
@@ -28,6 +32,41 @@ const HELP: &str = concat!(
     "  -h, --help   Show help\n",
 );
 
-fn run<'a>(_sys: &'a dyn Sys, _arguments: &'a Arguments) -> BoxFuture<'a, Outcome> {
-    Box::pin(async { command::not_built("down") })
+fn start<'a>(sys: &'a dyn Sys, arguments: &'a Arguments) -> BoxFuture<'a, Outcome> {
+    Box::pin(down(sys, arguments))
+}
+
+/// One row of `urepo down`.
+#[derive(Serialize)]
+struct DownRow {
+    service: String,
+    state: String,
+}
+
+/// Runs `urepo down`.
+async fn down(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
+    if !arguments.words.is_empty() {
+        return Err(Failure::usage(
+            "urepo down takes no project, and stops each service of this worktree\n  fix: urepo down",
+        ));
+    }
+    let repository = Repository::open(sys).await?;
+    let checkout = repository.checkout(sys);
+    let rows: Vec<DownRow> = service::open(&checkout)
+        .down()
+        .await?
+        .into_iter()
+        .map(|service| DownRow {
+            service: service.service,
+            state: service.state.to_string(),
+        })
+        .collect();
+    if arguments.json() {
+        return Ok(Report::of(up::json(&rows)));
+    }
+    let mut table = Table::default();
+    for row in &rows {
+        table.push([row.service.clone(), row.state.clone()]);
+    }
+    Ok(Report::of(table.render()))
 }

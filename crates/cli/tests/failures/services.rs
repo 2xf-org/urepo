@@ -5,7 +5,6 @@ use super::*;
 /// Two worktrees run `urepo up` at the same moment: each one gets its own
 /// ports.
 #[test]
-#[ignore = "S1: ports are not built yet"]
 fn two_worktrees_that_start_at_one_moment_get_their_own_ports() {
     let mut repo = Repo::acme();
     repo.write(

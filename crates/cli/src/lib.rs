@@ -61,6 +61,25 @@ pub async fn main(sys: &dyn Sys) -> u8 {
     status
 }
 
+/// Writes `bytes` to the standard stream `stream` at once, for a command
+/// that prints while it runs, such as `up`, which follows logs.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the command writes its own standard streams, the one exception to the seam"
+)]
+pub(crate) fn print(stream: urepo_sys::Stream, bytes: &[u8]) {
+    let _ = match stream {
+        urepo_sys::Stream::Out => {
+            let mut out = std::io::stdout();
+            out.write_all(bytes).and_then(|()| out.flush())
+        }
+        urepo_sys::Stream::Error => {
+            let mut error = std::io::stderr();
+            error.write_all(bytes).and_then(|()| error.flush())
+        }
+    };
+}
+
 async fn command(sys: &dyn Sys) -> Outcome {
     if let Some(outcome) = install::as_tool(sys) {
         return outcome;
