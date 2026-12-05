@@ -1,0 +1,10 @@
+{
+  "name": "c",
+  "private": true,
+  "scripts": {
+    "build": "vite build",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "dev": "vite dev"
+  }
+}

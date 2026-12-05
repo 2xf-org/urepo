@@ -1,0 +1,6 @@
+[project]
+name         = "b"
+dependencies = ["d"]
+
+[tool.uv.sources]
+d = { path = "../d" }

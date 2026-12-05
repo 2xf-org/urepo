@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "workspaces": [
+    {
+      "path": "a",
+      "files": [
+        "pyproject.toml"
+      ],
+      "stub": [],
+      "keep": [
+        "~/.cache/uv"
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "name": "a",
+      "path": "a",
+      "workspace": "a",
+      "needs": [
+        {
+          "name": "d",
+          "from": "a/pyproject.toml"
+        }
+      ],
+      "locked": null
+    }
+  ],
+  "read": [
+    "a/pyproject.toml"
+  ]
+}

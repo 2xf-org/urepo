@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "name": "test",
+      "run": [
+        "uv run --locked pytest"
+      ],
+      "from": "python"
+    }
+  ]
+}

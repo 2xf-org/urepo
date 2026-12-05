@@ -1,0 +1,12 @@
+{
+  "ask": "find",
+  "root": "/work/acme",
+  "folders": [
+    ".",
+    "a",
+    "b",
+    "c",
+    "d"
+  ],
+  "version": 1
+}

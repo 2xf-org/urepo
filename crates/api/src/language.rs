@@ -1,0 +1,121 @@
+//! The Language extension point: which folders are projects, what each one
+//! needs, and which tasks it has.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use urepo_sys::{BoxFuture, Sys};
+
+use crate::error::ExtensionError;
+
+/// An extension that knows one language, such as `urepo-lang-python-uv`.
+///
+/// The core asks [`find`](Self::find) one time for the whole repository, and
+/// [`tasks`](Self::tasks) for each project that it found.
+pub trait Language: Send + Sync {
+    /// The name that `lang` writes, such as `python`.
+    fn name(&self) -> &'static str;
+
+    /// `find`: which folders are projects, and what does each one need?
+    fn find<'a>(
+        &'a self,
+        sys: &'a dyn Sys,
+        question: &'a FindQuestion,
+    ) -> BoxFuture<'a, Result<FindAnswer, ExtensionError>>;
+
+    /// `tasks`: which tasks does this project have?
+    fn tasks<'a>(
+        &'a self,
+        sys: &'a dyn Sys,
+        question: &'a TasksQuestion,
+    ) -> BoxFuture<'a, Result<TasksAnswer, ExtensionError>>;
+}
+
+/// The question `find`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FindQuestion {
+    /// The root of the repository.
+    pub root: PathBuf,
+    /// Each folder where the extension can look, from the root, with `/`
+    /// between names and `.` for the root. It leaves out the folders that
+    /// git ignores and that `ignore` names.
+    pub folders: Vec<String>,
+}
+
+/// The answer to `find`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FindAnswer {
+    /// The workspaces that hold the projects.
+    pub workspaces: Vec<Workspace>,
+    /// The projects.
+    pub projects: Vec<FoundProject>,
+    /// The files that the answer came from. The answer holds until one of
+    /// them changes.
+    pub read: Vec<String>,
+}
+
+/// A group of projects that share their root files, such as a uv workspace.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Workspace {
+    /// The folder, from the root of the repository.
+    pub path: String,
+    /// The root files that `{context}` holds, from the folder.
+    pub files: Vec<String>,
+    /// The files that `{context}` holds of each other member.
+    pub stub: Vec<String>,
+    /// The folders that a CI job keeps between runs.
+    pub keep: Vec<String>,
+}
+
+/// A project that a language extension found.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundProject {
+    /// The name, from its manifest.
+    pub name: String,
+    /// The folder, from the root of the repository.
+    pub path: String,
+    /// The folder of its workspace.
+    pub workspace: String,
+    /// The projects that its manifest says it needs.
+    pub needs: Vec<FoundLink>,
+    /// What stands for the locked packages that it uses, or `None` when the
+    /// extension cannot tell.
+    pub locked: Option<String>,
+}
+
+/// A link that a manifest states.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundLink {
+    /// The name of the project that is needed.
+    pub name: String,
+    /// The manifest that states it, from the root of the repository.
+    pub from: String,
+}
+
+/// The question `tasks`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TasksQuestion {
+    /// The root of the repository.
+    pub root: PathBuf,
+    /// The project, as `find` gave it.
+    pub project: FoundProject,
+}
+
+/// The answer to `tasks`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TasksAnswer {
+    /// The tasks of the project.
+    pub tasks: Vec<FoundTask>,
+}
+
+/// A task that a language gives a project.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundTask {
+    /// The name, such as `test`.
+    pub name: String,
+    /// The commands.
+    pub run: Vec<String>,
+    /// Where it comes from: a file, such as `c/package.json`, or the
+    /// language, such as `python`.
+    pub from: String,
+}

@@ -7,7 +7,13 @@ license.workspace = true
 repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
-description = "The six primitives of urepo, and the questions of its four extension points"
+description = "The six primitives of urepo, the questions of its four extension points, and the seams between the folders of its core"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+urepo-sys.workspace = true
 
 [lints]
 workspace = true

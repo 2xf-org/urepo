@@ -1,0 +1,17 @@
+{
+  "ask": "tasks",
+  "root": "/work/acme",
+  "project": {
+    "name": "a",
+    "path": "a",
+    "workspace": "a",
+    "needs": [
+      {
+        "name": "d",
+        "from": "a/pyproject.toml"
+      }
+    ],
+    "locked": null
+  },
+  "version": 1
+}

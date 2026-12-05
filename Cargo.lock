@@ -1798,20 +1798,41 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 [[package]]
 name = "urepo-api"
 version = "202612.4.7"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "urepo-sys",
+]
 
 [[package]]
 name = "urepo-cli"
 version = "202612.4.7"
 dependencies = [
- "anyhow",
+ "flate2",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "urepo-api",
  "urepo-core",
+ "urepo-deploy-wrangler",
+ "urepo-forge-github",
+ "urepo-lang-js-npm",
+ "urepo-lang-python-uv",
  "urepo-sys",
+ "zip",
 ]
 
 [[package]]
 name = "urepo-core"
 version = "202612.4.7"
 dependencies = [
+ "blake3",
+ "futures",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "toml_edit",
  "urepo-api",
  "urepo-sys",
 ]
@@ -1827,18 +1848,47 @@ version = "202612.4.7"
 [[package]]
 name = "urepo-deploy-wrangler"
 version = "202612.4.7"
+dependencies = [
+ "serde_json",
+ "toml_edit",
+ "urepo-api",
+ "urepo-sys",
+]
 
 [[package]]
 name = "urepo-forge-github"
 version = "202612.4.7"
+dependencies = [
+ "flate2",
+ "futures",
+ "serde",
+ "serde_json",
+ "urepo-api",
+ "urepo-sys",
+ "zip",
+]
 
 [[package]]
 name = "urepo-lang-js-npm"
 version = "202612.4.7"
+dependencies = [
+ "globset",
+ "serde",
+ "serde_json",
+ "urepo-api",
+ "urepo-sys",
+]
 
 [[package]]
 name = "urepo-lang-python-uv"
 version = "202612.4.7"
+dependencies = [
+ "globset",
+ "serde",
+ "toml_edit",
+ "urepo-api",
+ "urepo-sys",
+]
 
 [[package]]
 name = "urepo-lang-rust-cargo"

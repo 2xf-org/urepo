@@ -1,0 +1,6 @@
+// The Worker of each environment is c-dev, c-qa, and c-prod.
+{
+  "name": "c",
+  "assets": { "directory": "./dist" },
+  "env": { "dev": {}, "qa": {}, "prod": {} }
+}

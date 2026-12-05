@@ -1,0 +1,7 @@
+# a/pyproject.toml
+[project]
+name         = "a"
+dependencies = ["d"]
+
+[tool.uv.sources]
+d = { path = "../d" }

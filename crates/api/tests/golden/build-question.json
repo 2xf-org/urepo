@@ -1,0 +1,10 @@
+{
+  "ask": "build",
+  "root": "/work/acme",
+  "project": {
+    "name": "c",
+    "path": "c"
+  },
+  "commit": "3e1f0c2",
+  "version": 1
+}

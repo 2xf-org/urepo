@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "keep": [
+    "c/dist"
+  ]
+}

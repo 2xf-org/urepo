@@ -1,0 +1,20 @@
+{
+  "ask": "run",
+  "root": "/work/acme",
+  "project": {
+    "name": "c",
+    "path": "c"
+  },
+  "environment": "qa",
+  "from": "8d2c7f0",
+  "build": {
+    "project": "c",
+    "commit": "3e1f0c2",
+    "digest": "5b0e9c",
+    "keep": [
+      "c/dist"
+    ]
+  },
+  "files": "/home/user/.urepo/cache/builds/5b0e9c",
+  "version": 1
+}
