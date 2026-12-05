@@ -52,7 +52,7 @@ impl Repository {
         let files = git.files().await?;
         let tracked = git.tracked().await?;
         config::check_files(&files)?;
-        let extensions = extension::load(&config, extensions::shipped(&root))
+        let extensions = extension::load(sys, &root, &files, &config, extensions::shipped(&root))
             .map_err(|error| Failure::usage(error.to_string()))?;
         let projects = project::find(sys, &root, &config, &extensions.languages, &files).await?;
         let folder = started
