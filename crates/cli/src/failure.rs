@@ -125,8 +125,31 @@ impl From<GitError> for Failure {
 }
 
 impl From<urepo_sys::Error> for Failure {
+    /// An error of the machine, with the fix that fits its kind.
     fn from(error: urepo_sys::Error) -> Self {
-        Self::failed(error.to_string())
+        let text = error.to_string();
+        if text.contains("\n  fix: ") {
+            return Self::failed(text);
+        }
+        let fix = match &error {
+            urepo_sys::Error::NotFound { .. } => {
+                "run the command in a folder that exists, in the repository".to_owned()
+            }
+            urepo_sys::Error::File { action, path, .. } => format!(
+                "give urepo the right to {action} {}, then run the command again",
+                path.display()
+            ),
+            urepo_sys::Error::Process { program, .. } => {
+                format!("put {program} on PATH, then run the command again")
+            }
+            urepo_sys::Error::Network { .. } => {
+                "check the network, then run the command again".to_owned()
+            }
+            urepo_sys::Error::Host { .. } => {
+                "run the command again from a folder that exists".to_owned()
+            }
+        };
+        Self::failed(format!("{text}\n  fix: {fix}"))
     }
 }
 
@@ -168,5 +191,21 @@ mod tests {
                 {"file": null, "line": null, "problem": "c@qa failed:\n  [ERROR] no token\nc@qa still runs 8d2c7f0", "fix": ""}
             ]})
         );
+    }
+
+    #[test]
+    fn an_error_of_the_machine_gets_the_fix_of_its_kind() {
+        let failure = Failure::from(urepo_sys::Error::Process {
+            program: "git".to_owned(),
+            reason: "not found".to_owned(),
+        });
+        assert_eq!(
+            failure.message,
+            "cannot run `git`: not found\n  fix: put git on PATH, then run the command again"
+        );
+        let failure = Failure::from(urepo_sys::Error::Host {
+            reason: "HOME names no folder\n  fix: set HOME".to_owned(),
+        });
+        assert_eq!(failure.message, "HOME names no folder\n  fix: set HOME");
     }
 }

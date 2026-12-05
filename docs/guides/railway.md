@@ -11,7 +11,7 @@ deploy = "railway"
 
 urepo builds the image from `<folder of the project>/Dockerfile`, with [`{context}`](builds.md#build-with-your-own-commands) as the build folder. The image goes to the registry of the forge. On GitHub, that is `ghcr.io/<owner>/<repository>/<project>`.
 
-urepo records the image by its content, so a tag that moves cannot change what an environment gets. The registry keeps the image.
+urepo notes the image by its content, so a tag that moves cannot change what an environment gets. The registry keeps the image.
 
 ## Run
 

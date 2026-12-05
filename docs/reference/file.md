@@ -51,7 +51,7 @@ A program that urepo does not know.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `url` | string | None | The address of its archive |
+| `url` | string | None | The address of its archive. It can hold `{version}` and `{target}`, which urepo replaces with the pinned version and the platform |
 | `programs` | list of strings | None | The names of its programs |
 
 ## `[check]`
@@ -97,11 +97,12 @@ What you decide for one project. `<name>` must be a project. See [Projects](../g
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `folder` | string | The folder with the name of the table | The folder of the project, when the name of the folder is not the name of the project |
 | `deploy` | string or table | Not deployed | How the project is deployed: `railway`, `wrangler`, `pulumi`, a `[deploy.<name>]`, or an extension in `[tools]`. A table gives the project its own commands |
 | `needs` | list of strings | No links | Projects that this project needs, when no manifest says so |
 | `without` | list of strings | No links | Links that urepo found and that you do not want |
 | `lang` | string | The language that urepo finds | `rust`, `python`, `js`, or a `[lang.<name>]` |
-| `[project.<name>.task]` | table of [tasks](#tasks) | No change | Tasks that only this project has |
+| `[project.<name>.task]` | table of [tasks](#tasks) | No change | Tasks that only this project has. `test = false` removes a task that the language gives |
 | `[project.<name>.tools]` | table of strings | The versions of `[tools]` | Tool versions that only this project has |
 
 ### `[project.<name>.deploy]`
@@ -113,7 +114,8 @@ What you decide for one project. `<name>` must be a project. See [Projects](../g
 | `keep` | list of strings | No files | The files that `build` makes and `run` needs |
 | `run` | string or list of strings | None | The commands that put the build in one environment |
 | `verify` | string or list of strings | No check | The commands that check the environment after each `run` |
-| `secrets` | list of strings | No secrets | Secrets of the forge that the deploy commands get. A deploy command never gets the token of the forge |
+| `secrets` | list of strings | No secrets | Secrets of the forge that the deploy commands get, also with `use`. A deploy command never gets the token of the forge |
+| `after` | list of strings | No projects | Projects whose deploy to an environment ends before this deploy to that environment starts. It makes no link |
 | Other keys | string | None | Keys of the extension that `use` names, such as `service`, `image`, and `dockerfile` of [Railway](../guides/railway.md#keys) |
 
 In a command, urepo puts `{project}`, `{commit}`, `{environment}`, `{from}`, and `{context}` in place. See [Builds](../guides/builds.md#build-with-your-own-commands).
@@ -136,7 +138,7 @@ A task is a string, a list of strings, or a table. A string or a list is the com
 | --- | --- | --- | --- |
 | `run` | string or list of strings | Required for a new task | The command, or a list of commands |
 | `after` | list of strings | The `after` of the language, or nothing | Tasks that finish first: `build`, `^build`, or `d:build` |
-| `inputs` | list of strings | The files of the project and of the projects that it needs | Files to add. A leading `!` leaves files out |
+| `inputs` | list of strings | The files of the project and of the projects that it needs | Paths and patterns with `*` and `**` to add. A path is from the folder of the project, or from the root of the repository with a leading `/`. A leading `!` leaves files out |
 | `outputs` | list of strings | No files | The files that the task writes. urepo keeps them, and restores them when the task is cached |
 | `env` | list of strings | No variables | Variables of your shell that the task gets. A new value runs the task again |
 | `secrets` | list of strings | No variables | Variables of your shell that the task gets, hidden in the output |

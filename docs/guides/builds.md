@@ -36,6 +36,8 @@ verify = "sh tools/smoke.sh a {environment}"
 | `keep` | | Names the files that `build` makes and `run` needs. urepo keeps them with the build, and restores them |
 | `run` | One time for each environment | Puts the build in one environment |
 | `verify` | After each `run` | Checks that the environment works, such as with a smoke test. When it fails, the deploy fails |
+| `secrets` | | Names the secrets of the forge that the deploy commands get, also with `use`. A deploy gets these and the secrets that its extension names |
+| `after` | | Names the projects whose deploy to an environment ends before this deploy to that environment starts, such as `after = ["infra"]`. It makes no link: nothing is read, and nothing runs again |
 
 To use the same commands for many projects, write them one time as a deploy extension. See [Extensions](extensions.md#a-deploy-in-the-file).
 
@@ -54,7 +56,7 @@ urepo puts these values in each command:
 ## Rules of every build
 
 - **A build knows nothing of an environment.** So one build runs in `dev`, `qa`, and `prod`. urepo gives the settings of an environment at `run`. When a `build` command names `{environment}`, urepo makes one build for each environment, and `urepo list` says so.
-- **urepo knows a build by its content.** It records the content of an image, or of the kept files. A tag that moves cannot change what an environment gets.
+- **urepo knows a build by its content.** It notes the content of an image, or of the kept files. A tag that moves cannot change what an environment gets.
 - **A build lives where urepo can find it again.** An image lives in its registry. Kept files live in the cache of the machine that made the build, and in the bucket of `[cache]` when the file has one. Do not put an expiry rule on that bucket. Without a bucket, a deploy on another machine makes the build again from its commit.
 - **urepo keeps two builds for each environment:** the build that it runs, and the build before it. urepo makes an older build again from its commit.
 - **The check and the deploy share the result of the `build` task.** On one machine, urepo makes the build one time, and restores its outputs.

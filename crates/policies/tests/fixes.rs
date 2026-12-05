@@ -1,9 +1,12 @@
 //! Enforces a rule of the design on the errors of the packages: an error
 //! names the fix, on a line that starts with `fix:`.
 //!
-//! - Each message of an error type, in `#[error("...")]`, holds `fix:`, or
-//!   only passes on the message of an error that it holds, such as `{0}` or
-//!   `...: {source}`.
+//! - Each message of an error type, in `#[error("...")]`, with or without
+//!   arguments after the text, holds `fix:`, or only passes on the message
+//!   of an error that it holds, such as `{0}` or `...: {source}`.
+//! - An error of the machine, `urepo_sys::Error`, names no fix of its own,
+//!   because only the code that meets it knows the fix. So no error type
+//!   passes its message on without a fix.
 //! - Each error that the code makes from text, with `ExtensionError::new`,
 //!   `Failure::usage`, `Failure::failed`, or a `message` of `TasksError` or
 //!   `HistoryError`, holds `fix:` when the text is written in the code.
@@ -12,17 +15,20 @@
 
 use std::path::Path;
 
+use syn::parse::ParseStream;
 use syn::visit::{self, Visit};
-use syn::{Attribute, Expr, ExprCall, ExprStruct, File, Ident, Item, Lit, LitStr, Member};
+use syn::{
+    Attribute, Expr, ExprCall, ExprStruct, Fields, File, Ident, Item, Lit, LitStr, Member, Type,
+    Variant,
+};
 use urepo_policies::{Metadata, Tree};
 
-/// The source folders of the packages that a person meets through urepo.
-const SOURCES: [&str; 4] = [
-    "crates/api/src",
-    "crates/core/src",
-    "crates/cli/src",
-    "crates/ext",
-];
+/// The folder of every package.
+const CRATES: &str = "crates";
+
+/// The file of the error of the machine, whose messages name no fix: the
+/// code that meets one wraps it with the fix that fits.
+const MACHINE: &str = "crates/sys/src/error.rs";
 
 /// The calls that make an error from text, by the last two names of their
 /// path.
@@ -106,11 +112,24 @@ impl Visit<'_> for Messages {
     }
 
     fn visit_attribute(&mut self, attribute: &Attribute) {
-        if attribute.path().is_ident("error")
-            && let Ok(text) = attribute.parse_args::<LitStr>()
-        {
-            self.check("#[error]", &text.value());
+        if let Some(text) = error_text(attribute) {
+            self.check("#[error]", &text);
         }
+    }
+
+    fn visit_variant(&mut self, variant: &Variant) {
+        let passes_on = variant
+            .attrs
+            .iter()
+            .filter_map(error_text)
+            .any(|text| !text.contains("fix:"));
+        if passes_on && holds_a_machine_error(&variant.fields) {
+            self.missing.push(format!(
+                "{}: passes on an error of the machine, which names no fix",
+                variant.ident
+            ));
+        }
+        visit::visit_variant(self, variant);
     }
 
     fn visit_expr_call(&mut self, call: &ExprCall) {
@@ -152,6 +171,42 @@ impl Visit<'_> for Messages {
     }
 }
 
+/// The text of `#[error("...", ...)]`, with or without arguments after it.
+fn error_text(attribute: &Attribute) -> Option<String> {
+    if !attribute.path().is_ident("error") {
+        return None;
+    }
+    attribute
+        .parse_args_with(|input: ParseStream<'_>| {
+            let text: LitStr = input.parse()?;
+            input.step(|cursor| {
+                let mut rest = *cursor;
+                while let Some((_, next)) = rest.token_tree() {
+                    rest = next;
+                }
+                Ok(((), rest))
+            })?;
+            Ok(text.value())
+        })
+        .ok()
+}
+
+/// Whether `fields` hold a `urepo_sys::Error`.
+fn holds_a_machine_error(fields: &Fields) -> bool {
+    fields.iter().any(|field| match &field.ty {
+        Type::Path(path) => {
+            let names: Vec<String> = path
+                .path
+                .segments
+                .iter()
+                .map(|segment| segment.ident.to_string())
+                .collect();
+            names.ends_with(&["urepo_sys".to_owned(), "Error".to_owned()])
+        }
+        _ => false,
+    })
+}
+
 /// The messages of `text`, Rust source, that name no fix.
 fn missing(text: &str) -> Vec<String> {
     let file: File = syn::parse_file(text).expect("a Rust file of the workspace parses");
@@ -164,15 +219,16 @@ fn missing(text: &str) -> Vec<String> {
 fn every_error_of_the_new_packages_names_its_fix() {
     let root = Metadata::read().workspace_root;
     let mut found = Vec::new();
-    for folder in SOURCES {
-        for path in Tree::files(&root.join(folder), "rs", &["tests"]) {
-            if path.file_name().is_some_and(|name| name == "tests.rs") {
-                continue;
-            }
-            let relative = path.strip_prefix(&root).unwrap_or(&path);
-            for message in missing(&Tree::read(&path)) {
-                found.push(format!("{}: {message}", Path::new(relative).display()));
-            }
+    for path in Tree::files(&root.join(CRATES), "rs", &["tests"]) {
+        if path.file_name().is_some_and(|name| name == "tests.rs") {
+            continue;
+        }
+        let relative = path.strip_prefix(&root).unwrap_or(&path);
+        if relative == Path::new(MACHINE) {
+            continue;
+        }
+        for message in missing(&Tree::read(&path)) {
+            found.push(format!("{}: {message}", relative.display()));
         }
     }
     assert!(
@@ -197,6 +253,12 @@ fn an_error_without_a_fix_is_found_and_one_that_passes_a_cause_on_is_not() {
             Reason { reason: String },
             #[error("the build of {project} failed: {source}")]
             Cause { project: String, source: X },
+            #[error("{} is gone", path.display())]
+            Argued { path: PathBuf },
+            #[error("{0}")]
+            Machine(#[from] urepo_sys::Error),
+            #[error("{0}\n  fix: give urepo the right to write it")]
+            Wrapped(#[from] urepo_sys::Error),
         }
         fn f() {
             let _ = ExtensionError::new(format!("{x} broke"));
@@ -212,6 +274,8 @@ fn an_error_without_a_fix_is_found_and_one_that_passes_a_cause_on_is_not() {
         [
             "#[error]: \"a is gone\"",
             "#[error]: \"cannot read it: {reason}\"",
+            "#[error]: \"{} is gone\"",
+            "Machine: passes on an error of the machine, which names no fix",
             "ExtensionError::new: \"{x} broke\"",
             "message: \"z broke\"",
         ]

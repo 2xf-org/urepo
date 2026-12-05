@@ -85,7 +85,7 @@ runner = "ubuntu-24.04-arm"
 
 After the check of a push to `main`, urepo writes one mark. The mark says, for each project, if it passed or failed at that commit. Only a run on `main` can write it. A deploy reads it. See [the two rules](environments.md#the-two-rules).
 
-urepo also sets a commit status for each project, for people to see. A deploy does not use it.
+The summary of the run shows the table of the check for people.
 
 On GitHub, a mark stays for 90 days. To deploy an older commit, run its check again.
 

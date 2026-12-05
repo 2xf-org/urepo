@@ -29,7 +29,12 @@ lang = "python"
 
 ## Names
 
-A project has the name of its folder, such as `a`. urepo does not use the name in the manifest.
+A project has the name of its folder, such as `a`. urepo does not use the name in the manifest. When the folder has another name, `folder` gives the project the name of its table:
+
+```toml
+[project.web]
+folder = "apps/web-frontend"
+```
 
 - When two folders have the same name, each project takes the shortest end of its path that is unique, such as `service/web` and `console/web`.
 - The root of the repository is a project only when a language finds a manifest with tasks there. Its name is `name` in `urepo.toml`.

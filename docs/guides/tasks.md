@@ -33,7 +33,7 @@ Each language gives its projects their tasks:
 | Language | Tasks |
 | --- | --- |
 | Rust | `build`, `test`, `lint`, `format` |
-| Python | `test`, `lint` |
+| Python | `test` when pytest is in its lock, and `lint` and `format` when ruff is |
 | JavaScript | Each script of `package.json` |
 
 A script named `test:unit` is the task `test.unit`. A folder whose `package.json` has `workspaces`, or that has `pnpm-workspace.yaml`, is the root of a workspace and not a project.
@@ -56,7 +56,7 @@ run    = "uv run --locked pytest"
 shards = 2
 ```
 
-A task is a command, a list of commands, or a table. [The file](../reference/file.md#tasks) lists each key of a task table.
+`format = false` in `[project.<name>.task]` removes a task that the language gives. A task is a command, a list of commands, or a table. [The file](../reference/file.md#tasks) lists each key of a task table.
 
 ## Order
 
@@ -96,6 +96,7 @@ A task reads its command, its files, the files of the projects that it needs, an
 | A tool that is no longer pinned | `tools changed` |
 | A variable in `env` | `DATABASE_URL changed` |
 | The program of a pinned tool, at the same version | `python changed` |
+| Nothing, but an older urepo made the result | `urepo is new` |
 | The operating system or the processor | `linux-x86_64 is new` |
 | Nothing, but you asked for `--all` | `--all` |
 | Nothing, but the task never ran | `first run` |
@@ -103,7 +104,7 @@ A task reads its command, its files, the files of the projects that it needs, an
 | Nothing, but an output holds a file that urepo did not put there | `dist/notes.txt is not from this task` |
 | Nothing, and urepo does not cache the task | `runs each time` |
 
-When urepo cannot tell what a task reads, it runs the task.
+When urepo cannot tell what a task reads, it runs the task. No path of a machine is part of what a task reads. So a result made in CI shows `cached` on a laptop with the same files, tools, and platform.
 
 `--dry-run` shows what would run, and why:
 
@@ -157,7 +158,7 @@ outputs = ["dist"]
 
 ## Inputs
 
-By default, a task reads the files of its project and of the projects that it needs. `inputs` adds files. A leading `!` leaves files out. Each entry is a path from the folder of the project, and a folder means each file below it. A file that git ignores is an input only when `inputs` names it:
+By default, a task reads the files of its project and of the projects that it needs. `inputs` adds files. Each entry is a path or a pattern with `*` and `**`, from the folder of the project. A leading `/` starts at the root of the repository, and a leading `!` leaves files out. A folder means each file below it. A file that git ignores, or a folder at the root that is not a project, is an input only when `inputs` names it. `urepo list a` shows what each task of `a` reads from outside `a`:
 
 ```toml
 [project.a.task.test]

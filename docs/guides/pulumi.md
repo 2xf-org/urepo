@@ -1,6 +1,6 @@
 # Pulumi
 
-`deploy = "pulumi"` runs `pulumi up` on the stack of each environment. It makes no build. So each environment runs the Pulumi program of the commit that it deploys.
+`deploy = "pulumi"` runs `pulumi up` on the stack of each environment. Each environment runs the Pulumi program of the commit that it deploys. When the project has a `build` task, urepo runs it first, and keeps its outputs with the build.
 
 ```toml
 [project.infra]
@@ -47,7 +47,7 @@ For a rollback, deploy an older commit, as for any other project:
 urepo deploy infra@prod --commit 8d2c7f0
 ```
 
-Other deploy extensions restore the build that the environment ran before. Pulumi has no build. So a rollback runs the Pulumi program of the older commit against the infrastructure of today. Pulumi decides what that changes. The result can differ from the infrastructure that the older commit made.
+Other deploy extensions restore the image or the files that the environment ran before. Pulumi has no image. So a rollback runs the Pulumi program of the older commit against the infrastructure of today. Pulumi decides what that changes. The result can differ from the infrastructure that the older commit made.
 
 Before a rollback, run it with `--dry-run`, and read the preview.
 

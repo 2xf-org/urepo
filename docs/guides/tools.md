@@ -64,6 +64,8 @@ The installer puts one folder, `~/.urepo/bin`, on your `PATH`. It holds `urepo`,
 
 So you type `python script.py`. There is no urepo command for it.
 
+A tool of a `[tool.<name>]` table is on the `PATH` of the tasks of its repository only. When the table replaces where urepo gets a known tool, the entry of that name runs the next program on `PATH` in that repository.
+
 A name that you type never changes the lock. When the lock does not have the pin, the name fails:
 
 ```text
@@ -83,14 +85,14 @@ A task gets the folders of its pinned tools on its `PATH`. It does not see the o
 
 ## Add a tool that urepo does not know
 
-A `[tool.<name>]` table adds a program. `url` is the address of its archive, and `programs` names its programs. Pin it in `[tools]`, as any other tool. The lock holds its checksum.
+A `[tool.<name>]` table adds a program. `url` is the address of its archive, and `programs` names its programs. `url` can hold `{version}` and `{target}`, which urepo replaces with the pinned version and the platform. Pin the tool in `[tools]`, as any other tool. The lock holds its checksum.
 
 ```toml
 [tools]
 hello = "1.0.0"
 
 [tool.hello]
-url      = "https://example.com/hello-1.0.0.tar.gz"
+url      = "https://example.com/hello-{version}-{target}.tar.gz"
 programs = ["hello"]
 ```
 
