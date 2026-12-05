@@ -1725,6 +1725,8 @@ dependencies = [
 name = "urepo-services-compose"
 version = "202612.4.7"
 dependencies = [
+ "serde",
+ "serde_json",
  "urepo-api",
  "urepo-sys",
 ]
