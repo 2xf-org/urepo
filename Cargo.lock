@@ -1849,6 +1849,7 @@ version = "202612.4.7"
 name = "urepo-deploy-wrangler"
 version = "202612.4.7"
 dependencies = [
+ "futures",
  "serde_json",
  "toml_edit",
  "urepo-api",
