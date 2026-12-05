@@ -349,3 +349,11 @@ The unit tests of `urepo-forge-github` have their own simulated GitHub in `crate
 - Cargo and uv lockfile closures: compute once per lockfile (300 members, 2,000 packages under 1 s), with a timing test.
 - uv: a root with `package = false` is no project; `test` only when pytest is in the lock, `lint`/`format` only with ruff.
 - `urepo list` shows the place `{passed}` of Cargo commands; the core should hide it.
+## Left to do: tasks and the run
+
+- `only_tests` links: `^build` and `^test` follow build links only (`task/run/order.rs`, `waits_of` and `links_of`); the field is not on a link yet.
+- `urepo list <project>` shows what a task reads from outside its project (KEYS2-12); the reason of a run already names such a file.
+- Failure-case rows 4 (rename or delete a project) and 9 (pull request from a fork): tests that can fail.
+- A kept output file that holds a secret is not hidden; only printed output and logs are.
+- A new `url` of a `[tool.<name>]` at the same version leaves the lock as it is (KEYS2-20; the fix conflicted with the new lock of urepo).
+- Cuts in `task/`: one walk of files for keys, watch, and installs; one file hash (keys, install, cache); one topological sort (order, units, scheduler); fold `Asking` and `Layout`.
