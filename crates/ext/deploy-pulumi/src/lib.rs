@@ -1,10 +1,13 @@
 //! The deploy extension of urepo for Pulumi: `deploy = "pulumi"`.
 //!
-//! - `build` makes nothing. Pulumi has no build, so each environment runs
-//!   the program of the commit.
-//! - `run` runs in the folder of the project in `{context}` of the build,
+//! - `build` runs the `build` task of the project, or puts back its cached
+//!   outputs, when the project has a `build` task with outputs, and keeps
+//!   those outputs, such as a `dist` that the program reads. With no such
+//!   task it makes nothing, and each environment runs the program of the
+//!   commit.
+//! - `run` runs in the folder of the project in the folder of the build,
 //!   which holds the project at the commit of the build with its
-//!   `Pulumi.yaml`, and never in the checkout. It runs `pulumi install`, selects the Pulumi state with the name of the
+//!   `Pulumi.yaml` and the kept outputs, and never in the checkout. It runs `pulumi install`, selects the Pulumi state with the name of the
 //!   environment, and makes it the first time. Then it runs `pulumi up
 //!   --refresh`, so a change made outside Pulumi is seen too.
 //! - `preview` runs `pulumi preview --refresh` the same way, for
@@ -19,8 +22,10 @@
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use urepo_api::path::join;
 use urepo_api::{
-    BuildAnswer, BuildQuestion, Deploy, ExtensionError, RunAnswer, RunQuestion, Tasks,
+    BuildAnswer, BuildQuestion, Deploy, ExtensionError, RunAnswer, RunQuestion, TaskName,
+    TaskOutcome, Tasks,
 };
 use urepo_sys::{BoxFuture, Command, Finished, Input, Output, Sys, Variables};
 
@@ -36,6 +41,9 @@ const SECRETS: [&str; 3] = [
     "PULUMI_CONFIG_PASSPHRASE",
     "PULUMI_ACCESS_TOKEN",
 ];
+
+/// The task whose outputs the program reads.
+const BUILD_TASK: &str = "build";
 
 /// The command of `pulumi` that selects, makes, and lists the states of a
 /// program, one for each environment.
@@ -57,10 +65,10 @@ impl Deploy for Pulumi {
     fn build<'a>(
         &'a self,
         _sys: &'a dyn Sys,
-        _question: &'a BuildQuestion,
-        _tasks: &'a dyn Tasks,
+        question: &'a BuildQuestion,
+        tasks: &'a dyn Tasks,
     ) -> BoxFuture<'a, Result<BuildAnswer, ExtensionError>> {
-        Box::pin(async { Ok(BuildAnswer::default()) })
+        Box::pin(build(question, tasks))
     }
 
     fn run<'a>(
@@ -156,6 +164,41 @@ fn variables(sys: &dyn Sys, question: &RunQuestion) -> Variables {
         .with_caller(sys, &SECRETS)
         .with_caller(sys, &named)
         .with("PULUMI_SKIP_UPDATE_CHECK", "true")
+}
+
+/// The outputs of the `build` task of the project, after the task ran or
+/// its outputs were put back, or nothing when the project has no `build`
+/// task with outputs.
+async fn build(question: &BuildQuestion, tasks: &dyn Tasks) -> Result<BuildAnswer, ExtensionError> {
+    let project = &question.project;
+    let Some(outputs) = project.outputs.get(BUILD_TASK) else {
+        return Ok(BuildAnswer::default());
+    };
+    let task = TaskName::new(&project.name, BUILD_TASK);
+    let outcome = tasks
+        .run(&task)
+        .await
+        .map_err(|error| ExtensionError::new(error.message))?;
+    match outcome {
+        TaskOutcome::Ran | TaskOutcome::Cached => {}
+        TaskOutcome::Failed { output } => {
+            return Err(ExtensionError::new(format!(
+                "{task} failed:\n{output}\n  fix: urepo run {task}, and correct what fails"
+            )));
+        }
+        TaskOutcome::Skipped { failed } => {
+            return Err(ExtensionError::new(format!(
+                "{task} did not run, because {failed} failed\n  fix: urepo run {failed}, and correct what fails"
+            )));
+        }
+    }
+    Ok(BuildAnswer {
+        keep: outputs
+            .iter()
+            .map(|output| join(&project.path, output))
+            .collect(),
+        image: None,
+    })
 }
 
 /// Runs `pulumi` with `arguments` and `--non-interactive` in `folder`, and

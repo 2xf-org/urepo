@@ -98,24 +98,125 @@ fn pulumi_call(arguments: &[&str]) -> Call {
     )
 }
 
-#[test]
-fn a_build_makes_nothing() {
-    let mut world = World::new(1);
-    let question = BuildQuestion {
+/// Tasks that answer each run with `outcome`, and keep the tasks asked for.
+struct BuildTasks {
+    outcome: TaskOutcome,
+    asked: Mutex<Vec<String>>,
+}
+
+impl Tasks for BuildTasks {
+    fn run<'a>(&'a self, task: &'a TaskName) -> BoxFuture<'a, Result<TaskOutcome, TasksError>> {
+        self.asked.lock().unwrap().push(task.to_string());
+        let outcome = self.outcome.clone();
+        Box::pin(async move { Ok(outcome) })
+    }
+
+    fn install<'a>(&'a self, project: &'a str) -> BoxFuture<'a, Result<(), TasksError>> {
+        panic!("the build of pulumi installs nothing, and asked for {project}")
+    }
+}
+
+/// The question `build` for the project of [`question`], with `outputs`.
+fn build_question(outputs: &[(&str, &[&str])]) -> BuildQuestion {
+    let mut project = question().project;
+    project.outputs = outputs
+        .iter()
+        .map(|(task, paths)| {
+            (
+                (*task).to_owned(),
+                paths.iter().map(|path| (*path).to_owned()).collect(),
+            )
+        })
+        .collect();
+    BuildQuestion {
         root: PathBuf::from("/work/acme"),
         context: PathBuf::from("/work/acme"),
-        project: question().project,
+        project,
         commit: COMMIT.parse().unwrap(),
         environment: None,
         registry: Some("ghcr.io/acme/acme/infra".to_owned()),
         registry_login: None,
-    };
+    }
+}
+
+#[test]
+fn a_build_of_a_project_with_no_build_task_makes_nothing() {
+    let mut world = World::new(1);
+    let question = build_question(&[("test", &["coverage"])]);
     let answer = world
         .run(async |sys| Pulumi.build(sys, &question, &NoTasks).await)
         .finished()
         .unwrap()
         .unwrap();
     assert_eq!(answer, BuildAnswer::default());
+}
+
+#[test]
+fn a_build_runs_the_build_task_and_keeps_its_outputs() {
+    for outcome in [TaskOutcome::Ran, TaskOutcome::Cached] {
+        let mut world = World::new(1);
+        let question = build_question(&[("build", &["dist", "schema.json"])]);
+        let tasks = BuildTasks {
+            outcome,
+            asked: Mutex::default(),
+        };
+        let answer = world
+            .run(async |sys| Pulumi.build(sys, &question, &tasks).await)
+            .finished()
+            .unwrap()
+            .unwrap();
+        assert_eq!(answer.keep, ["infra/dist", "infra/schema.json"]);
+        assert_eq!(answer.image, None);
+        assert_eq!(*tasks.asked.lock().unwrap(), ["infra:build"]);
+    }
+}
+
+#[test]
+fn a_build_whose_build_task_fails_names_the_fix() {
+    let mut world = World::new(1);
+    let question = build_question(&[("build", &["dist"])]);
+    let tasks = BuildTasks {
+        outcome: TaskOutcome::Failed {
+            output: "tsc: error".to_owned(),
+        },
+        asked: Mutex::default(),
+    };
+    let error = world
+        .run(async |sys| Pulumi.build(sys, &question, &tasks).await)
+        .finished()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "infra:build failed:\ntsc: error\n  fix: urepo run infra:build, and correct what fails"
+    );
+}
+
+/// A run reads the kept outputs in the folder of the build: `pulumi` runs
+/// in the project there, where the build put `dist`.
+#[test]
+fn a_run_reads_the_kept_outputs_in_the_folder_of_the_build() {
+    let (mut world, calls) = world(1, "[]", 0);
+    world
+        .files_mut()
+        .write("/cache/builds/infra/infra/dist/index.js", "built");
+    let question = question();
+    world
+        .run(async |sys| Pulumi.run(sys, &question).await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    let calls = calls.lock().unwrap();
+    assert!(!calls.is_empty());
+    for (_, _, folder) in calls.iter() {
+        assert_eq!(folder, Path::new("/cache/builds/infra/infra"));
+    }
+    assert_eq!(
+        world
+            .files()
+            .read("/cache/builds/infra/infra/dist/index.js"),
+        Some(&b"built"[..])
+    );
 }
 
 #[test]
