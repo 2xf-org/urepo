@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use urepo_api::path::join;
 use urepo_api::{Config, ExtensionError, FILE, FoundTask, Project, Task, TaskConfig};
 
 use crate::output::{self, Against, Refusal};
@@ -61,7 +62,7 @@ pub(crate) fn tasks(
 
 /// Puts each output of each task of `projects` in its normal form, and
 /// refuses an output that breaks the rule of outputs against the folders of
-/// the projects, and two tasks of one project whose outputs are one path,
+/// the projects and the files that their languages read, and two tasks of one project whose outputs are one path,
 /// or one inside the other. A restore of one would replace the files of the
 /// other.
 pub(crate) fn outputs(projects: &mut [Project]) -> Result<(), ProjectError> {
@@ -70,8 +71,21 @@ pub(crate) fn outputs(projects: &mut [Project]) -> Result<(), ProjectError> {
         .map(|project| project.path.clone())
         .collect();
     let folders: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let read: Vec<String> = projects
+        .iter()
+        .flat_map(|project| {
+            let workspace = &project.workspace;
+            let files = workspace
+                .files
+                .iter()
+                .map(|file| join(&workspace.path, file));
+            let stub = workspace.stub.iter().map(|file| join(&project.path, file));
+            files.chain(stub).collect::<Vec<_>>()
+        })
+        .collect();
     let against = Against {
         folders: &folders,
+        read: &read,
         ..Against::default()
     };
     for project in projects.iter_mut() {

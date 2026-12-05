@@ -417,6 +417,7 @@ impl<'runner> Runner<'runner> {
             folders: &self.folders,
             tracked: self.tracked,
             disk: Some((self.sys, &self.root)),
+            ..Against::default()
         };
         Ok(task.outputs.iter().find_map(|written| {
             output::check(&against, &project.path, written)

@@ -3,13 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use urepo_api::path::{below, join};
+use urepo_api::path::{below, inside, join};
 use urepo_api::{Config, ExtensionError, Key, Keys, Project, Reason, Task, TaskName, Tools, Waits};
 use urepo_sys::{BoxFuture, Kind, Sys};
 
 use crate::hash;
 use crate::links::{self, ByName};
-use crate::output;
 use crate::task::change::inputs::{Inputs, Pinned};
 
 /// What a project gives each task that reads it.
@@ -179,9 +178,9 @@ impl<'change> Change<'change> {
     /// The files of `project`, which `files` holds, and the root files of
     /// its workspace, each with its hash, and one hash of both.
     ///
-    /// The outputs of the tasks of the project are left out: a task reads
-    /// the outputs of a task of its project only through the key of a task
-    /// that it waits for. A lockfile is what stands for the locked packages
+    /// The outputs of the tasks of the project are left out, by their exact
+    /// names: a task reads the outputs of a task of its project only through
+    /// the key of a task that it waits for. A lockfile is what stands for the locked packages
     /// of the project, when its language gives that.
     fn read(&self, project: &Project, files: &[&str]) -> Result<Read, ExtensionError> {
         let outputs: BTreeSet<&str> = project
@@ -194,7 +193,7 @@ impl<'change> Change<'change> {
             let Some(relative) = below(file, &project.path) else {
                 continue;
             };
-            if !outputs.iter().any(|output| output::holds(output, relative))
+            if !outputs.iter().any(|output| inside(relative, output))
                 && let Some(found) = self.file(file)?
             {
                 hashes.insert(relative.to_owned(), found);

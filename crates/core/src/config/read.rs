@@ -12,7 +12,7 @@ use urepo_sys::{Error, Sys};
 
 use crate::config::problem::ConfigError;
 use crate::config::reader::{self, Reader, Section};
-use crate::output::{self, Against};
+use crate::output::{self, Against, Refusal};
 
 /// The keys at the top of the file.
 const TOP: [&str; 14] = [
@@ -403,7 +403,7 @@ fn task(
     reader.known_keys(&table, &TASK);
     let outputs = reader.strings(&table, "outputs");
     for output in outputs.iter().flatten() {
-        if output::check(&Against::default(), ".", output).is_err() {
+        if output::check(&Against::default(), ".", output) == Err(Refusal::NotInside) {
             reader.report(
                 reader.key_line(&table, "outputs"),
                 format!(

@@ -55,6 +55,9 @@ flate2 = { version = "1.1", default-features = false, features = ["rust_backend"
 futures = "0.3"
 # Draws the real world's random numbers from the system's source.
 getrandom = "0.3"
+# Brings a name to Unicode normal form C, so the rule of outputs compares
+# names as the disks of macOS do.
+icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
 # Matches workspace member globs and ignore patterns against paths, without
 # touching the file system.
 globset = { version = "0.4", default-features = false }
