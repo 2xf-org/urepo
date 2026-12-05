@@ -1,0 +1,2 @@
+$ urepo run c:test --all
+c:test   ran   3s   --all

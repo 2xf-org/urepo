@@ -23,8 +23,9 @@ const SKIPPED: [&str; 3] = [".claude", "target", ".git"];
 /// The folder of the golden files of the commands, from the workspace root.
 const GOLDEN: &str = "crates/cli/tests/contract/golden";
 
-/// The words that no page for a user holds: the words of the old design and the inside words,
-/// each with the one page that can hold it, if any. Pulumi names its own stacks.
+/// The words that no page for a user holds: the words of the old design and the inside words
+/// about how the cache works, each with the one page that can hold it, if any. Pulumi names its
+/// own stacks. `key` is not here: it names a key of `urepo.toml`.
 const BANNED: [(&str, Option<&str>); 10] = [
     ("store", None),
     ("stack", Some("docs/guides/pulumi.md")),

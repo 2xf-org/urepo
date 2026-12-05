@@ -47,7 +47,7 @@ Dependencies follow [`crates/policies/layers.toml`](crates/policies/layers.toml)
 5. **Tests come with the code.** Every output has a golden file. Every rule of the cache, the scheduler, the keys, and the deploys has a simulation test over many seeds.
 6. **Reuse before rewrite.** Copy the old modules and their tests into your folder. Do not delete the old code. Leave no fallback and no alias for an old name.
 7. **The rules of the repository still hold.** The engineering rules below apply to every package.
-8. **No inside words reach a person.** Help, output, and errors speak of the six primitives. Keys, records, hashes, and blobs stay in the code.
+8. **No inside words reach a person.** Help, output, and errors speak of the six primitives. The words of how the cache works, such as hash, blob, digest, cache key, store, and stale, stay in the code. `key` names a key of `urepo.toml`, and a person can read it.
 9. **One branch for each step.** It starts from `redesign`, and rebases and pushes when its tests pass. Run `tools/ignored-that-pass.sh` before the push. Nothing goes to `main` before Phase 4.
 10. **Report what is true.** End with what you built, each check that you ran with its result, and what is not done.
 

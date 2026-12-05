@@ -194,3 +194,11 @@ fn a_failure_of_each_command_prints_as_json() {
     assert_eq!(printed["file"], "urepo.toml");
     assert!(printed["line"].is_u64(), "{printed}");
 }
+
+/// `--all` runs a cached task, and says so.
+#[test]
+fn run_reason_all() {
+    let repo = Repo::acme();
+    assert_eq!(repo.urepo(&["run", "c:test"]).status, 0);
+    expect(&repo, "run-reason-all", 0);
+}

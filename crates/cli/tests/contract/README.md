@@ -30,7 +30,7 @@ The same situation always uses the same words, in every file and in every messag
 | `wrote`, `updated` | A file that `init` or `install` writes for the first time, or again |
 | `fix: <command or line>` | The second line of every error: the command to run, or the line to write |
 
-A name that urepo prints can be typed back: `a:test`, `c@qa`, `crates/config`, and each commit. No output uses an inside word: key, record, hash, blob, store, stale, or digest.
+A name that urepo prints can be typed back: `a:test`, `c@qa`, `crates/config`, and each commit. No output uses an inside word about how the cache works: hash, blob, digest, cache key, store, or stale. `key` names a key of `urepo.toml`, and an output can use it.
 
 ## How a golden file reads
 
