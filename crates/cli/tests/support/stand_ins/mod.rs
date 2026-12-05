@@ -7,6 +7,7 @@ use std::path::Path;
 
 mod deploys;
 mod extensions;
+mod js;
 mod projects;
 mod pulumi;
 pub(crate) mod railway;
@@ -35,6 +36,7 @@ pub(crate) const FAILURES: [&[(&str, &str)]; 7] = [
 pub(crate) fn programs() -> BTreeSet<&'static str> {
     [
         projects::PROGRAMS,
+        js::PROGRAMS,
         tasks::PROGRAMS,
         deploys::PROGRAMS,
         railway::PROGRAMS,
@@ -69,6 +71,7 @@ pub(crate) fn failure(program: &str) -> String {
 pub(crate) fn behaviour(login: &Path) -> String {
     [
         projects::BEHAVIOUR.to_owned(),
+        js::BEHAVIOUR.to_owned(),
         deploys::behaviour(login),
         railway::BEHAVIOUR.to_owned(),
         wrangler::BEHAVIOUR.to_owned(),

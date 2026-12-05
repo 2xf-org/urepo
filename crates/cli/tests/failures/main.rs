@@ -19,6 +19,7 @@
 mod checks;
 mod deploys;
 mod integration;
+mod js;
 mod projects;
 mod services;
 #[expect(dead_code, reason = "each test target uses a part of the support")]
