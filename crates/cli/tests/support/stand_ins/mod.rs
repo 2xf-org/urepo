@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 mod deploys;
+mod extensions;
 mod projects;
 mod pulumi;
 mod railway;
@@ -41,6 +42,7 @@ pub(crate) fn programs() -> BTreeSet<&'static str> {
         pulumi::PROGRAMS,
         tools::PROGRAMS,
         services::PROGRAMS,
+        extensions::PROGRAMS,
     ]
     .into_iter()
     .flatten()
@@ -73,6 +75,7 @@ pub(crate) fn behaviour(login: &Path) -> String {
         pulumi::BEHAVIOUR.to_owned(),
         tools::BEHAVIOUR.to_owned(),
         services::BEHAVIOUR.to_owned(),
+        extensions::BEHAVIOUR.to_owned(),
     ]
     .concat()
 }

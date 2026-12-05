@@ -23,6 +23,7 @@
 
 mod checks;
 mod deploys;
+mod extensions;
 mod file;
 mod integration;
 mod projects;

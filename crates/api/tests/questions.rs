@@ -23,6 +23,7 @@ fn golden(name: &str) -> String {
         "run-question" => include_str!("golden/run-question.json"),
         "run-answer" => include_str!("golden/run-answer.json"),
         "verify-question" => include_str!("golden/verify-question.json"),
+        "verify-answer" => include_str!("golden/verify-answer.json"),
         _ => panic!("no golden file {name}"),
     };
     text.trim_end().to_owned()
@@ -173,6 +174,7 @@ fn run() {
 #[test]
 fn verify() {
     assert_question("verify-question", Question::Verify(run_question()));
+    assert_answer("verify-answer", RunAnswer {});
 }
 
 #[test]
