@@ -480,3 +480,23 @@ fn every_fault_together_still_replays_from_the_seed() {
         assert_eq!(replay(seed), replay(seed), "seed {seed}");
     }
 }
+
+#[test]
+fn a_simulated_link_reads_as_its_target_and_is_not_followed() {
+    let mut world = World::new(3);
+    world.files_mut().write("/repo/a/x", "x");
+    world.files_mut().link("../a", "/repo/d/afolder");
+    let read = world
+        .run(async |sys| {
+            (
+                sys.read_link(Path::new("/repo/d/afolder")),
+                sys.read_link(Path::new("/repo/a/x")).is_err(),
+                sys.read_link(Path::new("/repo/none")),
+            )
+        })
+        .finished()
+        .unwrap();
+    assert_eq!(read.0, Ok(Path::new("../a").to_path_buf()));
+    assert!(read.1);
+    assert!(matches!(read.2, Err(Error::NotFound { .. })));
+}

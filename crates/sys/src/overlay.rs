@@ -102,6 +102,10 @@ impl Sys for Overlay<'_> {
         self.sys.set_executable(path, executable)
     }
 
+    fn read_link(&self, path: &Path) -> Result<PathBuf> {
+        self.sys.read_link(path)
+    }
+
     fn link(&self, target: &Path, path: &Path) -> Result<()> {
         self.sys.link(target, path)
     }

@@ -109,6 +109,15 @@ pub trait Sys: Send + Sync {
     /// [`Error::NotFound`] when nothing is at `path`, and [`Error::File`] when the system refuses the call.
     fn set_executable(&self, path: &Path, executable: bool) -> Result<()>;
 
+    /// The target of the symbolic link at `path`, as the link writes it. The
+    /// target is not followed.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`] when nothing is at `path`, and [`Error::File`] when
+    /// `path` is not a symbolic link or the system refuses the call.
+    fn read_link(&self, path: &Path) -> Result<PathBuf>;
+
     /// Creates a symbolic link at `path` that points to `target`.
     ///
     /// # Errors

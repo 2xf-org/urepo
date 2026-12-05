@@ -197,6 +197,19 @@ pub(crate) fn set_executable(path: &Path, _executable: bool) -> Result<()> {
         .map_err(|error| failure("change", path, &error))
 }
 
+/// The target of the symbolic link at `path`.
+pub(crate) fn read_link(path: &Path) -> Result<PathBuf> {
+    fs::read_link(path).map_err(|error| {
+        if error.kind() == ErrorKind::NotFound {
+            Error::NotFound {
+                path: path.to_path_buf(),
+            }
+        } else {
+            failure("read_link", path, &error)
+        }
+    })
+}
+
 /// Creates a symbolic link at `path` pointing to `target`.
 #[cfg(unix)]
 pub(crate) fn link(target: &Path, path: &Path) -> Result<()> {

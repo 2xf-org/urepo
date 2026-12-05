@@ -262,6 +262,15 @@ impl Sys for Sim {
         )
     }
 
+    fn read_link(&self, path: &Path) -> Result<PathBuf> {
+        self.step(format_args!("read_link {}", path.display()), |state| {
+            state
+                .files
+                .read_link(&files::absolute(&state.host.current, path))
+        })
+        .unwrap_or_else(|| Err(refusal()))
+    }
+
     fn link(&self, target: &Path, path: &Path) -> Result<()> {
         self.write(
             format_args!("link {} {}", target.display(), path.display()),

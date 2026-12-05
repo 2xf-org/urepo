@@ -439,6 +439,18 @@ impl Files {
         }
     }
 
+    pub(crate) fn read_link(&self, path: &Path) -> Result<PathBuf> {
+        let path = self.resolve(path, Last::Keep);
+        match self.nodes.get(&path) {
+            Some(Node {
+                content: Content::Link { target },
+                ..
+            }) => Ok(target.clone()),
+            Some(_) => Err(failure("read_link", &path, "it is not a link")),
+            None => Err(Error::NotFound { path }),
+        }
+    }
+
     pub(crate) fn make_link(&mut self, target: &Path, path: &Path) -> Result<()> {
         let path = self.resolve(path, Last::Keep);
         if self.kind(&path).is_some() {

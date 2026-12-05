@@ -146,6 +146,10 @@ impl Sys for Real {
         files::set_executable(path, executable)
     }
 
+    fn read_link(&self, path: &Path) -> Result<PathBuf> {
+        files::read_link(path)
+    }
+
     fn link(&self, target: &Path, path: &Path) -> Result<()> {
         files::link(target, path)
     }

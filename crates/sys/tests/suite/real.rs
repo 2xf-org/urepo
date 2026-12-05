@@ -289,3 +289,26 @@ fn a_request_nobody_answers_is_a_network_error() {
         "{response:?}"
     );
 }
+
+#[test]
+fn a_link_reads_as_its_target_and_is_not_followed() {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let real = real();
+    let link = folder.path().join("link");
+    real.link(Path::new("../elsewhere"), &link)
+        .expect("a link is made");
+    assert_eq!(
+        real.read_link(&link),
+        Ok(Path::new("../elsewhere").to_path_buf())
+    );
+    assert!(matches!(
+        real.read_link(&folder.path().join("missing")),
+        Err(Error::NotFound { .. })
+    ));
+    real.write_new(&folder.path().join("file"), b"x")
+        .expect("a file is made");
+    assert!(matches!(
+        real.read_link(&folder.path().join("file")),
+        Err(Error::File { .. })
+    ));
+}
