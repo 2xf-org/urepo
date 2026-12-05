@@ -173,7 +173,7 @@ fn deployments_read_with_their_newest_state_and_build() {
 #[test]
 fn a_deploy_record_without_a_build_is_refused() {
     for payload in [
-        json!({}),
+        json!({"build": null}),
         json!({"build": "", "keep": ["c/dist"]}),
         json!({"build": "b2"}),
         json!({"build": "b2", "keep": []}),
@@ -203,6 +203,23 @@ fn a_deploy_record_without_a_build_is_refused() {
             "{payload}: {error}"
         );
     }
+}
+
+#[test]
+fn a_deployment_of_another_tool_is_left_out() {
+    let answers = BTreeMap::from([json_answer(
+        "GET /repos/acme/acme/deployments?task=urepo:c&environment=qa&per_page=100",
+        &json!([{"id": 2, "sha": "3e1f0c2", "payload": {"request": null}}]),
+    )]);
+    let (mut world, seen) = world(answers);
+    let forge = GitHub::new(Path::new("/work/acme"));
+    let deployments = world
+        .run(async |sys| forge.deployments(sys, "c", "qa").await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert!(deployments.is_empty());
+    assert_eq!(seen.lock().unwrap().len(), 1);
 }
 
 #[test]

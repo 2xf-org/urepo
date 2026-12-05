@@ -31,6 +31,10 @@ fn task(project: &str) -> String {
 }
 
 /// The deploys of `project` to `environment`, newest first.
+///
+/// A deployment whose payload has no `build` is the record of another tool
+/// with the same task, such as an older urepo, and is left out. Leaving one
+/// out can only make a rule refuse more.
 pub(crate) async fn list(
     api: &Api<'_>,
     project: &str,
@@ -45,6 +49,9 @@ pub(crate) async fn list(
         .await?;
     let mut deployments = Vec::with_capacity(listed.len());
     for deployment in listed {
+        if deployment.payload.get("build").is_none() {
+            continue;
+        }
         let statuses: Vec<Status> = api
             .get(&format!(
                 "{}?per_page=1",
