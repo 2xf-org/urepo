@@ -99,6 +99,9 @@ pub enum Reason {
     Always,
     /// It is cached, and `--all` asked to run it.
     All,
+    /// Nothing that it reads changed, but its last run was of another
+    /// version of urepo, which reads tasks in another way: `urepo is new`.
+    Urepo,
 }
 
 impl Display for Reason {
@@ -116,6 +119,7 @@ impl Display for Reason {
             Self::FirstRun => formatter.write_str("first run"),
             Self::Lost => formatter.write_str("no cached result"),
             Self::Always => formatter.write_str("runs each time"),
+            Self::Urepo => formatter.write_str("urepo is new"),
             Self::All => formatter.write_str("--all"),
         }
     }

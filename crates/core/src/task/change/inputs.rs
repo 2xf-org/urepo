@@ -12,6 +12,10 @@ use crate::hash;
 /// result in the cache.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Inputs {
+    /// The version of urepo that read them. It is not part of the key, so
+    /// a result outlives a new urepo when what the key holds is the same.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) urepo: String,
     /// The folder of the project, from the root of the repository, so two
     /// projects with the same files never share a result.
     pub(crate) project: String,
@@ -61,7 +65,12 @@ pub(crate) struct Pinned {
 impl Inputs {
     /// The key of the result of a task with these inputs.
     pub(crate) fn key(&self) -> String {
-        hash::json(self)
+        if self.urepo.is_empty() {
+            return hash::json(self);
+        }
+        let mut keyed = self.clone();
+        keyed.urepo.clear();
+        hash::json(&keyed)
     }
 
     /// Why a task with these inputs runs, when it ran last with `last`.
@@ -76,6 +85,26 @@ impl Inputs {
         else {
             return Reason::FirstRun;
         };
+        if last.urepo != self.urepo {
+            // Another urepo may read the same disk in another way, so only
+            // the bytes of a file are a true reason.
+            let bytes = |found: &BTreeMap<String, String>| -> BTreeMap<String, String> {
+                found
+                    .iter()
+                    .filter(|(_, read)| {
+                        read.starts_with(['x', '-']) && read.as_bytes().get(1) == Some(&b' ')
+                    })
+                    .map(|(path, read)| (path.clone(), read.clone()))
+                    .collect()
+            };
+            if let Some(path) = first_difference(&bytes(&self.files), &bytes(&last.files)) {
+                return Reason::File(path);
+            }
+            if let Some(path) = first_difference(&bytes(&self.root), &bytes(&last.root)) {
+                return Reason::File(path);
+            }
+            return Reason::Urepo;
+        }
         if let Some(path) = first_difference(&self.files, &last.files) {
             return Reason::File(path);
         }
@@ -144,6 +173,7 @@ mod tests {
 
     fn inputs() -> Inputs {
         Inputs {
+            urepo: "202612.4.7".to_owned(),
             project: "a".to_owned(),
             task: "test".to_owned(),
             command: vec!["uv run --locked pytest".to_owned()],
@@ -269,6 +299,26 @@ mod tests {
                 now.needs.insert("e".to_owned(), "1".to_owned());
             }),
             "urepo.toml changed"
+        );
+    }
+
+    #[test]
+    fn a_new_urepo_keeps_the_key_and_names_only_a_file_whose_bytes_changed() {
+        let mut new = inputs();
+        "202701.1.0".clone_into(&mut new.urepo);
+        assert_eq!(new.key(), inputs().key());
+        let mut locked = new.clone();
+        locked
+            .root
+            .insert("uv.lock".to_owned(), "locked a 2".to_owned());
+        assert_eq!(locked.reason(Some(&inputs()), &[]), Reason::Urepo);
+        let mut edited = new;
+        edited.files.insert("app.py".to_owned(), "- 9f".to_owned());
+        let mut last = inputs();
+        last.files.insert("app.py".to_owned(), "- 3c".to_owned());
+        assert_eq!(
+            edited.reason(Some(&last), &[]),
+            Reason::File("app.py".to_owned())
         );
     }
 

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use urepo_api::path::{below, inside, join, resolve};
 use urepo_api::{
@@ -43,6 +44,7 @@ impl Named {
 }
 
 /// What a project gives each task that reads it.
+#[derive(Clone)]
 struct Read {
     files: BTreeMap<String, String>,
     root: BTreeMap<String, String>,
@@ -58,6 +60,10 @@ pub struct Reader<'reader> {
     tracked: BTreeSet<&'reader str>,
     outputs: Vec<String>,
     tools: &'reader dyn Tools,
+    /// What each project gave a plan, which keys every task at one moment,
+    /// by the list of files that it was read from, so a plan reads each
+    /// project one time.
+    planned: Mutex<(Vec<String>, BTreeMap<String, Read>)>,
 }
 
 impl<'reader> Reader<'reader> {
@@ -90,6 +96,7 @@ impl<'reader> Reader<'reader> {
             tracked: tracked.iter().map(String::as_str).collect(),
             outputs,
             tools,
+            planned: Mutex::default(),
         }
     }
 
@@ -99,10 +106,10 @@ impl<'reader> Reader<'reader> {
         let mut read: BTreeMap<String, Read> = BTreeMap::new();
         read.insert(
             project.name.clone(),
-            self.read(project, Some(task), now.files)?,
+            self.read_now(project, Some(task), &now)?,
         );
         for needed in links::needed(&self.projects, project) {
-            read.insert(needed.name.clone(), self.read(needed, None, now.files)?);
+            read.insert(needed.name.clone(), self.read_now(needed, None, &now)?);
         }
         let mut deeps: BTreeMap<String, String> = BTreeMap::new();
         let needs = project
@@ -134,6 +141,7 @@ impl<'reader> Reader<'reader> {
             digest: String::new(),
         });
         Ok(Inputs {
+            urepo: env!("CARGO_PKG_VERSION").to_owned(),
             project: project.path.clone(),
             task: task.name.clone(),
             command: command::lines(task, now.passed),
@@ -165,6 +173,36 @@ impl<'reader> Reader<'reader> {
                 .collect(),
             platform: self.sys.platform().to_string(),
         })
+    }
+
+    /// [`read`](Self::read) of `project` for `task` in the files of `now`,
+    /// one time for each project in a plan.
+    fn read_now(
+        &self,
+        project: &Project,
+        task: Option<&Task>,
+        now: &TaskNow<'_>,
+    ) -> Result<Read, ExtensionError> {
+        if !now.planned {
+            return self.read(project, task, now.files);
+        }
+        let name = format!("{}\0{:?}", project.name, task.map(|task| &task.inputs));
+        {
+            let mut planned = self.planned.lock().unwrap_or_else(PoisonError::into_inner);
+            if planned.0 != now.files {
+                *planned = (now.files.to_vec(), BTreeMap::new());
+            }
+            if let Some(found) = planned.1.get(&name) {
+                return Ok(found.clone());
+            }
+        }
+        let found = self.read(project, task, now.files)?;
+        self.planned
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .1
+            .insert(name, found.clone());
+        Ok(found)
     }
 
     /// The files of `project` in `files`, the root files of its workspace,
@@ -399,9 +437,17 @@ impl<'reader> Reader<'reader> {
     }
 
     /// The hash of the file `path`, from the root, or `None` when nothing is
-    /// there. A file is its bytes and its executable bit. A symbolic link is
-    /// its target, which is never followed.
+    /// there. A name that is not UTF-8 is an error. A file is its bytes and
+    /// its executable bit. A symbolic link is its target, which is never
+    /// followed.
     fn file(&self, path: &str) -> Result<Option<String>, ExtensionError> {
+        if path.contains(char::REPLACEMENT_CHARACTER) {
+            // git gave a name that is not UTF-8 with a replacement in it, so
+            // the file on the disk is not this path.
+            return Err(ExtensionError::new(format!(
+                "cannot read {path}: its name is not UTF-8\n  fix: rename the file to a name in UTF-8"
+            )));
+        }
         let full = self.root.join(path);
         let unreadable = |error: urepo_sys::Error| unreadable(path, &error);
         let Some(metadata) = self.sys.metadata(&full).map_err(unreadable)? else {
@@ -459,7 +505,12 @@ impl Keys for Reader<'_> {
         let Ok(now) = serde_json::from_value::<Inputs>(now.inputs.clone()) else {
             return Reason::FirstRun;
         };
-        let last = last.and_then(|last| serde_json::from_value::<Inputs>(last.clone()).ok());
+        let last = match last.map(|last| serde_json::from_value::<Inputs>(last.clone())) {
+            None => None,
+            Some(Ok(last)) => Some(last),
+            // What another urepo noted, in a form that this one cannot read.
+            Some(Err(_)) => return Reason::Urepo,
+        };
         let needs: Vec<String> = self
             .projects
             .get(task.project.as_str())
