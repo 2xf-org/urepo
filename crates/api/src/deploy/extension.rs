@@ -87,6 +87,10 @@ pub struct ProjectPlace {
     /// such as `service`, by key.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub settings: BTreeMap<String, String>,
+    /// The outputs of each task of the project that has outputs, such as
+    /// `dist` for `build`, as paths from the folder of the project, by task.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub outputs: BTreeMap<String, Vec<String>>,
 }
 
 impl ProjectPlace {
@@ -101,6 +105,12 @@ impl ProjectPlace {
                 .as_ref()
                 .map(|deploy| deploy.settings.clone())
                 .unwrap_or_default(),
+            outputs: project
+                .tasks
+                .iter()
+                .filter(|task| !task.outputs.is_empty())
+                .map(|task| (task.name.clone(), task.outputs.clone()))
+                .collect(),
         }
     }
 }
@@ -192,6 +202,7 @@ mod tests {
                 name: "c".to_owned(),
                 path: "c".to_owned(),
                 settings: BTreeMap::new(),
+                outputs: BTreeMap::new(),
             },
             environment: "qa".to_owned(),
             from: None,

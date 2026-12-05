@@ -72,6 +72,7 @@ fn question() -> RunQuestion {
             name: "infra".to_owned(),
             path: "infra".to_owned(),
             settings: BTreeMap::new(),
+            outputs: BTreeMap::new(),
         },
         environment: "qa".to_owned(),
         from: Some("8d2c7f0".parse().unwrap()),

@@ -68,6 +68,7 @@ fn project_c() -> ProjectPlace {
         name: "c".to_owned(),
         path: "c".to_owned(),
         settings: std::collections::BTreeMap::new(),
+        outputs: std::collections::BTreeMap::new(),
     }
 }
 
