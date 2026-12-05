@@ -166,7 +166,69 @@ fn values(config: &Config) -> Vec<Problem> {
         });
     }
     problems.extend(variables(config));
+    problems.extend(names_of_tables(config));
     problems
+}
+
+/// Whether `name` can name a task, a tool, a language, or a deploy
+/// extension: letters, digits, `.`, `_`, and `-`, and not `.` or `..`.
+fn is_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && name
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
+}
+
+/// The problems of the names that the file gives to tasks, tools,
+/// languages, and deploy extensions, and of the names that `lang` and
+/// `deploy` write.
+fn names_of_tables(config: &Config) -> Vec<Problem> {
+    let mut keys: Vec<(String, &str)> = Vec::new();
+    for tool in &config.tools {
+        keys.push((format!("tools.{}", tool.name), &tool.name));
+    }
+    for name in config.sources.keys() {
+        keys.push((format!("tool.{name}"), name));
+    }
+    for name in config.deploys.keys() {
+        keys.push((format!("deploy.{name}"), name));
+    }
+    for (name, language) in &config.languages {
+        keys.push((format!("lang.{name}"), name));
+        for task in language.tasks.keys() {
+            keys.push((format!("lang.{name}.task.{task}"), task));
+        }
+    }
+    for (name, written) in &config.projects {
+        for task in written.tasks.keys() {
+            keys.push((format!("project.{name}.task.{task}"), task));
+        }
+        for tool in &written.tools {
+            keys.push((format!("project.{name}.tools.{}", tool.name), &tool.name));
+        }
+        if let Some(lang) = &written.lang {
+            keys.push((format!("project.{name}.lang"), lang));
+        }
+        if let Some(extension) = written
+            .deploy
+            .as_ref()
+            .and_then(|deploy| deploy.extension.as_deref())
+        {
+            keys.push((format!("project.{name}.deploy"), extension));
+        }
+    }
+    keys.into_iter()
+        .filter(|(_, name)| !is_name(name))
+        .map(|(key, name)| Problem {
+            line: config.line(&key).or_else(|| config.line(&format!("{key}.use"))),
+            message: format!(
+                "{key} names {name:?}, which is not a name that you can type: a name holds letters, digits, ., _, and -"
+            ),
+            fix: format!("write {key} with letters, digits, ., _, and -"),
+        })
+        .collect()
 }
 
 /// The problems of names of variables that no shell can have.
@@ -508,6 +570,25 @@ mod tests {
             problems("[project.a.tools]\nzig = \"0.14.0\"\n"),
             "urepo.toml:5: project.a.tools.zig is not a tool that urepo knows\n  fix: add a [tool.zig] table"
         );
+    }
+
+    #[test]
+    fn a_name_that_leaves_its_folder_is_refused() {
+        assert_eq!(
+            problems("[project.a.task.\"../x\"]\nrun = \"x\"\n"),
+            "urepo.toml:4: project.a.task.../x names \"../x\", which is not a name that you can type: a name holds letters, digits, ., _, and -\n  fix: write project.a.task.../x with letters, digits, ., _, and -"
+        );
+        for table in [
+            "[tool.\"..\"]\nurl = \"u\"\nprograms = [\"p\"]\n",
+            "[lang.\"a/b\".task]\nt = \"x\"\n",
+            "[deploy.\".\"]\nrun = \"x\"\n",
+        ] {
+            assert!(
+                problems(table).contains("which is not a name that you can type"),
+                "{table}"
+            );
+        }
+        assert!(is_name("build-css_2.x"));
     }
 
     #[test]
