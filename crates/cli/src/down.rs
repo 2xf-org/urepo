@@ -52,20 +52,22 @@ async fn down(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     }
     let repository = Repository::open(sys).await?;
     let checkout = repository.checkout(sys);
-    let rows: Vec<DownRow> = service::open(&checkout)
-        .down()
-        .await?
-        .into_iter()
-        .map(|service| DownRow {
-            service: service.service,
-            state: service.state.to_string(),
-        })
-        .collect();
+    let view = up::ServicesView {
+        services: service::open(&checkout)
+            .down()
+            .await?
+            .into_iter()
+            .map(|service| DownRow {
+                service: service.service,
+                state: service.state.to_string(),
+            })
+            .collect(),
+    };
     if arguments.json() {
-        return Ok(Report::of(up::json(&rows)));
+        return Ok(Report::of(up::json(&view)));
     }
     let mut table = Table::default();
-    for row in &rows {
+    for row in &view.services {
         table.push([row.service.clone(), row.state.clone()]);
     }
     Ok(Report::of(table.render()))

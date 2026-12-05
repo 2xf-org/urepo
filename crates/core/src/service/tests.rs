@@ -104,6 +104,32 @@ fn the_block_of_a_worktree_that_is_gone_goes_to_another() {
 }
 
 #[test]
+fn a_block_given_back_goes_to_another_worktree() {
+    let mut world = World::new(1);
+    for folder in ["/w/0", "/w/1", "/w/2", "/w/3"] {
+        world.files_mut().create_folder(folder);
+    }
+    let found = world
+        .run(async |sys| {
+            let mut owned = Vec::new();
+            for root in ["/w/0", "/w/1", "/w/2"] {
+                owned.push(claim::claim(sys, &claims(), SMALL, root, 1).ok().flatten());
+            }
+            claim::release(sys, &claims(), "/w/1").ok();
+            let taken = claim::claim(sys, &claims(), SMALL, "/w/3", 1)
+                .ok()
+                .flatten();
+            (owned, taken)
+        })
+        .finished();
+    let Some((owned, taken)) = found else {
+        panic!("the claims end");
+    };
+    assert!(taken.is_some());
+    assert_eq!(taken, owned[1]);
+}
+
+#[test]
 fn a_block_whose_ports_a_program_holds_is_passed_over() {
     let mut world = World::new(1);
     world.files_mut().create_folder("/w/one");
@@ -575,7 +601,8 @@ fn up_starts_the_files_of_one_group_and_shows_each_address() {
 fn down_stops_every_service_of_the_worktree() {
     let projects = acme();
     let kept = Arc::new(Kept::default());
-    let shown = with_local(&mut World::new(1), &projects, &kept, async |local| {
+    let mut world = World::new(1);
+    let shown = with_local(&mut world, &projects, &kept, async |local| {
         let selected = local.select(Some("a"), ".").unwrap_or_default();
         let up = local.up(&selected).await.is_ok();
         let down = local.down().await.map_err(|error| error.to_string());
@@ -601,6 +628,12 @@ fn down_stops_every_service_of_the_worktree() {
             ("db", None, ServiceState::Stopped),
         ]
     );
+    let left: Vec<&Path> = world
+        .files()
+        .paths()
+        .filter(|path| path.starts_with(claims()) && *path != claims())
+        .collect();
+    assert!(left.is_empty(), "down gives the block back: {left:?}");
 }
 
 #[test]

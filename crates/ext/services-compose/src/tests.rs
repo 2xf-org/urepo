@@ -157,3 +157,42 @@ fn the_listing_of_an_older_compose_is_one_array() {
         .collect();
     assert_eq!(states, [ServiceState::Failed]);
 }
+
+/// Two files that both name `db` would be one service of Compose: `up`
+/// refuses them before it starts anything, and names both files.
+#[test]
+fn two_files_that_name_one_service_are_refused() {
+    let mut world = World::new(1);
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&asked);
+    world.process(move |invocation| {
+        let arguments = &invocation.command.arguments;
+        kept.lock().ok()?.push(arguments.join(" "));
+        let printed = if arguments
+            .iter()
+            .any(|word| word.ends_with("a/compose.yaml"))
+        {
+            "a\ndb\n"
+        } else {
+            "db\n"
+        };
+        Some(Behaviour::exit(0).stdout(printed))
+    });
+    let mut both = question();
+    both.files.push("b/compose.yaml".to_owned());
+    let answered = world
+        .run(async |sys| {
+            Compose
+                .up(sys, &both)
+                .await
+                .map_err(|error| error.to_string())
+        })
+        .finished()
+        .unwrap_or(Ok(()));
+    assert_eq!(
+        answered,
+        Err("a/compose.yaml and b/compose.yaml both have a service db, and Compose would run them as one\n  fix: rename db in one of them".to_owned())
+    );
+    let asked = asked.lock().map(|asked| asked.clone()).unwrap_or_default();
+    assert!(asked.iter().all(|call| !call.contains(" up")), "{asked:?}");
+}

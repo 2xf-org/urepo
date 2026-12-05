@@ -2,7 +2,7 @@
 //! ports of the worktree, as [`urepo_api::Ports`].
 //!
 //! A worktree claims a block of ports the first time that it needs one, and
-//! keeps the block until its folder is gone. Each name of `ports` gets the
+//! keeps the block until `urepo down` gives it back or its folder is gone. Each name of `ports` gets the
 //! next port of the block. All the services of a worktree are one group of
 //! the services extension, so two worktrees run them side by side.
 
@@ -124,7 +124,8 @@ impl<'checkout> Local<'checkout> {
         Ok(shown(statuses, &question.ports))
     }
 
-    /// Stops every service of the worktree, and says the state of each.
+    /// Stops every service of the worktree, says the state of each, and
+    /// gives back the block of ports of the worktree.
     ///
     /// # Errors
     ///
@@ -143,6 +144,8 @@ impl<'checkout> Local<'checkout> {
         let services = &self.checkout.extensions.services;
         services.down(self.checkout.sys, &question).await?;
         let statuses = services.status(self.checkout.sys, &question).await?;
+        let root = self.checkout.root.to_string_lossy();
+        claim::release(self.checkout.sys, &self.checkout.home.join("ports"), &root)?;
         Ok(shown(statuses, &question.ports))
     }
 

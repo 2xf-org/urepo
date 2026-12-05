@@ -3,7 +3,9 @@
 //! The services of one worktree are one Compose project, named by
 //! [`ServicesQuestion::worktree`]. Each command names that project and the
 //! Compose file of each project, and gives Docker the variables of the
-//! caller with the variable of each port.
+//! caller with the variable of each port. Compose makes one service of two
+//! services of one name in two files, so `up` refuses two files that name
+//! one service.
 
 mod listing;
 #[cfg(test)]
@@ -31,6 +33,7 @@ impl Services for Compose {
         question: &'a ServicesQuestion,
     ) -> BoxFuture<'a, Result<(), ExtensionError>> {
         Box::pin(async move {
+            one_owner(sys, question).await?;
             let up = run(sys, question, &["up", "--wait"]).await?;
             if up.exit.success() {
                 return Ok(());
@@ -102,6 +105,30 @@ impl Services for Compose {
         sys.spawn(command(sys, question, &["logs", "--follow"]))
             .map_err(cannot_start)
     }
+}
+
+/// Refuses two files of `question` that name one service, so that two
+/// projects never share a service by chance.
+async fn one_owner(sys: &dyn Sys, question: &ServicesQuestion) -> Result<(), ExtensionError> {
+    if question.files.len() < 2 {
+        return Ok(());
+    }
+    let mut owners: BTreeMap<String, String> = BTreeMap::new();
+    for file in &question.files {
+        let alone = ServicesQuestion {
+            files: vec![file.clone()],
+            ..question.clone()
+        };
+        let names = output(sys, &alone, &["config", "--services"]).await?;
+        for name in names.lines().map(str::trim).filter(|name| !name.is_empty()) {
+            if let Some(first) = owners.insert(name.to_owned(), file.clone()) {
+                return Err(ExtensionError::new(format!(
+                    "{first} and {file} both have a service {name}, and Compose would run them as one\n  fix: rename {name} in one of them"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `docker compose` with the project of the worktree, each file, and

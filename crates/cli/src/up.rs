@@ -40,6 +40,13 @@ fn start<'a>(sys: &'a dyn Sys, arguments: &'a Arguments) -> BoxFuture<'a, Outcom
     Box::pin(up(sys, arguments))
 }
 
+/// What `urepo up` and `urepo down` show: one row for each service. The
+/// text and the JSON both render it.
+#[derive(Serialize)]
+pub(crate) struct ServicesView<R> {
+    pub(crate) services: Vec<R>,
+}
+
 /// One row of `urepo up`.
 #[derive(Serialize)]
 struct UpRow {
@@ -65,21 +72,23 @@ async fn up(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     let checkout = repository.checkout(sys);
     let local = service::open(&checkout);
     let selected = local.select(name, &repository.folder)?;
-    let rows: Vec<UpRow> = local
-        .up(&selected)
-        .await?
-        .into_iter()
-        .map(|service| UpRow {
-            state: service.state.to_string(),
-            address: service.address,
-            service: service.service,
-        })
-        .collect();
+    let view = ServicesView {
+        services: local
+            .up(&selected)
+            .await?
+            .into_iter()
+            .map(|service| UpRow {
+                state: service.state.to_string(),
+                address: service.address,
+                service: service.service,
+            })
+            .collect(),
+    };
     if arguments.json() {
-        return Ok(Report::of(json(&rows)));
+        return Ok(Report::of(json(&view)));
     }
     let mut table = Table::default();
-    for row in &rows {
+    for row in &view.services {
         table.push([
             row.service.clone(),
             row.address.clone().unwrap_or_default(),
@@ -96,9 +105,10 @@ async fn up(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     })
 }
 
-/// The JSON of the services of `rows`, with one service on each line.
-pub(crate) fn json(rows: &[impl Serialize]) -> String {
-    let rows: Vec<String> = rows
+/// The JSON of `view`, with one service on each line.
+pub(crate) fn json<R: Serialize>(view: &ServicesView<R>) -> String {
+    let rows: Vec<String> = view
+        .services
         .iter()
         .map(|row| serde_json::to_string(row).expect("a row is JSON"))
         .collect();
@@ -128,22 +138,27 @@ mod tests {
 
     #[test]
     fn the_json_has_one_service_on_each_line() {
-        let rows = [
-            UpRow {
-                service: "a".to_owned(),
-                address: Some("http://localhost:20417".to_owned()),
-                state: "ready".to_owned(),
-            },
-            UpRow {
-                service: "db".to_owned(),
-                address: None,
-                state: "starting".to_owned(),
-            },
-        ];
+        let view = ServicesView {
+            services: vec![
+                UpRow {
+                    service: "a".to_owned(),
+                    address: Some("http://localhost:20417".to_owned()),
+                    state: "ready".to_owned(),
+                },
+                UpRow {
+                    service: "db".to_owned(),
+                    address: None,
+                    state: "starting".to_owned(),
+                },
+            ],
+        };
         assert_eq!(
-            json(&rows),
+            json(&view),
             "{\"services\": [\n  {\"service\":\"a\",\"address\":\"http://localhost:20417\",\"state\":\"ready\"},\n  {\"service\":\"db\",\"address\":null,\"state\":\"starting\"}\n]}\n"
         );
-        assert_eq!(json(&[] as &[UpRow]), "{\"services\": []}\n");
+        let empty: ServicesView<UpRow> = ServicesView {
+            services: Vec::new(),
+        };
+        assert_eq!(json(&empty), "{\"services\": []}\n");
     }
 }

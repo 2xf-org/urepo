@@ -62,7 +62,9 @@ pub enum ServiceError {
     )]
     Full,
     /// The machine refused a call.
-    #[error("{0}")]
+    #[error(
+        "{0}\n  fix: check that urepo can write ~/.urepo/ports and read the folder of the worktree"
+    )]
     Machine(#[from] urepo_sys::Error),
     /// The services extension failed.
     #[error("{0}")]

@@ -5,8 +5,9 @@
 //! with the highest generation owns the block. A file appears whole or not
 //! at all, and only when no file has its name, so two worktrees that take
 //! one block at the same moment cannot both make its next generation. A
-//! worktree keeps its block until its folder is gone. Then another worktree
-//! takes the block with the next generation, and removes the older ones.
+//! worktree keeps its block until `urepo down` gives it back, or until its
+//! folder is gone. Then another worktree takes the block with the next
+//! generation, and removes the older ones.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -178,6 +179,24 @@ pub(crate) fn take(
         sys.remove(&folder.join(format!("{}.{}", older.0, older.1)))?;
     }
     Ok(true)
+}
+
+/// Gives back each block that the worktree at `root` claims in `folder`, so
+/// that another worktree can take it. A claim of another worktree stays.
+///
+/// # Errors
+///
+/// When the claims cannot be read or removed.
+pub(crate) fn release(sys: &dyn Sys, folder: &Path, root: &str) -> Result<(), Error> {
+    for (block, generation) in generations(sys, folder)? {
+        let path = folder.join(format!("{block}.{generation}"));
+        match sys.read(&path) {
+            Ok(bytes) if bytes == root.as_bytes() => sys.remove(&path)?,
+            Ok(_) | Err(Error::NotFound { .. }) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 /// The highest claim of each block that has one. A claim that is removed
