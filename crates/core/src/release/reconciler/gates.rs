@@ -117,7 +117,7 @@ pub(crate) async fn evaluate(
     })
 }
 
-/// The projects among `subject`'s project and those it depends on that lack
+/// The projects that `subject` ships (see [`Graph::covered`]) and that lack
 /// trusted records for `commit`.
 pub(crate) async fn untested(
     sys: &dyn Sys,
@@ -126,10 +126,13 @@ pub(crate) async fn untested(
     subject: &Subject<'_>,
     commit: &Commit,
 ) -> Result<Vec<ProjectName>, ReleaseError> {
-    let mut projects: Vec<&ProjectName> = vec![&subject.project.name];
-    projects.extend(graph.dependencies(&subject.project.name));
+    // The project comes first: its answer reads the records of every
+    // project it ships at once, so the others reuse them.
+    let own = &subject.project.name;
+    let mut covered = graph.covered(own);
+    covered.remove(own);
     let mut untested = Vec::new();
-    for project in projects {
+    for project in std::iter::once(own).chain(covered) {
         if !reach.trusted.tested(sys, project, commit).await? {
             untested.push(project.clone());
         }

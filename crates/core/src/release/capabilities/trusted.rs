@@ -11,8 +11,9 @@ use crate::release::capabilities::forge::Answer;
 /// [`ReleaseError::Trusted`](crate::release::ReleaseError::Trusted).
 pub trait Trusted: Send + Sync {
     /// Whether every cached task of `project` alone has a record under
-    /// `trusted` for `commit`. The gate *checks* asks this of the project
-    /// and of each project it depends on.
+    /// `trusted` for `commit`. The gate *checks* asks this of each project
+    /// that the release ships: the project, the projects nested in its
+    /// folder, and the projects that they depend on.
     fn tested<'call>(
         &'call self,
         sys: &'call dyn Sys,

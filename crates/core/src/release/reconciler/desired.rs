@@ -23,8 +23,7 @@ pub(crate) enum Desired {
         commit: Commit,
     },
     /// An automatic environment takes the newest commit of the main branch
-    /// that changes the project or a project it depends on and passes its
-    /// checks.
+    /// that changes a project the release ships and passes its checks.
     Auto {
         /// That commit.
         commit: Commit,
@@ -156,7 +155,7 @@ async fn when_requested(
     })
 }
 
-/// The newest commit up to `main` that changes the project or a dependency
+/// The newest commit up to `main` that changes a project the release ships
 /// and passes its checks. The search stops at `live`, so a failing commit
 /// never rolls an environment back.
 pub(crate) async fn automatic(

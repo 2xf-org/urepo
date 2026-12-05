@@ -53,9 +53,15 @@ Do one of these steps:
 - Release the commit to `qa` first, with the command that the message gives. Then request `hub@prod` again.
 - Waive the gate with a reason. See [The two gates](#the-two-gates).
 
+### What a release ships
+
+A release ships its project, each project in the folder of that project, and each project that these projects depend on. A commit that changes one of these projects changes the release. The `checks` gate examines each of these projects.
+
+Thus one release can deploy a full product. For example, `apps/cloud` holds the projects `apps/cloud/api`, `apps/cloud/web`, and `apps/cloud/infra`. Give release tables only to `apps/cloud`, and let its `apply` command deploy all three. A change to `apps/cloud/web` then changes `apps/cloud@dev`. When you want to release a part alone, give that part its own release tables.
+
 ### A shared package with two projects
 
-A project is behind when `main` has commits that change the project, or a project that it depends on, after the live commit. In this example, `hub` and `web` depend on `packages/shared`, and a commit changes only `packages/shared`:
+A project is behind when `main` has commits after the live commit that change a project that the release ships. In this example, `hub` and `web` depend on `packages/shared`, and a commit changes only `packages/shared`:
 
 1. urepo releases `hub` and `web` to `dev`, because the commit changes a project that each of them depends on.
 2. You request `hub@qa`, and you do not request `web@qa`.
@@ -79,7 +85,7 @@ urepo release request all@qa
 
 The desired commit of a release comes from one of two sources:
 
-- An environment with `auto = true` releases the newest commit of the main branch that passes its checks. That commit must change the project, or a project that it depends on. urepo never looks at commits older than the live commit. Thus a failed commit never moves the project back.
+- An environment with `auto = true` releases the newest commit of the main branch that passes its checks. That commit must change a project that the release [ships](#what-a-release-ships). urepo never looks at commits older than the live commit. Thus a failed commit never moves the project back.
 - Each other environment releases the commit of the newest request.
 
 ### Requests
@@ -123,10 +129,10 @@ A failed attempt holds the release of its commit. urepo does not try that commit
 
 ## Which releases are behind
 
-`urepo release status` prints one row for each project and environment. The `behind` column counts the commits of the main branch after the live commit that change the project, or a project that it depends on.
+`urepo release status` prints one row for each project and environment. The `behind` column counts the commits of the main branch after the live commit that change a project that the release [ships](#what-a-release-ships).
 
 - `0` means that the live commit has each such change.
-- A name in parentheses is a project that the release depends on and that those commits change.
+- A name in parentheses is a project outside the folder of the release that those commits change.
 - The column is empty when no commit is live.
 
 urepo counts the commits in the git history of your clone. Thus get the newest commits of the main branch first, and use a clone with the full history.
@@ -135,7 +141,7 @@ urepo counts the commits in the git history of your clone. Thus get the newest c
 
 | Gate | Passes when |
 | --- | --- |
-| `checks` | Each cached task of the project, and of the projects that it depends on, has a `trusted` store record at the target commit |
+| `checks` | Each cached task of each project that the release [ships](#what-a-release-ships) has a `trusted` store record at the target commit |
 | `after` | The target commit is live, or was live at any time, for the project in the preceding environment |
 
 Thus a rollback to a commit that was live in the preceding environment passes `after`. A request for a commit that the preceding environment replaced later also passes `after`.

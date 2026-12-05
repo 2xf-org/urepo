@@ -200,6 +200,21 @@ impl Graph {
         })
     }
 
+    /// The project `name`, the projects nested in its folder, and every
+    /// project that they depend on: what a release of `name` ships.
+    #[must_use]
+    pub fn covered(&self, name: &ProjectName) -> BTreeSet<&ProjectName> {
+        let Some(project) = self.projects.get(name) else {
+            return BTreeSet::new();
+        };
+        let mut covered = BTreeSet::new();
+        for member in std::iter::once(project).chain(self.nested(name)) {
+            covered.insert(&member.name);
+            covered.extend(self.dependencies(&member.name));
+        }
+        covered
+    }
+
     /// Every project that depends on `name`, directly or not, without itself:
     /// what a change to it affects.
     #[must_use]

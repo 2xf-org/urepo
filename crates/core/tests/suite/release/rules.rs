@@ -760,6 +760,79 @@ fn the_status_says_how_far_each_release_is_behind_and_through_which_dependency()
     assert_eq!(behind, expected);
 }
 
+/// A world where `c` holds the nested project `c/n`, which depends on `a`,
+/// and only `c` has release tables.
+fn nested_lab() -> (World, Lab) {
+    let nested =
+        "[project]\nname    = \"c/n\"\ndepends = [\"a\"]\n\n[task.build]\nrun = \"build n\"\n";
+    let files = vec![
+        (
+            format!("{ROOT}/.urepo/urepo.toml"),
+            release::ROOT_FILE.to_owned(),
+        ),
+        (
+            format!("{ROOT}/a/urepo.toml"),
+            release::project_file("a", &[]),
+        ),
+        (
+            format!("{ROOT}/c/urepo.toml"),
+            release::project_file("c", &[]),
+        ),
+        (format!("{ROOT}/c/n/urepo.toml"), nested.to_owned()),
+    ];
+    let mut world = World::new(2);
+    let lab = Lab::custom(files, &[("a", &[]), ("c", &["c/n", "a"]), ("c/n", &["a"])]);
+    lab.install(&mut world);
+    (world, lab)
+}
+
+/// A release ships the projects nested in its folder: a change to one moves
+/// it, and *checks* holds it until that project passes too.
+#[test]
+fn a_release_ships_the_projects_nested_in_its_folder() {
+    let (mut world, lab) = nested_lab();
+    lab.ledger().pass_all();
+    let genesis = lab.ledger().head();
+    apply(&lab, &mut world, "c@staging");
+    let change = lab.ledger().push(&["c/n"]);
+    lab.ledger().pass("c", &change);
+    lab.ledger().pass("a", &change);
+    let view = apply(&lab, &mut world, "c@staging");
+    assert_eq!(view.release.desired.as_ref(), Some(&genesis), "{view:?}");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Live);
+    lab.ledger().pass("c/n", &change);
+    let view = apply(&lab, &mut world, "c@staging");
+    assert_eq!(view.release.desired.as_ref(), Some(&change), "{view:?}");
+    assert_eq!(view.release.outcome, ReleaseOutcome::Applied);
+}
+
+/// The status counts changes to nested projects and to what they depend on,
+/// and names only the projects outside the folder of the release.
+#[test]
+fn the_status_names_the_projects_outside_the_folder_that_moved_a_release() {
+    let (mut world, lab) = nested_lab();
+    lab.ledger().pass_all();
+    apply(&lab, &mut world, "c@staging");
+    lab.ledger().push(&["c/n"]);
+    lab.ledger().push(&["a"]);
+    let projects: Vec<_> = lab
+        .graph
+        .projects()
+        .filter(|project| project.name.as_str() == "c")
+        .collect();
+    let status = lab
+        .call(&mut world, async |session, capabilities| {
+            urepo_core::release::status(session, capabilities, &projects).await
+        })
+        .expect("the status reads");
+    let staging = status
+        .rows
+        .iter()
+        .find(|row| row.environment.as_str() == "staging")
+        .expect("c takes part in staging");
+    assert_eq!(staging.behind_text(), "2 (a)");
+}
+
 #[test]
 fn a_pending_release_runs_on_its_tables_runner() {
     let mut files = release::standard_files();

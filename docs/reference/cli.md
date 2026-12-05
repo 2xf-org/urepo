@@ -217,7 +217,7 @@ The release commands read the releases through the `github` extension, and need 
 
 Prints a row for each project and environment. The row shows the live commit, the desired commit, and the account that asked for it. It also shows the gate or the failed attempt that holds the release.
 
-The `behind` column counts the commits of the main branch after the live commit that change the project, or a project that it depends on. It names each such dependency in parentheses, as in `1 (packages/shared)`. urepo counts the commits in the git history of the clone. See [Which releases are behind](../concepts/releases.md#which-releases-are-behind).
+The `behind` column counts the commits of the main branch after the live commit that change a project that the release ships. It names each such project outside the folder of the release in parentheses, as in `1 (packages/shared)`. urepo counts the commits in the git history of the clone. See [Which releases are behind](../concepts/releases.md#which-releases-are-behind).
 
 `--json`: `v`, `rows`. Each row has `project`, `environment`, `live`, `behind`, `changed`, `desired`, `requested_by`, `held_by`, and `reason`.
 
