@@ -69,7 +69,7 @@ pub(crate) fn release_scenario() -> (World, String) {
         &plan.expect("the scenario runs without faults"),
     );
     let requested = lab
-        .request(&mut world, "a", None, None, "felipe")
+        .request(&mut world, "a", "felipe")
         .finished()
         .expect("the scenario runs without faults")
         .expect("the scenario runs without faults");

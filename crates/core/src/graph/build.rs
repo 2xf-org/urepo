@@ -16,8 +16,8 @@ use crate::graph::graph_error::GraphError;
 use crate::graph::order;
 use crate::model::relative_path;
 use crate::model::{
-    ExtensionName, Origin, PlatformScope, Project, ProjectName, Supplier, Task, TaskAddress,
-    TaskName, TaskReference, VariableName, Workspace,
+    Environment, ExtensionName, Origin, PlatformScope, Project, ProjectName, Supplier, Task,
+    TaskAddress, TaskName, TaskReference, VariableName, Workspace,
 };
 
 impl Graph {
@@ -318,19 +318,24 @@ fn resolve_project(
         }
     }
 
-    let releases = file
-        .releases
-        .iter()
-        .map(|release| {
-            let environment = workspace
-                .environment(&release.environment)
-                .expect("the project file was checked against the root file's environments");
-            (
-                release.environment.clone(),
-                release.to_release_table(environment),
-            )
-        })
-        .collect();
+    let releases =
+        file.releases
+            .iter()
+            .flat_map(|release| {
+                let environments: Vec<&Environment> = match &release.environment {
+                    Some(name) => vec![workspace.environment(name).expect(
+                        "the project file was checked against the root file's environments",
+                    )],
+                    None => workspace.environments.iter().collect(),
+                };
+                environments.into_iter().map(|environment| {
+                    (
+                        environment.name.clone(),
+                        release.to_release_table(environment),
+                    )
+                })
+            })
+            .collect();
     Ok(Project {
         name: name.clone(),
         folder: folder.into(),

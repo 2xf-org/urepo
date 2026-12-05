@@ -2,8 +2,8 @@
 //! request it sends must be the recorded one, to the letter, and what it
 //! returns is what the recorded response means.
 
-use urepo_core::model::{DryRun, EnvironmentName, Gate, ProjectName, ReleaseAddress};
-use urepo_core::release::{Ask, Forge, PastRelease, ReleaseState, Request, Scope, Waiver};
+use urepo_core::model::{DryRun, EnvironmentName, ProjectName, ReleaseAddress};
+use urepo_core::release::{Ask, Forge, PastRelease, ReleaseState, Request, Scope};
 use urepo_sys::Timestamp;
 
 use crate::support::github::{TOKEN, commit, github, sha};
@@ -128,7 +128,7 @@ fn a_release_is_a_deployment_of_the_environment_with_the_project_as_its_task() {
 }
 
 /// Runs for another environment, for another project and with another name
-/// are passed over; the cancelled run that waives `after` is the request.
+/// are passed over; the cancelled run is the request.
 #[test]
 fn the_newest_request_is_the_newest_run_on_main_that_asks_for_it_whatever_its_conclusion() {
     let mut world = replaying(fixture!("newest_request"));
@@ -148,11 +148,6 @@ fn the_newest_request_is_the_newest_run_on_main_that_asks_for_it_whatever_its_co
         Some(Request {
             ask: Ask {
                 scope: Scope::of(&address),
-                commit: Some(commit(&sha('3'))),
-                waiver: Some(Waiver {
-                    gate: Gate::After,
-                    reason: "qa is down".to_owned(),
-                }),
             },
             actor: "mara".to_owned(),
             id: 4182,
@@ -164,27 +159,17 @@ fn the_newest_request_is_the_newest_run_on_main_that_asks_for_it_whatever_its_co
     assert_complete(&mut world);
 }
 
-fn inputs(commit_digit: char, waiving: bool) -> Ask {
-    Ask {
-        scope: Scope::parse("hub@prod").expect("a scope"),
-        commit: Some(commit(&sha(commit_digit))),
-        waiver: waiving.then(|| Waiver {
-            gate: Gate::After,
-            reason: "incident 42".to_owned(),
-        }),
-    }
-}
-
 #[test]
-fn the_release_workflow_runs_on_the_main_branch_and_a_waiver_adds_its_reason() {
+fn the_release_workflow_runs_on_the_main_branch_and_a_dry_run_sends_nothing() {
     let mut world = replaying(fixture!("dispatch_release"));
     let github = github();
-    let (plain, waiving) = (inputs('3', false), inputs('2', true));
+    let ask = Ask {
+        scope: Scope::parse("hub@prod").expect("a scope"),
+    };
     world
         .run(async |sys| {
-            github.request(sys, "main", &plain, DryRun::Off).await?;
-            github.request(sys, "main", &waiving, DryRun::On).await?;
-            github.request(sys, "main", &waiving, DryRun::Off).await
+            github.request(sys, "main", &ask, DryRun::On).await?;
+            github.request(sys, "main", &ask, DryRun::Off).await
         })
         .finished()
         .expect("the run is not killed")

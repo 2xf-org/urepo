@@ -7,7 +7,7 @@ use urepo_sys::Sys;
 
 use crate::error::{Error, Exits};
 use crate::graph::Graph;
-use crate::model::{Commit, EnvironmentName, Project, ProjectName};
+use crate::model::{Commit, EnvironmentName, Project, ProjectName, relative_path};
 use crate::release::capabilities::capabilities::{Capabilities, Reach};
 use crate::release::reconciler::desired::Desired;
 use crate::release::reconciler::gates;
@@ -105,8 +105,7 @@ pub(super) async fn row(
     let survey = Survey::take(sys, graph, reach, subject, main).await?;
     let held_by = match survey.pending() {
         Some(target) => {
-            let gated =
-                gates::evaluate(sys, graph, reach, subject, &survey.desired, target).await?;
+            let gated = gates::evaluate(sys, graph, reach, subject, target).await?;
             hold::held_by(sys, reach, subject, &survey.desired, target, &gated).await?
         }
         None => None,
@@ -137,9 +136,9 @@ pub(super) async fn row(
     })
 }
 
-/// How many commits after `live` up to `main` change the project of
-/// `subject` or a project it depends on, and which of those dependencies
-/// they change, read from the history of the checkout.
+/// How many commits after `live` up to `main` change a project that
+/// `subject` ships, and which of those projects outside its folder they
+/// change, read from the history of the checkout.
 async fn behind(
     sys: &dyn Sys,
     graph: &Graph,
@@ -155,11 +154,15 @@ async fn behind(
         .await?;
     let mut changed = Vec::new();
     if !commits.is_empty() {
-        for name in graph.dependencies(&subject.project.name) {
-            let Some(dependency) = graph.project(name) else {
+        let own = relative_path::slashed(&subject.project.folder);
+        for name in graph.covered(&subject.project.name) {
+            let Some(shipped) = graph.project(name) else {
                 continue;
             };
-            let folder = [dependency.folder.clone()];
+            if relative_path::inside(&relative_path::slashed(&shipped.folder), &own) {
+                continue;
+            }
+            let folder = [shipped.folder.clone()];
             let theirs = reach
                 .history
                 .commits(sys, Some(live), main, &folder)

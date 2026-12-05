@@ -217,7 +217,7 @@ The release commands read the releases through the `github` extension, and need 
 
 Prints a row for each project and environment. The row shows the live commit, the desired commit, and the account that asked for it. It also shows the gate or the failed attempt that holds the release.
 
-The `behind` column counts the commits of the main branch after the live commit that change the project, or a project that it depends on. It names each such dependency in parentheses, as in `1 (packages/shared)`. urepo counts the commits in the git history of the clone. See [Which releases are behind](../concepts/releases.md#which-releases-are-behind).
+The `behind` column counts the commits of the main branch after the live commit that change a project that the release ships. It names each such project outside the folder of the release in parentheses, as in `1 (packages/shared)`. urepo counts the commits in the git history of the clone. See [Which releases are behind](../concepts/releases.md#which-releases-are-behind).
 
 `--json`: `v`, `rows`. Each row has `project`, `environment`, `live`, `behind`, `changed`, `desired`, `requested_by`, `held_by`, and `reason`.
 
@@ -227,15 +227,14 @@ Runs `prepare` in a checkout of the target commit, then the `plan` command. It p
 
 `--json`: `v`, `project`, `environment`, `target`, `live`, `steps`, `commits`, `gates`, `held`.
 
-### `urepo release request <project@environment> [--commit <commit>] [--override after --reason <text>]`
+### `urepo release request <project@environment>`
 
 Requests one release on the main branch. With `all@<environment>` as the target, it requests each release of that environment. The `github` extension dispatches the release workflow, and that run is the request.
 
-- `--commit` must be a commit of the main branch. The default is the commit that is live in the preceding environment.
-- `--override after` waives the gate `after`, and needs `--reason`.
+- The request takes the commit that is live in the preceding environment. See [Requests](../concepts/releases.md#requests).
 - `--dry-run` prints the request and its name, and requests nothing.
 
-`--json`: `v`, `dry_run`, `request` (with `project`, `environment`, `commit`, and `override`), `name`.
+`--json`: `v`, `dry_run`, `request` (with `project` and `environment`), `name`.
 
 ### `urepo release list <project@environment>`
 

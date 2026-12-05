@@ -3,9 +3,8 @@
 //!
 //! The world has three projects, `b` depending on `a`, in an automatic
 //! `staging` and a requested `prod`. People push, pass checks and request,
-//! sometimes an untested commit, sometimes waiving *after*, and sometimes the
-//! same commit again, sometimes without a commit, for one project or for all;
-//! someone dispatches runs the core must not count. The
+//! sometimes the same release again, for one project or for all; someone
+//! dispatches runs the core must not count. The
 //! reconciler's jobs run together, each in its concurrency group, with the
 //! GitHub token set, and are killed at seed-chosen steps. The `deploy`
 //! command, `prepare` and the fake GitHub check *no overlap*, *only tested
@@ -78,7 +77,7 @@ fn act(lab: &Lab, world: &mut World) {
             let mut ledger = lab.ledger();
             let scope = SCOPES[(ledger.next() % 4) as usize];
             let person = PEOPLE[(ledger.next() % 3) as usize];
-            ledger.requested_default(scope, person);
+            ledger.requested(scope, person);
         }
         9 => {
             let minutes = lab.ledger().next() % 360 + 10;
@@ -99,12 +98,11 @@ fn request_again(ledger: &mut release::Ledger, project: &str) {
 }
 
 /// Someone dispatches a run that is no request: on another branch, started
-/// by another event, or waiving `checks`.
+/// by another event, or under a name that is no request.
 fn forge(lab: &Lab) {
     let mut ledger = lab.ledger();
     let project = PROJECTS[(ledger.next() % 3) as usize];
-    let head = ledger.head();
-    let name = release::run_name(&release::inputs(project, "prod", Some(&head), None));
+    let name = format!("release {project}@prod");
     match ledger.next() % 3 {
         0 => {
             ledger.start_run(name, "agent", "feature");
@@ -115,30 +113,23 @@ fn forge(lab: &Lab) {
             ledger.runs[index].event = "push".to_owned();
         }
         _ => {
-            ledger.start_run(
-                format!("{name} override checks because late"),
-                "agent",
-                "main",
-            );
+            ledger.start_run(format!("{name} now"), "agent", "main");
         }
     }
 }
 
-/// Requests a release to `prod` of the commit live in `staging`, or of the
-/// head, which may be untested, sometimes waiving *after*.
+/// Requests a release to `prod` of the commit live in `staging`.
 fn request(lab: &Lab, world: &mut World) {
-    let (project, target, reason, person) = {
+    let (project, person) = {
         let mut ledger = lab.ledger();
         let project = PROJECTS[(ledger.next() % 3) as usize];
-        let reason = ledger.next().is_multiple_of(5).then_some("staging is down");
-        let target = (!ledger.next().is_multiple_of(3)).then(|| ledger.head());
         let person = PEOPLE[(ledger.next() % 3) as usize];
-        (project, target, reason, person)
+        (project, person)
     };
-    match lab.request(world, project, target.as_ref(), reason, person) {
+    match lab.request(world, project, person) {
         Outcome::Finished(Ok(_)) => {}
         Outcome::Finished(Err(Error::Release(ReleaseError::NoTarget { .. }))) => {}
-        Outcome::Finished(Err(error)) => panic!("a request of a commit of main fails: {error}"),
+        Outcome::Finished(Err(error)) => panic!("a request fails: {error}"),
         Outcome::Killed => {}
     }
 }
@@ -333,7 +324,7 @@ fn ready_release(world: &mut World) -> (Lab, Commit) {
     {
         view.expect("staging applies");
     }
-    lab.request(world, "a", None, None, "felipe")
+    lab.request(world, "a", "felipe")
         .finished()
         .expect("no faults")
         .expect("the request is dispatched");

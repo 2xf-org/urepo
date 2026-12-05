@@ -11,11 +11,10 @@
 //! Release reconciliation rules:
 //!
 //! - The main branch is the `source` of the first environment.
-//! - A request names one release or every release of an environment, and
-//!   optionally a commit. A non-automatic environment takes the newest
-//!   request for the release on the main branch, whatever became of it. A
-//!   request without a commit takes the commit that was live in the
-//!   preceding environment when the request was made.
+//! - A request names one release or every release of an environment. A
+//!   non-automatic environment takes the newest request for the release on
+//!   the main branch, whatever became of it. A request takes the commit that
+//!   was live in the preceding environment when the request was made.
 //! - An automatic environment takes the newest commit of the main branch
 //!   that changes the project or a project it depends on and passes its
 //!   checks, looking no further back than the live commit.
@@ -24,11 +23,11 @@
 //!   after each successful apply, and one with the status *failure* after
 //!   each failed `prepare` or `apply`.
 //! - A failed attempt holds the release of its commit until a newer request
-//!   asks for that commit again, or another commit is desired.
+//!   takes that commit again, or another commit is desired.
 //! - *Checks* passes when every cached task of the project and the projects
 //!   it depends on has a trusted record for the target.
 //! - *After* passes when the target is or was live in the preceding
-//!   environment. A request may waive it, with a reason.
+//!   environment.
 //!
 //! `capabilities/` holds the traits a release reaches the world through and
 //! the value types they carry, `reconciler/` the desired and live commits,
@@ -71,7 +70,7 @@ pub use reconciler::gates::{GateReport, GateState};
 pub use reconciler::hold::Hold;
 pub use reconciler::table_commands::PlanOutput;
 pub use release_error::ReleaseError;
-pub use request::{Ask, Request, Scope, Waiver};
+pub use request::{Ask, Request, Scope};
 
 // Capability traits.
 pub use capabilities::forge::Forge;

@@ -68,32 +68,33 @@ pub(crate) fn extension_file(
 }
 
 /// The problems of a project file against the root file: each release table
-/// names an environment and an `after` that precedes it.
+/// names an environment and an `after` that precedes it. `[release]` names
+/// no environment and has no `after`.
 pub(crate) fn project_file(root: &RootFile, file: &ProjectFile) -> Vec<Problem> {
     let mut problems = Vec::new();
     let chain = root.chain();
     for table in &file.releases {
+        let Some(environment) = &table.environment else {
+            continue;
+        };
         let mut invalid = |key: &str, reason: String| {
             problems.push(Problem::new(
                 table.line,
                 ProblemKind::Invalid {
-                    key: format!("release.{}.{key}", table.environment),
+                    key: format!("release.{environment}.{key}"),
                     reason,
                 },
             ));
         };
         let Some(position) = chain
             .iter()
-            .position(|environment| environment.name == table.environment)
+            .position(|candidate| candidate.name == *environment)
         else {
-            let reason = format!(
-                "`{}` names no environment of the root file",
-                table.environment
-            );
+            let reason = format!("`{environment}` names no environment of the root file");
             problems.push(Problem::new(
                 table.line,
                 ProblemKind::Invalid {
-                    key: format!("release.{}", table.environment),
+                    key: format!("release.{environment}"),
                     reason,
                 },
             ));
@@ -102,14 +103,11 @@ pub(crate) fn project_file(root: &RootFile, file: &ProjectFile) -> Vec<Problem> 
         if let Some(after) = table.after.as_ref().and_then(After::preceding)
             && !chain[..position]
                 .iter()
-                .any(|environment| environment.name == *after)
+                .any(|candidate| candidate.name == *after)
         {
             invalid(
                 "after",
-                format!(
-                    "`{after}` is not an environment before `{}`",
-                    table.environment
-                ),
+                format!("`{after}` is not an environment before `{environment}`"),
             );
         }
     }

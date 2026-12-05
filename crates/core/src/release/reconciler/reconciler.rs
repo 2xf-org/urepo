@@ -64,7 +64,7 @@ pub(crate) async fn reconcile(
     let Some(target) = survey.pending().cloned() else {
         return Ok(report);
     };
-    let gated = gates::evaluate(sys, graph, reach, subject, &survey.desired, &target).await?;
+    let gated = gates::evaluate(sys, graph, reach, subject, &target).await?;
     report.gates.clone_from(&gated.gates);
     let hold = hold::held_by(sys, reach, subject, &survey.desired, &target, &gated).await?;
     if let Some(hold) = hold {

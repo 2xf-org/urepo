@@ -141,17 +141,8 @@ the tasks of hub@prod: cannot read /work/.urepo/urepo.toml: permission denied
 ## Release::Command exit 4
 the `apply` command of hub@prod: exited with status 1
 
-## Release::Override exit 2
-a release that waives a gate gives a reason with --reason
-
-## Release::Unwaivable exit 2
-the gate `checks` cannot be waived; only `after` can
-
-## Release::NotOnBranch exit 2
-`2000000a` is not a commit of the branch `main`
-
 ## Release::NoTarget exit 2
-hub@prod has no target: staging runs nothing yet; name one with --commit
+hub@prod has no target: nothing is live in staging: release hub@staging first (urepo release request hub@staging)
 
 ## Stack::NoStack exit 2
 no project in `apps/web` or among the projects it requires has a [stack] table

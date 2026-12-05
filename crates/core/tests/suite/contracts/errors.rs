@@ -439,32 +439,12 @@ fn every_error() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "Release::Override",
-            ReleaseError::Override {
-                reason: "a release that waives a gate gives a reason with --reason".to_owned(),
-            }
-            .into(),
-        ),
-        (
-            "Release::Unwaivable",
-            ReleaseError::Unwaivable {
-                gate: parse("checks"),
-            }
-            .into(),
-        ),
-        (
-            "Release::NotOnBranch",
-            ReleaseError::NotOnBranch {
-                commit: parse("2000000a"),
-                branch: "main".to_owned(),
-            }
-            .into(),
-        ),
-        (
             "Release::NoTarget",
             ReleaseError::NoTarget {
                 address: parse("hub@prod"),
-                reason: "staging runs nothing yet".to_owned(),
+                reason: "nothing is live in staging: release hub@staging first (urepo release \
+                         request hub@staging)"
+                    .to_owned(),
             }
             .into(),
         ),

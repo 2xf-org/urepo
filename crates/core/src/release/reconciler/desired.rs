@@ -3,28 +3,27 @@
 use urepo_sys::Sys;
 
 use crate::graph::Graph;
-use crate::model::{Commit, Gate};
+use crate::model::Commit;
 use crate::release::capabilities::capabilities::Reach;
 use crate::release::capabilities::forge::ReleaseState;
 use crate::release::reconciler::gates;
 use crate::release::release_error::ReleaseError;
-use crate::release::request::{Request, Waiver};
+use crate::release::request::Request;
 use crate::release::subject::{self, Subject};
 
 /// What a release should make live.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Desired {
-    /// The newest request sets the commit: the one it names, or the one its
-    /// default was when it was made, as a full commit of the main branch.
+    /// The newest request sets the commit: the one that was its target when
+    /// it was made.
     Requested {
         /// The request.
         request: Box<Request>,
-        /// Its commit, in full.
+        /// Its commit.
         commit: Commit,
     },
     /// An automatic environment takes the newest commit of the main branch
-    /// that changes the project or a project it depends on and passes its
-    /// checks.
+    /// that changes a project the release ships and passes its checks.
     Auto {
         /// That commit.
         commit: Commit,
@@ -53,15 +52,6 @@ impl Desired {
         }
     }
 
-    /// The waiver of `gate`, when the request waives it.
-    pub(crate) fn waiver(&self, gate: Gate) -> Option<&Waiver> {
-        self.request()?
-            .ask
-            .waiver
-            .as_ref()
-            .filter(|waiver| waiver.gate == gate)
-    }
-
     /// The desired commit of `subject`: the newest request, or in an
     /// automatic environment the newest passing commit up to `main`, the head
     /// of the main branch, looking no further back than `live`.
@@ -83,25 +73,11 @@ impl Desired {
                 reason: format!("no request for {address}"),
             });
         };
-        let Some(named) = &request.ask.commit else {
-            return when_requested(sys, graph, reach, subject, request, live).await;
-        };
-        Ok(match reach.history.on_branch(sys, named, branch).await? {
-            Some(commit) => Self::Requested {
-                request: Box::new(request),
-                commit,
-            },
-            None => Self::Nothing {
-                reason: format!(
-                    "the newest request, {}, names {named}, which is not a commit of `{branch}`",
-                    request.id
-                ),
-            },
-        })
+        when_requested(sys, graph, reach, subject, request, live).await
     }
 }
 
-/// What `request`, which names no commit, desires for `subject`: the commit
+/// What `request` desires for `subject`: the commit
 /// that was live in the preceding environment when the request was made, or,
 /// in an environment that follows none, the newest commit up to the head the
 /// main branch had then that changes the project and passes its checks.
@@ -156,7 +132,7 @@ async fn when_requested(
     })
 }
 
-/// The newest commit up to `main` that changes the project or a dependency
+/// The newest commit up to `main` that changes a project the release ships
 /// and passes its checks. The search stops at `live`, so a failing commit
 /// never rolls an environment back.
 pub(crate) async fn automatic(

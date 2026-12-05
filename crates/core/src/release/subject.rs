@@ -100,18 +100,16 @@ impl<'graph> Subject<'graph> {
         }))
     }
 
-    /// The folders of the project and of every project it depends on,
-    /// relative to the workspace root: what a commit must change to matter
-    /// to this release.
+    /// The folders of the projects that the release ships (see
+    /// [`Graph::covered`]), relative to the workspace root: what a commit
+    /// must change to matter to this release.
     pub(crate) fn folders(&self, graph: &Graph) -> Vec<PathBuf> {
-        let mut folders = vec![self.project.folder.clone()];
-        let dependencies = graph.dependencies(&self.project.name);
-        for dependency in dependencies {
-            if let Some(project) = graph.project(dependency) {
-                folders.push(project.folder.clone());
-            }
-        }
-        folders
+        graph
+            .covered(&self.project.name)
+            .into_iter()
+            .filter_map(|name| graph.project(name))
+            .map(|project| project.folder.clone())
+            .collect()
     }
 }
 

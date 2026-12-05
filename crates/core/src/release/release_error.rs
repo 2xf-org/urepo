@@ -4,7 +4,7 @@ use thiserror::Error;
 
 use crate::error::{Error, ExitStatus, Fault};
 use crate::git::GitError;
-use crate::model::{Commit, EnvironmentName, Gate, ProjectName, ReleaseAddress};
+use crate::model::{EnvironmentName, ProjectName, ReleaseAddress};
 
 /// Why a release cannot be planned, requested or applied. A release held by
 /// a gate is not an error: it is a state of the view.
@@ -97,28 +97,8 @@ pub enum ReleaseError {
         /// What failed.
         reason: String,
     },
-    /// A request waives a gate without a reason.
-    #[error("{reason}")]
-    Override {
-        /// What is wrong with the waiver.
-        reason: String,
-    },
-    /// A request waives a gate that cannot be waived.
-    #[error("the gate `{gate}` cannot be waived; only `after` can")]
-    Unwaivable {
-        /// The gate.
-        gate: Gate,
-    },
-    /// The commit of a request is not on the main branch.
-    #[error("`{commit}` is not a commit of the branch `{branch}`")]
-    NotOnBranch {
-        /// The commit.
-        commit: Commit,
-        /// The main branch.
-        branch: String,
-    },
     /// No commit can be the target of a release.
-    #[error("{address} has no target: {reason}; name one with --commit")]
+    #[error("{address} has no target: {reason}")]
     NoTarget {
         /// The release.
         address: ReleaseAddress,
@@ -166,9 +146,6 @@ impl Fault for ReleaseError {
             | Self::Setup { .. }
             | Self::NoApply { .. }
             | Self::UnknownExtension { .. }
-            | Self::Override { .. }
-            | Self::Unwaivable { .. }
-            | Self::NotOnBranch { .. }
             | Self::NoTarget { .. } => ExitStatus::Invalid,
             Self::Tasks { source, .. } => source.exit_status(),
             Self::Forge { .. }

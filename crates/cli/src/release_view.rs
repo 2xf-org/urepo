@@ -1,8 +1,6 @@
 //! The text of the views of releases: past releases, status, plan, request
 //! and apply.
 
-use std::fmt::Write as _;
-
 use urepo_core::model::DryRun;
 use urepo_core::release::{
     CiApplyListView, CiApplyView, GateReport, PlanOutput, ReleaseListView, ReleaseOutcome,
@@ -112,22 +110,7 @@ impl View for ReleaseRequestView {
         } else {
             "requested"
         };
-        let mut text = format!("{verb} {}", self.request.scope);
-        match &self.request.commit {
-            Some(commit) => {
-                let _ = write!(text, " at {commit}");
-            }
-            None => text.push_str(" at the commit live in the preceding environment"),
-        }
-        if let Some(waiver) = &self.request.waiver {
-            let _ = write!(
-                text,
-                "\nwaiving  {}\nreason   {}",
-                waiver.gate, waiver.reason
-            );
-        }
-        let _ = write!(text, "\nname     {}", self.name);
-        text
+        format!("{verb} {}\nname     {}", self.request.scope, self.name)
     }
 }
 

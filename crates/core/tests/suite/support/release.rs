@@ -16,12 +16,11 @@ use urepo_core::config::Configuration;
 use urepo_core::extension::Registry;
 use urepo_core::graph::Graph;
 use urepo_core::model::{
-    Commit, DryRun, EnvironmentName, Gate, ProjectName, ReleaseAddress, TaskAddress,
+    Commit, DryRun, EnvironmentName, ProjectName, ReleaseAddress, TaskAddress,
 };
 use urepo_core::release::{
     Answer, Ask, Capabilities, CiApplyListView, CiApplyView, Forge, History, PastRelease,
     ReleaseError, ReleasePlanView, ReleaseState, Request, Scope, TaskRunner, TasksOutcome, Trusted,
-    Waiver,
 };
 use urepo_core::session::Session;
 use urepo_core::{Error, release};
@@ -135,47 +134,13 @@ pub(crate) struct Run {
 
 /// The name of the run that asks for `ask`.
 pub(crate) fn run_name(ask: &Ask) -> String {
-    let mut name = format!("release {}", ask.scope);
-    if let Some(commit) = &ask.commit {
-        name.push_str(&format!(" {commit}"));
-    }
-    if let Some(waiver) = &ask.waiver {
-        name.push_str(&format!(
-            " override {} because {}",
-            waiver.gate, waiver.reason
-        ));
-    }
-    name
+    format!("release {}", ask.scope)
 }
 
 /// What the run named `name` asks for, or `None` when it is no request.
 pub(crate) fn from_run_name(name: &str) -> Option<Ask> {
-    let mut words = name.strip_prefix("release ")?.splitn(2, ' ');
-    let scope = Scope::parse(words.next()?)?;
-    let rest = words.next().unwrap_or_default();
-    let (commit, rest) = if rest.is_empty() || rest.starts_with("override ") {
-        (None, rest)
-    } else {
-        let (commit, rest) = rest.split_once(' ').unwrap_or((rest, ""));
-        (Some(commit.parse().ok()?), rest)
-    };
-    let waiver = if rest.is_empty() {
-        None
-    } else {
-        let (gate, reason) = rest.strip_prefix("override ")?.split_once(" because ")?;
-        let gate: Gate = gate.parse().ok()?;
-        (gate.waivable() && !reason.trim().is_empty())
-            .then(|| Waiver {
-                gate,
-                reason: reason.trim().to_owned(),
-            })?
-            .into()
-    };
-    Some(Ask {
-        scope,
-        commit,
-        waiver,
-    })
+    let scope = Scope::parse(name.strip_prefix("release ")?)?;
+    Some(Ask { scope })
 }
 
 /// The state of the outside world, across runs.
@@ -388,27 +353,11 @@ impl Ledger {
         id
     }
 
-    /// Dispatches a request for `project@environment` at `target` by
-    /// `actor`, waiving *after* for `reason` when one is given, as the
-    /// Actions tab would, without the checks of `urepo release request`.
-    pub(crate) fn requested(
-        &mut self,
-        project: &str,
-        environment: &str,
-        target: &Commit,
-        actor: &str,
-        reason: Option<&str>,
-    ) -> u64 {
-        let name = run_name(&inputs(project, environment, Some(target), reason));
-        self.start_run(name, actor, "main")
-    }
-
-    /// Dispatches a request for `scope` that names no commit, by `actor`.
-    pub(crate) fn requested_default(&mut self, scope: &str, actor: &str) -> u64 {
+    /// Dispatches a request for `scope` by `actor`, as the Actions tab
+    /// would, without the checks of `urepo release request`.
+    pub(crate) fn requested(&mut self, scope: &str, actor: &str) -> u64 {
         let ask = Ask {
             scope: Scope::parse(scope).expect("a scope"),
-            commit: None,
-            waiver: None,
         };
         self.start_run(run_name(&ask), actor, "main")
     }
@@ -447,15 +396,8 @@ impl Ledger {
     /// the standard world, written independently of the core.
     pub(crate) fn desired(&self, project: &str, environment: &str) -> Option<Commit> {
         if environment == "prod" {
-            let (run, ask) = self.newest_request(project, environment)?;
-            let Some(named) = ask.commit else {
-                return self.live_at(project, "staging", run.created);
-            };
-            return self
-                .main
-                .iter()
-                .find(|entry| entry.id.as_str().starts_with(named.as_str()))
-                .map(|entry| entry.id.clone());
+            let (run, _) = self.newest_request(project, environment)?;
+            return self.live_at(project, "staging", run.created);
         }
         let mut folders = vec![PathBuf::from(project)];
         folders.extend(self.projects[project].iter().map(PathBuf::from));
@@ -513,13 +455,10 @@ impl Ledger {
                 "no retry: {target} applied to {name} again after its last attempt failed"
             ));
         }
-        if environment == "prod" {
-            let waived = request.is_some_and(|(_, ask)| ask.waiver.is_some());
-            if !waived && !self.ever_live(project, "staging", target) {
-                broken.push(format!(
-                    "after: {target} applied to {name} while never live in staging"
-                ));
-            }
+        if environment == "prod" && !self.ever_live(project, "staging", target) {
+            broken.push(format!(
+                "after: {target} applied to {name} while never live in staging"
+            ));
         }
         if token {
             broken.push(format!(
@@ -527,24 +466,6 @@ impl Ledger {
             ));
         }
         self.violations.extend(broken);
-    }
-}
-
-/// What a request for `project@environment` at `target` asks, waiving
-/// *after* for `reason` when one is given.
-pub(crate) fn inputs(
-    project: &str,
-    environment: &str,
-    target: Option<&Commit>,
-    reason: Option<&str>,
-) -> Ask {
-    Ask {
-        scope: Scope::parse(&format!("{project}@{environment}")).expect("a scope"),
-        commit: target.cloned(),
-        waiver: reason.map(|reason| Waiver {
-            gate: Gate::After,
-            reason: reason.to_owned(),
-        }),
     }
 }
 
@@ -749,23 +670,6 @@ impl History for FakeHistory {
                 .filter(|entry| changes(entry))
                 .map(|entry| entry.id.clone())
                 .collect())
-        })
-    }
-
-    fn on_branch<'call>(
-        &'call self,
-        sys: &'call dyn Sys,
-        commit: &'call Commit,
-        branch: &'call str,
-    ) -> Answer<'call, Option<Commit>> {
-        Box::pin(async move {
-            pause(sys, &self.shared).await;
-            assert_eq!(branch, "main", "releases read the main branch");
-            Ok(lock(&self.shared)
-                .main
-                .iter()
-                .find(|entry| entry.id.as_str().starts_with(commit.as_str()))
-                .map(|entry| entry.id.clone()))
         })
     }
 
@@ -1061,30 +965,21 @@ impl Lab {
         })
     }
 
-    /// Runs `urepo release request` for `project@prod` at `target` as
-    /// `actor`, waiving *after* for `reason` when one is given.
+    /// Runs `urepo release request` for `project@prod` as `actor`.
     pub(crate) fn request(
         &self,
         world: &mut World,
         project: &str,
-        target: Option<&Commit>,
-        reason: Option<&str>,
         actor: &str,
     ) -> Outcome<Result<release::ReleaseRequestView, Error>> {
         self.ledger().dispatcher = actor.to_owned();
         let scope = Scope::parse(&format!("{project}@prod")).expect("a scope");
-        let waiver = reason.map(|reason| Waiver {
-            gate: Gate::After,
-            reason: reason.to_owned(),
-        });
         let fakes = self.fakes(None);
         world.run(async |sys| {
             release::request(
                 &self.session(sys),
                 fakes.capabilities(),
                 &scope,
-                target,
-                waiver,
                 DryRun::Off,
             )
             .await

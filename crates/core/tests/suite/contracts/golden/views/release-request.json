@@ -3,9 +3,7 @@
   "dry_run": false,
   "request": {
     "project": "a",
-    "environment": "prod",
-    "commit": "1000000100000000000000000000000000000000",
-    "override": null
+    "environment": "prod"
   },
-  "name": "release a@prod 1000000100000000000000000000000000000000"
+  "name": "release a@prod"
 }

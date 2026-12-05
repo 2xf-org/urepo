@@ -28,6 +28,10 @@ const PROJECT_KEYS: [&str; 3] = ["name", "depends", "requires"];
 const STACK_KEYS: [&str; 4] = ["compose", "profiles", "ports", "build"];
 const RELEASE_KEYS: [&str; 6] = ["use", "apply", "plan", "prepare", "runner", "after"];
 
+/// The keys of `[release]`, the table for every environment: each
+/// environment keeps its own `after`.
+const SHARED_RELEASE_KEYS: [&str; 5] = ["use", "apply", "plan", "prepare", "runner"];
+
 /// A file named `urepo.toml` in a project folder, without a `[workspace]`
 /// table. A folder whose file has a `[project]` table is a project; a file
 /// without one adds to a project an extension detects. The root file holds
@@ -104,11 +108,11 @@ impl StackTable {
     }
 }
 
-/// `[release.N]` of a project file.
+/// `[release.N]` of a project file, or `[release]` for every environment.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ProjectReleaseTable {
-    /// `N`: the environment.
-    pub environment: EnvironmentName,
+    /// `N`: the environment, or `None` for every environment.
+    pub environment: Option<EnvironmentName>,
     /// `use`: the extension that supplies the release commands.
     #[serde(rename = "use")]
     pub extension: Option<ExtensionName>,
@@ -134,7 +138,7 @@ impl ProjectReleaseTable {
     #[must_use]
     pub fn to_release_table(&self, environment: &Environment) -> ReleaseTable {
         ReleaseTable {
-            environment: self.environment.clone(),
+            environment: environment.name.clone(),
             extension: self.extension.clone(),
             apply: self.apply.clone(),
             plan: self.plan.clone(),
@@ -272,42 +276,63 @@ fn read_stack(reader: &mut Reader<'_>, section: &Section<'_>) -> StackTable {
     }
 }
 
-/// Reads each `[release.N]`.
+/// Reads `[release]`, which holds the keys of one table for every
+/// environment, or each `[release.N]`.
 fn read_releases(reader: &mut Reader<'_>, top: &Section<'_>) -> Vec<ProjectReleaseTable> {
+    let Some(release) = reader.section(top, "release") else {
+        return Vec::new();
+    };
+    let shared = release
+        .table
+        .iter()
+        .any(|(key, item)| RELEASE_KEYS.contains(&key) && !item.is_table_like());
+    if shared {
+        reader.known_keys(&release, &SHARED_RELEASE_KEYS);
+        return vec![read_release(reader, &release, None)];
+    }
     let mut releases = Vec::new();
-    for (key, section) in reader.sections(top, "release") {
+    for (key, section) in reader.children(&release) {
         reader.known_keys(&section, &RELEASE_KEYS);
-        let environment: Option<EnvironmentName> = reader.parse_text(&section, key, key);
-        let extension = reader.parsed(&section, "use");
-        let apply = reader.string(&section, "apply");
-        if reader.item(&section, "apply").is_none() && reader.item(&section, "use").is_none() {
-            reader.missing(&section, "apply");
-        }
-        let plan = reader.string(&section, "plan");
-        let prepare = reader.parsed_list(&section, "prepare");
-        let runner = reader.string(&section, "runner");
-        if let Some(label) = &runner
-            && !runner_label::is_plain(label)
-        {
-            reader.invalid(
-                &section,
-                "runner",
-                "a runner label holds only letters, digits, `-`, `_` and `.`",
-            );
-        }
-        let after = after_key::read(reader, &section);
-        if let Some(environment) = environment {
-            releases.push(ProjectReleaseTable {
-                environment,
-                extension,
-                apply,
-                plan,
-                prepare,
-                runner,
-                after,
-                line: section.line,
-            });
-        }
+        let Some(environment) = reader.parse_text(&section, key, key) else {
+            continue;
+        };
+        releases.push(read_release(reader, &section, Some(environment)));
     }
     releases
+}
+
+/// Reads the keys of one release table.
+fn read_release(
+    reader: &mut Reader<'_>,
+    section: &Section<'_>,
+    environment: Option<EnvironmentName>,
+) -> ProjectReleaseTable {
+    let extension = reader.parsed(section, "use");
+    let apply = reader.string(section, "apply");
+    if reader.item(section, "apply").is_none() && reader.item(section, "use").is_none() {
+        reader.missing(section, "apply");
+    }
+    let plan = reader.string(section, "plan");
+    let prepare = reader.parsed_list(section, "prepare");
+    let runner = reader.string(section, "runner");
+    if let Some(label) = &runner
+        && !runner_label::is_plain(label)
+    {
+        reader.invalid(
+            section,
+            "runner",
+            "a runner label holds only letters, digits, `-`, `_` and `.`",
+        );
+    }
+    let after = after_key::read(reader, section);
+    ProjectReleaseTable {
+        environment,
+        extension,
+        apply,
+        plan,
+        prepare,
+        runner,
+        after,
+        line: section.line,
+    }
 }

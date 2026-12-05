@@ -1,8 +1,8 @@
 //! The `release` group: the releases of a project in each environment.
 
 use clap::{Args, Subcommand};
-use urepo_core::model::{Commit, Gate};
-use urepo_core::release::{self, ReleaseTasks, Scope, Waiver};
+use urepo_core::model::Commit;
+use urepo_core::release::{self, ReleaseTasks, Scope};
 use urepo_ext::Github;
 
 use crate::capabilities::ReleaseCapabilities;
@@ -36,19 +36,10 @@ enum Action {
         #[command(flatten)]
         yes: YesFlag,
     },
-    /// Request a release, or with `all@environment` every release of an environment; `--override after` with `--reason` waives the gate after.
+    /// Request a release, or with `all@environment` every release of an environment.
     Request {
         /// The release, `project@environment`, such as `hub/api@prod`, or `all@environment`.
         target: String,
-        /// The commit to release; by default the commit live in the preceding environment.
-        #[arg(long)]
-        commit: Option<Commit>,
-        /// The gate to waive, `after`.
-        #[arg(long = "override", value_name = "GATE", requires = "reason")]
-        waive: Option<Gate>,
-        /// Why the gate is waived, which a waiver requires.
-        #[arg(long, requires = "waive")]
-        reason: Option<String>,
         #[command(flatten)]
         dry_run: DryRunFlag,
     },
@@ -104,29 +95,12 @@ pub(crate) async fn run(arguments: Arguments, context: &Context<'_>) -> anyhow::
             progress.finish();
             context.report(&view?)
         }
-        Action::Request {
-            target,
-            commit,
-            waive,
-            reason,
-            dry_run,
-        } => {
+        Action::Request { target, dry_run } => {
             let capabilities = ReleaseCapabilities::open(session).await?;
             let graph = context.graph().await?;
             let scope = Scope::resolve(graph, &target)?;
-            let waiver = waive.map(|gate| Waiver {
-                gate,
-                reason: reason.unwrap_or_default(),
-            });
-            let view = release::request(
-                session,
-                capabilities.borrow(),
-                &scope,
-                commit.as_ref(),
-                waiver,
-                dry_run.get(),
-            )
-            .await?;
+            let view =
+                release::request(session, capabilities.borrow(), &scope, dry_run.get()).await?;
             context.report(&view)
         }
     }

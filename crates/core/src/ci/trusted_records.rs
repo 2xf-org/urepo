@@ -67,9 +67,9 @@ impl<'call> TrustedRecords<'call> {
     }
 
     /// The cached, shared tasks of `project` that have no record under
-    /// `trusted` for the tree of `commit`. The answer for each project
-    /// `project` depends on is computed in the same tree and kept, since the
-    /// gate asks for them next.
+    /// `trusted` for the tree of `commit`. The answer for each other project
+    /// that a release of `project` ships (see [`Graph::covered`]) is computed
+    /// in the same tree and kept, since the gate asks for them next.
     ///
     /// # Errors
     ///
@@ -158,10 +158,8 @@ impl<'call> TrustedRecords<'call> {
                 reason: format!("commit {commit} has no project {project}"),
             });
         }
-        let mut projects: Vec<&ProjectName> = vec![project];
-        projects.extend(graph.dependencies(project));
         let mut required: BTreeMap<ProjectName, Vec<TaskAddress>> = BTreeMap::new();
-        for name in projects {
+        for name in graph.covered(project) {
             let tasks = graph
                 .project(name)
                 .map(|found| {

@@ -85,7 +85,10 @@ fn a_single_crate_root_file_is_a_workspace_and_a_project() {
     };
     assert_eq!(test.run, ["cargo nextest run"]);
     assert_eq!(project.tasks.len(), 4);
-    assert_eq!(project.releases[0].environment.as_str(), "crates");
+    assert_eq!(
+        project.releases[0].environment.as_ref().unwrap().as_str(),
+        "crates"
+    );
 }
 
 #[test]
