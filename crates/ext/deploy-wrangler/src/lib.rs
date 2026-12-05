@@ -2,7 +2,8 @@
 //!
 //! - `build` runs the `build` task of the project, or puts back its cached
 //!   outputs, and keeps the folder that `assets.directory` of its wrangler
-//!   config names. That folder must be one of the outputs of the task. A
+//!   config names. That folder must be one of the outputs of the task, or
+//!   lie in one, or the build is refused. A
 //!   build for one environment is made the same way, and the core keeps it
 //!   for that environment.
 //! - `run` runs `wrangler deploy --env <environment>` in the folder of the
@@ -28,8 +29,8 @@ mod program;
 use std::path::Path;
 use urepo_api::path::join;
 use urepo_api::{
-    BuildAnswer, BuildQuestion, Deploy, ExtensionError, RunAnswer, RunQuestion, TaskName,
-    TaskOutcome, Tasks,
+    BuildAnswer, BuildQuestion, Deploy, ExtensionError, ProjectPlace, RunAnswer, RunQuestion,
+    TaskName, TaskOutcome, Tasks,
 };
 
 use urepo_sys::{BoxFuture, Found, Sys};
@@ -62,6 +63,14 @@ impl Deploy for Wrangler {
             let folder = question.root.join(&question.project.path);
             let config = WranglerConfig::read(sys, &folder, &question.project.path)?;
             let task = TaskName::new(&question.project.name, BUILD_TASK);
+            if !is_output(&config.assets, &question.project) {
+                return Err(ExtensionError::new(format!(
+                    "{task} does not name {}, the assets.directory of the wrangler config, in its outputs\n  fix: add outputs = [\"{}\"] to [project.{}.task.{BUILD_TASK}] in urepo.toml",
+                    join(&question.project.path, &config.assets),
+                    config.assets,
+                    question.project.name
+                )));
+            }
             let outcome = tasks
                 .run(&task)
                 .await
@@ -145,6 +154,22 @@ impl Deploy for Wrangler {
             Ok(RunAnswer {})
         })
     }
+}
+
+/// Whether `assets` is an output of the build task of `project`, or lies in
+/// one, so the build keeps only what that task made.
+fn is_output(assets: &str, project: &ProjectPlace) -> bool {
+    let assets: Vec<&str> = assets.split('/').collect();
+    project
+        .outputs
+        .get(BUILD_TASK)
+        .into_iter()
+        .flatten()
+        .filter_map(|output| config::inside(output))
+        .any(|output| {
+            let output: Vec<&str> = output.split('/').collect();
+            assets.starts_with(&output)
+        })
 }
 
 /// The wrangler config of the project of `question`, at the commit of the

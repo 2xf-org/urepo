@@ -61,12 +61,17 @@ pub(crate) async fn deploy(
             "{shown} cannot start: {error}\n  fix: add wrangler to the devDependencies of {}/package.json",
             question.project.path
         )),
-        error => ExtensionError::new(error.to_string()),
+        error => ExtensionError::new(format!(
+            "{shown} cannot start: {error}\n  fix: npm install in {}, then deploy again",
+            question.project.path
+        )),
     })?;
-    let finished = child
-        .finish()
-        .await
-        .map_err(|error| ExtensionError::new(error.to_string()))?;
+    let finished = child.finish().await.map_err(|error| {
+        ExtensionError::new(format!(
+            "{shown} stopped before it ended: {error}\n  fix: urepo deploy {}@{} again",
+            question.project.name, question.environment
+        ))
+    })?;
     let printed = String::from_utf8_lossy(&finished.interleaved())
         .trim()
         .to_owned();

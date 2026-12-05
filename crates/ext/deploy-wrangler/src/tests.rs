@@ -45,6 +45,7 @@ fn place() -> ProjectPlace {
         name: "c".to_owned(),
         path: "c".to_owned(),
         settings: std::collections::BTreeMap::new(),
+        outputs: [("build".to_owned(), vec!["dist".to_owned()])].into(),
     }
 }
 
@@ -538,4 +539,61 @@ fn a_build_refuses_assets_behind_a_symbolic_link() {
             "{link}: {error}"
         );
     }
+}
+
+#[test]
+fn a_build_refuses_assets_that_are_not_an_output_of_the_build_task() {
+    let mut world = world();
+    world
+        .files_mut()
+        .write("/work/acme/c/dist/index.html", "<h1>");
+    let tasks = Answering {
+        outcome: TaskOutcome::Cached,
+        asked: Mutex::new(Vec::new()),
+    };
+    let mut question = build_question();
+    question.project.outputs = [("build".to_owned(), vec!["build".to_owned()])].into();
+    let error = world
+        .run(async |sys| Wrangler.build(sys, &question, &tasks).await)
+        .finished()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "c:build does not name c/dist, the assets.directory of the wrangler config, in its outputs\n  fix: add outputs = [\"dist\"] to [project.c.task.build] in urepo.toml"
+    );
+    assert!(tasks.asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_build_keeps_assets_that_lie_in_an_output() {
+    let mut world = world();
+    world
+        .files_mut()
+        .write("/work/acme/c/dist/index.html", "<h1>");
+    let tasks = Answering {
+        outcome: TaskOutcome::Ran,
+        asked: Mutex::new(Vec::new()),
+    };
+    let mut question = build_question();
+    question.project.outputs = [("build".to_owned(), vec!["./dist/".to_owned()])].into();
+    let answer = world
+        .run(async |sys| Wrangler.build(sys, &question, &tasks).await)
+        .finished()
+        .unwrap()
+        .unwrap();
+    assert_eq!(answer.keep, ["c/dist"]);
+}
+
+#[test]
+fn every_error_of_a_run_names_its_fix() {
+    let mut world = World::new(3);
+    world.files_mut().write("/work/build/c/wrangler.jsonc", "{");
+    let question = run_question();
+    let error = world
+        .run(async |sys| Wrangler.run(sys, &question).await)
+        .finished()
+        .unwrap()
+        .unwrap_err();
+    assert!(error.to_string().contains("\n  fix: "), "{error}");
 }

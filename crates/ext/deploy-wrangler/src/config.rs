@@ -36,7 +36,11 @@ impl WranglerConfig {
             let bytes = match sys.read(&folder.join(name)) {
                 Ok(bytes) => bytes,
                 Err(Error::NotFound { .. }) => continue,
-                Err(error) => return Err(ExtensionError::new(error.to_string())),
+                Err(error) => {
+                    return Err(ExtensionError::new(format!(
+                        "{error}\n  fix: let urepo read {path}/{name}, then try again"
+                    )));
+                }
             };
             let shown = format!("{path}/{name}");
             let text = String::from_utf8_lossy(&bytes);
@@ -95,7 +99,7 @@ impl WranglerConfig {
 
 /// `directory` as a path of names below the folder of the project, such as
 /// `dist`, or `None` when it is empty, absolute, or has a `..`.
-fn inside(directory: &str) -> Option<String> {
+pub(crate) fn inside(directory: &str) -> Option<String> {
     if directory.starts_with(['/', '\\']) || directory.contains(':') {
         return None;
     }
@@ -254,8 +258,11 @@ mod tests {
         .unwrap();
         let error = WranglerConfig::from_value(&value, "c/wrangler.json").unwrap_err();
         assert!(error.to_string().contains("build.command"), "{error}");
-        let value: Value = serde_json::from_str(r#"{"main": "src/index.ts"}"#).unwrap();
-        assert!(WranglerConfig::from_value(&value, "c/wrangler.json").is_err());
+        let value: Value =
+            serde_json::from_str(r#"{"main": "src/index.ts", "assets": {"directory": "dist"}}"#)
+                .unwrap();
+        let error = WranglerConfig::from_value(&value, "c/wrangler.json").unwrap_err();
+        assert!(error.to_string().contains("names a main script"), "{error}");
         for directory in [
             "../x",
             "dist/../../..",
