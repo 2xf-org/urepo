@@ -434,12 +434,12 @@ mod tests {
                 let cache = Cache::new(sys, PathBuf::from("/cache"), Path::new("/repo"));
                 let outputs = dist();
                 let result = build(&task, "k", &outputs);
-                assert!(!cache.entry("k", /* machine */ false).is_some());
+                assert!(cache.entry("k", /* machine */ false).is_none());
                 cache.save(&result).await;
                 sys.remove(Path::new("/repo/c/dist")).unwrap();
                 let entry = cache.entry("k", /* machine */ false).unwrap();
                 assert_eq!(entry.files.keys().collect::<Vec<_>>(), ["dist/index.html"]);
-                assert!(!cache.entry("k", /* machine */ true).is_some());
+                assert!(cache.entry("k", /* machine */ true).is_none());
                 assert_eq!(
                     cache.restore(&result, /* write */ true).await,
                     Restore::Done
@@ -539,7 +539,7 @@ mod tests {
         world
             .run(async |sys| {
                 let cache = Cache::new(sys, PathBuf::from("/cache"), Path::new("/repo"));
-                assert!(!cache.entry("k", /* machine */ false).is_some());
+                assert!(cache.entry("k", /* machine */ false).is_none());
             })
             .finished()
             .unwrap();
@@ -562,7 +562,7 @@ mod tests {
                 };
                 cache.save(&result).await;
                 assert!(cache.entry("k", /* machine */ true).is_some());
-                assert!(!cache.entry("k", /* machine */ false).is_some());
+                assert!(cache.entry("k", /* machine */ false).is_none());
             })
             .finished()
             .unwrap();

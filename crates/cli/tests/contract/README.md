@@ -102,7 +102,7 @@ The design states or implies each of these outputs, but does not give its words.
 | `tool-not-in-the-lock.txt` | A program of a pinned tool when the lock does not have the pin |
 | `check-ok.txt`, `check-problems.txt` | `urepo check` with no problem, and with three |
 | `init-writes-the-deploy-workflow.txt` | `urepo init` when it writes the deploy workflow, with the two rules that GitHub must hold |
-| `list-json.txt`, `list-a-json.txt`, `run-json.txt`, `run-failed-json.txt`, `up-json.txt`, `down-json.txt`, `deploy-json.txt`, `deploy-request-json.txt`, `init-json.txt`, `install-json.txt`, `check-json.txt` | The JSON of each command. Each key is a column of the text |
+| `list-json.txt`, `list-a-json.txt`, `run-json.txt`, `run-dry-run-json.txt`, `run-failed-json.txt`, `up-json.txt`, `down-json.txt`, `deploy-json.txt`, `deploy-request-json.txt`, `init-json.txt`, `install-json.txt`, `check-json.txt` | The JSON of each command. Each key is a column of the text. `list-json.txt` and `run-dry-run-json.txt` also give the workspace of each project and the shard of each task, which the check workflow plans its jobs from |
 
 ## Choices where the design is silent
 

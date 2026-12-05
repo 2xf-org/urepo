@@ -62,6 +62,9 @@ pub async fn main(sys: &dyn Sys) -> u8 {
 }
 
 async fn command(sys: &dyn Sys) -> Outcome {
+    if let Some(outcome) = install::as_tool(sys) {
+        return outcome;
+    }
     let arguments = arguments::parse(&sys.arguments(), &COMMANDS)?;
     if arguments.has("--version") {
         return Ok(Report::of(format!("urepo {}\n", env!("CARGO_PKG_VERSION"))));

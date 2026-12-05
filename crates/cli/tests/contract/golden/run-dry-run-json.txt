@@ -1,0 +1,9 @@
+$ urepo run test --dry-run --json
+{
+  "tasks": [
+    {"task": "d:test", "state": "would run", "reason": "prices.py changed", "workspace": "d", "shard": null},
+    {"task": "a:test", "state": "would run", "reason": "needs d", "workspace": "a", "shard": null},
+    {"task": "b:test", "state": "would run", "reason": "needs d", "workspace": "b", "shard": null},
+    {"task": "c:test", "state": "cached", "reason": null, "workspace": "c", "shard": null}
+  ]
+}

@@ -64,6 +64,13 @@ struct PlanRow {
     task: String,
     state: &'static str,
     reason: Option<String>,
+    /// The folder of the workspace of the project of the task, from the
+    /// root. The check workflow plans one job for each workspace from it.
+    /// The text has no column for it.
+    workspace: String,
+    /// The shard of the task, such as `1/2`, or `None`. The check workflow
+    /// plans one job for each shard from it.
+    shard: Option<String>,
     /// Why the task would fail before it runs, with the fix.
     #[serde(skip_serializing_if = "Option::is_none")]
     output: Option<String>,
@@ -165,6 +172,8 @@ fn plan_view(planned: &[Planned]) -> PlanView {
                     "cached"
                 },
                 reason: planned.reason.as_ref().map(ToString::to_string),
+                workspace: planned.workspace.clone(),
+                shard: planned.shard.map(|shard| shard.to_string()),
                 output: planned.fails.clone(),
             })
             .collect(),

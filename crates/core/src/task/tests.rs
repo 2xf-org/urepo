@@ -18,7 +18,7 @@ use crate::task::cache::Cache;
 use crate::task::change::Change;
 use crate::task::run::{Finished, Options, Parts, Runner, State};
 
-/// No pinned tool, and the `PATH` of the shell.
+/// No pinned tool, and no other program.
 struct NoTools;
 
 impl Tools for NoTools {

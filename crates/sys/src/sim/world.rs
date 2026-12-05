@@ -113,6 +113,12 @@ impl World {
             .unwrap_or_default()
     }
 
+    /// Sets the name that the command was started by, which is `urepo`
+    /// until it is set.
+    pub fn set_program(&mut self, program: impl Into<String>) {
+        self.state().host.program = program.into();
+    }
+
     /// Sets the arguments the command was started with.
     pub fn set_arguments(&mut self, arguments: &[&str]) {
         self.state().host.arguments = arguments

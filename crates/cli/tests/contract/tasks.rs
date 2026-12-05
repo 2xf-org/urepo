@@ -229,6 +229,18 @@ fn run_cache_does_not_answer() {
     );
 }
 
+/// The JSON of `--dry-run` has the workspace of each task, and its shard,
+/// so the check workflow plans one job for each workspace and each shard.
+#[test]
+fn run_dry_run_json() {
+    let mut repo = started();
+    repo.append("c/index.html", "<p>new</p>\n");
+    assert_eq!(repo.urepo(&["run", "test"]).status, 0);
+    repo.commit("3e1f0c2");
+    repo.append("d/prices.py", "\n\nTAX = 0.2\n");
+    expect_json(&repo, "run-dry-run-json");
+}
+
 #[test]
 fn run_json() {
     let repo = started();

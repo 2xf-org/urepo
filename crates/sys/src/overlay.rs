@@ -137,6 +137,10 @@ impl Sys for Overlay<'_> {
         }
     }
 
+    fn program(&self) -> String {
+        self.sys.program()
+    }
+
     fn arguments(&self) -> Vec<String> {
         self.sys.arguments()
     }

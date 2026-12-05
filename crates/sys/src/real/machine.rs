@@ -179,6 +179,17 @@ impl Sys for Real {
         std::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, port)).is_err()
     }
 
+    fn program(&self) -> String {
+        env::args_os()
+            .next()
+            .and_then(|program| {
+                Path::new(&program)
+                    .file_stem()
+                    .map(|name| name.to_string_lossy().into_owned())
+            })
+            .unwrap_or_default()
+    }
+
     fn arguments(&self) -> Vec<String> {
         env::args_os()
             .skip(1)

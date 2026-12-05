@@ -47,6 +47,17 @@ pub trait Deploy: Send + Sync {
         ExtensionError::later("the deploy of this deploy extension")
     }
 
+    /// `preview`: say what `run` would change in this environment, for
+    /// `--dry-run` of a deploy, such as the plan that `pulumi preview`
+    /// prints. An extension that answers nothing here is not built for it.
+    fn preview<'a>(
+        &'a self,
+        _sys: &'a dyn Sys,
+        _question: &'a RunQuestion,
+    ) -> BoxFuture<'a, Result<String, ExtensionError>> {
+        ExtensionError::later("the preview of this deploy extension")
+    }
+
     /// `verify`: check that the environment works after `run`. When it
     /// fails, the deploy fails. An extension that has no check of its own
     /// passes.
@@ -149,3 +160,53 @@ pub struct RunQuestion {
 /// The answer to `run` and to `verify`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunAnswer {}
+
+#[cfg(test)]
+mod tests {
+    use urepo_sys::sim::World;
+
+    use super::*;
+    use crate::{Build, Commit};
+
+    struct Bare;
+
+    impl Deploy for Bare {
+        fn name(&self) -> &str {
+            "bare"
+        }
+    }
+
+    #[test]
+    fn a_deploy_extension_with_no_preview_says_that_it_is_not_built() {
+        let commit: Commit = "3e1f0c2".parse().unwrap();
+        let question = RunQuestion {
+            root: PathBuf::from("/repo"),
+            context: PathBuf::from("/context"),
+            project: ProjectPlace {
+                name: "c".to_owned(),
+                path: "c".to_owned(),
+                settings: BTreeMap::new(),
+            },
+            environment: "qa".to_owned(),
+            from: None,
+            build: Build {
+                project: "c".to_owned(),
+                commit,
+                digest: "5b0e".to_owned(),
+                keep: Vec::new(),
+                image: None,
+            },
+            files: PathBuf::from("/files"),
+        };
+        let mut world = World::new(1);
+        let answer = world
+            .run(async |sys| Bare.preview(sys, &question).await)
+            .finished();
+        assert_eq!(
+            answer,
+            Some(Err(ExtensionError::not_built(
+                "the preview of this deploy extension"
+            )))
+        );
+    }
+}

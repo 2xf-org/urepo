@@ -52,6 +52,10 @@ struct ListView {
 struct ProjectRow {
     project: String,
     lang: String,
+    /// The folder of its workspace, from the root, which the check workflow
+    /// reads to start one job for each workspace. The text has no column
+    /// for it.
+    workspace: String,
     needs: Vec<String>,
     deploys_with: Option<String>,
     tasks: Vec<String>,
@@ -123,6 +127,7 @@ fn list_view(projects: &[Project]) -> ListView {
             .map(|project| ProjectRow {
                 project: project.name.clone(),
                 lang: project.lang.clone(),
+                workspace: project.workspace.path.clone(),
                 needs: project
                     .needs
                     .iter()

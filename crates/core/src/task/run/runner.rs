@@ -195,6 +195,8 @@ impl<'runner> Runner<'runner> {
             let fails = self.output_problem(task)?;
             planned.push(Planned {
                 task: task.clone(),
+                workspace: self.project_of(task)?.workspace.path.clone(),
+                shard: None,
                 reason: if fails.is_some() { None } else { reason },
                 fails,
             });

@@ -7,9 +7,12 @@ use std::path::Path;
 
 mod deploys;
 mod projects;
+mod pulumi;
+mod railway;
 mod services;
 mod tasks;
-mod tools;
+pub(crate) mod tools;
+mod wrangler;
 
 /// The failure of a test, which every stand-in prints when no line of
 /// [`FAILURES`] names its command.
@@ -17,9 +20,12 @@ const TEST_FAILURE: &str = "FAILED tests/test_prices.py::test_total - assert 3 =
 
 /// What a stand-in prints when it fails, for each command whose failure a
 /// golden file shows, by its program and first word.
-pub(crate) const FAILURES: [&[(&str, &str)]; 4] = [
+pub(crate) const FAILURES: [&[(&str, &str)]; 7] = [
     projects::FAILURES,
     deploys::FAILURES,
+    railway::FAILURES,
+    wrangler::FAILURES,
+    pulumi::FAILURES,
     tools::FAILURES,
     services::FAILURES,
 ];
@@ -30,6 +36,9 @@ pub(crate) fn programs() -> BTreeSet<&'static str> {
         projects::PROGRAMS,
         tasks::PROGRAMS,
         deploys::PROGRAMS,
+        railway::PROGRAMS,
+        wrangler::PROGRAMS,
+        pulumi::PROGRAMS,
         tools::PROGRAMS,
         services::PROGRAMS,
     ]
@@ -59,6 +68,9 @@ pub(crate) fn behaviour(login: &Path) -> String {
     [
         projects::BEHAVIOUR.to_owned(),
         deploys::behaviour(login),
+        railway::BEHAVIOUR.to_owned(),
+        wrangler::BEHAVIOUR.to_owned(),
+        pulumi::BEHAVIOUR.to_owned(),
         tools::BEHAVIOUR.to_owned(),
         services::BEHAVIOUR.to_owned(),
     ]

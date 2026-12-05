@@ -16,5 +16,8 @@ serde_json.workspace = true
 thiserror.workspace = true
 urepo-sys.workspace = true
 
+[dev-dependencies]
+urepo-sys = { workspace = true, features = ["sim"] }
+
 [lints]
 workspace = true

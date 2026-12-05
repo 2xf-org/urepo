@@ -38,6 +38,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::support::Repo;
+use crate::support::stand_ins::tools::install_in;
 
 /// The folder of the golden files, relative to the package.
 const GOLDEN: &str = "tests/contract/golden";
@@ -301,13 +302,6 @@ fn live() -> Repo {
         repo.github.deployed("b", environment, &start);
     }
     repo
-}
-
-/// `urepo install` in `home`, which must pass.
-fn install_in(repo: &Repo, home: &Path) {
-    let home = home.display().to_string();
-    let run = repo.urepo_with(&["install"], &[("HOME", &home)]);
-    assert_eq!(run.status, 0, "{}", run.both());
 }
 
 /// `acme` where `qa` runs `3e1f0c2` of `c`, and `prod` waits for an

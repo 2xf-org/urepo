@@ -1,5 +1,6 @@
 //! What a run of tasks shows.
 
+use std::fmt::{self, Display};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -10,10 +11,29 @@ use urepo_api::{Reason, TaskName};
 pub struct Planned {
     /// The task, as `project:task`.
     pub task: TaskName,
+    /// The folder of the workspace of its project, from the root.
+    pub workspace: String,
+    /// Its shard, when the task has shards.
+    pub shard: Option<Shard>,
     /// Why it would run, or `None` when it is cached.
     pub reason: Option<Reason>,
     /// Why it would fail before it runs, with the fix, or `None`.
     pub fails: Option<String>,
+}
+
+/// One shard of a task, such as `1/2`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Shard {
+    /// Which shard, from 1.
+    pub index: u32,
+    /// How many shards the task has.
+    pub count: u32,
+}
+
+impl Display for Shard {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}/{}", self.index, self.count)
+    }
 }
 
 /// How a task of a run ended.

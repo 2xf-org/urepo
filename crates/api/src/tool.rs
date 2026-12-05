@@ -37,6 +37,10 @@ pub struct Programs {
     /// what stands for the program that the task runs. A new value runs the
     /// task again.
     pub pinned: Vec<Pinned>,
+    /// What stands for the other programs that the task can run, beside its
+    /// pinned tools, such as the `PATH` of the shell. A new value runs the
+    /// task again.
+    pub shell: String,
 }
 
 /// One pinned tool, as a task reads it.

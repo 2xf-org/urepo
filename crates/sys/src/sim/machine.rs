@@ -356,6 +356,11 @@ impl Sys for Sim {
         .unwrap_or_default()
     }
 
+    fn program(&self) -> String {
+        self.step(format_args!("program"), |state| state.host.program.clone())
+            .unwrap_or_default()
+    }
+
     fn arguments(&self) -> Vec<String> {
         self.step(format_args!("arguments"), |state| {
             state.host.arguments.clone()

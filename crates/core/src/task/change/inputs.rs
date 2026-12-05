@@ -32,8 +32,9 @@ pub(crate) struct Inputs {
     pub(crate) waits: BTreeMap<String, String>,
     /// Each pinned tool that the task reads, by name.
     pub(crate) tools: BTreeMap<String, Pinned>,
-    /// The hash of the value of `PATH`, of each variable of `[env]`, and of
-    /// each variable of `env`.
+    /// At `PATH`, the hash of the folders of the pinned tools and of the
+    /// other programs that the tools give the task. Then the hash of each
+    /// variable of `[env]` and of `env`.
     pub(crate) env: BTreeMap<String, String>,
     /// The operating system and the processor.
     pub(crate) platform: String,
@@ -44,8 +45,7 @@ pub(crate) struct Inputs {
 pub(crate) struct Pinned {
     /// The version that the file pins.
     pub(crate) version: String,
-    /// The program that the `PATH` of the task gives, after symbolic links,
-    /// or `none`.
+    /// What the tools say stands for the program that the task runs.
     pub(crate) program: String,
 }
 

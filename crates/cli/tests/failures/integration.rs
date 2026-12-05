@@ -66,3 +66,23 @@ fn a_build_that_is_gone_is_made_again_from_its_commit() {
         Some("wrangler sends <h1>acme</h1> (in c)")
     );
 }
+
+/// The crates of one Cargo workspace run a task with one command: one
+/// process for the crates that have work, and one row for each crate.
+#[test]
+#[ignore = "integration: needs P1 and T1"]
+fn the_crates_of_a_workspace_run_their_tests_with_one_command() {
+    let repo = Repo::fixture("sites");
+    let crates = ["axle-check", "axle-cli", "axle-core", "axle-io"];
+    let run = repo.urepo(&["run", "test"]);
+    passes(&run);
+    let started = repo.calls_of("cargo test");
+    assert_eq!(started.len(), 1, "{started:?}");
+    for name in crates {
+        assert!(
+            started[0].contains(&format!("-p {name}")),
+            "{name}: {started:?}"
+        );
+        assert_eq!(state(&run.out, &format!("{name}:test")), "ran", "{name}");
+    }
+}

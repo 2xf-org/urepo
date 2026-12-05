@@ -58,7 +58,6 @@ impl<'change> Change<'change> {
         order: &[Waits],
     ) -> Result<BTreeMap<TaskName, (Inputs, String)>, ExtensionError> {
         let owned = self.owned();
-        let path_hash = hash::json(&self.sys.variable("PATH"));
         let mut read: BTreeMap<String, Read> = BTreeMap::new();
         let mut queue: Vec<&Project> = order
             .iter()
@@ -111,7 +110,10 @@ impl<'change> Change<'change> {
                 env.insert(variable.clone(), hash::json(&self.sys.variable(variable)));
             }
             let programs = self.tools.programs(project, task).await?;
-            env.insert("PATH".to_owned(), hash::json(&(&programs.path, &path_hash)));
+            env.insert(
+                "PATH".to_owned(),
+                hash::json(&(&programs.path, hash::bytes(programs.shell.as_bytes()))),
+            );
             let own = &read[&project.name];
             let inputs = Inputs {
                 command: task.run.clone(),

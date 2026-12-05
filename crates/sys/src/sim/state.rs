@@ -39,6 +39,7 @@ impl Shared {
 
 /// The machine's answers about itself.
 pub(crate) struct Host {
+    pub(crate) program: String,
     pub(crate) arguments: Vec<String>,
     pub(crate) ports_in_use: BTreeSet<u16>,
     pub(crate) variables: BTreeMap<String, String>,
@@ -113,6 +114,7 @@ impl State {
             faults: Faults::NONE,
             files,
             host: Host {
+                program: "urepo".to_owned(),
                 arguments: Vec::new(),
                 ports_in_use: BTreeSet::new(),
                 variables: BTreeMap::new(),

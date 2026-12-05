@@ -2,10 +2,11 @@
 //! [`urepo_api::Tools`].
 //!
 //! This urepo installs no tool yet. A task runs the programs of the `PATH`
-//! of the shell, and its key holds, for each pinned tool that it reads, the
-//! pinned version and the program that `PATH` gives, with its size and the
-//! time it last changed. So a new program at the same path runs the task
-//! again.
+//! of the shell. [`Tools::programs`] says what stands for each program that
+//! a task reads, and the key of the task asks only that: for each pinned
+//! tool, the pinned version and the program that `PATH` gives, with its
+//! size and the time it last changed, and the `PATH` of the shell for the
+//! other programs. So a new program at the same path runs the task again.
 
 use std::path::Path;
 
@@ -102,6 +103,7 @@ impl Tools for Shell<'_> {
             Ok(Programs {
                 path: Vec::new(),
                 pinned,
+                shell: self.sys.variable("PATH").unwrap_or_default(),
             })
         })
     }

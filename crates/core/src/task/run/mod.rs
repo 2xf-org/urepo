@@ -9,6 +9,6 @@ mod runner;
 mod select;
 
 pub use error::TaskError;
-pub use outcome::{Finished, Planned, State};
+pub use outcome::{Finished, Planned, Shard, State};
 pub use runner::{Options, Parts, Runner};
 pub use select::select;
