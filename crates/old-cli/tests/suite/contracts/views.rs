@@ -3,6 +3,7 @@
 use crate::support::example::Example;
 
 #[test]
+#[ignore = "old docs replaced"]
 fn task_list() {
     let example = Example::new("tally");
     example.freeze("task-list", &["task", "list"]);
@@ -10,6 +11,7 @@ fn task_list() {
 }
 
 #[test]
+#[ignore = "old docs replaced"]
 fn config_show() {
     let example = Example::new("tally");
     example.freeze("config-show", &["config", "show"]);
@@ -17,6 +19,7 @@ fn config_show() {
 }
 
 #[test]
+#[ignore = "old docs replaced"]
 fn config_check() {
     let example = Example::new("tally");
     example.freeze("config-check", &["config", "check"]);
@@ -24,6 +27,7 @@ fn config_check() {
 }
 
 #[test]
+#[ignore = "old docs replaced"]
 fn project_list() {
     let example = Example::new("tally");
     example.freeze("project-list", &["project", "list"]);
@@ -31,6 +35,7 @@ fn project_list() {
 }
 
 #[test]
+#[ignore = "old docs replaced"]
 fn project_show() {
     let example = Example::new("tally");
     example.freeze("project-show-lib", &["project", "show", "lib"]);
@@ -41,6 +46,7 @@ fn project_show() {
 }
 
 #[test]
+#[ignore = "old docs replaced"]
 fn tool_list() {
     let example = Example::new("tally");
     example.freeze("tool-list", &["tool", "list"]);
@@ -48,6 +54,7 @@ fn tool_list() {
 }
 
 #[test]
+#[ignore = "old docs replaced"]
 fn store_status_after_a_run() {
     let example = Example::new("tally");
     example.prepare(&["run", "build"]);

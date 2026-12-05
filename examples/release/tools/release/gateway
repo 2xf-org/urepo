@@ -1,9 +1,0 @@
-#!/bin/sh
-# Stands for the command that deploys the gateway. With --plan it prints what
-# it would do. The arguments are the environment, the commit, and the commit
-# live before, empty when none is.
-if [ "$1" = "--plan" ]; then
-  echo "would deploy the gateway to $2 at $3, from ${4:-nothing}"
-else
-  echo "deploying the gateway to $1 at $2, from ${3:-nothing}"
-fi

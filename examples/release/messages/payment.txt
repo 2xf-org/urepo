@@ -1,1 +1,0 @@
-payment: id, amount, currency

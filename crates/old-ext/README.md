@@ -1,6 +1,6 @@
 # urepo-ext
 
-`urepo-ext` holds the built-in extensions of `urepo`, the runner of local extensions (`Local`), and the drivers for Compose and GitHub. It depends only on `urepo-core` and `urepo-sys`, and it never names Tokio. [Extensions](../../docs/concepts/extensions.md) tells what each extension does for a user.
+`urepo-ext` holds the built-in extensions of `urepo`, the runner of local extensions (`Local`), and the drivers for Compose and GitHub. It depends only on `urepo-core` and `urepo-sys`, and it never names Tokio. Extensions tells what each extension does for a user.
 
 ## Public surface
 
@@ -36,7 +36,7 @@ Notes about each extension:
   - It finds the package manager of each workspace or standalone project: `npm`, `pnpm`, `yarn`, or `bun`. It reads `packageManager` first, then the nearest enclosing lockfile or `pnpm-workspace.yaml`, and uses `npm` without these.
   - It changes `:` to `-` in script names. A collision or a name that is not valid is an error.
   - It gives one local `install` task that checks for `node_modules`, and puts each script after `^install` and `^build`.
-  - [`docs/concepts/extensions.md`](../../docs/concepts/extensions.md#js) gives the rule for the script tasks.
+  - `docs/concepts/extensions.md` gives the rule for the script tasks.
 - `compose` implements `urepo_old_core::stack::StackDriver`. It makes the network overrides of each worktree, and runs `docker compose up --wait`, `down`, `ps`, and `logs --follow`. It parses the output of `ps`.
 - `cargo`, `uv`, `js`, and `Local` look for their manifests in the folders of the one walk of the core. The walk skips hidden folders, `node_modules`, and the folders that git ignores.
 

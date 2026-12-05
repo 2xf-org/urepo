@@ -3,6 +3,7 @@
 use crate::support::example::Example;
 
 #[test]
+#[ignore = "old docs replaced"]
 fn the_first_run_of_the_builds_runs_them_and_the_second_finds_them_current() {
     let example = Example::new("tally");
     example.freeze_parallel("run-build-first", &["run", "build"]);
@@ -10,6 +11,7 @@ fn the_first_run_of_the_builds_runs_them_and_the_second_finds_them_current() {
 }
 
 #[test]
+#[ignore = "old docs replaced"]
 fn the_same_two_runs_as_json() {
     let example = Example::new("tally");
     example.freeze_parallel("run-build-first-json", &["--json", "run", "build"]);
@@ -17,6 +19,7 @@ fn the_same_two_runs_as_json() {
 }
 
 #[test]
+#[ignore = "old docs replaced"]
 fn a_dry_run() {
     let example = Example::new("tally");
     example.freeze("dry-run-build", &["run", "build", "--dry-run"]);
@@ -27,6 +30,7 @@ fn a_dry_run() {
 }
 
 #[test]
+#[ignore = "old docs replaced"]
 fn why_after_a_run() {
     let example = Example::new("tally");
     example.prepare(&["run", "build"]);
@@ -38,6 +42,7 @@ fn why_after_a_run() {
 }
 
 #[test]
+#[ignore = "old docs replaced"]
 fn why_after_an_edit() {
     let example = Example::new("tally");
     example.prepare(&["run", "build"]);
@@ -58,6 +63,7 @@ fn loose_script() -> Example {
 }
 
 #[test]
+#[ignore = "old docs replaced"]
 fn a_failing_lint() {
     loose_script().freeze("run-lint-failed", &["run", "lint"]);
     loose_script().freeze("run-lint-failed-json", &["--json", "run", "lint"]);

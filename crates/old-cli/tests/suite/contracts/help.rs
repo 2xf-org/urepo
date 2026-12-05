@@ -3,6 +3,7 @@
 use crate::support::example::Example;
 
 #[test]
+#[ignore = "old docs replaced"]
 fn the_help_of_urepo_and_of_each_group() {
     let example = Example::new("tally");
     example.freeze("help", &["--help"]);

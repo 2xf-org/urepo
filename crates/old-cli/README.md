@@ -1,6 +1,6 @@
 # urepo
 
-`urepo-cli` is the `urepo` command. It parses the arguments, connects `urepo-ext` to `urepo-core`, and calls one entry function of the core for each action. Then it shows the returned view as text or as `--json`. It holds no domain rules. [Commands](../../docs/reference/cli.md) lists each command for users.
+`urepo-cli` is the `urepo` command. It parses the arguments, connects `urepo-ext` to `urepo-core`, and calls one entry function of the core for each action. Then it shows the returned view as text or as `--json`. It holds no domain rules. Commands lists each command for users.
 
 The crate exports only `pub async fn main(sys: &dyn Sys) -> ExitCode`.
 
