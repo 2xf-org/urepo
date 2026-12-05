@@ -61,8 +61,7 @@ impl<'locks> Locks<'locks> {
                     });
                 }
                 Ok(Created::Existed) => {
-                    if self.gone(&path) {
-                        let _ = self.sys.remove(&path);
+                    if self.gone(&path) && self.take_over(&path) {
                         continue;
                     }
                     self.sys.sleep(POLL).await;
@@ -81,6 +80,32 @@ impl<'locks> Locks<'locks> {
             for path in held {
                 let _ = urepo_sys::replace(self.sys, &path, &self.stamp());
             }
+        }
+    }
+
+    /// Removes the lock at `path` when the run that held it is gone, and
+    /// says whether it did. Only the run that creates the file of the
+    /// takeover, with one create that no other run can also make, looks
+    /// again and removes the lock. So two runs that find one lock of a run
+    /// that is gone never both take it.
+    fn take_over(&self, path: &Path) -> bool {
+        let over = path.with_extension("over");
+        match self.sys.write_new(&over, &self.stamp()) {
+            Ok(Created::New) => {
+                let gone = self.gone(path);
+                if gone {
+                    let _ = self.sys.remove(path);
+                }
+                let _ = self.sys.remove(&over);
+                gone
+            }
+            Ok(Created::Existed) => {
+                if self.gone(&over) {
+                    let _ = self.sys.remove(&over);
+                }
+                false
+            }
+            Err(_) => false,
         }
     }
 
@@ -156,6 +181,28 @@ mod tests {
                 .finished()
                 .unwrap();
             assert_eq!(order, ["first takes", "first gives back", "second takes"]);
+        });
+    }
+
+    #[test]
+    fn two_runs_that_find_one_lock_of_a_run_that_is_gone_never_both_take_it() {
+        sim::check(|world| {
+            let held = world
+                .run(async |sys| {
+                    let gone = Locks::new(sys, Path::new("/home"), Path::new("/repo"));
+                    std::mem::forget(gone.take("a:test").await);
+                    sys.sleep(GONE + BEAT).await;
+                    let first = Locks::new(sys, Path::new("/home"), Path::new("/repo"));
+                    let second = Locks::new(sys, Path::new("/home"), Path::new("/repo"));
+                    let path = second.folder.join(hash::bytes(b"a:test"));
+                    let second_saw_it_gone = second.gone(&path);
+                    let taken = first.take("a:test").await;
+                    let second_took_it_over = second.take_over(&path);
+                    (second_saw_it_gone, taken.is_some(), second_took_it_over)
+                })
+                .finished()
+                .unwrap();
+            assert_eq!(held, (true, true, false));
         });
     }
 
