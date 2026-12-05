@@ -346,12 +346,7 @@ mod tests {
                 shown("build", "npm run build", "^build", "dist"),
                 shown("dev", "npm run dev", "", ""),
                 shown("lint", "npm run lint", "", ""),
-                shown(
-                    "test",
-                    "npm run test${UREPO_SHARD:+ -- --shard=$UREPO_SHARD --passWithNoTests}",
-                    "^test",
-                    "",
-                ),
+                shown("test", "npm run test", "^test", "",),
             ]
         );
     }
@@ -529,10 +524,7 @@ mod tests {
         assert!(answer.read.contains(&"pnpm-workspace.yaml".to_owned()));
         assert!(answer.read.contains(&"pnpm-lock.yaml".to_owned()));
         let test = &tasks[1].tasks[0];
-        assert_eq!(
-            test.run,
-            ["pnpm run test${UREPO_SHARD:+ --shard=$UREPO_SHARD --passWithNoTests}"]
-        );
+        assert_eq!(test.run, ["pnpm run test"]);
         assert_eq!(test.tools, ["node", "pnpm"]);
     }
 
@@ -622,10 +614,7 @@ mod tests {
             Some("yarn install --frozen-lockfile")
         );
         assert_eq!(workspace.keep, ["~/.cache/yarn"]);
-        assert_eq!(
-            tasks[0].tasks[0].run,
-            ["yarn run test${UREPO_SHARD:+ --shard=$UREPO_SHARD --passWithNoTests}"]
-        );
+        assert_eq!(tasks[0].tasks[0].run, ["yarn run test"]);
     }
 
     #[test]

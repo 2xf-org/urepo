@@ -9,18 +9,22 @@
 //! folder of a project by `file:`, `link:`, or `portal:`. Every script of
 //! `package.json` is a task. The script `build` writes `dist`, and waits for
 //! the `build` of each project that it needs. The script `test` waits for
-//! the `test` of each project that it needs, and takes one shard when it
-//! runs vitest, jest, or Playwright. The lockfile of the workspace says
+//! the `test` of each project that it needs. A test of vitest, jest, or
+//! Playwright takes one shard with `--shard`. The lockfile of the workspace says
 //! which locked packages each member uses.
 
 mod find;
 mod locked;
 mod manager;
 mod package;
+mod shard;
 mod tasks;
 mod tree;
 
-use urepo_api::{ExtensionError, FindAnswer, FindQuestion, Language, TasksAnswer, TasksQuestion};
+use urepo_api::{
+    ExtensionError, FindAnswer, FindQuestion, Language, ShardAnswer, ShardQuestion, TasksAnswer,
+    TasksQuestion,
+};
 use urepo_sys::{BoxFuture, Sys};
 
 /// The language extension for npm, pnpm, Yarn, and Bun.
@@ -46,5 +50,13 @@ impl Language for Npm {
         question: &'a TasksQuestion,
     ) -> BoxFuture<'a, Result<TasksAnswer, ExtensionError>> {
         Box::pin(async move { tasks::tasks(sys, question) })
+    }
+
+    fn shard<'a>(
+        &'a self,
+        sys: &'a dyn Sys,
+        question: &'a ShardQuestion,
+    ) -> BoxFuture<'a, Result<ShardAnswer, ExtensionError>> {
+        Box::pin(async move { shard::shard(sys, question) })
     }
 }
