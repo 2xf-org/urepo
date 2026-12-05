@@ -1,0 +1,2 @@
+urepo.toml:6: tools.nodejs is not a tool that urepo knows
+  fix: write node, or add a [tool.nodejs] table

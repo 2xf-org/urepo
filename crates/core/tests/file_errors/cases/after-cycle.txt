@@ -1,0 +1,2 @@
+urepo.toml:7: a:build and a:test wait for each other
+  fix: remove "test" from project.a.task.build.after, or "build" from project.a.task.test.after

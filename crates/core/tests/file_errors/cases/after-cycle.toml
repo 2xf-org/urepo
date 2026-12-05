@@ -1,0 +1,11 @@
+name         = "acme"
+urepo        = "202701.1.0"
+environments = ["dev", "qa", "prod"]
+
+[project.a.task.build]
+run   = "uv build"
+after = ["test"]
+
+[project.a.task.test]
+run   = "uv run --locked pytest"
+after = ["build"]

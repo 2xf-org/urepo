@@ -1,0 +1,2 @@
+urepo.toml:5: release is not a key of urepo.toml
+  fix: write deploy in [project.<name>] of each project that is deployed, and remove [release]

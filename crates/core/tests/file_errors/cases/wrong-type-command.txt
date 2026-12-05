@@ -1,0 +1,2 @@
+urepo.toml:6: project.a.task.test.run is not a string or a list of strings
+  fix: give project.a.task.test.run a string or a list of strings

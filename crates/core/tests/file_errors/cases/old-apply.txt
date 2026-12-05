@@ -1,0 +1,2 @@
+urepo.toml:7: project.a.deploy.apply is not a key of urepo.toml
+  fix: write project.a.deploy.run

@@ -1,0 +1,2 @@
+urepo.toml:6: project.c.deploys is not a key of urepo.toml
+  fix: write project.c.deploy

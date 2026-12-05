@@ -9,6 +9,10 @@ keywords.workspace = true
 categories.workspace = true
 description = "The core of urepo: projects, tasks, builds, environments, services and tools, with no knowledge of a language, a host or a forge"
 
+[[test]]
+name = "file_errors"
+path = "tests/file_errors/main.rs"
+
 [dependencies]
 blake3.workspace = true
 futures.workspace = true

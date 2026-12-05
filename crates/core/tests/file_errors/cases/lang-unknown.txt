@@ -1,0 +1,2 @@
+urepo.toml:6: project.c.lang names go, which is not a language
+  fix: write rust, python, or js, or add a [lang.go] table

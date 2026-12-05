@@ -1,0 +1,101 @@
+# Every key of the design's urepo.toml, with a value of the right type.
+name         = "acme"
+urepo        = "202701.1.0"
+environments = ["dev", "qa", "prod"]
+ignore       = ["vendor", "fixtures"]
+passthrough  = ["CI", "DOCKER_HOST"]
+
+[env]
+ACME_ENVIRONMENT = "test"
+
+[environment.qa]
+auto = true
+
+[environment.prod]
+approve = ["mara"]
+
+[tools]
+node          = "24.18.0"
+python        = "3.11.14"
+uv            = "0.10.9"
+cargo-nextest = "0.9.100"
+hello         = "1.0.0"
+urepo-lang-go = "1.4.0"
+
+[tool.hello]
+url      = "https://example.com/hello-{version}-{target}.tar.gz"
+programs = ["hello"]
+
+[check]
+tasks  = ["build", "test", "lint"]
+runner = "ubuntu-latest"
+
+[cache]
+bucket   = "s3://acme-cache"
+endpoint = "https://acme.r2.cloudflarestorage.com"
+
+[lang.python.task]
+test = "uv run --locked pytest -q"
+
+[lang.go]
+detect = "go.mod"
+
+[lang.go.task]
+build = "go build ./..."
+test  = "go test ./..."
+lint  = "go vet ./..."
+
+[deploy.fly]
+build  = ["docker build -f {context}/{project}/Dockerfile -t registry.fly.io/{project}:{commit} {context}", "docker push registry.fly.io/{project}:{commit}"]
+run    = "fly deploy --app {project}-{environment} --image registry.fly.io/{project}:{commit}"
+verify = "sh tools/smoke.sh {project} {environment}"
+keep   = ["dist"]
+
+[project.a]
+needs   = ["d"]
+without = ["b"]
+lang    = "python"
+
+[project.a.deploy]
+build  = ["docker build -f {context}/a/Dockerfile -t ghcr.io/acme/a:{commit} {context}", "docker push ghcr.io/acme/a:{commit}"]
+run    = "sh tools/deploy.sh a {environment} {commit}"
+verify = "sh tools/smoke.sh a {environment}"
+keep   = ["a/dist"]
+
+[project.a.task]
+migrate = "uv run alembic upgrade head"
+
+[project.a.task.test]
+run      = "uv run --locked pytest"
+after    = ["build", "^build", "d:build"]
+inputs   = ["fixtures/**", "!fixtures/big/**"]
+outputs  = ["report.xml"]
+env      = ["DATABASE_URL"]
+secrets  = ["PAYMENTS_TOKEN"]
+services = true
+shards   = 2
+retries  = 1
+runner   = "ubuntu-24.04-arm"
+
+[project.a.services]
+compose = "compose.yaml"
+ports   = ["a", "db"]
+
+[project.a.tools]
+python = "3.13.2"
+
+[project.b.deploy]
+use     = "railway"
+service = "acme-api"
+
+[project.c]
+deploy = "wrangler"
+
+[project.c.services]
+with = ["a"]
+
+[project.e]
+deploy = "fly"
+
+[project.f]
+deploy = "pulumi"
