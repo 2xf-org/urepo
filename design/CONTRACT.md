@@ -1,5 +1,15 @@
 # The contract
 
+## Left to do: words, design, docs
+
+- Serve `SHA256SUMS` of the pinned urepo in the test support, and turn on `install_first_time` and `the_tutorial_adds_urepo` (both ignored).
+- Cut the design and the docs shorter: remove extensions as programs (design "As a program", `docs/guides/extensions.md`, key tables), and Yarn and Bun.
+- Deploy words: `deploy-approve.txt` ends with `Requested.`; the branch refusal as `c@qa cannot take 3e1f0c2: ...`; `deploy-run-failed.txt` fix line; `--force ... and record why` in the deploy help; one JSON shape for `all@qa` and `failed` deploys.
+- Close names in one form for `list`, `deploy`, `up`, and `run ''`; `urepo lsit` gets `fix: urepo list`.
+- `list a`: `would run` in `state` and a `why` column; `requested` in the deploy table.
+- `a:test has shards = 2, and pytest-split is not in a/uv.lock` (lang-python-uv); the wrangler fix for a missing `dist`; `install` outside a repository says what it made; the JSON of `init` keeps one shape.
+
+
 Every step of [`PLAN.md`](PLAN.md) reads this file. It says what `crates/api` holds and which track owns each module, who owns each file, what each step reads, builds, calls, and turns on, how the tests run, and which stand-ins they use. [`DESIGN.md`](DESIGN.md) is the specification. When this file and the design disagree, the design is right.
 
 ## State
