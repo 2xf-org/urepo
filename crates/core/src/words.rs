@@ -1,18 +1,39 @@
-//! Paths from the root of the repository, with `/` between names and `.` for
-//! the root.
+//! The nearest spelling of a word, for an error that names the fix.
 
-/// Whether `path` is `folder` or below it.
-pub(crate) fn inside(path: &str, folder: &str) -> bool {
-    let folder = folder.trim_end_matches('/');
-    folder == "." || path == folder || path.starts_with(&format!("{folder}/"))
+/// The word of `known` nearest to `word` in edit distance, the first on a tie.
+pub(crate) fn nearest<'known>(word: &str, known: &[&'known str]) -> Option<&'known str> {
+    known
+        .iter()
+        .min_by_key(|candidate| edit_distance(word, candidate))
+        .copied()
 }
 
-/// `path` from `folder`, when `path` is below it.
-pub(crate) fn below<'path>(path: &'path str, folder: &str) -> Option<&'path str> {
-    if folder == "." {
-        return Some(path);
+/// The Levenshtein distance between `left` and `right`, in characters.
+pub(crate) fn edit_distance(left: &str, right: &str) -> usize {
+    let right: Vec<char> = right.chars().collect();
+    let mut previous: Vec<usize> = (0..=right.len()).collect();
+    for (row, left_character) in left.chars().enumerate() {
+        let mut row_now = vec![row + 1];
+        for (column, right_character) in right.iter().enumerate() {
+            let substitution = previous[column] + usize::from(left_character != *right_character);
+            let deletion = previous[column + 1] + 1;
+            let insertion = row_now[column] + 1;
+            row_now.push(substitution.min(deletion).min(insertion));
+        }
+        previous = row_now;
     }
-    path.strip_prefix(folder)?.strip_prefix('/')
+    previous[right.len()]
+}
+
+/// The words of `known` within two edits of `word`, nearest first.
+pub(crate) fn close<'known>(word: &str, known: &[&'known str]) -> Vec<&'known str> {
+    let mut close: Vec<(usize, &str)> = known
+        .iter()
+        .map(|candidate| (edit_distance(word, candidate), *candidate))
+        .filter(|(distance, _)| *distance <= 2)
+        .collect();
+    close.sort_unstable();
+    close.into_iter().map(|(_, candidate)| candidate).collect()
 }
 
 #[cfg(test)]
@@ -20,17 +41,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_path_is_inside_its_folders_and_not_a_sibling() {
-        assert!(inside("a/b", "a"));
-        assert!(inside("a", "a"));
-        assert!(inside("a", "."));
-        assert!(!inside("ab", "a"));
+    fn edit_distance_counts_insertions_deletions_and_substitutions() {
+        assert_eq!(edit_distance("name", "name"), 0);
+        assert_eq!(edit_distance("nmae", "name"), 2);
+        assert_eq!(edit_distance("names", "name"), 1);
+        assert_eq!(edit_distance("", "abc"), 3);
     }
 
     #[test]
-    fn a_path_below_a_folder_loses_its_prefix() {
-        assert_eq!(below("c/index.html", "c"), Some("index.html"));
-        assert_eq!(below("c/index.html", "."), Some("c/index.html"));
-        assert_eq!(below("cd/index.html", "c"), None);
+    fn the_nearest_word_is_the_closest_spelling() {
+        let known = ["name", "urepo", "environments", "check"];
+        assert_eq!(nearest("environment", &known), Some("environments"));
+        assert_eq!(nearest("chek", &known), Some("check"));
+        assert_eq!(nearest("anything", &[]), None);
+    }
+
+    #[test]
+    fn close_words_are_within_two_edits() {
+        assert_eq!(close("web", &["webs", "api", "wb", "site"]), ["wb", "webs"]);
     }
 }

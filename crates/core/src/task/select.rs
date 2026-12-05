@@ -2,8 +2,8 @@
 
 use urepo_api::{Config, Project, TaskName};
 
-use crate::path::inside;
 use crate::task::error::TaskError;
+use urepo_api::path::inside;
 
 /// The tasks that `words` name, for projects below `folder`, a path from the
 /// root of the repository.
@@ -37,11 +37,9 @@ pub fn select(
     for word in words {
         match word.split_once(':') {
             Some(("", task)) => selected.extend(task_everywhere(&below, task, word)?),
-            Some((project, "")) => {
-                selected.extend(check_tasks(config, find(projects, project, word)?))
-            }
+            Some((project, "")) => selected.extend(check_tasks(config, find(projects, project)?)),
             Some((project, task)) => {
-                let found = find(projects, project, word)?;
+                let found = find(projects, project)?;
                 if found.task(task).is_none() {
                     return Err(TaskError::NoTask {
                         project: project.to_owned(),
@@ -69,13 +67,12 @@ pub fn select(
 fn find<'projects>(
     projects: &'projects [Project],
     name: &str,
-    word: &str,
 ) -> Result<&'projects Project, TaskError> {
     projects
         .iter()
         .find(|project| project.name == name)
-        .ok_or_else(|| TaskError::Unknown {
-            word: word.to_owned(),
+        .ok_or_else(|| TaskError::NoProject {
+            project: name.to_owned(),
         })
 }
 
@@ -113,6 +110,8 @@ mod tests {
             name: name.to_owned(),
             path: name.to_owned(),
             lang: "js".to_owned(),
+            workspace: urepo_api::Workspace::default(),
+            locked: None,
             needs: Vec::new(),
             deploy: None,
             tasks: tasks
@@ -191,5 +190,11 @@ mod tests {
             select(&config(), &projects, &words(&["a:lint"]), "."),
             Err(TaskError::NoTask { .. })
         ));
+        assert_eq!(
+            select(&config(), &projects, &words(&["d:test"]), ".")
+                .unwrap_err()
+                .to_string(),
+            "d is not a project\n  fix: urepo list"
+        );
     }
 }

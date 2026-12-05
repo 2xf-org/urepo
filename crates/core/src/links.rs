@@ -1,14 +1,24 @@
 //! The links between projects.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use urepo_api::Project;
+use urepo_api::path;
 
-use crate::path;
+/// The projects of a repository by name.
+pub(crate) type ByName<'projects> = BTreeMap<&'projects str, &'projects Project>;
+
+/// `projects` by name.
+pub(crate) fn by_name(projects: &[Project]) -> ByName<'_> {
+    projects
+        .iter()
+        .map(|project| (project.name.as_str(), project))
+        .collect()
+}
 
 /// Each project that `project` needs, directly or through another, by name.
 pub(crate) fn needed<'projects>(
-    projects: &'projects [Project],
+    projects: &ByName<'projects>,
     project: &Project,
 ) -> Vec<&'projects Project> {
     let mut seen: BTreeSet<&str> = BTreeSet::new();
@@ -22,7 +32,7 @@ pub(crate) fn needed<'projects>(
         if name == project.name || !seen.insert(name) {
             continue;
         }
-        if let Some(found) = projects.iter().find(|other| other.name == name) {
+        if let Some(found) = projects.get(name).copied() {
             queue.extend(found.needs.iter().map(|link| link.project.as_str()));
             needed.push(found);
         }
@@ -60,6 +70,8 @@ mod tests {
             name: name.to_owned(),
             path: path.to_owned(),
             lang: "python".to_owned(),
+            workspace: urepo_api::Workspace::default(),
+            locked: None,
             needs: needs
                 .iter()
                 .map(|needed| Link {
@@ -80,7 +92,7 @@ mod tests {
             project("d", "d", &["e"]),
             project("e", "e", &[]),
         ];
-        let names: Vec<&str> = needed(&projects, &projects[0])
+        let names: Vec<&str> = needed(&by_name(&projects), &projects[0])
             .iter()
             .map(|project| project.name.as_str())
             .collect();

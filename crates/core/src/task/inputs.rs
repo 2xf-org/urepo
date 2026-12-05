@@ -7,24 +7,35 @@ use serde::{Deserialize, Serialize};
 use crate::hash;
 use crate::task::reason::Reason;
 
-/// Everything that a task reads. Two runs with equal inputs give the same
-/// result, so the hash of the inputs is the key of the result in the cache.
+/// Everything that can change the result of a task. Two runs with equal
+/// inputs give the same result, so the hash of the inputs is the key of the
+/// result in the cache.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Inputs {
     /// The commands.
     pub(crate) command: Vec<String>,
-    /// The hash of each file of the project, by its path from the folder of
-    /// the project.
+    /// The other keys of the task that change what it does: `after`,
+    /// `outputs`, `env`, and `secrets`, by key.
+    pub(crate) keys: BTreeMap<String, Vec<String>>,
+    /// The hash of each file of the project, with its executable bit, by its
+    /// path from the folder of the project. A symbolic link is its target.
     pub(crate) files: BTreeMap<String, String>,
-    /// For each project that it needs, the hash of its files and of the
-    /// results of the tasks that the task waits for.
+    /// The hash of each root file of its workspace, by its path from the root
+    /// of the repository. The lockfile is what stands for the locked
+    /// packages of the project, when its language gives that.
+    pub(crate) root: BTreeMap<String, String>,
+    /// For each project that it needs directly, the hash of its files, of
+    /// the root files of its workspace, and of the same of each project that
+    /// it needs in turn.
     pub(crate) needs: BTreeMap<String, String>,
-    /// The version of each pinned tool.
+    /// The key of each task that it waits for, by `project:task`.
+    pub(crate) waits: BTreeMap<String, String>,
+    /// For each pinned tool, the program that the `PATH` of the task gives,
+    /// after symbolic links, or nothing.
     pub(crate) tools: BTreeMap<String, String>,
-    /// The hash of the value of each variable of `[env]` and `env`.
+    /// The hash of the value of `PATH`, of each variable of `[env]`, and of
+    /// each variable of `env`.
     pub(crate) env: BTreeMap<String, String>,
-    /// The files that the task writes.
-    pub(crate) outputs: Vec<String>,
     /// The operating system and the processor.
     pub(crate) platform: String,
 }
@@ -35,42 +46,55 @@ impl Inputs {
         hash::json(self)
     }
 
-    /// Why a task with these inputs runs, when it ran last with `last`. A
-    /// file comes first, then a project that it needs, then the command, a
-    /// tool, and a variable. When none of these changed, it is a first run.
-    pub(crate) fn reason(&self, last: Option<&Self>) -> Reason {
+    /// Why a task with these inputs runs, when it ran last with `last`.
+    ///
+    /// What belongs to the task comes first: a file, a root file, the
+    /// command, another key, a tool, and a variable. A project that it needs
+    /// comes next, then a task that it waits for. With no `last`, it is a
+    /// first run, and with no difference, its result was lost.
+    pub(crate) fn reason(&self, last: Option<&Self>, needs: &[String]) -> Reason {
         let Some(last) = last else {
             return Reason::FirstRun;
         };
         if let Some(path) = first_difference(&self.files, &last.files) {
             return Reason::File(path);
         }
-        if let Some(project) = first_difference(&self.needs, &last.needs) {
-            return Reason::Needs(project);
+        if let Some(path) = first_difference(&self.root, &last.root) {
+            return Reason::File(path);
         }
-        if self.command != last.command || self.outputs != last.outputs {
+        if self.command != last.command {
             return Reason::Command;
         }
-        if let Some(name) = first_difference(&self.tools, &last.tools)
-            && let Some(version) = self.tools.get(&name)
-        {
-            return Reason::Tool {
-                name,
-                version: version.clone(),
-            };
+        if let Some(key) = first_difference(&self.keys, &last.keys) {
+            return Reason::Key(key);
+        }
+        if let Some(name) = first_difference(&self.tools, &last.tools) {
+            return Reason::Tool(name);
         }
         if let Some(name) = first_difference(&self.env, &last.env) {
             return Reason::Variable(name);
         }
-        Reason::FirstRun
+        if let Some(project) = first_difference(&self.needs, &last.needs) {
+            return Reason::Needs(project);
+        }
+        if let Some(task) = first_difference(&self.waits, &last.waits) {
+            let project = task
+                .split_once(':')
+                .map_or(task.as_str(), |(project, _)| project);
+            if needs.iter().any(|needed| needed == project) {
+                return Reason::Needs(project.to_owned());
+            }
+            return Reason::Waits(task);
+        }
+        Reason::Lost
     }
 }
 
 /// The first name, in order, that is in one map and not the other, or that
 /// has another value.
-fn first_difference(
-    now: &BTreeMap<String, String>,
-    last: &BTreeMap<String, String>,
+fn first_difference<T: PartialEq>(
+    now: &BTreeMap<String, T>,
+    last: &BTreeMap<String, T>,
 ) -> Option<String> {
     now.keys()
         .chain(last.keys())
@@ -86,48 +110,103 @@ mod tests {
     fn inputs() -> Inputs {
         Inputs {
             command: vec!["uv run --locked pytest".to_owned()],
+            keys: BTreeMap::from([("after".to_owned(), vec!["^test".to_owned()])]),
             files: BTreeMap::from([("app.py".to_owned(), "1".to_owned())]),
+            root: BTreeMap::from([("uv.lock".to_owned(), "1".to_owned())]),
             needs: BTreeMap::from([("d".to_owned(), "2".to_owned())]),
-            tools: BTreeMap::from([("python".to_owned(), "3.11.14".to_owned())]),
+            waits: BTreeMap::from([("d:test".to_owned(), "3".to_owned())]),
+            tools: BTreeMap::from([("python".to_owned(), "/usr/bin/python3".to_owned())]),
             env: BTreeMap::new(),
-            outputs: Vec::new(),
             platform: "linux-x86_64".to_owned(),
         }
+    }
+
+    fn reason(change: impl FnOnce(&mut Inputs)) -> String {
+        let mut now = inputs();
+        change(&mut now);
+        assert_ne!(now.key(), inputs().key(), "a change changes the key");
+        now.reason(Some(&inputs()), &["d".to_owned()]).to_string()
     }
 
     #[test]
     fn equal_inputs_have_one_key_and_no_reason() {
         assert_eq!(inputs().key(), inputs().key());
-        assert_eq!(inputs().reason(Some(&inputs())), Reason::FirstRun);
-        assert_eq!(inputs().reason(None), Reason::FirstRun);
-    }
-
-    #[test]
-    fn a_file_comes_before_a_project_that_it_needs() {
-        let mut now = inputs();
-        now.files.insert("app.py".to_owned(), "9".to_owned());
-        now.needs.insert("d".to_owned(), "9".to_owned());
-        assert_eq!(now.reason(Some(&inputs())).to_string(), "app.py changed");
-        assert_ne!(now.key(), inputs().key());
+        assert_eq!(inputs().reason(Some(&inputs()), &[]), Reason::Lost);
+        assert_eq!(inputs().reason(None, &[]), Reason::FirstRun);
     }
 
     #[test]
     fn each_change_has_its_reason() {
-        let last = inputs();
-        let mut now = inputs();
-        now.files.remove("app.py");
-        assert_eq!(now.reason(Some(&last)).to_string(), "app.py changed");
-        let mut now = inputs();
-        now.needs.insert("d".to_owned(), "9".to_owned());
-        assert_eq!(now.reason(Some(&last)).to_string(), "needs d");
-        let mut now = inputs();
-        now.command = vec!["pytest".to_owned()];
-        assert_eq!(now.reason(Some(&last)).to_string(), "command changed");
-        let mut now = inputs();
-        now.tools.insert("python".to_owned(), "3.13.2".to_owned());
-        assert_eq!(now.reason(Some(&last)).to_string(), "python 3.13.2 is new");
-        let mut now = inputs();
-        now.env.insert("CI".to_owned(), "1".to_owned());
-        assert_eq!(now.reason(Some(&last)).to_string(), "CI changed");
+        assert_eq!(
+            reason(|now| {
+                now.files.remove("app.py");
+            }),
+            "app.py changed"
+        );
+        assert_eq!(
+            reason(|now| {
+                now.root.insert("uv.lock".to_owned(), "9".to_owned());
+            }),
+            "uv.lock changed"
+        );
+        assert_eq!(
+            reason(|now| now.command = vec!["pytest".to_owned()]),
+            "command changed"
+        );
+        assert_eq!(
+            reason(|now| {
+                now.keys
+                    .insert("outputs".to_owned(), vec!["dist".to_owned()]);
+            }),
+            "outputs changed"
+        );
+        assert_eq!(
+            reason(|now| {
+                now.tools.remove("python");
+            }),
+            "python changed"
+        );
+        assert_eq!(
+            reason(|now| {
+                now.env.insert("CI".to_owned(), "1".to_owned());
+            }),
+            "CI changed"
+        );
+        assert_eq!(
+            reason(|now| {
+                now.needs.insert("d".to_owned(), "9".to_owned());
+            }),
+            "needs d"
+        );
+        assert_eq!(
+            reason(|now| {
+                now.waits.insert("d:test".to_owned(), "9".to_owned());
+            }),
+            "needs d"
+        );
+        assert_eq!(
+            reason(|now| {
+                now.waits.insert("a:build".to_owned(), "9".to_owned());
+            }),
+            "needs a:build"
+        );
+    }
+
+    #[test]
+    fn what_belongs_to_the_task_comes_before_what_it_needs() {
+        assert_eq!(
+            reason(|now| {
+                now.env.insert("X".to_owned(), "1".to_owned());
+                now.needs.insert("d".to_owned(), "9".to_owned());
+            }),
+            "X changed"
+        );
+        assert_eq!(
+            reason(|now| {
+                now.files.insert("app.py".to_owned(), "9".to_owned());
+                now.needs.insert("d".to_owned(), "9".to_owned());
+            }),
+            "app.py changed"
+        );
     }
 }

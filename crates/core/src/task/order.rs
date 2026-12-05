@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use urepo_api::{Project, TaskName};
 
+pub(crate) use crate::links::{ByName, by_name};
 use crate::task::error::TaskError;
 
 /// The tasks of a run, with the tasks that each one waits for.
@@ -22,7 +23,7 @@ pub(crate) struct Order {
 ///
 /// [`TaskError::NoTask`] when `after` names a task that does not exist, and
 /// [`TaskError::Circle`] when tasks wait for each other.
-pub(crate) fn order(projects: &[Project], selected: &[TaskName]) -> Result<Order, TaskError> {
+pub(crate) fn order(projects: &ByName<'_>, selected: &[TaskName]) -> Result<Order, TaskError> {
     let mut waits: BTreeMap<TaskName, Vec<TaskName>> = BTreeMap::new();
     let mut queue: Vec<TaskName> = selected.to_vec();
     while let Some(task) = queue.pop() {
@@ -33,10 +34,14 @@ pub(crate) fn order(projects: &[Project], selected: &[TaskName]) -> Result<Order
         queue.extend(found.iter().cloned());
         waits.insert(task, found);
     }
-    let mut waiting: BTreeMap<&TaskName, usize> = waits
-        .iter()
-        .map(|(task, found)| (task, found.len()))
-        .collect();
+    let mut dependents: BTreeMap<&TaskName, Vec<&TaskName>> = BTreeMap::new();
+    let mut waiting: BTreeMap<&TaskName, usize> = BTreeMap::new();
+    for (task, found) in &waits {
+        waiting.insert(task, found.len());
+        for wait in found {
+            dependents.entry(wait).or_default().push(task);
+        }
+    }
     let mut ready: BTreeSet<&TaskName> = waiting
         .iter()
         .filter(|(_, count)| **count == 0)
@@ -45,21 +50,20 @@ pub(crate) fn order(projects: &[Project], selected: &[TaskName]) -> Result<Order
     let mut ordered = Vec::with_capacity(waits.len());
     while let Some(task) = ready.pop_first() {
         ordered.push(task.clone());
-        for (other, found) in &waits {
-            if found.contains(task)
-                && let Some(count) = waiting.get_mut(other)
-            {
-                *count -= found.iter().filter(|wait| *wait == task).count();
+        for dependent in dependents.get(task).into_iter().flatten() {
+            if let Some(count) = waiting.get_mut(dependent) {
+                *count -= 1;
                 if *count == 0 {
-                    ready.insert(other);
+                    ready.insert(dependent);
                 }
             }
         }
     }
     if ordered.len() < waits.len() {
+        let done: BTreeSet<&TaskName> = ordered.iter().collect();
         let circle: Vec<String> = waits
             .keys()
-            .filter(|task| !ordered.contains(task))
+            .filter(|task| !done.contains(task))
             .map(ToString::to_string)
             .collect();
         return Err(TaskError::Circle {
@@ -72,8 +76,26 @@ pub(crate) fn order(projects: &[Project], selected: &[TaskName]) -> Result<Order
     })
 }
 
+/// `roots`, and every task that one of them waits for, directly or through
+/// another. An `after` that names no task adds nothing here: [`order`]
+/// refuses it when such a task runs.
+pub(crate) fn closure(projects: &ByName<'_>, roots: Vec<TaskName>) -> BTreeSet<TaskName> {
+    let mut seen = BTreeSet::new();
+    let mut queue = roots;
+    while let Some(task) = queue.pop() {
+        if seen.contains(&task) {
+            continue;
+        }
+        if let Ok(found) = waits_of(projects, &task) {
+            queue.extend(found);
+        }
+        seen.insert(task);
+    }
+    seen
+}
+
 /// The tasks that `task` waits for, from its `after`.
-fn waits_of(projects: &[Project], task: &TaskName) -> Result<Vec<TaskName>, TaskError> {
+fn waits_of(projects: &ByName<'_>, task: &TaskName) -> Result<Vec<TaskName>, TaskError> {
     let project = find_project(projects, &task.project)?;
     let Some(found) = project.task(&task.task) else {
         return Err(TaskError::NoTask {
@@ -85,7 +107,8 @@ fn waits_of(projects: &[Project], task: &TaskName) -> Result<Vec<TaskName>, Task
     for after in &found.after {
         if let Some(name) = after.strip_prefix('^') {
             for link in &project.needs {
-                if project_of(projects, &link.project)
+                if projects
+                    .get(link.project.as_str())
                     .is_some_and(|needed| needed.task(name).is_some())
                 {
                     waits.insert(TaskName::new(&link.project, name));
@@ -111,17 +134,16 @@ fn waits_of(projects: &[Project], task: &TaskName) -> Result<Vec<TaskName>, Task
     Ok(waits.into_iter().collect())
 }
 
-fn project_of<'projects>(projects: &'projects [Project], name: &str) -> Option<&'projects Project> {
-    projects.iter().find(|project| project.name == name)
-}
-
 fn find_project<'projects>(
-    projects: &'projects [Project],
+    projects: &ByName<'projects>,
     name: &str,
 ) -> Result<&'projects Project, TaskError> {
-    project_of(projects, name).ok_or_else(|| TaskError::Unknown {
-        word: name.to_owned(),
-    })
+    projects
+        .get(name)
+        .copied()
+        .ok_or_else(|| TaskError::NoProject {
+            project: name.to_owned(),
+        })
 }
 
 #[cfg(test)]
@@ -135,6 +157,8 @@ mod tests {
             name: name.to_owned(),
             path: name.to_owned(),
             lang: "python".to_owned(),
+            workspace: urepo_api::Workspace::default(),
+            locked: None,
             needs: needs
                 .iter()
                 .map(|needed| Link {
@@ -176,7 +200,8 @@ mod tests {
     #[test]
     fn a_task_comes_after_the_tasks_that_it_waits_for() {
         let selected = ["a:test", "b:test", "c:test", "d:test"].map(|name| name.parse().unwrap());
-        let order = order(&acme(), &selected).unwrap();
+        let projects = acme();
+        let order = order(&by_name(&projects), &selected).unwrap();
         assert_eq!(
             names(&order.tasks),
             ["c:build", "c:test", "d:test", "a:test", "b:test"]
@@ -186,7 +211,8 @@ mod tests {
 
     #[test]
     fn the_tasks_that_a_task_waits_for_join_the_run() {
-        let order = order(&acme(), &["a:test".parse().unwrap()]).unwrap();
+        let projects = acme();
+        let order = order(&by_name(&projects), &["a:test".parse().unwrap()]).unwrap();
         assert_eq!(names(&order.tasks), ["d:test", "a:test"]);
     }
 
@@ -194,11 +220,19 @@ mod tests {
     fn tasks_that_wait_for_each_other_are_refused() {
         let projects = vec![project("a", &[], &[("x", &["y"]), ("y", &["x"])])];
         assert_eq!(
-            order(&projects, &["a:x".parse().unwrap()]),
+            order(&by_name(&projects), &["a:x".parse().unwrap()]),
             Err(TaskError::Circle {
                 tasks: "a:x, a:y".to_owned()
             })
         );
+    }
+
+    #[test]
+    fn the_closure_holds_each_task_that_a_root_waits_for() {
+        let projects = acme();
+        let closure = closure(&by_name(&projects), vec!["c:test".parse().unwrap()]);
+        let names: Vec<String> = closure.iter().map(ToString::to_string).collect();
+        assert_eq!(names, ["c:build", "c:test"]);
     }
 
     #[test]
@@ -208,7 +242,7 @@ mod tests {
             project("d", &[], &[]),
         ];
         assert!(matches!(
-            order(&projects, &["a:x".parse().unwrap()]),
+            order(&by_name(&projects), &["a:x".parse().unwrap()]),
             Err(TaskError::NoTask { .. })
         ));
     }

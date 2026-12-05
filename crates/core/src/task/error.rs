@@ -10,21 +10,27 @@ pub enum TaskError {
         "{word} is a project and a task. Which one?\n  urepo run {word}:    every check task of the project {word}\n  urepo run :{word}    the task {word} in every project"
     )]
     Ambiguous {
-        /// The word.
+        /// The word as given.
         word: String,
     },
     /// A word names no project and no task.
     #[error("{word} is not a project or a task\n  fix: urepo list")]
     Unknown {
-        /// The word.
+        /// The word as given.
         word: String,
+    },
+    /// A name before a colon names no project.
+    #[error("{project} is not a project\n  fix: urepo list")]
+    NoProject {
+        /// The name as given.
+        project: String,
     },
     /// A project has no task of that name.
     #[error("{project} has no task {task}\n  fix: urepo list {project}")]
     NoTask {
-        /// The project.
+        /// The name of the project.
         project: String,
-        /// The task.
+        /// The name of the task.
         task: String,
     },
     /// Tasks wait for each other in a circle.
@@ -41,13 +47,7 @@ pub enum TaskError {
         /// What the repository sets, such as `project.a.task.test.shards`.
         what: String,
     },
-    /// A file, the cache, or a process refused.
+    /// A file of the repository or of the cache cannot be read or written.
     #[error("{0}")]
-    Machine(String),
-}
-
-impl From<urepo_sys::Error> for TaskError {
-    fn from(error: urepo_sys::Error) -> Self {
-        Self::Machine(error.to_string())
-    }
+    Machine(#[from] urepo_sys::Error),
 }

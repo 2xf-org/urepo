@@ -10,7 +10,7 @@ use crate::task::reason::Reason;
 /// What a task would do, for `--dry-run`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Planned {
-    /// The task.
+    /// The task, as `project:task`.
     pub task: TaskName,
     /// Why it would run, or `None` when it is cached.
     pub reason: Option<Reason>,
@@ -19,7 +19,7 @@ pub struct Planned {
 /// How a task of a run ended.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Finished {
-    /// The task.
+    /// The task, as `project:task`.
     pub task: TaskName,
     /// How it ended.
     pub state: State,

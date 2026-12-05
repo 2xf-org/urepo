@@ -13,6 +13,9 @@
 //!   results, as [`Tasks`](urepo_api::Tasks).
 //! - [`deploy`] makes builds and deploys them through the environments,
 //!   with the forge and the deploy extensions.
+//!
+//! The modules at the top, such as `hash` and `links`, hold what more than
+//! one folder uses.
 
 pub mod config;
 pub mod deploy;
@@ -20,6 +23,6 @@ mod files;
 pub mod git;
 mod hash;
 mod links;
-mod path;
 pub mod project;
 pub mod task;
+mod words;

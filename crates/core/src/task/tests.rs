@@ -1,18 +1,23 @@
-//! The run of tasks, over many seeds of a simulated world.
+//! The run of tasks, over many seeds of a simulated world: the rules of the
+//! cache, of the keys, and of the order, as examples and as invariants over
+//! generated repositories and edits.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use urepo_api::{Config, Link, Project, Task, TaskName};
+use urepo_api::path::{below, inside, join};
+use urepo_api::{Config, Link, Project, Task, TaskName, Workspace};
 use urepo_sys::sim::{self, Behaviour, World};
 
+use crate::links;
 use crate::task::{Finished, Runner, State};
 
-fn task(name: &str, run: &str, outputs: &[&str]) -> Task {
+fn task(name: &str, run: &str, after: &[&str], outputs: &[&str]) -> Task {
     Task {
         name: name.to_owned(),
         run: vec![run.to_owned()],
-        after: vec![format!("^{name}")],
+        after: after.iter().map(|after| (*after).to_owned()).collect(),
         outputs: outputs.iter().map(|output| (*output).to_owned()).collect(),
         env: Vec::new(),
         secrets: Vec::new(),
@@ -21,11 +26,20 @@ fn task(name: &str, run: &str, outputs: &[&str]) -> Task {
     }
 }
 
+fn own_workspace(path: &str) -> Workspace {
+    Workspace {
+        path: path.to_owned(),
+        ..Workspace::default()
+    }
+}
+
 fn project(name: &str, needs: &[&str], tasks: Vec<Task>) -> Project {
     Project {
         name: name.to_owned(),
         path: name.to_owned(),
         lang: "python".to_owned(),
+        workspace: own_workspace(name),
+        locked: None,
         needs: needs
             .iter()
             .map(|needed| Link {
@@ -42,9 +56,17 @@ fn project(name: &str, needs: &[&str], tasks: Vec<Task>) -> Project {
 /// `a` needs `d`, and `c` has a build that writes `dist`.
 fn projects(d_test: &str) -> Vec<Project> {
     vec![
-        project("a", &["d"], vec![task("test", "pass", &[])]),
-        project("c", &[], vec![task("build", "build", &["dist"])]),
-        project("d", &[], vec![task("test", d_test, &[])]),
+        project("a", &["d"], vec![task("test", "pass", &["^test"], &[])]),
+        project(
+            "c",
+            &[],
+            vec![
+                task("build", "build", &["^build"], &["dist"]),
+                task("dev", "serve", &[], &[]),
+                task("test", "pass", &["build"], &[]),
+            ],
+        ),
+        project("d", &[], vec![task("test", d_test, &["^test"], &[])]),
     ]
 }
 
@@ -55,8 +77,8 @@ fn files() -> Vec<String> {
 }
 
 /// A world with the files of the projects, where `build` writes
-/// `dist/index.html`, `fail` fails, and every other command passes. It
-/// counts the commands that start.
+/// `dist/index.html`, a command that holds `fail` fails, and every other
+/// command passes. It keeps each command that starts, with its folder.
 fn prepare(world: &mut World) -> Arc<Mutex<Vec<String>>> {
     let files = world.files_mut();
     files.write("/repo/a/app.py", "import prices");
@@ -68,22 +90,33 @@ fn prepare(world: &mut World) -> Arc<Mutex<Vec<String>>> {
         let script = invocation.script()?.to_owned();
         let folder = invocation.folder().to_string_lossy().into_owned();
         seen.lock().unwrap().push(format!("{script} in {folder}"));
-        Some(match script.as_str() {
-            "build" => Behaviour::exit(0).writes("dist/index.html", "<h1>"),
-            "fail" => Behaviour::exit(1).stdout("assert 3 == 4\n"),
-            _ => Behaviour::exit(0),
+        Some(if script.contains("fail") {
+            Behaviour::exit(1).stdout("assert 3 == 4\n")
+        } else if script.starts_with("build") {
+            Behaviour::exit(0).writes("dist/index.html", "<h1>")
+        } else {
+            Behaviour::exit(0)
         })
     });
     started
 }
 
-/// Runs `selected`, and returns each row as `task state reason`.
-fn run(world: &mut World, projects: &[Project], selected: &[&str]) -> Vec<String> {
-    let config = Config {
+fn config() -> Config {
+    Config {
         check: vec!["test".to_owned()],
         ..Config::default()
-    };
-    let files = files();
+    }
+}
+
+/// Runs `selected` with `config` and `files`, and returns each row as
+/// `task state reason`.
+fn run_with(
+    world: &mut World,
+    config: &Config,
+    projects: &[Project],
+    files: &[String],
+    selected: &[&str],
+) -> Vec<String> {
     let selected: Vec<TaskName> = selected.iter().map(|name| name.parse().unwrap()).collect();
     let finished: Vec<Finished> = world
         .run(async |sys| {
@@ -91,15 +124,19 @@ fn run(world: &mut World, projects: &[Project], selected: &[&str]) -> Vec<String
                 sys,
                 Path::new("/repo"),
                 PathBuf::from("/cache"),
-                &config,
+                config,
                 projects,
-                &files,
+                files,
             );
             runner.run(&selected).await.unwrap()
         })
         .finished()
         .unwrap();
     finished.iter().map(row).collect()
+}
+
+fn run(world: &mut World, projects: &[Project], selected: &[&str]) -> Vec<String> {
+    run_with(world, &config(), projects, &files(), selected)
 }
 
 fn row(finished: &Finished) -> String {
@@ -146,11 +183,190 @@ fn a_task_is_cached_until_what_it_reads_changes() {
             run(world, &projects, &["a:test", "d:test"]),
             ["a:test ran app.py changed", "d:test cached"]
         );
+        assert_eq!(started.lock().unwrap().len(), 5);
+    });
+}
+
+#[test]
+fn a_task_that_no_check_task_needs_and_that_has_no_outputs_runs_each_time() {
+    sim::check(|world| {
+        let started = prepare(world);
+        let projects = projects("pass");
+        for _ in 0..2 {
+            assert_eq!(
+                run(world, &projects, &["c:dev"]),
+                ["c:dev ran runs each time"]
+            );
+        }
+        assert_eq!(started.lock().unwrap().len(), 2);
+    });
+}
+
+#[test]
+fn a_task_that_a_check_task_waits_for_or_that_has_outputs_is_cached() {
+    sim::check(|world| {
+        prepare(world);
+        let mut projects = projects("pass");
+        projects[1].tasks[0].outputs.clear();
+        run(world, &projects, &["c:test"]);
         assert_eq!(
-            started.lock().unwrap().len(),
-            5,
-            "each task runs at most once in a run"
+            run(world, &projects, &["c:build"]),
+            ["c:build cached"],
+            "c:test, a check task, waits for c:build"
         );
+        let mut config = config();
+        config.check.clear();
+        let mut projects = self::projects("pass");
+        projects[1].tasks[2].after.clear();
+        run_with(world, &config, &projects, &files(), &["c:build"]);
+        assert_eq!(
+            run_with(world, &config, &projects, &files(), &["c:build"]),
+            ["c:build cached"],
+            "c:build has outputs"
+        );
+    });
+}
+
+#[test]
+fn a_change_to_a_task_that_it_waits_for_in_its_own_project_runs_it_again() {
+    sim::check(|world| {
+        prepare(world);
+        let mut projects = projects("pass");
+        run(world, &projects, &["c:test"]);
+        assert_eq!(
+            run(world, &projects, &["c:test"]),
+            ["c:build cached", "c:test cached"]
+        );
+        projects[1].tasks[0].run = vec!["build --mode broken".to_owned()];
+        assert_eq!(
+            run(world, &projects, &["c:test"]),
+            ["c:build ran command changed", "c:test ran needs c:build"]
+        );
+    });
+}
+
+/// `api` and `models` in one workspace at the root, with a manifest and a
+/// lockfile there.
+fn workspace(locked: [Option<&str>; 2]) -> Vec<Project> {
+    let workspace = Workspace {
+        path: ".".to_owned(),
+        files: vec!["pyproject.toml".to_owned(), "uv.lock".to_owned()],
+        lockfile: Some("uv.lock".to_owned()),
+        ..Workspace::default()
+    };
+    ["api", "models"]
+        .into_iter()
+        .zip(locked)
+        .map(|(name, locked)| {
+            let mut found = project(name, &[], vec![task("test", "pass", &[], &[])]);
+            found.path = format!("packages/{name}");
+            found.workspace = workspace.clone();
+            found.locked = locked.map(str::to_owned);
+            found
+        })
+        .collect()
+}
+
+fn workspace_files(world: &mut World) -> Vec<String> {
+    let files = world.files_mut();
+    files.write("/repo/pyproject.toml", "[tool.uv.workspace]");
+    files.write("/repo/uv.lock", "version = 1");
+    files.write("/repo/packages/api/app.py", "app");
+    files.write("/repo/packages/models/m.py", "m");
+    [
+        "packages/api/app.py",
+        "packages/models/m.py",
+        "pyproject.toml",
+        "uv.lock",
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
+#[test]
+fn a_change_to_a_root_file_of_its_workspace_runs_it_again() {
+    sim::check(|world| {
+        prepare(world);
+        let files = workspace_files(world);
+        let projects = workspace([None, None]);
+        let selected = ["api:test", "models:test"];
+        run_with(world, &config(), &projects, &files, &selected);
+        world.files_mut().write("/repo/uv.lock", "version = 2");
+        assert_eq!(
+            run_with(world, &config(), &projects, &files, &selected),
+            [
+                "api:test ran uv.lock changed",
+                "models:test ran uv.lock changed"
+            ]
+        );
+        world
+            .files_mut()
+            .write("/repo/pyproject.toml", "[tool.uv.workspace]\n# x");
+        assert_eq!(
+            run_with(world, &config(), &projects, &files, &selected),
+            [
+                "api:test ran pyproject.toml changed",
+                "models:test ran pyproject.toml changed"
+            ]
+        );
+    });
+}
+
+#[test]
+fn a_lockfile_change_runs_only_the_projects_whose_locked_packages_changed() {
+    sim::check(|world| {
+        prepare(world);
+        let files = workspace_files(world);
+        let selected = ["api:test", "models:test"];
+        let projects = workspace([Some("httpx 1"), Some("pydantic 2")]);
+        run_with(world, &config(), &projects, &files, &selected);
+        world.files_mut().write("/repo/uv.lock", "version = 2");
+        let projects = workspace([Some("httpx 2"), Some("pydantic 2")]);
+        assert_eq!(
+            run_with(world, &config(), &projects, &files, &selected),
+            ["api:test ran uv.lock changed", "models:test cached"]
+        );
+    });
+}
+
+#[test]
+fn the_executable_bit_and_the_target_of_a_link_are_read() {
+    sim::check(|world| {
+        prepare(world);
+        let projects = projects("pass");
+        world.files_mut().link("../a", "/repo/d/afolder");
+        let mut files = files();
+        files.push("d/afolder".to_owned());
+        run_with(world, &config(), &projects, &files, &["d:test"]);
+        world.files_mut().set_executable("/repo/d/prices.py", true);
+        assert_eq!(
+            run_with(world, &config(), &projects, &files, &["d:test"]),
+            ["d:test ran prices.py changed"]
+        );
+        world.files_mut().remove("/repo/d/afolder");
+        world.files_mut().link("../c", "/repo/d/afolder");
+        assert_eq!(
+            run_with(world, &config(), &projects, &files, &["d:test"]),
+            ["d:test ran afolder changed"]
+        );
+    });
+}
+
+#[test]
+fn a_task_with_secrets_keeps_its_result_on_this_machine_only() {
+    sim::check(|world| {
+        prepare(world);
+        let mut projects = projects("pass");
+        projects[2].tasks[0].secrets = vec!["TOKEN".to_owned()];
+        run(world, &projects, &["d:test"]);
+        assert_eq!(run(world, &projects, &["d:test"]), ["d:test cached"]);
+        let shared: Vec<PathBuf> = world
+            .files()
+            .paths()
+            .filter(|path| path.starts_with("/cache/tasks"))
+            .map(Path::to_path_buf)
+            .collect();
+        assert!(shared.is_empty(), "{shared:?}");
     });
 }
 
@@ -187,6 +403,53 @@ fn a_cached_task_puts_its_outputs_back() {
 }
 
 #[test]
+fn the_dependencies_of_a_workspace_install_once_before_its_first_task() {
+    sim::check(|world| {
+        let started = prepare(world);
+        let files = workspace_files(world);
+        let mut projects = workspace([None, None]);
+        for project in &mut projects {
+            project.workspace.install = Some("sync".to_owned());
+            project.workspace.stub = vec!["pyproject.toml".to_owned()];
+        }
+        let selected = ["api:test", "models:test"];
+        run_with(world, &config(), &projects, &files, &selected);
+        let syncs = |started: &Arc<Mutex<Vec<String>>>| {
+            started
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|call| call.starts_with("sync"))
+                .count()
+        };
+        assert_eq!(syncs(&started), 1);
+        world
+            .files_mut()
+            .write("/repo/packages/api/app.py", "app 2");
+        run_with(world, &config(), &projects, &files, &selected);
+        assert_eq!(syncs(&started), 1, "a source file installs nothing");
+        world
+            .files_mut()
+            .write("/repo/packages/models/pyproject.toml", "[project]");
+        let mut files = files;
+        files.push("packages/models/pyproject.toml".to_owned());
+        let rows = run_with(world, &config(), &projects, &files, &selected);
+        assert_eq!(syncs(&started), 2, "a manifest of a member installs again");
+        assert_eq!(rows.len(), 2, "the install has no row: {rows:?}");
+        for project in &mut projects {
+            project.workspace.install = Some("sync-fail".to_owned());
+        }
+        world.files_mut().write("/repo/uv.lock", "version = 3");
+        let rows = run_with(world, &config(), &projects, &files, &selected);
+        assert!(
+            rows.iter()
+                .all(|row| row.contains("failed (`sync-fail` in . failed:")),
+            "{rows:?}"
+        );
+    });
+}
+
+#[test]
 fn a_plan_runs_nothing_and_says_why() {
     sim::check(|world| {
         let started = prepare(world);
@@ -195,7 +458,7 @@ fn a_plan_runs_nothing_and_says_why() {
         world
             .files_mut()
             .write("/repo/d/prices.py", "def total(prices): return 0");
-        let config = Config::default();
+        let config = config();
         let files = files();
         let planned = world
             .run(async |sys| {
@@ -208,7 +471,7 @@ fn a_plan_runs_nothing_and_says_why() {
                     &files,
                 );
                 runner
-                    .plan(&["a:test".parse().unwrap(), "c:build".parse().unwrap()])
+                    .plan(&["a:test".parse().unwrap(), "c:dev".parse().unwrap()])
                     .unwrap()
             })
             .finished()
@@ -226,11 +489,377 @@ fn a_plan_runs_nothing_and_says_why() {
         assert_eq!(
             shown,
             [
-                "c:build first run",
+                "c:dev runs each time",
                 "d:test prices.py changed",
                 "a:test first run"
             ]
         );
         assert_eq!(started.lock().unwrap().len(), 1);
+    });
+}
+
+/// A source of numbers for the generated scenarios, from the seed of the
+/// world.
+struct Numbers(u64);
+
+impl Numbers {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut mixed = self.0;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        mixed ^ (mixed >> 31)
+    }
+
+    fn below(&mut self, bound: usize) -> usize {
+        usize::try_from(self.next() % u64::try_from(bound).unwrap()).unwrap()
+    }
+
+    fn chance(&mut self, percent: usize) -> bool {
+        self.below(100) < percent
+    }
+}
+
+/// A generated repository: projects `p0` to `pN`, each needing some of the
+/// ones before it, some of them in one workspace at `ws` with a root file
+/// and a lockfile.
+struct Generated {
+    projects: Vec<Project>,
+    files: Vec<String>,
+    config: Config,
+}
+
+const TASKS: [&str; 4] = ["build", "test", "lint", "dev"];
+
+fn generate(numbers: &mut Numbers, world: &mut World) -> Generated {
+    let count = 2 + numbers.below(4);
+    let shared = Workspace {
+        path: "ws".to_owned(),
+        files: vec!["root.toml".to_owned(), "root.lock".to_owned()],
+        lockfile: Some("root.lock".to_owned()),
+        ..Workspace::default()
+    };
+    world.files_mut().write("/repo/ws/root.toml", "root");
+    world.files_mut().write("/repo/ws/root.lock", "lock");
+    let mut files = vec!["ws/root.lock".to_owned(), "ws/root.toml".to_owned()];
+    let mut projects = Vec::new();
+    for index in 0..count {
+        let name = format!("p{index}");
+        let in_workspace = numbers.chance(50);
+        let path = if in_workspace {
+            format!("ws/{name}")
+        } else {
+            name.clone()
+        };
+        let needs: Vec<String> = (0..index)
+            .filter(|_| numbers.chance(40))
+            .map(|needed| format!("p{needed}"))
+            .collect();
+        let needs: Vec<&str> = needs.iter().map(String::as_str).collect();
+        let mut tasks = vec![
+            task("build", &format!("build-{name}"), &["^build"], &["out"]),
+            task("test", &format!("test-{name}"), &["^test"], &[]),
+            task("lint", &format!("lint-{name}"), &[], &[]),
+            task("dev", &format!("dev-{name}"), &[], &[]),
+        ];
+        if numbers.chance(50) {
+            tasks[1].after.push("build".to_owned());
+        }
+        if numbers.chance(30) {
+            tasks[2].env = vec!["MODE".to_owned()];
+        }
+        if numbers.chance(30) {
+            tasks[1].secrets = vec!["TOKEN".to_owned()];
+        }
+        let mut found = project(&name, &needs, tasks);
+        found.path.clone_from(&path);
+        if in_workspace {
+            found.workspace = shared.clone();
+            found.locked = numbers.chance(50).then(|| format!("{name} 1"));
+        } else {
+            found.workspace = own_workspace(&path);
+        }
+        for file in ["a.txt", "b.txt"] {
+            let file = join(&path, file);
+            world.files_mut().write(format!("/repo/{file}"), "1");
+            files.push(file);
+        }
+        projects.push(found);
+    }
+    files.sort();
+    let config = Config {
+        check: vec!["test".to_owned()],
+        ..Config::default()
+    };
+    Generated {
+        projects,
+        files,
+        config,
+    }
+}
+
+/// What a task reads, taken straight from the world: the files of its
+/// project and of each project that it needs, the root files of their
+/// workspaces, its definition, the variables, and what each task that it
+/// waits for reads. Two runs with equal views must give the same result.
+fn view(world: &mut World, generated: &Generated, task: &TaskName) -> String {
+    let by_name = links::by_name(&generated.projects);
+    let project = by_name[task.project.as_str()];
+    let found = project.task(&task.task).unwrap();
+    let mut read = vec![format!(
+        "{:?} {:?} {:?} {:?} {:?}",
+        found.run, found.after, found.outputs, found.env, found.secrets
+    )];
+    for variable in &found.env {
+        read.push(format!("{variable}={:?}", world_variable(world, variable)));
+    }
+    for (name, value) in &generated.config.env {
+        read.push(format!("[env] {name}={value}"));
+    }
+    let mut readers = vec![project];
+    readers.extend(links::needed(&by_name, project));
+    for reader in readers {
+        let inner: Vec<&str> = generated
+            .projects
+            .iter()
+            .filter(|other| other.path != reader.path && inside(&other.path, &reader.path))
+            .map(|other| other.path.as_str())
+            .collect();
+        let outputs: BTreeSet<&str> = reader
+            .tasks
+            .iter()
+            .flat_map(|task| task.outputs.iter().map(String::as_str))
+            .collect();
+        for file in &generated.files {
+            let Some(relative) = below(file, &reader.path) else {
+                continue;
+            };
+            if inner.iter().any(|inner| inside(file, inner))
+                || outputs.iter().any(|output| inside(relative, output))
+            {
+                continue;
+            }
+            let found = content(world, file);
+            if found != "none" {
+                read.push(format!("{file}: {found}"));
+            }
+        }
+        for name in &reader.workspace.files {
+            let file = join(&reader.workspace.path, name);
+            if reader.workspace.lockfile.as_ref() == Some(name)
+                && let Some(locked) = &reader.locked
+            {
+                read.push(format!("{file}: locked {locked}"));
+            } else {
+                read.push(format!("{file}: {}", content(world, &file)));
+            }
+        }
+    }
+    let order = crate::task::order::order(&by_name, std::slice::from_ref(task)).unwrap();
+    for wait in &order.waits[task] {
+        read.push(format!("{wait} reads {}", view(world, generated, wait)));
+    }
+    read.join("\n")
+}
+
+fn world_variable(world: &mut World, name: &str) -> Option<String> {
+    world
+        .run(async |sys| sys.variable(name))
+        .finished()
+        .unwrap()
+}
+
+fn content(world: &mut World, file: &str) -> String {
+    let path = format!("/repo/{file}");
+    let files = world.files();
+    match files.metadata(&path) {
+        None => "none".to_owned(),
+        Some(metadata) => format!(
+            "{:?} {} {:?}",
+            metadata.kind,
+            metadata.executable,
+            files.read(&path).map(<[u8]>::to_vec)
+        ),
+    }
+}
+
+/// One random edit of the repository or of what a task reads.
+fn edit(numbers: &mut Numbers, world: &mut World, generated: &mut Generated) {
+    let file = generated.files[numbers.below(generated.files.len())].clone();
+    let path = format!("/repo/{file}");
+    match numbers.below(9) {
+        0 => world
+            .files_mut()
+            .write(&path, format!("{}", numbers.next() % 3)),
+        1 => {
+            let executable = world
+                .files()
+                .metadata(&path)
+                .is_some_and(|metadata| !metadata.executable);
+            if world.files().read(&path).is_some() {
+                world.files_mut().set_executable(&path, executable);
+            }
+        }
+        2 => world.files_mut().remove(&path),
+        3 => {
+            let project = &generated.projects[numbers.below(generated.projects.len())];
+            let added = join(&project.path, &format!("new{}.txt", numbers.below(3)));
+            world.files_mut().write(format!("/repo/{added}"), "new");
+            if !generated.files.contains(&added) {
+                generated.files.push(added);
+                generated.files.sort();
+            }
+        }
+        4 => {
+            let index = numbers.below(generated.projects.len());
+            let task = numbers.below(TASKS.len());
+            let run = &mut generated.projects[index].tasks[task].run[0];
+            *run = format!("{run}{}", if numbers.chance(20) { "-fail" } else { "+" });
+        }
+        5 => {
+            let index = numbers.below(generated.projects.len());
+            let project = &mut generated.projects[index];
+            if project.locked.is_some() {
+                project.locked = Some(format!("{} {}", project.name, numbers.below(3)));
+            }
+        }
+        6 => world.set_variable("MODE", format!("{}", numbers.below(3))),
+        7 => {
+            generated
+                .config
+                .env
+                .insert("LEVEL".to_owned(), format!("{}", numbers.below(3)));
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn no_task_is_cached_when_what_it_reads_differs_from_every_run_that_passed() {
+    sim::check(|world| {
+        let mut numbers = Numbers(world.seed());
+        world.set_processors(1 + numbers.below(4));
+        let started: Arc<Mutex<Vec<String>>> = Arc::default();
+        let seen = Arc::clone(&started);
+        world.process(move |invocation| {
+            let script = invocation.script()?.to_owned();
+            seen.lock().unwrap().push(script.clone());
+            Some(if script.contains("fail") {
+                Behaviour::exit(1)
+            } else if script.starts_with("build") {
+                Behaviour::exit(0).writes("out/x", "built")
+            } else {
+                Behaviour::exit(0)
+            })
+        });
+        let mut generated = generate(&mut numbers, world);
+        let mut passed: BTreeMap<TaskName, BTreeSet<String>> = BTreeMap::new();
+        for _ in 0..6 {
+            for _ in 0..numbers.below(3) {
+                edit(&mut numbers, world, &mut generated);
+            }
+            let mut selected: Vec<String> = Vec::new();
+            for project in &generated.projects {
+                for task in TASKS {
+                    if numbers.chance(30) {
+                        selected.push(format!("{}:{task}", project.name));
+                    }
+                }
+            }
+            let selected: Vec<TaskName> =
+                selected.iter().map(|name| name.parse().unwrap()).collect();
+            let views: BTreeMap<TaskName, String> = {
+                let by_name = links::by_name(&generated.projects);
+                let order = crate::task::order::order(&by_name, &selected).unwrap();
+                order
+                    .tasks
+                    .iter()
+                    .map(|task| (task.clone(), view(world, &generated, task)))
+                    .collect()
+            };
+            started.lock().unwrap().clear();
+            let finished = world
+                .run(async |sys| {
+                    let runner = Runner::new(
+                        sys,
+                        Path::new("/repo"),
+                        PathBuf::from("/cache"),
+                        &generated.config,
+                        &generated.projects,
+                        &generated.files,
+                    );
+                    let caches: BTreeSet<TaskName> = views
+                        .keys()
+                        .filter(|task| runner.caches(task))
+                        .cloned()
+                        .collect();
+                    (runner.run(&selected).await.unwrap(), caches)
+                })
+                .finished()
+                .unwrap();
+            let (finished, caches) = finished;
+            let mut ran: BTreeMap<String, usize> = BTreeMap::new();
+            for script in started.lock().unwrap().iter() {
+                *ran.entry(script.clone()).or_default() += 1;
+            }
+            assert!(
+                ran.values().all(|count| *count == 1),
+                "a task runs at most one time in a run: {ran:?}"
+            );
+            for result in &finished {
+                let view = &views[&result.task];
+                match &result.state {
+                    State::Cached => {
+                        assert!(
+                            caches.contains(&result.task),
+                            "{} is not cached by its rule, and was cached",
+                            result.task
+                        );
+                        assert!(
+                            passed
+                                .get(&result.task)
+                                .is_some_and(|views| views.contains(view)),
+                            "{} was cached, and what it reads differs from each run that passed:\n{view}",
+                            result.task
+                        );
+                    }
+                    State::Ran => {
+                        passed
+                            .entry(result.task.clone())
+                            .or_default()
+                            .insert(view.clone());
+                    }
+                    State::Failed { .. } | State::Skipped { .. } => {}
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn a_change_to_a_project_that_a_circle_needs_reaches_each_project_of_the_circle() {
+    sim::check(|world| {
+        prepare(world);
+        let projects = vec![
+            project("a", &["b", "z"], vec![task("test", "pass", &[], &[])]),
+            project("b", &["c"], vec![task("test", "pass", &[], &[])]),
+            project("c", &["a"], vec![task("test", "pass", &[], &[])]),
+            project("z", &[], vec![task("test", "pass", &[], &[])]),
+        ];
+        let files: Vec<String> = ["a/x", "b/x", "c/x", "z/x"].map(str::to_owned).to_vec();
+        for file in &files {
+            world.files_mut().write(format!("/repo/{file}"), "1");
+        }
+        let selected = ["a:test", "b:test", "c:test"];
+        run_with(world, &config(), &projects, &files, &selected);
+        world.files_mut().write("/repo/z/x", "2");
+        assert_eq!(
+            run_with(world, &config(), &projects, &files, &selected),
+            [
+                "a:test ran needs b",
+                "b:test ran needs c",
+                "c:test ran needs a"
+            ]
+        );
     });
 }

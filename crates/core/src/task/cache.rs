@@ -5,6 +5,10 @@
 //!   the project. The folder appears whole or not at all.
 //! - `last/<repository>/<project>/<task>.json` holds the inputs of the last
 //!   run of a task that passed, so that the next run can say why it runs.
+//! - `machine/` holds what never leaves this machine, and what CI does not
+//!   keep between runs: `machine/tasks/<key>/` for a task with `secrets`,
+//!   and `machine/installs/<repository>/<workspace>` with what the
+//!   dependencies of a workspace were installed from.
 
 use std::path::{Path, PathBuf};
 
@@ -41,16 +45,23 @@ impl<'sys> Cache<'sys> {
         }
     }
 
-    fn task_folder(&self, key: &str) -> PathBuf {
-        self.folder.join("tasks").join(key)
+    /// The folder of the entry of `key`, in `machine/` when `machine` says
+    /// that it never leaves this machine.
+    fn task_folder(&self, key: &str, machine: bool) -> PathBuf {
+        let base = if machine {
+            self.folder.join("machine")
+        } else {
+            self.folder.clone()
+        };
+        base.join("tasks").join(key)
     }
 
     /// The entry of `key`, or `None` when the cache has none. A damaged
     /// entry counts as none.
-    pub(crate) fn entry(&self, key: &str) -> Option<Entry> {
+    pub(crate) fn entry(&self, key: &str, machine: bool) -> Option<Entry> {
         let bytes = self
             .sys
-            .read(&self.task_folder(key).join("result.json"))
+            .read(&self.task_folder(key, machine).join("result.json"))
             .ok()?;
         serde_json::from_slice(&bytes).ok()
     }
@@ -64,11 +75,12 @@ impl<'sys> Cache<'sys> {
     pub(crate) fn save(
         &self,
         key: &str,
+        machine: bool,
         project: &Path,
         outputs: &[String],
     ) -> urepo_sys::Result<()> {
         let sys = self.sys;
-        place_folder(sys, &self.task_folder(key), |folder| {
+        place_folder(sys, &self.task_folder(key, machine), |folder| {
             let copied = files::copy(sys, project, &folder.join("files"), outputs)?;
             let entry = Entry { outputs: copied };
             let json = serde_json::to_vec(&entry).expect("an entry is JSON");
@@ -87,6 +99,7 @@ impl<'sys> Cache<'sys> {
     pub(crate) fn restore(
         &self,
         key: &str,
+        machine: bool,
         entry: &Entry,
         project: &Path,
     ) -> urepo_sys::Result<()> {
@@ -95,7 +108,7 @@ impl<'sys> Cache<'sys> {
         }
         files::copy(
             self.sys,
-            &self.task_folder(key).join("files"),
+            &self.task_folder(key, machine).join("files"),
             project,
             &entry.outputs,
         )?;
@@ -129,6 +142,35 @@ impl<'sys> Cache<'sys> {
         let json = serde_json::to_vec(inputs).expect("inputs are JSON");
         replace(self.sys, &path, &json)
     }
+
+    fn install_path(&self, workspace: &str) -> PathBuf {
+        let name = hash::bytes(workspace.as_bytes());
+        self.folder
+            .join("machine")
+            .join("installs")
+            .join(&self.repository)
+            .join(&name[..16])
+    }
+
+    /// What the dependencies of the workspace `workspace` were last installed
+    /// from on this machine, or `None` when they were never installed.
+    pub(crate) fn installed(&self, workspace: &str) -> Option<String> {
+        let bytes = self.sys.read(&self.install_path(workspace)).ok()?;
+        String::from_utf8(bytes).ok()
+    }
+
+    /// Keeps that the dependencies of `workspace` were installed from `key`.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be written.
+    pub(crate) fn set_installed(&self, workspace: &str, key: &str) -> urepo_sys::Result<()> {
+        let path = self.install_path(workspace);
+        if let Some(parent) = path.parent() {
+            self.sys.create_folder(parent)?;
+        }
+        replace(self.sys, &path, key.as_bytes())
+    }
 }
 
 #[cfg(test)]
@@ -144,14 +186,17 @@ mod tests {
         world
             .run(async |sys| {
                 let cache = Cache::new(sys, PathBuf::from("/cache"), Path::new("/repo"));
-                assert_eq!(cache.entry("k"), None);
+                assert_eq!(cache.entry("k", false), None);
                 cache
-                    .save("k", Path::new("/repo/c"), &["dist".to_owned()])
+                    .save("k", false, Path::new("/repo/c"), &["dist".to_owned()])
                     .unwrap();
                 sys.remove(Path::new("/repo/c/dist")).unwrap();
-                let entry = cache.entry("k").unwrap();
+                let entry = cache.entry("k", false).unwrap();
                 assert_eq!(entry.outputs, ["dist/index.html"]);
-                cache.restore("k", &entry, Path::new("/repo/c")).unwrap();
+                assert_eq!(cache.entry("k", true), None);
+                cache
+                    .restore("k", false, &entry, Path::new("/repo/c"))
+                    .unwrap();
             })
             .finished()
             .unwrap();
@@ -168,7 +213,43 @@ mod tests {
         world
             .run(async |sys| {
                 let cache = Cache::new(sys, PathBuf::from("/cache"), Path::new("/repo"));
-                assert_eq!(cache.entry("k"), None);
+                assert_eq!(cache.entry("k", false), None);
+            })
+            .finished()
+            .unwrap();
+    }
+
+    #[test]
+    fn a_result_of_this_machine_only_lives_apart() {
+        let mut world = World::new(7);
+        world.files_mut().create_folder("/repo/a");
+        world
+            .run(async |sys| {
+                let cache = Cache::new(sys, PathBuf::from("/cache"), Path::new("/repo"));
+                cache.save("k", true, Path::new("/repo/a"), &[]).unwrap();
+                assert!(cache.entry("k", true).is_some());
+                assert_eq!(cache.entry("k", false), None);
+            })
+            .finished()
+            .unwrap();
+        assert!(
+            world
+                .files()
+                .read("/cache/machine/tasks/k/result.json")
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn an_install_is_kept_by_workspace() {
+        let mut world = World::new(7);
+        world
+            .run(async |sys| {
+                let cache = Cache::new(sys, PathBuf::from("/cache"), Path::new("/repo"));
+                assert_eq!(cache.installed("c"), None);
+                cache.set_installed("c", "k1").unwrap();
+                assert_eq!(cache.installed("c").as_deref(), Some("k1"));
+                assert_eq!(cache.installed("d"), None);
             })
             .finished()
             .unwrap();
