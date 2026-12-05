@@ -51,6 +51,12 @@ pub trait Results: Send + Sync {
 
     /// Keeps that the dependencies of `workspace` were installed from `key`.
     fn set_installed<'a>(&'a self, workspace: &'a str, key: &'a str) -> BoxFuture<'a, ()>;
+
+    /// What a person should know after the run, each one time, such as a
+    /// bucket that does not answer. A run never fails for one.
+    fn warnings(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// The result of one task, in the folder of its project.
@@ -94,21 +100,18 @@ pub enum Restore {
 }
 
 /// The bucket of `[cache]`, which every machine of the repository shares.
-/// It holds files by name. Task results and the kept files of builds live
-/// in it.
+/// It holds files by name, a path of names joined with `/`. Task results
+/// live in it under `tasks/` and `files/`, and the kept files of builds
+/// under other names.
 pub trait Bucket: Send + Sync {
     /// The bytes of the file `name`, or `None` when the bucket has no such
     /// file.
-    fn get<'a>(&'a self, _name: &'a str) -> BoxFuture<'a, Result<Option<Vec<u8>>, ExtensionError>> {
-        ExtensionError::later("the bucket of [cache]")
-    }
+    fn get<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<Vec<u8>>, ExtensionError>>;
 
     /// Keeps `bytes` as the file `name`.
     fn put<'a>(
         &'a self,
-        _name: &'a str,
-        _bytes: &'a [u8],
-    ) -> BoxFuture<'a, Result<(), ExtensionError>> {
-        ExtensionError::later("the bucket of [cache]")
-    }
+        name: &'a str,
+        bytes: &'a [u8],
+    ) -> BoxFuture<'a, Result<(), ExtensionError>>;
 }

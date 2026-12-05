@@ -144,7 +144,10 @@ fn assert_below_contract(sys: &dyn Sys, root: &Path) {
             target: "a/x".into()
         }))
     );
-    assert!(sys.read_below(root, Path::new("out/l"), &mut |_| {}).is_err());
+    assert!(
+        sys.read_below(root, Path::new("out/l"), &mut |_| {})
+            .is_err()
+    );
     assert!(matches!(
         sys.look_below(root, Path::new("out")),
         Ok(Some(Found::Folder { entries })) if entries.len() == 3
@@ -153,20 +156,38 @@ fn assert_below_contract(sys: &dyn Sys, root: &Path) {
     // A copy below a folder makes a new file that only its owner can read.
     let mut copied = Vec::new();
     assert_eq!(
-        sys.copy_below(root, Path::new("out/a/x"), &root.join("kept/x"), &mut |piece| {
-            copied.extend_from_slice(piece);
-        }),
+        sys.copy_below(
+            root,
+            Path::new("out/a/x"),
+            &root.join("kept/x"),
+            &mut |piece| {
+                copied.extend_from_slice(piece);
+            }
+        ),
         Ok(Some(0o640))
     );
     assert_eq!(copied, b"x");
     assert_eq!(sys.read(&root.join("kept/x")), Ok(b"x".to_vec()));
-    assert_eq!(read_below(sys, root, "kept/x").map(|(_, mode)| mode), Some(0o600));
+    assert_eq!(
+        read_below(sys, root, "kept/x").map(|(_, mode)| mode),
+        Some(0o600)
+    );
     assert!(
-        sys.copy_below(root, Path::new("out/a/x"), &root.join("kept/x"), &mut |_| {})
-            .is_err()
+        sys.copy_below(
+            root,
+            Path::new("out/a/x"),
+            &root.join("kept/x"),
+            &mut |_| {}
+        )
+        .is_err()
     );
     assert_eq!(
-        sys.copy_below(root, Path::new("out/gone"), &root.join("kept/y"), &mut |_| {}),
+        sys.copy_below(
+            root,
+            Path::new("out/gone"),
+            &root.join("kept/y"),
+            &mut |_| {}
+        ),
         Ok(None)
     );
     assert_eq!(read_below(sys, root, "out/gone"), None);
@@ -177,10 +198,18 @@ fn assert_below_contract(sys: &dyn Sys, root: &Path) {
     sys.link(Path::new("outside"), &root.join("swapped"))
         .expect("links");
     assert!(sys.look_below(root, Path::new("swapped/keep")).is_err());
-    assert!(sys.read_below(root, Path::new("swapped/keep"), &mut |_| {}).is_err());
     assert!(
-        sys.copy_below(root, Path::new("swapped/keep"), &root.join("kept/z"), &mut |_| {})
+        sys.read_below(root, Path::new("swapped/keep"), &mut |_| {})
             .is_err()
+    );
+    assert!(
+        sys.copy_below(
+            root,
+            Path::new("swapped/keep"),
+            &root.join("kept/z"),
+            &mut |_| {}
+        )
+        .is_err()
     );
     assert!(
         sys.put_below(root, Path::new("swapped/keep"), file(0o644))
@@ -212,6 +241,12 @@ fn assert_below_contract(sys: &dyn Sys, root: &Path) {
     assert_eq!(sys.metadata(&root.join("out/last")), Ok(None));
     assert_eq!(sys.read(&root.join("outside/keep")), Ok(b"mine".to_vec()));
 
+    // An empty folder below a folder is removed, and a full one is not.
+    sys.create_folder(&root.join("out/empty"))
+        .expect("makes the folder");
+    assert_eq!(sys.remove_below(root, Path::new("out/empty")), Ok(()));
+    assert_eq!(sys.metadata(&root.join("out/empty")), Ok(None));
+
     // A file below a folder is removed.
     assert_eq!(sys.remove_below(root, Path::new("out/run")), Ok(()));
     assert_eq!(sys.metadata(&root.join("out/run")), Ok(None));
@@ -226,7 +261,10 @@ fn assert_below_contract(sys: &dyn Sys, root: &Path) {
     assert_eq!(sys.remove_below(root, Path::new("out/gone/x")), Ok(()));
     assert!(sys.look_below(root, Path::new("../x")).is_err());
     assert!(sys.look_below(root, Path::new("/x")).is_err());
-    assert!(sys.read_below(root, Path::new("../source"), &mut |_| {}).is_err());
+    assert!(
+        sys.read_below(root, Path::new("../source"), &mut |_| {})
+            .is_err()
+    );
 
     // A private folder opens only for its owner.
     sys.create_private_folder(&root.join("private/cache"))
@@ -244,7 +282,10 @@ fn assert_a_fifo_is_never_opened(sys: &dyn Sys, root: &Path) {
         sys.look_below(root, Path::new("out/pipe")),
         Ok(Some(Found::Other))
     );
-    assert!(sys.read_below(root, Path::new("out/pipe"), &mut |_| {}).is_err());
+    assert!(
+        sys.read_below(root, Path::new("out/pipe"), &mut |_| {})
+            .is_err()
+    );
     assert!(
         sys.copy_below(root, Path::new("out/pipe"), &root.join("kept"), &mut |_| {})
             .is_err()

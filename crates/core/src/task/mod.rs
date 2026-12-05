@@ -16,7 +16,6 @@ mod variables;
 use urepo_api::{History, Ports, Tools};
 
 use crate::checkout::Checkout;
-use crate::task::cache::Cache;
 use crate::task::change::Reader;
 use crate::task::run::{Parts, Runner};
 
@@ -39,7 +38,7 @@ pub async fn run_with<T>(
         checkout.tracked,
         tools,
     );
-    let results = Cache::new(sys, checkout.home.join("cache"), checkout.root);
+    let results = cache::open(checkout);
     let parts = Parts {
         keys: &keys,
         results: &results,

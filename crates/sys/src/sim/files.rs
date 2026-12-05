@@ -39,9 +39,14 @@ struct Node {
 /// Payload stored at a simulated filesystem path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Content {
-    File { bytes: Vec<u8>, mode: u32 },
+    File {
+        bytes: Vec<u8>,
+        mode: u32,
+    },
     Folder,
-    Link { target: PathBuf },
+    Link {
+        target: PathBuf,
+    },
     /// A FIFO, a socket, or a device.
     Other,
 }
@@ -197,7 +202,10 @@ impl Files {
         let path = absolute(Path::new("/"), path.as_ref());
         self.create_parents("create", &path)
             .expect("a test makes a FIFO where one can go");
-        assert!(self.kind(&path).is_none(), "a test makes a FIFO at a free path");
+        assert!(
+            self.kind(&path).is_none(),
+            "a test makes a FIFO at a free path"
+        );
         self.insert(&path, Content::Other);
     }
 
@@ -649,7 +657,11 @@ impl Files {
 
     /// The bytes and the permission bits of the regular file at `path`
     /// below `base`, or `None` when nothing is there.
-    pub(crate) fn file_below(&mut self, base: &Path, path: &Path) -> Result<Option<(Vec<u8>, u32)>> {
+    pub(crate) fn file_below(
+        &mut self,
+        base: &Path,
+        path: &Path,
+    ) -> Result<Option<(Vec<u8>, u32)>> {
         let full = base.join(path);
         let Some(at) = self.below("read", base, path, Way::Keep)? else {
             return Ok(None);
@@ -700,9 +712,12 @@ impl Files {
         };
         match self.kind(&at) {
             None => Ok(()),
-            Some(Kind::Folder) => Err(failure("remove", &full, "it is a folder")),
+            Some(Kind::Folder) if self.subtree(&at).len() > 1 => {
+                Err(failure("remove", &full, "it is a folder that is not empty"))
+            }
             Some(_) => {
                 self.nodes.remove(&at);
+                self.private.remove(&at);
                 Ok(())
             }
         }

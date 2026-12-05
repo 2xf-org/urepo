@@ -215,7 +215,7 @@ fn run_passed_on_a_retry() {
 }
 
 #[test]
-#[ignore = "T2: the bucket is not built yet"]
+#[ignore = "T1: print Results::warnings after the table"]
 fn run_cache_does_not_answer() {
     let repo = started();
     repo.append(

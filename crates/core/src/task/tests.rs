@@ -535,7 +535,12 @@ fn a_task_with_no_outputs_that_a_check_task_waits_for_keeps_its_result_on_this_m
         let kept = |folder: &str| {
             files
                 .paths()
-                .filter(|path| path.starts_with(folder) && path.ends_with("result.json"))
+                .filter(|path| {
+                    path.parent() == Some(Path::new(folder))
+                        && path
+                            .extension()
+                            .is_some_and(|extension| extension == "json")
+                })
                 .count()
         };
         assert_eq!(

@@ -194,15 +194,16 @@ pub trait Sys: Send + Sync {
     /// names, or when the system refuses the call.
     fn put_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()>;
 
-    /// Removes the file or the link at `path`, a relative path below the
-    /// folder `base`, and never a folder. No symbolic link is followed at any
-    /// name of `path`. Removing what is not there succeeds.
+    /// Removes the file, the link, or the empty folder at `path`, a relative
+    /// path below the folder `base`, and never a folder that holds
+    /// something. No symbolic link is followed at any name of `path`.
+    /// Removing what is not there succeeds.
     ///
     /// # Errors
     ///
     /// [`Error::File`] when a name on the way is a symbolic link, when a
-    /// folder is at `path`, when `path` is not a relative path of names, or
-    /// when the system refuses the call.
+    /// folder that is not empty is at `path`, when `path` is not a relative
+    /// path of names, or when the system refuses the call.
     fn remove_below(&self, base: &Path, path: &Path) -> Result<()>;
 
     /// Starts a process.

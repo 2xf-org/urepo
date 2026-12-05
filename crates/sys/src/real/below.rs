@@ -79,10 +79,7 @@ mod calls {
 
     /// The kind and the permission bits of `name` in `folder`, without
     /// following a link, or `None`.
-    fn stat(
-        folder: &OwnedFd,
-        name: &OsStr,
-    ) -> std::result::Result<Option<(FileType, u32)>, Errno> {
+    fn stat(folder: &OwnedFd, name: &OsStr) -> std::result::Result<Option<(FileType, u32)>, Errno> {
         match rustix::fs::statat(folder, name, AtFlags::SYMLINK_NOFOLLOW) {
             Ok(stat) => Ok(Some((
                 FileType::from_raw_mode(stat.st_mode),
@@ -189,9 +186,9 @@ mod calls {
                 Ok(Some(Found::Folder { entries }))
             }
             Some(FileType::RegularFile) => {
-                let (_, mode) = stat(&folder, name).map_err(read)?.ok_or_else(|| {
-                    blocked("read", &full, "it was removed while it was read")
-                })?;
+                let (_, mode) = stat(&folder, name)
+                    .map_err(read)?
+                    .ok_or_else(|| blocked("read", &full, "it was removed while it was read"))?;
                 Ok(Some(Found::File { mode }))
             }
             Some(_) => Ok(Some(Found::Other)),
@@ -350,7 +347,15 @@ mod calls {
         let remove = |errno| refused("remove", &full, errno);
         match kind(&folder, name).map_err(remove)? {
             None => Ok(()),
-            Some(FileType::Directory) => Err(blocked("remove", &full, "it is a folder")),
+            Some(FileType::Directory) => {
+                match rustix::fs::unlinkat(&folder, name, AtFlags::REMOVEDIR) {
+                    Ok(()) | Err(Errno::NOENT) => Ok(()),
+                    Err(Errno::NOTEMPTY | Errno::EXIST) => {
+                        Err(blocked("remove", &full, "it is a folder that is not empty"))
+                    }
+                    Err(errno) => Err(remove(errno)),
+                }
+            }
             Some(_) => match rustix::fs::unlinkat(&folder, name, AtFlags::empty()) {
                 Ok(()) | Err(Errno::NOENT) => Ok(()),
                 Err(errno) => Err(remove(errno)),
@@ -451,7 +456,11 @@ mod calls {
                 Err(blocked("read", &at, "it is not a regular file"))
             }
             Ok(metadata) => {
-                let mode = if metadata.permissions().readonly() { 0o444 } else { 0o644 };
+                let mode = if metadata.permissions().readonly() {
+                    0o444
+                } else {
+                    0o644
+                };
                 let file = fs::File::open(&at).map_err(|error| failure("read", &at, &error))?;
                 Ok(Some((file, mode)))
             }
@@ -547,9 +556,8 @@ mod calls {
         let at = folder.join(path.file_name().unwrap_or_default());
         match files::metadata(&at)? {
             None => Ok(()),
-            Some(metadata) if metadata.kind == Kind::Folder => {
-                Err(blocked("remove", &full, "it is a folder"))
-            }
+            Some(metadata) if metadata.kind == Kind::Folder => fs::remove_dir(&at)
+                .map_err(|_| blocked("remove", &full, "it is a folder that is not empty")),
             Some(_) => files::remove(&at),
         }
     }

@@ -39,8 +39,9 @@ pub(crate) fn below(sys: &dyn Sys, path: &Path) -> urepo_sys::Result<Vec<PathBuf
 ///
 /// # Errors
 ///
-/// When a file cannot be listed or copied, and when a link below one of
-/// `paths` points out of it, as [`leaving_link`] says.
+/// When a path is not a path of names inside `from`, when a name on its way
+/// is a link, when a file cannot be listed or copied, and when a link
+/// below one of `paths` points out of it, as [`leaving_link`] says.
 pub(crate) fn copy(
     sys: &dyn Sys,
     from: &Path,
@@ -49,6 +50,16 @@ pub(crate) fn copy(
 ) -> urepo_sys::Result<Vec<String>> {
     let mut copied = Vec::new();
     for path in paths {
+        let names = path.split('/').all(|name| !matches!(name, "" | "." | ".."));
+        if !names || path.contains('\\') {
+            return Err(urepo_sys::Error::File {
+                action: "copy",
+                path: from.join(path),
+                reason: "it is not a path of names inside the repository".to_owned(),
+            });
+        }
+        // A link on the way to the path is refused here, and never followed.
+        sys.look_below(from, Path::new(path))?;
         if let Some((link, target)) = leaving_link(sys, from, path)? {
             return Err(urepo_sys::Error::File {
                 action: "copy",
@@ -169,6 +180,97 @@ mod tests {
         assert_eq!(
             world.files().read("/cache/c/dist/index.html"),
             Some(&b"<h1>"[..])
+        );
+    }
+
+    #[test]
+    fn a_link_is_copied_as_a_link_and_one_that_leaves_is_refused() {
+        let mut world = World::new(1);
+        world.files_mut().write("/repo/c/dist/index.html", "<h1>");
+        world
+            .files_mut()
+            .link("index.html", "/repo/c/dist/home.html");
+        world.files_mut().write("/repo/d/secret", "mine");
+        world.files_mut().link("../../d/secret", "/repo/c/out/leak");
+        let (kept, leaving) = world
+            .run(async |sys| {
+                let kept = copy(
+                    sys,
+                    Path::new("/repo"),
+                    Path::new("/cache"),
+                    &["c/dist".to_owned()],
+                );
+                let leaving = copy(
+                    sys,
+                    Path::new("/repo"),
+                    Path::new("/cache"),
+                    &["c/out".to_owned()],
+                );
+                (kept, leaving)
+            })
+            .finished()
+            .unwrap();
+        assert_eq!(kept.unwrap(), ["c/dist/home.html", "c/dist/index.html"]);
+        assert_eq!(
+            world.files().link_target("/cache/c/dist/home.html"),
+            Some(Path::new("index.html"))
+        );
+        assert!(leaving.unwrap_err().to_string().contains("../../d/secret"));
+        assert_eq!(world.files().read("/cache/c/out/leak"), None);
+    }
+
+    #[test]
+    fn a_fifo_is_refused_with_the_fix_and_never_opened() {
+        let mut world = World::new(1);
+        world.files_mut().write("/repo/c/dist/index.html", "<h1>");
+        world.files_mut().make_fifo("/repo/c/dist/pipe");
+        let (leaving, copied) = world
+            .run(async |sys| {
+                (
+                    leaving_link(sys, Path::new("/repo"), "c/dist"),
+                    copy(
+                        sys,
+                        Path::new("/repo"),
+                        Path::new("/cache"),
+                        &["c/dist".to_owned()],
+                    ),
+                )
+            })
+            .finished()
+            .unwrap();
+        for error in [leaving.unwrap_err(), copied.unwrap_err()] {
+            let error = error.to_string();
+            assert!(error.contains("FIFO") && error.contains("fix:"), "{error}");
+        }
+        assert_eq!(world.files().read("/cache/c/dist/index.html"), None);
+    }
+
+    #[test]
+    fn a_path_that_leaves_or_passes_a_link_is_never_copied() {
+        let mut world = World::new(1);
+        world.files_mut().write("/secret/key", "mine");
+        world.files_mut().write("/repo/c/dist/a", "x");
+        world.files_mut().link("/secret", "/repo/c/out");
+        let refused = world
+            .run(async |sys| {
+                ["c/dist/../../../secret", "/secret", "c/out/key", "c//dist"].map(|path| {
+                    copy(
+                        sys,
+                        Path::new("/repo"),
+                        Path::new("/cache"),
+                        &[path.to_owned()],
+                    )
+                    .is_err()
+                })
+            })
+            .finished()
+            .unwrap();
+        assert_eq!(refused, [true; 4]);
+        assert!(
+            world
+                .files()
+                .paths()
+                .all(|path| !path.starts_with("/cache"))
         );
     }
 }

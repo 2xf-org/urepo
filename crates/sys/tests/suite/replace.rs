@@ -115,10 +115,7 @@ fn a_young_temporary_file_is_left_to_its_writer() {
     world.files_mut().write(&young, "being written");
     let outcome = world.run(async |sys| replace(sys, "new"));
     assert_eq!(outcome, Outcome::Finished(Ok(())));
-    assert_eq!(
-        temporary_files(&mut world),
-        [".0000000000000007.partial"]
-    );
+    assert_eq!(temporary_files(&mut world), [".0000000000000007.partial"]);
 }
 
 #[test]

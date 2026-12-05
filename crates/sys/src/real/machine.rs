@@ -328,7 +328,11 @@ mod home_tests {
 
     #[test]
     fn only_an_absolute_home_folder_is_a_home_folder() {
-        let absolute = if cfg!(windows) { "C:\\Users\\a" } else { "/home/a" };
+        let absolute = if cfg!(windows) {
+            "C:\\Users\\a"
+        } else {
+            "/home/a"
+        };
         assert_eq!(home(Some(absolute.into())), Ok(PathBuf::from(absolute)));
         for value in [None, Some(""), Some("relative")] {
             let error = home(value.map(Into::into)).unwrap_err().to_string();
