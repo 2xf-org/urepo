@@ -280,7 +280,7 @@ urepo finds each project by itself, so a project needs a table only when you dec
 
 urepo works these out on every run, and never writes them down:
 
-- **The projects.** A folder is a project when a language extension recognises it, for example by a `pyproject.toml`. A project has the name of its folder, such as `a`. When two project folders have one name, each project takes the shortest end of its path that no other project has, such as `service/web` and `console/web`. urepo never uses the name in a manifest, and `urepo list` shows each name. A `[project.<name>]` table that names no project is an error that lists the close names.
+- **The projects.** A folder is a project when a language extension recognises it, for example by a `pyproject.toml`. A project has the name of its folder, such as `a`. The root of the repository is a project only when a language finds a manifest with tasks there, and its name is `name` of `urepo.toml`. A folder project with that name is an error of every command. When two project folders have one name, each project takes the shortest end of its path that no other project has, such as `service/web` and `console/web`. urepo never uses the name in a manifest, and `urepo list` shows each name. A `[project.<name>]` table that names no project is an error that lists the close names.
 - **The links.** A link comes from a manifest, such as the path dependency in `a/pyproject.toml`.
 - **The tasks.** Each language gives its projects their tasks.
 
@@ -337,6 +337,8 @@ A task is a command, or a table with these keys:
 | `shards` | Split the task over this many CI jobs |
 | `retries` | Run the task again when it fails, this many times. The summary marks a task that passed on a retry |
 | `runner` | The CI runner of the task |
+
+An output is a path in the folder of its project, such as `dist`. It cannot be `.`, an absolute path, or a path with `..`, and it cannot hold a file that git tracks: such a task fails before it runs, and the error names the fix. A task of the same project reads the outputs of a task only when it names that task in `after`. When urepo puts a result back, each output path becomes exactly what the result holds: urepo removes the files that the result does not have, and writes nothing outside the output paths.
 
 In a JavaScript project, every script in `package.json` is also a task. `urepo run c:dev` runs the `dev` script of `c`.
 
@@ -680,7 +682,7 @@ c:test       cached
 - **A mark for each project.** After the check of a push to `main`, urepo writes one mark that says, for each project, passed or failed at that commit. Only a run on `main` can write it, and a deploy reads it. urepo also sets a commit status for each project, for people to see, and a deploy does not trust it. On GitHub a mark lasts 90 days. For an older commit, run its check again.
 - **Runners.** `runner` in `[check]` sets the runner of every job. `runner` on a task sets it for that task.
 - **Flaky tests.** A task with `retries` runs again when it fails. The summary marks a task that passed only on a retry, so the flake stays visible.
-- **Dependencies.** A job installs nothing by itself. urepo installs the dependencies of each workspace before its first task, as on your machine.
+- **Dependencies.** A job installs nothing by itself. urepo installs the dependencies of each workspace before its first task, and before the deploy of one of its projects, as on your machine.
 - **The same on your machine.** `urepo run --dry-run` shows what the check of your branch will run.
 
 You do not edit the workflow. `urepo init` writes it again when `urepo.toml` changes, and `urepo check` fails when the two disagree.
@@ -745,13 +747,15 @@ use     = "railway"
 service = "acme-api"
 ```
 
+An image of a build goes to the registry that the forge gives, which is `ghcr.io/<owner>/<repository>/<project>` on GitHub, and is built from `<folder of the project>/Dockerfile`. `image` and `dockerfile` in `[project.<name>.deploy]` are keys of `railway`, as `service` is, and override the two.
+
 `pulumi` is different in one way. It has no build, so each environment runs `pulumi up` at the commit. The two rules still hold. But a deploy of an older commit runs the old program against the infrastructure of today, and Pulumi decides what that changes.
 
 ### Deploy
 
 - **The first environment is automatic.** `dev` takes the newest commit of `main` when its check passed, and when a commit since the one that `dev` runs changes `a`, or a project that `a` needs. The deploy that follows each check of `main` builds that commit. While the check of the newest commit has not passed, `dev` keeps what it runs.
 - **Each later environment takes a request.** `urepo deploy a@qa` deploys the build that `dev` runs. `urepo deploy a@prod` deploys the build that `qa` runs.
-- **A later environment can be automatic too.** `auto = true` in `[environment.qa]` sends each build to `qa` as soon as `dev` runs it and its `verify` passed.
+- **A later environment can be automatic too.** `auto = true` in `[environment.qa]` sends each build to `qa` as soon as `dev` runs it and its `verify` passed. The Deploy workflow has one job for each environment, in order, and each job runs in the forge environment of the same name, so it gets only the secrets of that environment. The job of `qa` runs after the job of `dev`, in the same run, and deploys what that job made live.
 - **The same request works from the forge.** On GitHub, the Deploy workflow has a form with two fields, Project and Environment. `--commit`, `--approve`, and `--force` exist only on the command line.
 - **`urepo deploy all@qa`** deploys every project that is behind in `qa`. When several projects go to one environment, after a merge or with `all@qa`, a project goes after the projects that it needs. When one fails, the projects that need it wait, and the others go on. urepo shows what it did, then exits with the failure.
 - **One build.** The check and the deploy share the result of the `build` task. On one machine, the build is made one time, and its outputs are put back.
@@ -783,7 +787,7 @@ b         a4c2e88   8d2c7f0   2 behind   8d2c7f0   2 behind
 c         3e1f0c2   3e1f0c2              3e1f0c2
 ```
 
-`behind` counts the commits on `main` that change the project, or a project that it needs, since the commit that the environment runs.
+`behind` counts the commits on `main` that change the project, or a project that it needs, since the commit that the environment runs. A commit that changes only `urepo.toml` changes a project only when what the file says about that project changes: its table, the tasks of its language, `[check]`, the pins of the tools that it reads, and the environments when it is deployed.
 
 ### Where the record lives
 
