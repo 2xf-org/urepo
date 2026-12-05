@@ -40,6 +40,9 @@ pub struct Step {
     pub carried: Vec<Commits>,
     /// What happened.
     pub action: Action,
+    /// The people who can approve a deploy that waits, or the person who
+    /// approved it.
+    pub by: Vec<String>,
 }
 
 /// A commit that a deploy carries.
@@ -63,6 +66,10 @@ pub enum Action {
     Requested,
     /// The environment runs the build now.
     Deployed,
+    /// The deploy waits for the approval of one of the people of `by`.
+    Waiting,
+    /// The deploy ran with the approval of the person of `by`.
+    Approved,
 }
 
 /// A project of `all@<environment>` that did not go.
@@ -221,6 +228,7 @@ impl Deployer<'_> {
             source: (index > 0).then(|| self.config.environments[index - 1].name.clone()),
             carried: Vec::new(),
             action: Action::Runs,
+            by: Vec::new(),
         };
         if step.from.as_ref() == Some(&to) && !live.failed {
             return Ok(step);

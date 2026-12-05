@@ -10,5 +10,5 @@ mod select;
 
 pub use error::TaskError;
 pub use outcome::{Finished, Planned, State};
-pub use runner::{Parts, Runner};
+pub use runner::{Options, Parts, Runner};
 pub use select::select;

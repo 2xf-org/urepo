@@ -45,6 +45,8 @@ pub(crate) struct Live {
     pub(crate) deployment: Option<Deployment>,
     /// Whether a deploy after it failed.
     pub(crate) failed: bool,
+    /// Whether a deploy after it waits for an approval.
+    pub(crate) waiting: bool,
 }
 
 impl Live {
@@ -121,7 +123,8 @@ impl Deployer<'_> {
                     break;
                 }
                 DeployState::Failed => live.failed = true,
-                DeployState::Running | DeployState::Waiting => {}
+                DeployState::Waiting => live.waiting = true,
+                DeployState::Running => {}
             }
         }
         Ok(live)

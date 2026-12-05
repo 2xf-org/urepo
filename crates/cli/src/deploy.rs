@@ -73,6 +73,7 @@ struct CellView {
     commit: Option<String>,
     behind: usize,
     failed: bool,
+    waiting: bool,
 }
 
 /// What a deploy shows: one sentence for each deploy that went, with the
@@ -90,6 +91,7 @@ struct StepView {
     from: Option<String>,
     to: String,
     source: Option<String>,
+    by: Vec<String>,
     carried: Vec<CarriedView>,
 }
 
@@ -208,6 +210,7 @@ fn cell_view(cell: &Cell) -> CellView {
         commit: cell.commit.as_ref().map(|commit| commit.short().to_owned()),
         behind: cell.behind,
         failed: cell.failed,
+        waiting: cell.waiting,
     }
 }
 
@@ -222,7 +225,9 @@ fn status_text(view: &StatusView) -> String {
         let mut cells = vec![row.project.clone()];
         cells.extend(row.cells.iter().map(|cell| {
             let commit = cell.commit.as_deref().unwrap_or("none");
-            if cell.failed {
+            if cell.waiting {
+                format!("{commit}   waiting for approval")
+            } else if cell.failed {
                 format!("{commit}   failed")
             } else if cell.behind > 0 {
                 format!("{commit}   {} behind", cell.behind)
@@ -267,10 +272,13 @@ fn step_view(step: &Step) -> StepView {
             Action::Allowed => "can go",
             Action::Requested => "requested",
             Action::Deployed => "deployed",
+            Action::Waiting => "waiting",
+            Action::Approved => "approved",
         },
         from: step.from.as_ref().map(|from| from.short().to_owned()),
         to: step.to.short().to_owned(),
         source: step.source.clone(),
+        by: step.by.clone(),
         carried: step
             .carried
             .iter()
@@ -303,9 +311,11 @@ fn sentence(step: &StepView) -> String {
         .map(|source| format!(", which {source} runs"))
         .unwrap_or_default();
     let done = match step.action {
-        "requested" => " Requested.",
-        "deployed" => " Deployed.",
-        _ => "",
+        "requested" => " Requested.".to_owned(),
+        "waiting" => format!(" Waiting for approval from {}.", step.by.join(" or ")),
+        "approved" => format!(" Approved by {}.", step.by.join(" ")),
+        "deployed" => " Deployed.".to_owned(),
+        _ => String::new(),
     };
     let mut text = format!(
         "{} {verb}{from} to {}{source}.{done}\n",

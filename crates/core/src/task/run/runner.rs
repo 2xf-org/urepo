@@ -10,8 +10,8 @@ use futures::StreamExt;
 use futures::stream::FuturesUnordered;
 use urepo_api::path::{self, inside, join};
 use urepo_api::{
-    Config, Key, Keys, Port, Ports, Project, Reason, Results, Task, TaskName, TaskOutcome, Tasks,
-    TasksError, Tools, Waits,
+    Config, Key, Keys, Port, Ports, Project, Reason, Results, Services, Task, TaskName,
+    TaskOutcome, Tasks, TasksError, Tools, Waits,
 };
 use urepo_sys::{BoxFuture, Command, Sys, Variables};
 
@@ -75,6 +75,17 @@ struct Prepared {
     ports: Vec<Port>,
 }
 
+/// What a person asks of a run, beside its tasks.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// `--all`: run cached tasks too.
+    pub all: bool,
+    /// `--watch`: run again when a file changes.
+    pub watch: bool,
+    /// The words after `--`, for the command of each task.
+    pub passed: Vec<String>,
+}
+
 /// The parts of the core that a run asks, each through its seam.
 #[derive(Clone, Copy)]
 pub struct Parts<'parts> {
@@ -86,6 +97,8 @@ pub struct Parts<'parts> {
     pub tools: &'parts dyn Tools,
     /// The ports of this worktree.
     pub ports: &'parts dyn Ports,
+    /// What starts the local services of a task with `services = true`.
+    pub services: &'parts dyn Services,
 }
 
 /// Runs the tasks of the projects of one repository.
@@ -204,7 +217,22 @@ impl<'runner> Runner<'runner> {
     /// When the tasks cannot be ordered, when one of them sets something
     /// that this urepo does not run, or when a part of the core that the run
     /// asks does not answer.
-    pub async fn run(&self, selected: &[TaskName]) -> Result<Vec<Finished>, TaskError> {
+    pub async fn run(
+        &self,
+        selected: &[TaskName],
+        options: &Options,
+    ) -> Result<Vec<Finished>, TaskError> {
+        for (set, option) in [
+            (options.watch, "--watch"),
+            (options.all, "--all"),
+            (!options.passed.is_empty(), "--"),
+        ] {
+            if set {
+                return Err(TaskError::Option {
+                    option: option.to_owned(),
+                });
+            }
+        }
         let prepared = self.prepare(selected).await?;
         let limit = self.sys.processors().max(1);
         let mut finished: BTreeMap<TaskName, Finished> = BTreeMap::new();
@@ -691,7 +719,7 @@ impl Tasks for Runner<'_> {
     fn run<'a>(&'a self, task: &'a TaskName) -> BoxFuture<'a, Result<TaskOutcome, TasksError>> {
         Box::pin(async move {
             let failed = |message: String| TasksError { message };
-            let finished = Runner::run(self, std::slice::from_ref(task))
+            let finished = Runner::run(self, std::slice::from_ref(task), &Options::default())
                 .await
                 .map_err(|error| failed(error.to_string()))?;
             let state = finished

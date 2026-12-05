@@ -29,6 +29,8 @@ pub struct Cell {
     pub behind: usize,
     /// Whether the newest deploy after that commit failed.
     pub failed: bool,
+    /// Whether a deploy after that commit waits for an approval.
+    pub waiting: bool,
 }
 
 impl Deployer<'_> {
@@ -73,6 +75,7 @@ impl Deployer<'_> {
             commit: live.commit().cloned(),
             behind,
             failed: live.failed,
+            waiting: live.waiting,
         })
     }
 }

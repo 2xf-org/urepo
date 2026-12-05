@@ -55,6 +55,12 @@ pub enum TaskError {
         /// The key, such as `shards`.
         key: String,
     },
+    /// An option of `urepo run` that this urepo does not run yet.
+    #[error("urepo run {option} is not built yet in this urepo\n  fix: urepo run without {option}")]
+    Option {
+        /// The option, such as `--watch`.
+        option: String,
+    },
     /// An output of a task is not a path below the folder of its project.
     #[error(
         "{task} writes {output}, which is not below the folder of its project\n  fix: write outputs of {task} as paths in the folder of its project, such as dist"

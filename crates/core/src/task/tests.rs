@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use urepo_api::path::{below, inside, join};
 use urepo_api::{
-    Config, ExtensionError, Link, Port, Ports, Programs, Project, Task, TaskName, Tools, Workspace,
+    Config, ExtensionError, Link, Port, Ports, Programs, Project, Services, Task, TaskName, Tools,
+    Workspace,
 };
 use urepo_sys::sim::{self, Behaviour, World};
 use urepo_sys::{BoxFuture, Sys};
@@ -16,7 +17,7 @@ use urepo_sys::{BoxFuture, Sys};
 use crate::links;
 use crate::task::cache::Cache;
 use crate::task::change::Change;
-use crate::task::run::{Finished, Parts, Runner, State};
+use crate::task::run::{Finished, Options, Parts, Runner, State};
 
 /// No pinned tool, and the `PATH` of the shell.
 struct NoTools;
@@ -28,6 +29,15 @@ impl Tools for NoTools {
         _: &'a Task,
     ) -> BoxFuture<'a, Result<Programs, ExtensionError>> {
         Box::pin(async { Ok(Programs::default()) })
+    }
+}
+
+/// No local services.
+struct NoServices;
+
+impl Services for NoServices {
+    fn name(&self) -> &str {
+        "none"
     }
 }
 
@@ -58,6 +68,7 @@ async fn with_runner<T>(
         results: &results,
         tools: &NoTools,
         ports: &NoPorts,
+        services: &NoServices,
     };
     let runner = Runner::new(sys, root, config, projects, tracked, parts);
     body(&runner).await
@@ -178,7 +189,7 @@ fn run_with(
     let finished: Vec<Finished> = world
         .run(async |sys| {
             with_runner(sys, config, projects, files, &[], async |runner| {
-                runner.run(&selected).await.unwrap()
+                runner.run(&selected, &Options::default()).await.unwrap()
             })
             .await
         })
@@ -467,7 +478,7 @@ fn a_task_whose_outputs_hold_a_tracked_file_fails_before_it_runs() {
             .run(async |sys| {
                 with_runner(sys, &config, &projects, &files, &tracked, async |runner| {
                     runner
-                        .run(&["c:test".parse().unwrap()])
+                        .run(&["c:test".parse().unwrap()], &Options::default())
                         .await
                         .unwrap_err()
                         .to_string()
@@ -488,7 +499,10 @@ fn a_task_whose_outputs_hold_a_tracked_file_fails_before_it_runs() {
         let rows: Vec<String> = world
             .run(async |sys| {
                 with_runner(sys, &config, &projects, &files, &tracked, async |runner| {
-                    runner.run(&["c:test".parse().unwrap()]).await.unwrap()
+                    runner
+                        .run(&["c:test".parse().unwrap()], &Options::default())
+                        .await
+                        .unwrap()
                 })
                 .await
             })
@@ -944,7 +958,10 @@ fn no_task_is_cached_when_what_it_reads_differs_from_every_run_that_passed() {
                                 .filter(|task| runner.caches(task))
                                 .cloned()
                                 .collect();
-                            (runner.run(&selected).await.unwrap(), caches)
+                            (
+                                runner.run(&selected, &Options::default()).await.unwrap(),
+                                caches,
+                            )
                         },
                     )
                     .await

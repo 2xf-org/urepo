@@ -62,9 +62,10 @@ impl From<GitError> for Failure {
 impl From<TaskError> for Failure {
     fn from(error: TaskError) -> Self {
         match error {
-            TaskError::Machine(_) | TaskError::Part(_) | TaskError::NotBuilt { .. } => {
-                Self::failed(error.to_string())
-            }
+            TaskError::Machine(_)
+            | TaskError::Part(_)
+            | TaskError::NotBuilt { .. }
+            | TaskError::Option { .. } => Self::failed(error.to_string()),
             TaskError::Ambiguous { .. }
             | TaskError::Unknown { .. }
             | TaskError::NoProject { .. }

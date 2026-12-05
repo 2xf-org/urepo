@@ -42,7 +42,7 @@
 | `[project.<name>.deploy].run` | string or list of strings | Say how a project is deployed |
 | `[project.<name>.deploy].verify` | string or list of strings | Say how a project is deployed |
 | `[project.<name>.deploy].keep` | list of strings | Say how a project is deployed |
-| `[project.<name>.deploy].service` | string: the name of the Railway service | Say how a project is deployed |
+| `[project.<name>.deploy].<key>` | string: a key of the deploy extension that `use` names, such as `service`, `image`, and `dockerfile` of `railway`. urepo checks it against that extension, so its error has no line | Say how a project is deployed, Deploys |
 | `[project.<name>].needs` | list of strings: projects | The file |
 | `[project.<name>].without` | list of strings: projects that urepo found as links | The file |
 | `[project.<name>].lang` | string: `rust`, `python`, `js`, or a `[lang.<name>]` | The file |
@@ -72,10 +72,10 @@ A task is a string, a list of strings, or a table with these keys:
 
 | Kind | Cases |
 | --- | --- |
-| An unknown key, one in each table | `unknown-top-level-key`, `unknown-key-in-check`, `unknown-key-in-cache`, `unknown-key-in-environment`, `unknown-key-in-project`, `unknown-key-in-project-deploy`, `unknown-key-in-project-services`, `unknown-key-in-task`, `unknown-key-in-lang`, `unknown-key-in-deploy`, `unknown-key-in-tool`, `unknown-tool` |
+| An unknown key, one in each table | `unknown-top-level-key`, `unknown-key-in-check`, `unknown-key-in-cache`, `unknown-key-in-environment`, `unknown-key-in-project`, `unknown-key-in-project-services`, `unknown-key-in-task`, `unknown-key-in-lang`, `unknown-key-in-deploy`, `unknown-key-in-tool`, `unknown-tool` |
 | A value of the wrong type, one for each kind | `wrong-type-string`, `wrong-type-list-of-strings`, `wrong-type-boolean`, `wrong-type-table`, `wrong-type-command`, `wrong-type-task`, `wrong-type-whole-number`, `wrong-type-deploy`, `wrong-type-tool-version`, `wrong-type-variable` |
 | A key of the old design, with a fix that names the new way | `old-workspace`, `old-release`, `old-store`, `old-depends`, `old-apply`, `old-cache-false`, `old-local`, `old-pass`, `old-ambient` |
 | A rule of the file | `missing-name`, `environment-not-listed`, `environment-twice`, `check-task-twice`, `after-cycle`, `deploy-extension-unknown`, `lang-unknown` |
-| A rule that needs the projects | `needs-unknown-project`, `without-not-a-link`, `needs-cycle`, `project-matches-no-project`, `urepo-toml-below-root` |
+| A rule that needs the projects or the extensions | `unknown-key-in-project-deploy`, `needs-unknown-project`, `without-not-a-link`, `needs-cycle`, `project-matches-no-project`, `urepo-toml-below-root` |
 
 An unknown key far from every known key has the fix `remove it`. A key one or two letters from a known key has the fix `write <the known key>`. Two folders with one name are not an error: each project takes the shortest end of its path that is unique, such as `crates/config` and `packages/config`.

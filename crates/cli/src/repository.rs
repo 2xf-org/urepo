@@ -96,6 +96,7 @@ impl Repository {
             results: &results,
             tools: &tools,
             ports: &service::Unclaimed,
+            services: self.extensions.services.as_ref(),
         };
         let runner = Runner::new(
             sys,

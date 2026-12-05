@@ -3,12 +3,12 @@
 use std::fmt::Write as _;
 
 use serde::Serialize;
-use urepo_core::task::run::{self, Finished, Planned, State};
+use urepo_core::task::run::{self, Finished, Options, Planned, State};
 use urepo_sys::{BoxFuture, Sys};
 
 use crate::arguments::Arguments;
 use crate::command::{Command, Opt};
-use crate::failure::{FAILED, Failure};
+use crate::failure::FAILED;
 use crate::report::{self, Outcome, Report};
 use crate::repository::Repository;
 use crate::table::Table;
@@ -86,17 +86,6 @@ struct RunRow {
 
 /// Runs `urepo run`.
 async fn run(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
-    for (set, option) in [
-        (arguments.has("--watch"), "--watch"),
-        (arguments.has("--all"), "--all"),
-        (arguments.has("--"), "--"),
-    ] {
-        if set {
-            return Err(Failure::usage(format!(
-                "urepo run {option} is not built yet in this urepo\n  fix: urepo run without {option}"
-            )));
-        }
-    }
     let repository = Repository::open(sys).await?;
     let selected = run::select(
         &repository.config,
@@ -105,12 +94,17 @@ async fn run(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
         &repository.folder,
     )?;
     let dry_run = arguments.dry_run();
+    let options = Options {
+        all: arguments.has("--all"),
+        watch: arguments.has("--watch"),
+        passed: arguments.passed.clone(),
+    };
     let ran = repository
         .run_with(sys, async |runner| {
             if dry_run {
                 runner.plan(&selected).await.map(Ran::Planned)
             } else {
-                runner.run(&selected).await.map(Ran::Finished)
+                runner.run(&selected, &options).await.map(Ran::Finished)
             }
         })
         .await?;
