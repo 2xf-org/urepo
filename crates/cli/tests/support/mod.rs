@@ -124,6 +124,7 @@ impl Repo {
         repo.stand_ins();
         repo.git(&["init", "-q", "-b", "main"]);
         if commit {
+            stand_ins::tools::prepare(&repo);
             repo.commit("8d2c7f0");
         }
         repo

@@ -81,7 +81,7 @@ pub(crate) fn print(stream: urepo_sys::Stream, bytes: &[u8]) {
 }
 
 async fn command(sys: &dyn Sys) -> Outcome {
-    if let Some(outcome) = install::as_tool(sys) {
+    if let Some(outcome) = install::as_tool(sys).await {
         return outcome;
     }
     let arguments = arguments::parse(&sys.arguments(), &COMMANDS)?;
