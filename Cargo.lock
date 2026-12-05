@@ -1691,6 +1691,7 @@ dependencies = [
 name = "urepo-lang-python-uv"
 version = "202612.4.7"
 dependencies = [
+ "blake3",
  "serde",
  "toml_edit",
  "urepo-api",

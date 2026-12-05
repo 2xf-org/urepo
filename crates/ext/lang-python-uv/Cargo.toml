@@ -10,6 +10,7 @@ categories.workspace = true
 description = "The language extension of urepo for uv workspaces"
 
 [dependencies]
+blake3.workspace = true
 serde.workspace = true
 toml_edit.workspace = true
 urepo-api.workspace = true

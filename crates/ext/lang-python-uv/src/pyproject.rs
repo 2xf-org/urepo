@@ -1,9 +1,36 @@
 //! The parts of a `pyproject.toml` that the extension reads.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
+use urepo_api::ExtensionError;
+use urepo_api::path as folder;
+use urepo_sys::{Error, Sys};
+
+/// The manifest of a project.
+pub(crate) const MANIFEST: &str = "pyproject.toml";
+
+/// Reads the manifest of `folder` below `root`, or `None` when it has none.
+pub(crate) fn read(
+    sys: &dyn Sys,
+    root: &Path,
+    folder: &str,
+) -> Result<Option<Pyproject>, ExtensionError> {
+    let path = folder::join(folder, MANIFEST);
+    let bytes = match sys.read(&root.join(&path)) {
+        Ok(bytes) => bytes,
+        Err(Error::NotFound { .. }) => return Ok(None),
+        Err(error) => return Err(ExtensionError::new(error.to_string())),
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    toml_edit::de::from_str(&text).map(Some).map_err(|error| {
+        ExtensionError::new(format!(
+            "{path} cannot be read: {error}\n  fix: correct {path}"
+        ))
+    })
+}
 
 /// A `pyproject.toml`.
 #[derive(Debug, Default, Deserialize)]
@@ -129,6 +156,14 @@ impl Pyproject {
             .chain(self.tool.uv.dev_dependencies.iter().map(String::as_str))
             .map(|requirement| normalized(requirement_name(requirement)))
             .collect()
+    }
+
+    /// What the root of a workspace makes every member reach: its own
+    /// project, and each package of its groups.
+    pub(crate) fn root_requirements(&self) -> Vec<String> {
+        let mut requirements = self.group_requirements();
+        requirements.extend(self.project.iter().map(|project| normalized(&project.name)));
+        requirements
     }
 }
 

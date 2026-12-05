@@ -29,6 +29,47 @@ pub trait Language: Send + Sync {
         sys: &'a dyn Sys,
         question: &'a TasksQuestion,
     ) -> BoxFuture<'a, Result<TasksAnswer, ExtensionError>>;
+
+    /// `shard`: how does a task of this project run one shard of its tests,
+    /// or why can it not split?
+    fn shard<'a>(
+        &'a self,
+        _sys: &'a dyn Sys,
+        _question: &'a ShardQuestion,
+    ) -> BoxFuture<'a, Result<ShardAnswer, ExtensionError>> {
+        ExtensionError::later("shards of a task of this language")
+    }
+}
+
+/// The question `shard`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShardQuestion {
+    /// The root of the repository.
+    pub root: PathBuf,
+    /// The project, as `find` gave it.
+    pub project: FoundProject,
+    /// The commands of the task, from the language or from the file.
+    pub run: Vec<String>,
+    /// Which shard, from 1.
+    pub shard: u32,
+    /// How many shards the task has.
+    pub shards: u32,
+}
+
+/// The answer to `shard`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShardAnswer {
+    /// The commands that run only the tests of the shard.
+    Run(Vec<String>),
+    /// The task cannot split. urepo fails it, and never runs all of its
+    /// tests in one shard.
+    CannotSplit {
+        /// Why, such as `pytest-split is not in uv.lock`.
+        reason: String,
+        /// What makes it split, such as `uv add --dev pytest-split`.
+        fix: String,
+    },
 }
 
 /// The question `find`.

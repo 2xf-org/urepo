@@ -6,13 +6,19 @@
 //! manifest, whose `[tool.uv.sources]` entry is `workspace = true` or a
 //! `path` to another project. Every project has the tasks `test`, which
 //! waits for the `test` of each project that it needs, and `lint`. `uv sync
-//! --frozen` installs the dependencies of a workspace.
+//! --frozen` installs the dependencies of a workspace. `uv.lock` tells which
+//! locked packages each project uses: those of its own entry and of the root
+//! of its workspace. A task that runs pytest splits into shards with
+//! pytest-split.
 
 mod find;
+mod lock;
 mod pyproject;
+mod shard;
 
 use urepo_api::{
-    ExtensionError, FindAnswer, FindQuestion, FoundTask, Language, TasksAnswer, TasksQuestion,
+    ExtensionError, FindAnswer, FindQuestion, FoundTask, Language, ShardAnswer, ShardQuestion,
+    TasksAnswer, TasksQuestion,
 };
 use urepo_sys::{BoxFuture, Sys};
 
@@ -66,5 +72,13 @@ impl Language for Uv {
                 .collect();
             Ok(TasksAnswer { tasks })
         })
+    }
+
+    fn shard<'a>(
+        &'a self,
+        sys: &'a dyn Sys,
+        question: &'a ShardQuestion,
+    ) -> BoxFuture<'a, Result<ShardAnswer, ExtensionError>> {
+        Box::pin(async move { shard::shard(sys, question) })
     }
 }

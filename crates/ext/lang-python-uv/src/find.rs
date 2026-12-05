@@ -4,21 +4,21 @@ use std::collections::BTreeMap;
 
 use urepo_api::path as folder;
 use urepo_api::{ExtensionError, FindAnswer, FindQuestion, FoundLink, FoundProject, Workspace};
-use urepo_sys::{Error, Sys};
+use urepo_sys::Sys;
 
-use crate::pyproject::{self, Pyproject, PythonProject, Source};
-
-/// The manifest of a project.
-const MANIFEST: &str = "pyproject.toml";
+use crate::lock::{LOCKFILE, Lock};
+use crate::pyproject::{self, MANIFEST, Pyproject, PythonProject, Source};
 
 /// The root files of a workspace that a build needs, when they are there.
 const ROOT_FILES: [&str; 4] = ["pyproject.toml", "uv.lock", ".python-version", "uv.toml"];
 
-/// The lockfile of a workspace.
-const LOCKFILE: &str = "uv.lock";
-
-/// The command that installs the dependencies of a workspace.
+/// The command that installs the dependencies of a workspace of one
+/// project.
 const INSTALL: &str = "uv sync --frozen";
+
+/// The command that installs the dependencies of every member of a
+/// workspace.
+const INSTALL_ALL: &str = "uv sync --frozen --all-packages";
 
 /// The folder that keeps the downloads of uv between CI runs.
 const KEEP: &str = "~/.cache/uv";
@@ -35,6 +35,10 @@ struct Member {
     sources: BTreeMap<String, (String, Source)>,
 }
 
+/// What the root of each workspace with members makes every member reach,
+/// by the folder of the workspace.
+type Roots = BTreeMap<String, Vec<String>>;
+
 /// Answers `find` for the folders of `question`.
 pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer, ExtensionError> {
     let mut manifests: Vec<(String, Pyproject)> = Vec::new();
@@ -42,22 +46,13 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
     let mut folders = question.folders.clone();
     folders.sort_by_key(|folder| (depth(folder), folder.clone()));
     for folder in &folders {
-        let path = folder::join(folder, MANIFEST);
-        let bytes = match sys.read(&question.root.join(&path)) {
-            Ok(bytes) => bytes,
-            Err(Error::NotFound { .. }) => continue,
-            Err(error) => return Err(ExtensionError::new(error.to_string())),
+        let Some(pyproject) = pyproject::read(sys, &question.root, folder)? else {
+            continue;
         };
-        let text = String::from_utf8_lossy(&bytes);
-        let pyproject: Pyproject = toml_edit::de::from_str(&text).map_err(|error| {
-            ExtensionError::new(format!(
-                "{path} cannot be read: {error}\n  fix: correct {path}"
-            ))
-        })?;
-        read.push(path);
+        read.push(folder::join(folder, MANIFEST));
         manifests.push((folder.clone(), pyproject));
     }
-    let members = members(&question.folders, manifests)?;
+    let (members, roots) = members(&question.folders, manifests)?;
     let mut workspaces: BTreeMap<String, Workspace> = BTreeMap::new();
     for member in &members {
         let shared = members
@@ -67,19 +62,32 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
             .entry(member.workspace.clone())
             .or_insert_with(|| workspace(sys, question, &member.workspace, shared));
     }
+    let mut locks: BTreeMap<String, Option<Lock>> = BTreeMap::new();
     for workspace in workspaces.values() {
-        if workspace.files.iter().any(|file| file == "uv.lock") {
-            read.push(folder::join(&workspace.path, "uv.lock"));
-        }
+        let lock = workspace.lockfile.as_ref().and_then(|lockfile| {
+            let path = folder::join(&workspace.path, lockfile);
+            let bytes = sys.read(&question.root.join(&path)).ok();
+            read.push(path);
+            Lock::parse(&String::from_utf8_lossy(&bytes?))
+        });
+        locks.insert(workspace.path.clone(), lock);
     }
     read.sort();
     let projects = members
         .iter()
-        .map(|member| FoundProject {
-            path: member.folder.clone(),
-            workspace: member.workspace.clone(),
-            needs: links(member, &members),
-            locked: None,
+        .map(|member| {
+            let root = roots.get(&member.workspace).map_or(&[][..], Vec::as_slice);
+            let locked = locks
+                .get(&member.workspace)
+                .and_then(Option::as_ref)
+                .and_then(|lock| lock.used(&member.project.name, root))
+                .map(|used| used.fingerprint());
+            FoundProject {
+                path: member.folder.clone(),
+                workspace: member.workspace.clone(),
+                needs: links(member, &members),
+                locked,
+            }
         })
         .collect();
     Ok(FindAnswer {
@@ -89,14 +97,15 @@ pub(crate) fn find(sys: &dyn Sys, question: &FindQuestion) -> Result<FindAnswer,
     })
 }
 
-/// The projects of `manifests`, shallow folders first, each with its
-/// workspace.
+/// The projects of `manifests`, each with its workspace, and what the root
+/// of each workspace with members makes every member reach.
 fn members(
     folders: &[String],
     manifests: Vec<(String, Pyproject)>,
-) -> Result<Vec<Member>, ExtensionError> {
+) -> Result<(Vec<Member>, Roots), ExtensionError> {
     let mut workspace_of: BTreeMap<String, String> = BTreeMap::new();
     let mut root_sources: BTreeMap<String, BTreeMap<String, Source>> = BTreeMap::new();
+    let mut roots = Roots::new();
     for (folder, pyproject) in &manifests {
         if workspace_of.contains_key(folder) {
             continue;
@@ -114,6 +123,7 @@ fn members(
             workspace_of.entry(member).or_insert_with(|| folder.clone());
         }
         root_sources.insert(folder.clone(), pyproject.tool.uv.sources.clone());
+        roots.insert(folder.clone(), pyproject.root_requirements());
     }
     let mut members = Vec::new();
     for (folder, pyproject) in manifests {
@@ -144,7 +154,7 @@ fn members(
         });
     }
     members.sort_by(|left, right| left.folder.cmp(&right.folder));
-    Ok(members)
+    Ok((members, roots))
 }
 
 impl Member {
@@ -216,7 +226,7 @@ fn workspace(sys: &dyn Sys, question: &FindQuestion, path: &str, shared: bool) -
             Vec::new()
         },
         keep: vec![KEEP.to_owned()],
-        install: Some(INSTALL.to_owned()),
+        install: Some(if shared { INSTALL_ALL } else { INSTALL }.to_owned()),
         made: vec![".venv".to_owned()],
     }
 }
@@ -389,6 +399,222 @@ mod tests {
                 .to_string()
                 .starts_with("a/pyproject.toml cannot be read"),
             "{error}"
+        );
+    }
+
+    /// The files of the uv workspace `ml` of the large fixture.
+    const LARGE: [(&str, &str); 9] = [
+        (
+            "ml/pyproject.toml",
+            include_str!("../../../cli/tests/fixtures/large/tree/ml/pyproject.toml"),
+        ),
+        (
+            "ml/uv.lock",
+            include_str!("../../../cli/tests/fixtures/large/tree/ml/uv.lock"),
+        ),
+        (
+            "ml/.python-version",
+            include_str!("../../../cli/tests/fixtures/large/tree/ml/.python-version"),
+        ),
+        (
+            "ml/packages/common/pyproject.toml",
+            include_str!(
+                "../../../cli/tests/fixtures/large/tree/ml/packages/common/pyproject.toml"
+            ),
+        ),
+        (
+            "ml/packages/datasets/pyproject.toml",
+            include_str!(
+                "../../../cli/tests/fixtures/large/tree/ml/packages/datasets/pyproject.toml"
+            ),
+        ),
+        (
+            "ml/packages/eval/pyproject.toml",
+            include_str!("../../../cli/tests/fixtures/large/tree/ml/packages/eval/pyproject.toml"),
+        ),
+        (
+            "ml/packages/features/pyproject.toml",
+            include_str!(
+                "../../../cli/tests/fixtures/large/tree/ml/packages/features/pyproject.toml"
+            ),
+        ),
+        (
+            "ml/packages/serve/pyproject.toml",
+            include_str!("../../../cli/tests/fixtures/large/tree/ml/packages/serve/pyproject.toml"),
+        ),
+        (
+            "ml/packages/train/pyproject.toml",
+            include_str!("../../../cli/tests/fixtures/large/tree/ml/packages/train/pyproject.toml"),
+        ),
+    ];
+
+    const LARGE_FOLDERS: [&str; 9] = [
+        ".",
+        "ml",
+        "ml/packages",
+        "ml/packages/common",
+        "ml/packages/datasets",
+        "ml/packages/eval",
+        "ml/packages/features",
+        "ml/packages/serve",
+        "ml/packages/train",
+    ];
+
+    /// The answer for the large fixture, with `change` applied to its
+    /// `uv.lock`.
+    fn large(change: impl Fn(&str) -> String) -> FindAnswer {
+        let mut world = World::new(1);
+        for (path, text) in LARGE {
+            let text = if path.ends_with("uv.lock") {
+                change(text)
+            } else {
+                text.to_owned()
+            };
+            world.files_mut().write(format!("/work/acme/{path}"), text);
+        }
+        answer(&mut world, &LARGE_FOLDERS).unwrap()
+    }
+
+    fn locked(answer: &FindAnswer) -> BTreeMap<&str, Option<&str>> {
+        answer
+            .projects
+            .iter()
+            .map(|project| (project.path.as_str(), project.locked.as_deref()))
+            .collect()
+    }
+
+    #[test]
+    fn the_members_of_the_large_fixture_are_projects_of_one_workspace() {
+        let answer = large(str::to_owned);
+        let found: Vec<(&str, Vec<&str>)> = answer
+            .projects
+            .iter()
+            .map(|project| {
+                assert_eq!(project.workspace, "ml");
+                assert!(project.locked.is_some(), "{}", project.path);
+                let needs = project
+                    .needs
+                    .iter()
+                    .map(|link| link.path.as_str())
+                    .collect();
+                (project.path.as_str(), needs)
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("ml/packages/common", vec![]),
+                ("ml/packages/datasets", vec!["ml/packages/common"]),
+                (
+                    "ml/packages/eval",
+                    vec!["ml/packages/datasets", "ml/packages/train"]
+                ),
+                (
+                    "ml/packages/features",
+                    vec!["ml/packages/common", "ml/packages/datasets"]
+                ),
+                (
+                    "ml/packages/serve",
+                    vec!["ml/packages/common", "ml/packages/features"]
+                ),
+                (
+                    "ml/packages/train",
+                    vec!["ml/packages/datasets", "ml/packages/features"]
+                ),
+            ]
+        );
+        let workspace = &answer.workspaces[..];
+        assert_eq!(workspace.len(), 1);
+        assert_eq!(workspace[0].path, "ml");
+        assert_eq!(
+            workspace[0].files,
+            ["pyproject.toml", "uv.lock", ".python-version"]
+        );
+        assert_eq!(workspace[0].lockfile.as_deref(), Some("uv.lock"));
+        assert_eq!(workspace[0].stub, ["pyproject.toml"]);
+        assert_eq!(workspace[0].keep, ["~/.cache/uv"]);
+        assert_eq!(
+            workspace[0].install.as_deref(),
+            Some("uv sync --frozen --all-packages")
+        );
+        assert_eq!(workspace[0].made, [".venv"]);
+        assert!(answer.read.contains(&"ml/uv.lock".to_owned()));
+    }
+
+    #[test]
+    fn a_bump_in_the_lock_changes_only_the_projects_that_reach_the_package() {
+        let before = large(str::to_owned);
+        let after = large(|lock| lock.replace("dcc29d0a", "00000000"));
+        let changed: Vec<&str> = locked(&before)
+            .into_iter()
+            .zip(locked(&after))
+            .filter(|((_, old), (_, new))| old != new)
+            .map(|((path, _), _)| path)
+            .collect();
+        assert_eq!(changed, ["ml/packages/eval", "ml/packages/train"], "gradix");
+        let after = large(|lock| lock.replace("44a381ab", "00000000"));
+        let changed = locked(&before)
+            .into_iter()
+            .zip(locked(&after))
+            .filter(|((_, old), (_, new))| old != new)
+            .count();
+        assert_eq!(changed, 6, "checkit, of the group dev of the root");
+    }
+
+    #[test]
+    fn a_lock_that_cannot_tell_leaves_every_project_without_locked() {
+        for change in [
+            |lock: &str| lock.replace("version = 1\n", "version = 9\n"),
+            |lock: &str| lock.replace("{ name = \"gradix\" }", "{ name = \"gone\" }"),
+        ] {
+            let answer = large(change);
+            let train = &answer.projects[5];
+            assert_eq!(train.path, "ml/packages/train");
+            assert_eq!(train.locked, None);
+        }
+    }
+
+    #[test]
+    fn an_excluded_folder_is_its_own_workspace() {
+        let mut world = World::new(1);
+        let files = world.files_mut();
+        files.write(
+            "/work/acme/pyproject.toml",
+            "[tool.uv.workspace]\nmembers = [\"packages/*\"]\nexclude = [\"packages/legacy\"]\n",
+        );
+        files.write(
+            "/work/acme/packages/api/pyproject.toml",
+            "[project]\nname = \"api\"\n",
+        );
+        files.write(
+            "/work/acme/packages/legacy/pyproject.toml",
+            "[project]\nname = \"legacy\"\n",
+        );
+        files.write("/work/acme/packages/legacy/uv.lock", "version = 1\n");
+        let answer = answer(
+            &mut world,
+            &[".", "packages", "packages/api", "packages/legacy"],
+        )
+        .unwrap();
+        let workspaces: Vec<(&str, &str)> = answer
+            .projects
+            .iter()
+            .map(|project| (project.path.as_str(), project.workspace.as_str()))
+            .collect();
+        assert_eq!(
+            workspaces,
+            [
+                ("packages/api", "."),
+                ("packages/legacy", "packages/legacy")
+            ]
+        );
+        assert_eq!(
+            answer.workspaces[1].install.as_deref(),
+            Some("uv sync --frozen")
+        );
+        assert_eq!(
+            answer.projects[1].locked, None,
+            "no entry of legacy in its lock"
         );
     }
 }
