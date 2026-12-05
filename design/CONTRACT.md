@@ -29,6 +29,14 @@ What is known to be untested:
 - The Windows side of the tools folder `~/.urepo/bin` and of the calls below a folder in `crates/sys/src/real/below.rs`. They are read, and not compiled or run, on macOS. On Windows the check of a name before a rename is not atomic.
 - The PowerShell installer `install.ps1`. CI only parses it.
 
+### Left to do: integration
+
+- `reqwest` builds `aws-lc-sys` for its TLS: remove it, or take a lighter provider, if a removal is possible.
+- `Cargo.lock` still holds two `getrandom` and two `syn` versions, through other packages.
+- `Builder::remake` in `crates/cli/src/deploy.rs` gives `Local::new` no bucket.
+- The release binary was 13.6 MB before the dependency trim. Measure it again.
+- Measure the source lines per package and per folder of the core, and list the parts that two tracks built twice, for the simplification pass.
+
 ## 1. `crates/api`
 
 ### The rule

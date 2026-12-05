@@ -21,7 +21,7 @@ getrandom.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["io-util", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "process", "rt", "signal", "sync", "time"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true

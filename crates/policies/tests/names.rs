@@ -63,12 +63,13 @@ const ALLOWED: [&str; 4] = [MIGRATIONS[0], MIGRATIONS[1], MIGRATIONS[2], "stack"
 const KEYS: [&str; 1] = ["compose"];
 
 /// Identifiers that other packages name: a method of `urepo-sys` or of the
-/// standard library, such as `store` of an atomic, and the field of
-/// `urepo-api` for the key `compose`.
-const FOREIGN: [&str; 6] = [
+/// standard library, such as `store` of an atomic, of the runtime of
+/// Tokio, and the field of `urepo-api` for the key `compose`.
+const FOREIGN: [&str; 7] = [
     "current_folder",
     "compose",
     "current_dir",
+    "new_current_thread",
     "exec",
     "CLOEXEC",
     "store",

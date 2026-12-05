@@ -38,11 +38,10 @@ impl Real {
     ///
     /// # Errors
     ///
-    /// [`Error::Host`] when the system refuses the runtime's threads or the
+    /// [`Error::Host`] when the system refuses the runtime or the
     /// client's certificates.
     pub fn new() -> Result<Self> {
-        let runtime = Builder::new_multi_thread()
-            .worker_threads(2)
+        let runtime = Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|error| Error::Host {

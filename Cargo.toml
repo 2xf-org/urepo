@@ -42,17 +42,15 @@ urepo-deploy-pulumi = { path = "crates/ext/deploy-pulumi", version = "=202612.4.
 urepo-forge-github = { path = "crates/ext/forge-github", version = "=202612.4.7" }
 urepo-services-compose = { path = "crates/ext/services-compose", version = "=202612.4.7" }
 
-anyhow = "1.0"
 # BLAKE3, the hash of keys, records and the graph's cached answers.
 blake3 = "1.8"
-clap = { version = "4.5", features = ["derive"] }
 # Unpacks the `.tar.gz` archives of tools, on the pure-Rust backend.
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 # Concurrent work inside the core is futures polled together, never spawned
 # tasks, so the simulator decides the order in which they proceed.
-futures = "0.3"
+futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
 # Draws the real world's random numbers from the system's source.
-getrandom = "0.3"
+getrandom = "0.4"
 # Brings a name to Unicode normal form C, so the rule of outputs compares
 # names as the disks of macOS do.
 icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
