@@ -323,7 +323,7 @@ fn an_answer_of_a_version_that_urepo_does_not_read_is_refused() {
             Behaviour::exit(0)
                 .stdout(r#"{"version": 2, "workspaces": [], "projects": [], "read": []}"#)
         ),
-        "urepo-lang-zig answered find, and the answer has version 2, and this urepo reads versions 1 to 1\n  fix: use a version of the extension that answers version 1"
+        "urepo-lang-zig answered find: the answer has version 2, and this urepo reads versions 1 to 1\n  fix: use a version of the extension that answers version 1"
     );
 }
 
@@ -332,7 +332,7 @@ fn an_answer_that_is_not_json_is_refused() {
     let error = failed_find(Behaviour::exit(0).stdout("projects: f"));
     assert!(
         error.starts_with(
-            "urepo-lang-zig answered find, and the answer is not the JSON that urepo expects"
+            "urepo-lang-zig answered find: the answer is not the JSON that urepo expects"
         ),
         "{error}"
     );

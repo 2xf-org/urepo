@@ -119,11 +119,8 @@ impl Program {
             return Err(self.wrong(&ask, &format!("it {}{}", finished.exit, tail(&finished))));
         }
         let answer = String::from_utf8_lossy(&finished.stdout()).into_owned();
-        Answered::<T>::read(&answer).map_err(|error| {
-            ExtensionError::new(format!(
-                "{name} answered {ask}, and {error}",
-                name = self.name
-            ))
+        Answered::<T>::read(&answer).map_err(|source| {
+            ExtensionError::new(format!("{name} answered {ask}: {source}", name = self.name))
         })
     }
 
@@ -166,7 +163,7 @@ fn tail(finished: &Finished) -> String {
 /// `duration` as a person reads it, such as `5m` or `30s`.
 fn shown(duration: Duration) -> String {
     let seconds = duration.as_secs();
-    if seconds >= 60 && seconds % 60 == 0 {
+    if seconds >= 60 && seconds.is_multiple_of(60) {
         format!("{}m", seconds / 60)
     } else {
         format!("{seconds}s")
