@@ -54,6 +54,13 @@ fn kept(world: &mut World, key: &str, machine: bool) -> Option<Entry> {
     serde_json::from_slice(bytes).ok()
 }
 
+/// The JSON of an entry of `key` that holds the files of the JSON `files`,
+/// as urepo writes it.
+fn held(key: &str, files: &str) -> Vec<u8> {
+    let files: crate::task::cache::entry::Pieces = serde_json::from_str(files).unwrap();
+    Entry::new(key, files).json()
+}
+
 /// Runs `c:build` under `key` as urepo does: lists its outputs, lets
 /// `task` write, and saves.
 async fn ran(cache: &Cache<'_>, result: &TaskResult<'_>, task: impl FnOnce()) {
@@ -336,7 +343,7 @@ fn an_entry_with_a_path_that_leaves_its_output_or_folds_into_another_is_damaged(
         world.files_mut().create_folder("/repo/c");
         world
             .files_mut()
-            .write(entry_path("k", false), format!(r#"{{"files": {files}}}"#));
+            .write(entry_path("k", false), held("k", &files));
         let task = TaskName::new("c", "build");
         let restored = world
             .run(async |sys| {
@@ -1208,4 +1215,49 @@ fn a_restore_gives_the_saved_bytes_and_modes_or_does_nothing() {
             "some seeds find a damaged cache"
         );
     }
+}
+
+/// A bucket that answers the entry of other inputs under the name of this
+/// key, or an entry of a key that urepo never saved: the restore puts
+/// nothing back, and warns one time.
+#[test]
+fn a_swapped_entry_of_the_bucket_counts_as_not_there() {
+    let mut world = World::new(7);
+    world.files_mut().create_folder("/repo/c");
+    let task = TaskName::new("c", "build");
+    let bucket = Memory::default();
+    world
+        .run(async |sys| {
+            let outputs = dist();
+            ran(
+                &shared(sys, &bucket, true),
+                &build(&task, "k1", &outputs),
+                || write(sys, "/repo/c/dist/out", b"1"),
+            )
+            .await;
+        })
+        .finished()
+        .unwrap();
+    {
+        let mut files = bucket.files.lock().unwrap();
+        let first = files[&format!("tasks/{}.json", entry::name(&["k1"]))].clone();
+        files.insert(format!("tasks/{}.json", entry::name(&["k2"])), first);
+    }
+    world.files_mut().remove("/cache");
+    world.files_mut().remove("/repo/c/dist");
+    let (restored, warnings) = world
+        .run(async |sys| {
+            let outputs = dist();
+            let cache = shared(sys, &bucket, false);
+            let restored = cache
+                .restore(&build(&task, "k2", &outputs), /* write */ true)
+                .await;
+            (restored, cache.warnings())
+        })
+        .finished()
+        .unwrap();
+    assert_eq!(restored, Restore::Missing);
+    assert_eq!(world.files().metadata("/repo/c/dist"), None);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("fix:"), "{warnings:?}");
 }

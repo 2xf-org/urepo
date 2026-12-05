@@ -57,6 +57,11 @@ impl Record {
     }
 }
 
+/// The warning of a result that urepo cannot put back, because it is
+/// damaged, is the result of other inputs, or holds a file that urepo does
+/// not put back.
+const DAMAGED: &str = "a cached result is damaged or belongs to other inputs, so urepo runs its task again\n  fix: nothing, unless it happens again: then remove ~/.urepo/cache, or check the bucket of [cache]";
+
 /// The cache of one repository.
 pub struct Cache<'cache> {
     sys: &'cache dyn Sys,
@@ -252,7 +257,7 @@ impl<'cache> Cache<'cache> {
                 }
             }
         }
-        let kept = Entry { files: ours };
+        let kept = Entry::new(result.key, ours);
         if !kept.fits(&outputs) {
             return Err(Unkept::Outputs);
         }
@@ -295,9 +300,12 @@ impl<'cache> Cache<'cache> {
         let side = Side::of(result.machine);
         let name = entry::name(&[result.key]);
         if let Some(bytes) = self.folder.entry_bytes(side, &name) {
-            match Entry::read(&bytes, outputs) {
+            match Entry::read(&bytes, result.key, outputs) {
                 Some(found) => return Some((found, true)),
-                None => self.folder.forget_entry(side, &name),
+                None => {
+                    self.warn(DAMAGED.to_owned());
+                    self.folder.forget_entry(side, &name);
+                }
             }
         }
         if side == Side::Machine {
@@ -308,7 +316,11 @@ impl<'cache> Cache<'cache> {
             .as_ref()?
             .get(&format!("tasks/{name}.json"))
             .await?;
-        Some((Entry::read(&bytes, outputs)?, false))
+        let found = Entry::read(&bytes, result.key, outputs);
+        if found.is_none() {
+            self.warn(DAMAGED.to_owned());
+        }
+        Some((found?, false))
     }
 
     /// Whether the cache of this machine holds each file of `hashes`,

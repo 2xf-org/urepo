@@ -5,10 +5,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use urepo_api::path::{inside, resolve};
+use urepo_api::path::inside;
 use urepo_sys::MODE_BITS;
 
-use crate::hash;
+use crate::{files, hash};
 
 /// One file of the outputs of a task, as urepo knows it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -32,20 +32,37 @@ pub(crate) enum Piece {
 /// the project.
 pub(crate) type Pieces = BTreeMap<String, Piece>;
 
-/// What the cache holds for a task that passed.
+/// What the cache holds for a task that passed. It names the key that it
+/// was saved under, and the hash of its files, so that an entry that was
+/// swapped, renamed, or changed counts as not there.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Entry {
+    /// The key of the task.
+    pub(crate) key: String,
+    /// The hash of the JSON of `files`.
+    pub(crate) holds: String,
     /// Each file of the outputs.
     pub(crate) files: Pieces,
 }
 
 impl Entry {
-    /// The entry in `bytes`, when it is one that urepo can put back in
-    /// `outputs`, as [`Entry::fits`] says.
-    pub(crate) fn read(bytes: &[u8], outputs: &[String]) -> Option<Self> {
+    /// The entry of `key` that holds `files`.
+    pub(crate) fn new(key: &str, files: Pieces) -> Self {
+        Self {
+            key: key.to_owned(),
+            holds: hash::json(&files),
+            files,
+        }
+    }
+
+    /// The entry in `bytes`, when it is the entry of `key`, holds what it
+    /// says, and is one that urepo can put back in `outputs`, as
+    /// [`Entry::fits`] says.
+    pub(crate) fn read(bytes: &[u8], key: &str, outputs: &[String]) -> Option<Self> {
         let entry: Self = serde_json::from_slice(bytes).ok()?;
-        entry.fits(outputs).then_some(entry)
+        (entry.key == key && entry.holds == hash::json(&entry.files) && entry.fits(outputs))
+            .then_some(entry)
     }
 
     /// The JSON of the entry.
@@ -67,7 +84,7 @@ impl Entry {
             }
             let fits = match piece {
                 Piece::File { hash, mode } => is_hash(hash) && mode & !MODE_BITS == 0,
-                Piece::Link { target } => stays(outputs, path, target),
+                Piece::Link { target } => stays(outputs, &self.files, path, target),
             };
             if !fits {
                 return false;
@@ -80,15 +97,14 @@ impl Entry {
     }
 }
 
-/// Whether the link at `path` with `target` points to a path in the output
-/// that holds `path`.
-pub(crate) fn stays(outputs: &[String], path: &str, target: &str) -> bool {
-    let folder = path.rsplit_once('/').map_or(".", |(folder, _)| folder);
-    resolve(folder, target).is_some_and(|resolved| {
-        outputs
-            .iter()
-            .any(|output| inside(path, output) && inside(&resolved, output))
-    })
+/// Whether the link at `path` with `target` stays in the output that holds
+/// it, as [`files::link_stays`] says, with the links of `files` as the
+/// links of the output.
+pub(crate) fn stays(outputs: &[String], files: &Pieces, path: &str, target: &str) -> bool {
+    let is_link = |at: &str| matches!(files.get(at), Some(Piece::Link { .. }));
+    outputs
+        .iter()
+        .any(|output| inside(path, output) && files::link_stays(output, path, target, is_link))
 }
 
 /// Whether `path` is names joined with `/`, with no `.`, `..`, empty name,
@@ -128,12 +144,30 @@ mod tests {
     }
 
     fn entry(files: &[(&str, Piece)]) -> Entry {
-        Entry {
-            files: files
+        Entry::new(
+            "k",
+            files
                 .iter()
                 .map(|(path, piece)| ((*path).to_owned(), piece.clone()))
                 .collect(),
-        }
+        )
+    }
+
+    #[test]
+    fn an_entry_reads_only_under_its_own_key_with_what_it_holds() {
+        let outputs = ["dist".to_owned()];
+        let kept = entry(&[("dist/a", file('a'))]);
+        let bytes = kept.json();
+        assert_eq!(Entry::read(&bytes, "k", &outputs), Some(kept.clone()));
+        assert_eq!(
+            Entry::read(&bytes, "other", &outputs),
+            None,
+            "a swapped entry"
+        );
+        let mut changed = kept;
+        changed.files.insert("dist/b".to_owned(), file('b'));
+        assert_eq!(Entry::read(&changed.json(), "k", &outputs), None);
+        assert_eq!(Entry::read(br#"{"files":{}}"#, "k", &outputs), None);
     }
 
     #[test]
@@ -176,12 +210,27 @@ mod tests {
             target: target.to_owned(),
         };
         assert!(entry(&[("dist/l", link("a/b"))]).fits(&outputs));
-        for target in ["../x", "/etc/passwd", "../../dist/a"] {
+        for target in ["../x", "/etc/passwd", "../../dist/a", ".", "..", "l"] {
             assert!(
                 !entry(&[("dist/l", link(target))]).fits(&outputs),
                 "{target}"
             );
         }
+    }
+
+    #[test]
+    fn a_link_never_passes_through_another_link_of_the_output() {
+        let outputs = ["dist".to_owned()];
+        let link = |target: &str| Piece::Link {
+            target: target.to_owned(),
+        };
+        let escape = entry(&[
+            ("dist/s", link("x")),
+            ("dist/a", link("s/s/s/../../../home/secret")),
+        ]);
+        assert!(!escape.fits(&outputs));
+        assert!(entry(&[("dist/sub/l", link("../a")), ("dist/a", file('a'))]).fits(&outputs));
+        assert!(!entry(&[("dist/sub/l", link("../../c/dist/a"))]).fits(&outputs));
     }
 
     #[test]

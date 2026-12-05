@@ -44,20 +44,41 @@ pub struct S3<'sys> {
     credentials: Option<Credentials>,
 }
 
+/// Whether `endpoint` is an `https://` address, or an `http://` address of
+/// this machine.
+fn secure(endpoint: &str) -> bool {
+    if endpoint.starts_with("https://") {
+        return true;
+    }
+    let Some(rest) = endpoint.strip_prefix("http://") else {
+        return false;
+    };
+    let host = rest.split('/').next().unwrap_or_default();
+    let host = match host.strip_prefix('[') {
+        Some(bracketed) => bracketed.split(']').next().unwrap_or_default(),
+        None => host.rsplit_once(':').map_or(host, |(name, _)| name),
+    };
+    host == "localhost"
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
+}
+
 impl<'sys> S3<'sys> {
     /// The bucket that `cache` names.
     ///
     /// # Errors
     ///
     /// When `bucket` is not an `s3://` address, or `endpoint` is not an
-    /// `http` or `https` address, with the fix.
+    /// `https://` address, with the fix. Only a loopback address may be
+    /// `http://`, for a bucket on this machine.
     pub fn open(sys: &'sys dyn Sys, cache: &CacheConfig) -> Result<Self, ExtensionError> {
         let present = |name: &str| sys.variable(name).filter(|value| !value.is_empty());
         if let Some(endpoint) = &cache.endpoint
-            && !(endpoint.starts_with("https://") || endpoint.starts_with("http://"))
+            && !secure(endpoint)
         {
             return Err(ExtensionError::new(format!(
-                "endpoint = {endpoint:?} in [cache] is not an address\n  fix: write endpoint = \"https://<host>\" in [cache] of urepo.toml"
+                "endpoint = {endpoint:?} in [cache] is not an https:// address\n  fix: write endpoint = \"https://<host>\" in [cache] of urepo.toml"
             )));
         }
         Ok(Self {
@@ -294,6 +315,27 @@ mod tests {
                 error.contains("s3://acme-cache/ci does not answer") && error.contains("fix:"),
                 "{error}"
             );
+        }
+    }
+
+    #[test]
+    fn only_https_or_this_machine_is_an_endpoint() {
+        for good in [
+            "https://s3.example.com",
+            "http://127.0.0.1:9000",
+            "http://localhost:9000/x",
+            "http://[::1]:9000",
+        ] {
+            assert!(secure(good), "{good}");
+        }
+        for bad in [
+            "http://s3.example.com",
+            "http://127.0.0.1.example.com",
+            "http://10.0.0.1",
+            "ftp://x",
+            "s3.test",
+        ] {
+            assert!(!secure(bad), "{bad}");
         }
     }
 

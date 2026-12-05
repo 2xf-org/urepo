@@ -524,6 +524,52 @@ fn only_a_deploy_event_on_main_deploys_here_and_a_job_knows_its_branch() {
     assert_eq!(job(&[]), Job::Laptop);
 }
 
+/// Only a push to `main` writes the shared cache: a pull request whose
+/// head branch is named `main`, another event, or another ref never does.
+#[test]
+fn only_a_push_to_main_writes_the_shared_cache() {
+    let forge = GitHub::new(Path::new("/work/acme"));
+    let events = [
+        "push",
+        "pull_request",
+        "pull_request_target",
+        "workflow_run",
+        "",
+    ];
+    let references = [
+        "refs/heads/main",
+        "refs/pull/7/merge",
+        "refs/heads/feature",
+        "main",
+        "",
+    ];
+    let heads = ["", "main"];
+    for actions in ["true", ""] {
+        for event in events {
+            for reference in references {
+                for head in heads {
+                    let mut world = World::new(5);
+                    for (name, value) in [
+                        ("GITHUB_ACTIONS", actions),
+                        ("GITHUB_EVENT_NAME", event),
+                        ("GITHUB_REF", reference),
+                        ("GITHUB_HEAD_REF", head),
+                    ] {
+                        world.set_variable(name, value);
+                    }
+                    let writes = world
+                        .run(async |sys| forge.pushes_main(sys))
+                        .finished()
+                        .unwrap();
+                    let expected =
+                        actions == "true" && event == "push" && reference == "refs/heads/main";
+                    assert_eq!(writes, expected, "{actions} {event} {reference} {head}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn an_automatic_environment_deploys_in_the_same_run_and_asks_for_no_other_run() {
     let text = checks(&mut World::new(5), &acme()).remove(1).text;

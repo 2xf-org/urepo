@@ -1,8 +1,9 @@
-//! Copying files between the repository and the cache.
+//! Copying the files of a build out of the repository, and the rule that
+//! keeps each link of an output inside it.
 
 use std::path::{Path, PathBuf};
 
-use urepo_api::path::{inside, join, resolve};
+use urepo_api::path::{inside, join};
 use urepo_sys::{Found, Kind, Sys};
 
 /// The files at or below `path`, as paths from `path`, sorted. A file at
@@ -132,13 +133,53 @@ pub(crate) fn leaving_link(
             _ => continue,
         };
         let target = target.to_string_lossy().replace('\\', "/");
-        let folder = relative.rsplit_once('/').map_or(".", |(folder, _)| folder);
-        let stays = resolve(folder, &target).is_some_and(|resolved| inside(&resolved, path));
-        if !stays {
+        let is_link = |at: &str| {
+            matches!(
+                sys.look_below(base, Path::new(at)),
+                Ok(Some(Found::Link { .. })) | Err(_)
+            )
+        };
+        if !link_stays(path, &relative, &target, is_link) {
             return Ok(Some((relative, target)));
         }
     }
     Ok(None)
+}
+
+/// Whether the link at `path` with `target` stays in the output `output`
+/// that holds it. Its target is followed name by name from the folder of
+/// the link: each step stays in `output`, passes through no name for which
+/// `is_link` is true, and the target is not the link itself or a folder
+/// that holds it. An absolute target never stays.
+#[must_use]
+pub(crate) fn link_stays(
+    output: &str,
+    path: &str,
+    target: &str,
+    is_link: impl Fn(&str) -> bool,
+) -> bool {
+    if target.is_empty() || target.starts_with(['/', '\\']) || target.get(1..2) == Some(":") {
+        return false;
+    }
+    let mut at: Vec<&str> = path.split('/').collect();
+    at.pop();
+    for name in target.split(['/', '\\']) {
+        match name {
+            "" | "." => continue,
+            ".." => {
+                at.pop();
+            }
+            name => at.push(name),
+        }
+        let here = at.join("/");
+        if at.is_empty() || !inside(&here, output) {
+            return false;
+        }
+        if name != ".." && is_link(&here) {
+            return false;
+        }
+    }
+    !inside(path, &at.join("/"))
 }
 
 #[cfg(test)]

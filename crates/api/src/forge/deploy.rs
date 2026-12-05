@@ -84,6 +84,14 @@ pub trait ForgeDeploys: Send + Sync {
     /// Where this process runs, as the forge knows it: on a machine of a
     /// person, or in a job of the forge for a branch.
     fn job(&self, sys: &dyn Sys) -> Job;
+
+    /// Whether this process is a job of a push to the branch `main`, as the
+    /// facts of the job say (its event and its full ref, never the name of
+    /// a branch alone), so that it may write the shared cache. A pull
+    /// request never is.
+    fn pushes_main(&self, _sys: &dyn Sys) -> bool {
+        false
+    }
 }
 
 /// What docker needs to log in to the registry of a forge.

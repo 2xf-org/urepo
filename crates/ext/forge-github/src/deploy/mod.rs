@@ -153,6 +153,13 @@ impl ForgeDeploys for GitHub {
             && DEPLOY_EVENTS.contains(&variable("GITHUB_EVENT_NAME").as_str());
         Job::Ci { branch, deploys }
     }
+
+    fn pushes_main(&self, sys: &dyn Sys) -> bool {
+        let variable = |name: &str| sys.variable(name).unwrap_or_default();
+        variable("GITHUB_ACTIONS") == "true"
+            && variable("GITHUB_EVENT_NAME") == "push"
+            && variable("GITHUB_REF") == "refs/heads/main"
+    }
 }
 
 impl GitHub {
