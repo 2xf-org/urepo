@@ -4,14 +4,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use toml_edit::Item;
-use urepo_api::{Config, Environment, LanguageConfig, ProjectConfig, TaskConfig, Tool};
+use urepo_api::{Config, Environment, FILE, LanguageConfig, ProjectConfig, TaskConfig, Tool};
 use urepo_sys::{Error, Sys};
 
 use crate::config::problem::ConfigError;
 use crate::config::reader::{self, Reader, Section};
-
-/// The name of the file.
-pub const FILE: &str = "urepo.toml";
 
 /// The keys at the top of the file.
 const TOP: [&str; 14] = [
@@ -80,6 +77,22 @@ pub fn read(sys: &dyn Sys, root: &Path) -> Result<Config, ConfigError> {
         reason: "it is not UTF-8 text".to_owned(),
     })?;
     parse(&text)
+}
+
+/// Checks that no `urepo.toml` is below the root, among `files`, the files of
+/// the repository from its root.
+///
+/// # Errors
+///
+/// [`ConfigError::Nested`] for the first `urepo.toml` below the root.
+pub fn check_files(files: &[String]) -> Result<(), ConfigError> {
+    let nested = files
+        .iter()
+        .find(|file| file.ends_with(&format!("/{FILE}")));
+    match nested {
+        Some(path) => Err(ConfigError::Nested { path: path.clone() }),
+        None => Ok(()),
+    }
 }
 
 /// Reads the text of a `urepo.toml`.
@@ -159,6 +172,15 @@ fn environments(
     unsupported: &mut Vec<String>,
 ) -> Vec<Environment> {
     let names = reader.strings(top, "environments").unwrap_or_default();
+    for (index, name) in names.iter().enumerate() {
+        if names[..index].contains(name) {
+            reader.report(
+                reader.key_line(top, "environments"),
+                format!("environments names {name} two times"),
+                format!("remove the second \"{name}\" from environments"),
+            );
+        }
+    }
     let mut environments: Vec<Environment> = names
         .into_iter()
         .enumerate()
@@ -445,6 +467,26 @@ mod tests {
         let test = &config.projects["a"].tasks["test"];
         assert_eq!(test.run.as_deref(), Some(&["pytest".to_owned()][..]));
         assert_eq!(test.unsupported, ["project.a.task.test.shards"]);
+    }
+
+    #[test]
+    fn an_environment_named_two_times_is_a_problem() {
+        let text =
+            "name = \"acme\"\nurepo = \"1.0.0\"\nenvironments = [\"dev\", \"qa\", \"dev\"]\n";
+        assert_eq!(
+            problems(text),
+            "urepo.toml:3: environments names dev two times\n  fix: remove the second \"dev\" from environments"
+        );
+    }
+
+    #[test]
+    fn a_urepo_toml_below_the_root_is_refused() {
+        let files = ["urepo.toml", "a/app.py", "a/urepo.toml"].map(str::to_owned);
+        assert_eq!(
+            check_files(&files).unwrap_err().to_string(),
+            "a/urepo.toml is a urepo.toml below the root, and urepo reads only the one at the root\n  fix: move its content into the root urepo.toml, and remove a/urepo.toml"
+        );
+        assert!(check_files(&files[..2]).is_ok());
     }
 
     #[test]

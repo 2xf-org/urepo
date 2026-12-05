@@ -2,17 +2,16 @@
 
 use std::collections::BTreeMap;
 
-use urepo_api::{Config, FoundTask, Task, TaskConfig};
+use urepo_api::{Config, FILE, FoundTask, Task, TaskConfig};
 
-use crate::config::FILE;
 use crate::project::error::ProjectError;
 
 /// The tasks of the project `name` of the language `lang`, from `found`,
 /// then `[lang.<lang>.task]`, then `[project.<name>.task]`. Check tasks come
 /// first, in the order of `[check]`, then the others by name.
 ///
-/// A task waits by default for the task of the same name in each project
-/// that it needs.
+/// The core adds no `after`: a task waits only for what its language or the
+/// file says.
 pub(crate) fn tasks(
     config: &Config,
     name: &str,
@@ -23,10 +22,10 @@ pub(crate) fn tasks(
         .into_iter()
         .map(|task| {
             let found = Task {
-                after: vec![format!("^{}", task.name)],
+                after: task.after,
                 name: task.name.clone(),
                 run: task.run,
-                outputs: Vec::new(),
+                outputs: task.outputs,
                 env: Vec::new(),
                 secrets: Vec::new(),
                 from: task.from,
@@ -65,11 +64,12 @@ pub(crate) fn tasks(
     Ok(ordered)
 }
 
-/// `task`, with each key that `written` sets.
+/// `task`, with each key that `written` sets. A task that the file changes
+/// comes from the file.
 fn change(mut task: Task, written: &TaskConfig) -> Task {
+    task.from = FILE.to_owned();
     if let Some(run) = &written.run {
         task.run.clone_from(run);
-        task.from = FILE.to_owned();
     }
     if let Some(after) = &written.after {
         task.after.clone_from(after);
@@ -97,7 +97,7 @@ fn new_task(name: &str, written: &TaskConfig, key: &str) -> Result<Task, Project
     let task = Task {
         name: name.to_owned(),
         run: run.clone(),
-        after: vec![format!("^{name}")],
+        after: Vec::new(),
         outputs: Vec::new(),
         env: Vec::new(),
         secrets: Vec::new(),
@@ -117,6 +117,12 @@ mod tests {
         FoundTask {
             name: name.to_owned(),
             run: vec![run.to_owned()],
+            after: if name == "build" {
+                vec!["^build".to_owned()]
+            } else {
+                Vec::new()
+            },
+            outputs: Vec::new(),
             from: "python".to_owned(),
         }
     }
@@ -143,7 +149,57 @@ mod tests {
         .unwrap();
         let names: Vec<&str> = tasks.iter().map(|task| task.name.as_str()).collect();
         assert_eq!(names, ["build", "lint", "dev"]);
-        assert_eq!(tasks[0].after, ["^build"]);
+    }
+
+    #[test]
+    fn a_task_waits_only_for_what_its_language_or_the_file_says() {
+        let mut config = config();
+        let mut project = ProjectConfig::default();
+        project.tasks.insert(
+            "migrate".to_owned(),
+            TaskConfig {
+                run: Some(vec!["uv run alembic upgrade head".to_owned()]),
+                ..TaskConfig::default()
+            },
+        );
+        project.tasks.insert(
+            "lint".to_owned(),
+            TaskConfig {
+                after: Some(vec!["build".to_owned()]),
+                ..TaskConfig::default()
+            },
+        );
+        config.projects.insert("c".to_owned(), project);
+        let tasks = tasks(
+            &config,
+            "c",
+            "js",
+            vec![
+                found("build", "npm run build"),
+                found("lint", "npm run lint"),
+                found("dev", "npm run dev"),
+            ],
+        )
+        .unwrap();
+        let after: Vec<(&str, &[String], &str)> = tasks
+            .iter()
+            .map(|task| {
+                (
+                    task.name.as_str(),
+                    task.after.as_slice(),
+                    task.from.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            after,
+            [
+                ("build", &["^build".to_owned()][..], "python"),
+                ("lint", &["build".to_owned()][..], "urepo.toml"),
+                ("dev", &[][..], "python"),
+                ("migrate", &[][..], "urepo.toml"),
+            ]
+        );
     }
 
     #[test]

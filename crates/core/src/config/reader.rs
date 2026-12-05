@@ -9,6 +9,7 @@ use std::ops::Range;
 use toml_edit::{Document, Item, Key, TableLike, Value};
 
 use crate::config::problem::Problem;
+use crate::words::{edit_distance, nearest};
 
 /// What a key wants, as messages write it.
 pub(crate) const STRING: &str = "a string";
@@ -267,50 +268,9 @@ pub(crate) fn run_of(item: &Item) -> Option<Vec<String>> {
     (!empty).then_some(commands)
 }
 
-/// The word of `known` nearest to `word` in edit distance, the first on a tie.
-pub(crate) fn nearest<'known>(word: &str, known: &[&'known str]) -> Option<&'known str> {
-    known
-        .iter()
-        .min_by_key(|candidate| edit_distance(word, candidate))
-        .copied()
-}
-
-/// The Levenshtein distance between `left` and `right`, in characters.
-fn edit_distance(left: &str, right: &str) -> usize {
-    let right: Vec<char> = right.chars().collect();
-    let mut previous: Vec<usize> = (0..=right.len()).collect();
-    for (row, left_character) in left.chars().enumerate() {
-        let mut row_now = vec![row + 1];
-        for (column, right_character) in right.iter().enumerate() {
-            let substitution = previous[column] + usize::from(left_character != *right_character);
-            let deletion = previous[column + 1] + 1;
-            let insertion = row_now[column] + 1;
-            row_now.push(substitution.min(deletion).min(insertion));
-        }
-        previous = row_now;
-    }
-    previous[right.len()]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn edit_distance_counts_insertions_deletions_and_substitutions() {
-        assert_eq!(edit_distance("name", "name"), 0);
-        assert_eq!(edit_distance("nmae", "name"), 2);
-        assert_eq!(edit_distance("names", "name"), 1);
-        assert_eq!(edit_distance("", "abc"), 3);
-    }
-
-    #[test]
-    fn the_nearest_key_is_the_closest_spelling() {
-        let known = ["name", "urepo", "environments", "check"];
-        assert_eq!(nearest("environment", &known), Some("environments"));
-        assert_eq!(nearest("chek", &known), Some("check"));
-        assert_eq!(nearest("anything", &[]), None);
-    }
 
     #[test]
     fn a_line_counts_from_one() {

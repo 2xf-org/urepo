@@ -1,29 +1,42 @@
 //! Finds the projects of a repository.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use urepo_api::{Config, FindQuestion, FoundProject, Language, Link, Project, TasksQuestion};
+use urepo_api::path::inside;
+use urepo_api::{
+    Config, ExtensionError, FILE, FindQuestion, FoundProject, Language, Link, Project,
+    TasksQuestion, Workspace,
+};
 use urepo_sys::Sys;
 
-use crate::config::FILE;
-use crate::path::inside;
 use crate::project::error::ProjectError;
 use crate::project::folders;
 use crate::project::tasks;
+use crate::words;
+
+/// A project that one language found, with its workspace.
+struct Found<'language> {
+    project: FoundProject,
+    workspace: Workspace,
+    language: &'language dyn Language,
+}
 
 /// The projects of the repository at `root`, by name.
 ///
 /// Each language extension answers `find` one time for the whole repository,
 /// in the folders that hold one of `files`, and `tasks` for each of its
-/// projects. The file then adds and removes links, and changes tasks. What
-/// the file writes wins over what an extension finds.
+/// projects. A project has the name of its folder. When two folders have
+/// one name, each project takes the shortest end of its path that no other
+/// project shares. The file then adds and removes links, and changes tasks.
+/// What the file writes wins over what an extension finds.
 ///
 /// # Errors
 ///
-/// When an extension cannot answer, when two projects have one name, when a
-/// folder is a project of two languages and the file does not choose, and
-/// when the file names a project that no folder holds.
+/// When an extension cannot answer, when a folder is a project of two
+/// languages and the file does not choose, when the file names a project
+/// that no folder holds, and when `[check]` names a task that no project
+/// has.
 pub async fn find(
     sys: &dyn Sys,
     root: &Path,
@@ -45,155 +58,234 @@ pub async fn find(
         root: root.to_path_buf(),
         folders: folders::folders(files, &config.ignore),
     };
-    let mut found: BTreeMap<String, (FoundProject, &dyn Language)> = BTreeMap::new();
+    let mut found: BTreeMap<String, Vec<Found<'_>>> = BTreeMap::new();
     for language in languages {
-        let answer =
-            language
-                .find(sys, &question)
-                .await
-                .map_err(|error| ProjectError::Language {
-                    lang: language.name().to_owned(),
-                    message: error.message,
-                })?;
+        let failed = |source: ExtensionError| ProjectError::Language {
+            lang: language.name().to_owned(),
+            source,
+        };
+        let answer = language.find(sys, &question).await.map_err(failed)?;
         for project in answer.projects {
-            add(config, &mut found, project, language.as_ref())?;
+            if config
+                .ignore
+                .iter()
+                .any(|ignored| inside(&project.path, ignored))
+            {
+                continue;
+            }
+            let workspace = answer
+                .workspaces
+                .iter()
+                .find(|workspace| workspace.path == project.workspace)
+                .cloned()
+                .ok_or_else(|| {
+                    failed(ExtensionError::new(format!(
+                        "{} is in the workspace {}, and the answer has no such workspace",
+                        project.path, project.workspace
+                    )))
+                })?;
+            found.entry(project.path.clone()).or_default().push(Found {
+                project,
+                workspace,
+                language: language.as_ref(),
+            });
         }
     }
-    check_names(config, &found)?;
+    let names = names(&config.name, found.keys().map(String::as_str));
+    check_names(config, &names)?;
     let mut projects = Vec::with_capacity(found.len());
-    for (name, (project, language)) in &found {
-        let answer = language
+    for (path, candidates) in found {
+        let name = &names[&path];
+        let chosen = choose(config, name, candidates)?;
+        let answer = chosen
+            .language
             .tasks(
                 sys,
                 &TasksQuestion {
                     root: root.to_path_buf(),
-                    project: project.clone(),
+                    project: chosen.project.clone(),
                 },
             )
             .await
-            .map_err(|error| ProjectError::Language {
-                lang: language.name().to_owned(),
-                message: error.message,
+            .map_err(|source| ProjectError::Language {
+                lang: chosen.language.name().to_owned(),
+                source,
             })?;
         let written = config.projects.get(name);
-        let mut unsupported = written
-            .map(|written| written.unsupported.clone())
-            .unwrap_or_default();
-        let own_file = if project.path == "." {
-            FILE.to_owned()
-        } else {
-            format!("{}/{FILE}", project.path)
-        };
-        if project.path != "." && files.contains(&own_file) {
-            unsupported.push(own_file);
-        }
         projects.push(Project {
             name: name.clone(),
-            path: project.path.clone(),
-            lang: language.name().to_owned(),
-            needs: needs(config, name, project, &found),
+            path,
+            lang: chosen.language.name().to_owned(),
+            needs: needs(config, name, &chosen.project, &names),
             deploy: written.and_then(|written| written.deploy.clone()),
-            tasks: tasks::tasks(config, name, language.name(), answer.tasks)?,
-            unsupported,
+            tasks: tasks::tasks(config, name, chosen.language.name(), answer.tasks)?,
+            unsupported: written
+                .map(|written| written.unsupported.clone())
+                .unwrap_or_default(),
+            workspace: chosen.workspace,
+            locked: chosen.project.locked,
         });
     }
+    projects.sort_by(|left, right| left.name.cmp(&right.name));
+    check_tasks(config, &projects)?;
     Ok(projects)
 }
 
-/// Adds `project` of `language` to `found`, or reports why it cannot be
-/// added.
-fn add<'language>(
-    config: &Config,
-    found: &mut BTreeMap<String, (FoundProject, &'language dyn Language)>,
-    project: FoundProject,
-    language: &'language dyn Language,
-) -> Result<(), ProjectError> {
-    if config
-        .ignore
-        .iter()
-        .any(|ignored| inside(&project.path, ignored))
-    {
-        return Ok(());
-    }
-    let Some((first, first_language)) = found.get(&project.name) else {
-        found.insert(project.name.clone(), (project, language));
-        return Ok(());
+/// The name of the project in each folder of `paths`: the last name of its
+/// folder, or more of its path when another folder ends the same way. The
+/// project at the root takes `repository`, the name of the repository.
+fn names<'path>(
+    repository: &str,
+    paths: impl Iterator<Item = &'path str>,
+) -> BTreeMap<String, String> {
+    let paths: Vec<Vec<&str>> = paths
+        .map(|path| path.split('/').collect::<Vec<&str>>())
+        .collect();
+    let ending = |parts: &[&'path str], length: usize| -> Option<String> {
+        (length <= parts.len()).then(|| parts[parts.len() - length..].join("/"))
     };
-    if first.path != project.path {
-        return Err(ProjectError::Duplicate {
-            name: project.name,
-            first: first.path.clone(),
-            second: project.path,
-        });
+    let mut endings: BTreeMap<String, usize> = BTreeMap::new();
+    let longest = paths.iter().map(Vec::len).max().unwrap_or(0);
+    for length in 1..=longest {
+        for parts in &paths {
+            if let Some(ending) = ending(parts, length) {
+                *endings.entry(ending).or_default() += 1;
+            }
+        }
+    }
+    let mut names = BTreeMap::new();
+    for parts in &paths {
+        let path = parts.join("/");
+        let name = if path == "." {
+            if repository.is_empty() {
+                ".".to_owned()
+            } else {
+                repository.to_owned()
+            }
+        } else {
+            (1..=parts.len())
+                .filter_map(|length| ending(parts, length))
+                .find(|ending| endings[ending] == 1)
+                .unwrap_or_else(|| path.clone())
+        };
+        names.insert(path, name);
+    }
+    names
+}
+
+/// The one project of `candidates`, which languages found in one folder.
+fn choose<'language>(
+    config: &Config,
+    name: &str,
+    mut candidates: Vec<Found<'language>>,
+) -> Result<Found<'language>, ProjectError> {
+    if candidates.len() == 1 {
+        return Ok(candidates.remove(0));
     }
     let chosen = config
         .projects
-        .get(&project.name)
+        .get(name)
         .and_then(|written| written.lang.as_deref());
-    match chosen {
-        Some(lang) if lang == first_language.name() => Ok(()),
-        Some(lang) if lang == language.name() => {
-            found.insert(project.name.clone(), (project, language));
-            Ok(())
-        }
-        _ => Err(ProjectError::TwoLanguages {
-            name: project.name,
-            path: project.path,
-            first: first_language.name().to_owned(),
-            second: language.name().to_owned(),
-        }),
+    if let Some(position) = candidates
+        .iter()
+        .position(|candidate| Some(candidate.language.name()) == chosen)
+    {
+        return Ok(candidates.remove(position));
     }
+    Err(ProjectError::TwoLanguages {
+        name: name.to_owned(),
+        path: candidates[0].project.path.clone(),
+        first: candidates[0].language.name().to_owned(),
+        second: candidates[1].language.name().to_owned(),
+    })
 }
 
 /// Checks that each project that the file names exists.
-fn check_names(
-    config: &Config,
-    found: &BTreeMap<String, (FoundProject, &dyn Language)>,
-) -> Result<(), ProjectError> {
-    for (name, written) in &config.projects {
-        if !found.contains_key(name) {
-            return Err(ProjectError::Unknown {
-                name: name.clone(),
-                key: format!("project.{name}"),
-                fix: format!("remove [project.{name}], or add the manifest of {name}"),
-            });
+fn check_names(config: &Config, names: &BTreeMap<String, String>) -> Result<(), ProjectError> {
+    let known: Vec<&str> = names.values().map(String::as_str).collect();
+    let unknown = |name: &str, key: String, fix: String| {
+        let close = words::close(name, &known);
+        ProjectError::Unknown {
+            name: name.to_owned(),
+            key,
+            close: if close.is_empty() {
+                String::new()
+            } else {
+                format!(". Close names: {}", close.join(", "))
+            },
+            fix,
         }
-        for (key, names) in [("needs", &written.needs), ("without", &written.without)] {
-            if let Some(missing) = names.iter().find(|needed| !found.contains_key(*needed)) {
-                return Err(ProjectError::Unknown {
-                    name: missing.clone(),
-                    key: format!("project.{name}.{key}"),
-                    fix: format!("remove \"{missing}\" from project.{name}.{key}"),
-                });
+    };
+    for (name, written) in &config.projects {
+        if !known.contains(&name.as_str()) {
+            return Err(unknown(
+                name,
+                format!("project.{name}"),
+                format!("rename [project.{name}] to the name that urepo list shows, or remove it"),
+            ));
+        }
+        for (key, listed) in [("needs", &written.needs), ("without", &written.without)] {
+            if let Some(missing) = listed
+                .iter()
+                .find(|needed| !known.contains(&needed.as_str()))
+            {
+                return Err(unknown(
+                    missing,
+                    format!("project.{name}.{key}"),
+                    format!("write a name that urepo list shows in project.{name}.{key}"),
+                ));
             }
         }
     }
     Ok(())
 }
 
-/// The links of `project`: those of its manifest to a project that was
-/// found, less `without`, and those of `needs`.
+/// Checks that each task of `[check]` is a task of a project.
+fn check_tasks(config: &Config, projects: &[Project]) -> Result<(), ProjectError> {
+    if projects.is_empty() {
+        return Ok(());
+    }
+    let known: BTreeSet<&str> = projects
+        .iter()
+        .flat_map(|project| project.tasks.iter().map(|task| task.name.as_str()))
+        .collect();
+    match config
+        .check
+        .iter()
+        .find(|task| !known.contains(task.as_str()))
+    {
+        Some(task) => Err(ProjectError::NoCheckTask { task: task.clone() }),
+        None => Ok(()),
+    }
+}
+
+/// The links of the project `name`: those of its manifest to a folder that
+/// holds a project, less `without`, and those of `needs`.
 fn needs(
     config: &Config,
     name: &str,
     project: &FoundProject,
-    found: &BTreeMap<String, (FoundProject, &dyn Language)>,
+    names: &BTreeMap<String, String>,
 ) -> Vec<Link> {
     let written = config.projects.get(name);
     let without = written
         .map(|written| written.without.as_slice())
         .unwrap_or_default();
-    let mut links: Vec<Link> = project
-        .needs
-        .iter()
-        .filter(|link| {
-            !without.contains(&link.name) && link.name != name && found.contains_key(&link.name)
-        })
-        .map(|link| Link {
-            project: link.name.clone(),
-            from: link.from.clone(),
-        })
-        .collect();
+    let mut links: Vec<Link> = Vec::new();
+    for link in &project.needs {
+        let Some(needed) = names.get(&link.path) else {
+            continue;
+        };
+        if needed != name
+            && !without.contains(needed)
+            && !links.iter().any(|known| &known.project == needed)
+        {
+            links.push(Link {
+                project: needed.clone(),
+                from: link.from.clone(),
+            });
+        }
+    }
     for needed in written
         .map(|written| written.needs.as_slice())
         .unwrap_or_default()
@@ -207,4 +299,159 @@ fn needs(
     }
     links.sort_by(|left, right| left.project.cmp(&right.project));
     links
+}
+
+#[cfg(test)]
+mod tests {
+    use urepo_api::{FindAnswer, FoundLink, FoundTask, ProjectConfig, TasksAnswer};
+    use urepo_sys::BoxFuture;
+    use urepo_sys::sim::World;
+
+    use super::*;
+
+    /// A language that finds `web` in two folders, and `lib`, which both
+    /// `web` need by their folder.
+    struct Web;
+
+    impl Language for Web {
+        fn name(&self) -> &'static str {
+            "js"
+        }
+
+        fn find<'a>(
+            &'a self,
+            _: &'a dyn Sys,
+            _: &'a FindQuestion,
+        ) -> BoxFuture<'a, Result<FindAnswer, ExtensionError>> {
+            Box::pin(async {
+                let project = |path: &str, needs: &[&str]| FoundProject {
+                    path: path.to_owned(),
+                    workspace: path.to_owned(),
+                    needs: needs
+                        .iter()
+                        .map(|needed| FoundLink {
+                            path: (*needed).to_owned(),
+                            from: format!("{path}/package.json"),
+                        })
+                        .collect(),
+                    locked: None,
+                };
+                let paths = ["service/web", "console/web", "libs/lib"];
+                Ok(FindAnswer {
+                    workspaces: paths
+                        .iter()
+                        .map(|path| Workspace {
+                            path: (*path).to_owned(),
+                            ..Workspace::default()
+                        })
+                        .collect(),
+                    projects: vec![
+                        project("service/web", &["libs/lib"]),
+                        project("console/web", &["libs/lib", "gone"]),
+                        project("libs/lib", &[]),
+                    ],
+                    read: Vec::new(),
+                })
+            })
+        }
+
+        fn tasks<'a>(
+            &'a self,
+            _: &'a dyn Sys,
+            _: &'a TasksQuestion,
+        ) -> BoxFuture<'a, Result<TasksAnswer, ExtensionError>> {
+            Box::pin(async {
+                Ok(TasksAnswer {
+                    tasks: vec![FoundTask {
+                        name: "test".to_owned(),
+                        run: vec!["npm run test".to_owned()],
+                        after: vec!["^test".to_owned()],
+                        outputs: Vec::new(),
+                        from: "js".to_owned(),
+                    }],
+                })
+            })
+        }
+    }
+
+    fn found(config: &Config) -> Result<Vec<Project>, ProjectError> {
+        let languages: Vec<Box<dyn Language>> = vec![Box::new(Web)];
+        World::new(1)
+            .run(async |sys| find(sys, Path::new("/repo"), config, &languages, &[]).await)
+            .finished()
+            .unwrap()
+    }
+
+    #[test]
+    fn projects_are_named_by_their_folders_and_linked_by_them() {
+        let projects = found(&Config::default()).unwrap();
+        let shown: Vec<(String, Vec<String>)> = projects
+            .iter()
+            .map(|project| {
+                let needs = project
+                    .needs
+                    .iter()
+                    .map(|link| link.project.clone())
+                    .collect();
+                (project.name.clone(), needs)
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("console/web".to_owned(), vec!["lib".to_owned()]),
+                ("lib".to_owned(), vec![]),
+                ("service/web".to_owned(), vec!["lib".to_owned()]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_table_that_names_no_project_lists_the_close_names() {
+        let mut config = Config::default();
+        config
+            .projects
+            .insert("libs".to_owned(), ProjectConfig::default());
+        assert_eq!(
+            found(&config).unwrap_err().to_string(),
+            "urepo.toml names the project libs in project.libs, and no folder holds it. Close names: lib\n  fix: rename [project.libs] to the name that urepo list shows, or remove it"
+        );
+    }
+
+    #[test]
+    fn a_check_task_that_no_project_has_is_refused() {
+        let config = Config {
+            check: vec!["test".to_owned(), "lint".to_owned()],
+            ..Config::default()
+        };
+        assert_eq!(
+            found(&config).unwrap_err().to_string(),
+            "[check] names the task lint, and no project has it\n  fix: remove \"lint\" from tasks in [check] of urepo.toml"
+        );
+    }
+
+    fn named(paths: &[&str]) -> Vec<String> {
+        let names = names("acme", paths.iter().copied());
+        paths.iter().map(|path| names[*path].clone()).collect()
+    }
+
+    #[test]
+    fn a_project_has_the_name_of_its_folder() {
+        assert_eq!(
+            named(&["a", "apps/site.org", "."]),
+            ["a", "site.org", "acme"]
+        );
+    }
+
+    #[test]
+    fn two_folders_with_one_name_take_the_shortest_end_that_is_unique() {
+        assert_eq!(
+            named(&["service/web", "console/web", "lib"]),
+            ["service/web", "console/web", "lib"]
+        );
+        assert_eq!(
+            named(&["web", "a/web", "x/a/web"]),
+            ["web", "a/web", "x/a/web"]
+        );
+    }
 }

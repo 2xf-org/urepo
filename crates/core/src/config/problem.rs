@@ -27,6 +27,14 @@ pub enum ConfigError {
         /// What the system reported.
         reason: String,
     },
+    /// A `urepo.toml` is below the root.
+    #[error(
+        "{path} is a urepo.toml below the root, and urepo reads only the one at the root\n  fix: move its content into the root urepo.toml, and remove {path}"
+    )]
+    Nested {
+        /// Its path from the root.
+        path: String,
+    },
     /// The file has problems.
     #[error("{}", lines(problems))]
     Problems {

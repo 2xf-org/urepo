@@ -1,53 +1,55 @@
 //! Why the projects cannot be found.
 
 use thiserror::Error;
+use urepo_api::ExtensionError;
 
 /// Why the projects of a repository cannot be found.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum ProjectError {
     /// A language extension did not answer.
-    #[error("the language {lang} cannot find its projects: {message}")]
+    #[error("the language {lang} cannot find its projects: {source}")]
     Language {
-        /// The language.
+        /// The name of the language.
         lang: String,
         /// What it reported.
-        message: String,
-    },
-    /// Two folders hold projects with one name.
-    #[error(
-        "two projects have the name {name}: {first} and {second}\n  fix: give one of them another name in its manifest"
-    )]
-    Duplicate {
-        /// The name.
-        name: String,
-        /// The folder of the first.
-        first: String,
-        /// The folder of the second.
-        second: String,
+        source: ExtensionError,
     },
     /// Two languages found a project in one folder.
     #[error(
-        "{name} in {path} is a project of both {first} and {second}\n  fix: add lang = \"{first}\" or lang = \"{second}\" to [project.{name}] in urepo.toml"
+        "{path} is a project of both {first} and {second}\n  fix: add lang = \"{first}\" or lang = \"{second}\" to [project.{name}] in urepo.toml"
     )]
     TwoLanguages {
-        /// The name.
+        /// The name of the project.
         name: String,
-        /// The folder.
+        /// The folder, from the root of the repository.
         path: String,
-        /// One language.
+        /// The name of one language.
         first: String,
-        /// The other language.
+        /// The name of the other language.
         second: String,
     },
     /// The file names a project that urepo did not find.
-    #[error("urepo.toml names the project {name} in {key}, and no folder holds it\n  fix: {fix}")]
+    #[error(
+        "urepo.toml names the project {name} in {key}, and no folder holds it{close}\n  fix: {fix}"
+    )]
     Unknown {
-        /// The name.
+        /// The name as the file writes it.
         name: String,
         /// The key that names it, such as `project.a.needs`.
         key: String,
+        /// The names of projects that are spelled like it, as a sentence that
+        /// starts with `. `, or nothing.
+        close: String,
         /// What corrects it.
         fix: String,
+    },
+    /// `[check]` names a task that no project has.
+    #[error(
+        "[check] names the task {task}, and no project has it\n  fix: remove \"{task}\" from tasks in [check] of urepo.toml"
+    )]
+    NoCheckTask {
+        /// The name of the task.
+        task: String,
     },
     /// A task of the file has no command.
     #[error("{key} has no command\n  fix: add run = \"<command>\" to [{key}] in urepo.toml")]

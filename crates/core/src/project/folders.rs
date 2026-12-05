@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::path::inside;
+use urepo_api::path::inside;
 
 /// Each folder that holds one of `files`, and each folder above it, with `.`
 /// for the root, leaving out the folders below each of `ignore`.
