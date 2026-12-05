@@ -1,2 +1,4 @@
 $ urepo deploy c@qa --dry-run
 c@qa can go from 8d2c7f0 to 3e1f0c2, which dev runs.
+  wrangler would send <p>new</p>
+  --dry-run: exiting now.
