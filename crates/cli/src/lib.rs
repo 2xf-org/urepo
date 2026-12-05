@@ -15,10 +15,9 @@ mod help;
 mod init;
 mod install;
 mod list;
-mod report;
+mod render;
 mod repository;
 mod run;
-mod table;
 mod up;
 
 use std::io::Write as _;
@@ -27,7 +26,7 @@ use urepo_sys::Sys;
 
 use crate::command::Command;
 use crate::failure::Failure;
-use crate::report::{Outcome, Report};
+use crate::render::report::{Outcome, Report};
 
 /// The commands, in the order of `urepo help`.
 const COMMANDS: [&Command; 8] = [

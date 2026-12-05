@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use urepo_sys::{BoxFuture, Sys};
 
-use crate::error::ExtensionError;
+use crate::ExtensionError;
 
 /// An extension that knows one language, such as `urepo-lang-python-uv`.
 ///
@@ -77,6 +77,10 @@ pub struct Workspace {
     /// folder, such as `npm ci`, or `None` when the tasks install what they
     /// need.
     pub install: Option<String>,
+    /// The folders that `install` makes in the folder of the workspace,
+    /// such as `node_modules`. The install runs again when one is gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub made: Vec<String>,
 }
 
 /// A project that a language extension found. The core names it by its

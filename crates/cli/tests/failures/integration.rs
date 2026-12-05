@@ -1,0 +1,68 @@
+//! The failure cases that need two tracks. They belong to the integrator.
+
+use super::*;
+
+/// A manifest cannot be read: urepo fails that project, skips each project
+/// that needs it, and runs the others.
+#[test]
+#[ignore = "integration: needs P3 and T1"]
+fn a_manifest_that_cannot_be_read_fails_only_its_project() {
+    let mut repo = Repo::fixture("large");
+    repo.write(
+        "ml/packages/datasets/pyproject.toml",
+        "[project\nname = \"datasets\n",
+    );
+    repo.commit("broken");
+    let run = repo.urepo(&["run", "test"]);
+    assert_eq!(run.status, 1, "{}", run.both());
+    assert_eq!(state(&run.out, "datasets:test"), "failed");
+    for needs in ["features", "train", "eval", "serve"] {
+        assert_eq!(
+            state(&run.out, &format!("{needs}:test")),
+            "skipped",
+            "{needs}"
+        );
+    }
+    for other in ["common:test", "types:test", "dashboard:test", "ui:test"] {
+        assert_eq!(state(&run.out, other), "ran", "{other}");
+    }
+    assert!(
+        !run.out.contains("cached"),
+        "a task that urepo could not check is never cached"
+    );
+}
+
+/// The build of an old commit is gone: urepo says so, and makes it again
+/// from that commit.
+#[test]
+#[ignore = "integration: needs D2 and T1"]
+fn a_build_that_is_gone_is_made_again_from_its_commit() {
+    let repo = c_in_dev();
+    for environment in ["qa", "prod"] {
+        passes(&repo.urepo(&["deploy", &format!("c@{environment}")]));
+        let commit = repo
+            .github
+            .requested_commit()
+            .expect("a request names its commit");
+        passes(&repo.deploy_job(&["deploy", &format!("c@{environment}"), "--commit", &commit]));
+    }
+    let start = repo
+        .git(&["rev-list", "--max-parents=0", "HEAD"])
+        .trim()
+        .to_owned();
+    let builds = repo.calls_of("npm run build").len();
+    let run = repo.deploy_job(&["deploy", "c@prod", "--commit", &start]);
+    passes(&run);
+    assert!(run.out.contains("is gone"), "{}", run.out);
+    assert_eq!(
+        repo.calls_of("npm run build").len(),
+        builds + 1,
+        "{:?}",
+        repo.calls()
+    );
+    let sent = repo.calls_of("wrangler sends");
+    assert_eq!(
+        sent.last().map(String::as_str),
+        Some("wrangler sends <h1>acme</h1> (in c)")
+    );
+}

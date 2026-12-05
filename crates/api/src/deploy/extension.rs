@@ -7,11 +7,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use urepo_sys::{BoxFuture, Sys};
 
-use crate::build::Build;
-use crate::commit::Commit;
-use crate::error::ExtensionError;
-use crate::project::Project;
-use crate::tasks::Tasks;
+use crate::{Build, Commit, ExtensionError, Project, Tasks};
 
 /// An extension that deploys to one kind of host, such as
 /// `urepo-deploy-wrangler`.

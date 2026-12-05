@@ -38,31 +38,31 @@ fn unknown_key_in_project_deploy() {
 }
 
 #[test]
-#[ignore = "K9: the slice names no close project"]
+#[ignore = "P3: the slice names no close project"]
 fn needs_unknown_project() {
     case_at("needs-unknown-project", "urepo.toml");
 }
 
 #[test]
-#[ignore = "K1: the slice does not check without"]
+#[ignore = "P3: the slice does not check without"]
 fn without_not_a_link() {
     case_at("without-not-a-link", "urepo.toml");
 }
 
 #[test]
-#[ignore = "K1: the slice does not name the two links of a cycle"]
+#[ignore = "P3: the slice does not name the two links of a cycle"]
 fn needs_cycle() {
     case_at("needs-cycle", "urepo.toml");
 }
 
 #[test]
-#[ignore = "K9: the slice does not check that a table of a project matches a project"]
+#[ignore = "P3: the slice does not check that a table of a project matches a project"]
 fn project_matches_no_project() {
     case_at("project-matches-no-project", "urepo.toml");
 }
 
 #[test]
-#[ignore = "K9: the slice refuses a project's own urepo.toml as not built yet"]
+#[ignore = "P3: the slice refuses a project's own urepo.toml as not built yet"]
 fn urepo_toml_below_root() {
     case_at("urepo-toml-below-root", "a/urepo.toml");
 }

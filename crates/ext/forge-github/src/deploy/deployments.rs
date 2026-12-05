@@ -4,7 +4,7 @@
 use futures::future;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use urepo_api::{Build, DeployState, Deployment, ExtensionError};
+use urepo_api::{Build, DeployRecord, DeployState, ExtensionError};
 
 use crate::api::Api;
 
@@ -41,7 +41,7 @@ pub(crate) async fn list(
     api: &Api<'_>,
     project: &str,
     environment: &str,
-) -> Result<Vec<Deployment>, ExtensionError> {
+) -> Result<Vec<DeployRecord>, ExtensionError> {
     let listed: Vec<Listed> = api
         .get(&format!(
             "{}?task={}&environment={environment}&per_page=100",
@@ -79,7 +79,7 @@ fn read(
     environment: &str,
     deployment: Listed,
     state: DeployState,
-) -> Result<Deployment, ExtensionError> {
+) -> Result<DeployRecord, ExtensionError> {
     let malformed = || {
         ExtensionError::new(format!(
             "the GitHub deployment {} of {project} to {environment} names no build, so urepo trusts no deploy of it\n  fix: remove that deployment on GitHub",
@@ -110,7 +110,7 @@ fn read(
         .iter()
         .map(|kept| kept.as_str().map(str::to_owned).ok_or_else(malformed))
         .collect::<Result<Vec<String>, ExtensionError>>()?;
-    Ok(Deployment {
+    Ok(DeployRecord {
         id: deployment.id.to_string(),
         environment: environment.to_owned(),
         build: Build {
@@ -131,7 +131,10 @@ fn read(
 
 /// Creates a GitHub deployment of `deployment`, with its state as its first
 /// status, and returns its id.
-pub(crate) async fn add(api: &Api<'_>, deployment: &Deployment) -> Result<String, ExtensionError> {
+pub(crate) async fn add(
+    api: &Api<'_>,
+    deployment: &DeployRecord,
+) -> Result<String, ExtensionError> {
     let build = &deployment.build;
     let body = json!({
         "ref": build.commit.as_str(),

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use urepo_api::path;
 use urepo_api::{
-    Builds, Change, Commit, Config, DeployState, Deployment, Environment, Extensions, FILE,
+    Builds, Change, Commit, Config, DeployRecord, DeployState, Environment, Extensions, FILE,
     History, Project, Tasks, Tool,
 };
 use urepo_sys::Sys;
@@ -42,7 +42,7 @@ pub struct Deployer<'deployer> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Live {
     /// The newest deploy that the environment ran to its end.
-    pub(crate) deployment: Option<Deployment>,
+    pub(crate) deployment: Option<DeployRecord>,
     /// Whether a deploy after it failed.
     pub(crate) failed: bool,
     /// Whether a deploy after it waits for an approval.
@@ -216,9 +216,10 @@ impl Deployer<'_> {
     }
 
     /// What `config` says about `project`: its own table, the tasks of its
-    /// language, the check tasks, the pins of the tools that its tasks read,
-    /// and, when it is deployed, the environments and the deploy extension of
-    /// the file that it uses.
+    /// language, `[check]`, the pins and the sources of the tools that its
+    /// tasks read, `[env]`, `passthrough`, `ignore`, and, when it is
+    /// deployed, the environments and the deploy extension of the file that
+    /// it uses.
     fn part(config: &Config, project: &Project) -> String {
         let own = config.projects.get(&project.name);
         let language = config.languages.get(&project.lang);
@@ -232,6 +233,12 @@ impl Deployer<'_> {
             .iter()
             .filter(|tool| read.contains(tool.name.as_str()))
             .collect();
+        let sources: Vec<_> = config
+            .sources
+            .iter()
+            .filter(|(name, _)| read.contains(name.as_str()))
+            .collect();
+        let every_task = (&config.env, &config.passthrough, &config.ignore);
         let deploy = own.and_then(|own| own.deploy.as_ref());
         let environments = deploy.map(|_| &config.environments);
         let commands: BTreeMap<&String, _> = deploy
@@ -239,6 +246,15 @@ impl Deployer<'_> {
             .and_then(|name| config.deploys.get_key_value(name))
             .into_iter()
             .collect();
-        hash::json(&(own, language, &config.check, tools, environments, commands))
+        let check = (&config.check, &config.runner);
+        hash::json(&(
+            own,
+            language,
+            check,
+            (tools, sources),
+            every_task,
+            environments,
+            commands,
+        ))
     }
 }

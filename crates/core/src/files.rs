@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use urepo_api::path::{inside, join, resolve};
 use urepo_sys::{Kind, Sys};
 
 /// The files at or below `path`, as paths from `path`, sorted. A file at
@@ -32,11 +33,14 @@ pub(crate) fn below(sys: &dyn Sys, path: &Path) -> urepo_sys::Result<Vec<PathBuf
 }
 
 /// Copies each of `paths`, files or folders from `from`, to the same path
-/// from `to`, and returns the files that it copied, as paths from `from`.
+/// from `to`, and returns the files that it copied, as paths from `from`. A
+/// symbolic link is copied as a link with the same target, and is never
+/// followed.
 ///
 /// # Errors
 ///
-/// When a file cannot be listed or copied.
+/// When a file cannot be listed or copied, and when a link below one of
+/// `paths` points out of it, as [`leaving_link`] says.
 pub(crate) fn copy(
     sys: &dyn Sys,
     from: &Path,
@@ -45,21 +49,102 @@ pub(crate) fn copy(
 ) -> urepo_sys::Result<Vec<String>> {
     let mut copied = Vec::new();
     for path in paths {
+        if let Some((link, target)) = leaving_link(sys, from, path)? {
+            return Err(urepo_sys::Error::File {
+                action: "copy",
+                path: from.join(link),
+                reason: format!("it is a link to {target}, which is not in {path}"),
+            });
+        }
         for file in below(sys, &from.join(path))? {
             let relative = if file.as_os_str().is_empty() {
                 PathBuf::from(path)
             } else {
                 Path::new(path).join(file)
             };
+            let source = from.join(&relative);
             let target = to.join(&relative);
             if let Some(parent) = target.parent() {
                 sys.create_folder(parent)?;
             }
-            sys.copy(&from.join(&relative), &target)?;
+            if is_link(sys, &source)? {
+                sys.remove(&target)?;
+                sys.link(&sys.read_link(&source)?, &target)?;
+            } else {
+                sys.copy(&source, &target)?;
+            }
             copied.push(relative.to_string_lossy().replace('\\', "/"));
         }
     }
     Ok(copied)
+}
+
+/// Whether a symbolic link is at `path`.
+fn is_link(sys: &dyn Sys, path: &Path) -> urepo_sys::Result<bool> {
+    Ok(sys
+        .metadata(path)?
+        .is_some_and(|metadata| metadata.kind == Kind::Link))
+}
+
+/// The first name on the way from `base` to `path`, a path from `base`,
+/// that is a symbolic link, as a path from `base`, or `None` when no name
+/// is. The walk ends at the first name that is not there, or that is a file.
+///
+/// # Errors
+///
+/// When a name cannot be inspected.
+pub(crate) fn link_on_the_way(
+    sys: &dyn Sys,
+    base: &Path,
+    path: &str,
+) -> urepo_sys::Result<Option<String>> {
+    let mut walked = String::from(".");
+    let mut at = base.to_path_buf();
+    for name in path
+        .split(['/', '\\'])
+        .filter(|name| !name.is_empty() && *name != ".")
+    {
+        at.push(name);
+        walked = join(&walked, name);
+        match sys.metadata(&at)? {
+            Some(metadata) if metadata.kind == Kind::Link => return Ok(Some(walked)),
+            Some(metadata) if metadata.kind == Kind::Folder => {}
+            Some(_) | None => return Ok(None),
+        }
+    }
+    Ok(None)
+}
+
+/// The first symbolic link at or below `path`, a path from `base`, whose
+/// target is not in `path`, as the link and its target. A target that is
+/// absolute, or that leaves `path` through `..`, is not in it.
+///
+/// # Errors
+///
+/// When a folder cannot be listed or a link cannot be read.
+pub(crate) fn leaving_link(
+    sys: &dyn Sys,
+    base: &Path,
+    path: &str,
+) -> urepo_sys::Result<Option<(String, String)>> {
+    for file in below(sys, &base.join(path))? {
+        let relative = if file.as_os_str().is_empty() {
+            path.to_owned()
+        } else {
+            join(path, &file.to_string_lossy().replace('\\', "/"))
+        };
+        let full = base.join(&relative);
+        if !is_link(sys, &full)? {
+            continue;
+        }
+        let target = sys.read_link(&full)?.to_string_lossy().replace('\\', "/");
+        let folder = relative.rsplit_once('/').map_or(".", |(folder, _)| folder);
+        let stays = resolve(folder, &target).is_some_and(|resolved| inside(&resolved, path));
+        if !stays {
+            return Ok(Some((relative, target)));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]

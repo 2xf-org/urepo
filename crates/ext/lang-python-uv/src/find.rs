@@ -217,6 +217,7 @@ fn workspace(sys: &dyn Sys, question: &FindQuestion, path: &str, shared: bool) -
         },
         keep: vec![KEEP.to_owned()],
         install: Some(INSTALL.to_owned()),
+        made: vec![".venv".to_owned()],
     }
 }
 

@@ -53,6 +53,8 @@ pub(crate) struct Ran {
     pub(crate) succeeded: bool,
     /// What it printed on standard output.
     pub(crate) stdout: String,
+    /// The bytes that it printed on standard output, as they are.
+    pub(crate) bytes: Vec<u8>,
     /// What it printed on standard error, trimmed.
     pub(crate) stderr: String,
 }
@@ -83,9 +85,11 @@ pub(crate) async fn run(sys: &dyn Sys, folder: &Path, arguments: &[&str]) -> Res
     };
     let mut child = sys.spawn(command).map_err(not_started)?;
     let finished = child.finish().await.map_err(not_started)?;
+    let bytes = finished.stdout();
     Ok(Ran {
         succeeded: finished.exit.success(),
-        stdout: String::from_utf8_lossy(&finished.stdout()).into_owned(),
+        stdout: String::from_utf8_lossy(&bytes).into_owned(),
+        bytes,
         stderr: String::from_utf8_lossy(&finished.stderr())
             .trim()
             .to_owned(),

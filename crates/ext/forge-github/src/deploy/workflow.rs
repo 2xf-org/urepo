@@ -10,13 +10,15 @@
 //! environment, and the automatic jobs after it, deploy in it. No job asks
 //! for another run, and no job can write the contents of the repository.
 //! Each job puts back the task results that the check saved for each
-//! deployed project, so a deploy uses the build of the check.
+//! deployed project, so a deploy uses the build of the check. The jobs of
+//! one project and one environment wait in the queue of their concurrency
+//! group, so a request that waits is never cancelled by a newer one.
 
 use std::fmt::Write as _;
 
 use urepo_api::{Config, Environment, ForgeFile, Project};
 
-use crate::check;
+use crate::fill;
 
 /// The workflow, up to the list of environments of its form.
 const HEAD: &str = r#"# urepo writes this file from urepo.toml. Do not change it.
@@ -86,6 +88,7 @@ const JOB: &str = r#"
     concurrency:
       group: deploy-${{ needs.plan.outputs.project }}-@ENVIRONMENT@
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       actions: read
@@ -164,7 +167,7 @@ pub(crate) fn file(config: &Config, projects: &[Project]) -> ForgeFile {
     }
     ForgeFile {
         path: ".github/workflows/deploy.yml".to_owned(),
-        text: check::fill(&text, config),
+        text: fill(&text, config),
     }
 }
 

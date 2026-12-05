@@ -1,10 +1,7 @@
-//! Why a command did not do what it was asked.
+//! Why a command did not do what it was asked. The file of a command
+//! turns the errors of its track into a [`Failure`].
 
-use urepo_core::config::ConfigError;
-use urepo_core::deploy::DeployError;
 use urepo_core::git::GitError;
-use urepo_core::project::ProjectError;
-use urepo_core::task::run::TaskError;
 
 /// The exit status of a command that a person typed wrong, or of a
 /// repository that urepo cannot read.
@@ -41,61 +38,9 @@ impl Failure {
     }
 }
 
-impl From<ConfigError> for Failure {
-    fn from(error: ConfigError) -> Self {
-        Self::usage(error.to_string())
-    }
-}
-
-impl From<ProjectError> for Failure {
-    fn from(error: ProjectError) -> Self {
-        Self::usage(error.to_string())
-    }
-}
-
 impl From<GitError> for Failure {
     fn from(error: GitError) -> Self {
         Self::failed(error.to_string())
-    }
-}
-
-impl From<TaskError> for Failure {
-    fn from(error: TaskError) -> Self {
-        match error {
-            TaskError::Machine(_)
-            | TaskError::Part(_)
-            | TaskError::NotBuilt { .. }
-            | TaskError::Option { .. } => Self::failed(error.to_string()),
-            TaskError::Ambiguous { .. }
-            | TaskError::Unknown { .. }
-            | TaskError::NoProject { .. }
-            | TaskError::NoTask { .. }
-            | TaskError::Circle { .. }
-            | TaskError::Output { .. } => Self::usage(error.to_string()),
-        }
-    }
-}
-
-impl From<DeployError> for Failure {
-    fn from(error: DeployError) -> Self {
-        match error {
-            DeployError::Address { .. }
-            | DeployError::NoProject { .. }
-            | DeployError::NoEnvironment { .. }
-            | DeployError::NotDeployed { .. }
-            | DeployError::NoExtension { .. } => Self::usage(error.to_string()),
-            DeployError::NothingToTake { .. }
-            | DeployError::NoChange { .. }
-            | DeployError::Refused { .. }
-            | DeployError::Checkout { .. }
-            | DeployError::BuildCommit { .. }
-            | DeployError::Busy { .. }
-            | DeployError::Lost { .. }
-            | DeployError::Run { .. }
-            | DeployError::Part(_)
-            | DeployError::History(_)
-            | DeployError::NotBuilt { .. } => Self::failed(error.to_string()),
-        }
     }
 }
 

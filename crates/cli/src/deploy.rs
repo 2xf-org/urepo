@@ -10,9 +10,10 @@ use urepo_sys::{BoxFuture, Sys};
 use crate::arguments::Arguments;
 use crate::command::{Command, Opt};
 use crate::failure::{FAILED, Failure};
-use crate::report::{Outcome, Report};
+use crate::render::report::{Outcome, Report};
+use crate::render::table::Table;
 use crate::repository::Repository;
-use crate::table::Table;
+use urepo_core::deploy::DeployError;
 
 /// `urepo deploy`.
 pub(crate) const COMMAND: Command = Command {
@@ -74,6 +75,9 @@ struct CellView {
     behind: usize,
     failed: bool,
     waiting: bool,
+    /// Why urepo cannot tell what the environment runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unknown: Option<String>,
 }
 
 /// What a deploy shows: one sentence for each deploy that went, with the
@@ -139,7 +143,7 @@ async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
             let builds = Local::new(
                 sys,
                 &repository.root,
-                &repository.cache,
+                &repository.home.join("cache"),
                 runner,
                 repository.extensions.forge.as_ref(),
             );
@@ -157,11 +161,25 @@ async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
             match arguments.words.as_slice() {
                 [] => {
                     let view = status_view(&repository, &deployer.status().await?);
-                    Ok(if json {
+                    let mut unknown: Vec<&str> = view
+                        .projects
+                        .iter()
+                        .flat_map(|row| row.cells.iter())
+                        .filter_map(|cell| cell.unknown.as_deref())
+                        .collect();
+                    unknown.sort_unstable();
+                    unknown.dedup();
+                    let mut report = if json {
                         Report::json(&view)
                     } else {
-                        Report::of(status_text(&view))
-                    })
+                        let mut report = Report::of(status_text(&view));
+                        report.err = unknown.iter().map(|error| format!("{error}\n")).collect();
+                        report
+                    };
+                    if !unknown.is_empty() {
+                        report.status = FAILED;
+                    }
+                    Ok(report)
                 }
                 [address] => {
                     let deploys = deployer.deploy(address, &options).await?;
@@ -169,11 +187,18 @@ async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
                     let mut report = if json {
                         Report::json(&view)
                     } else {
-                        let mut report = Report::of(view.deploys.iter().map(sentence).collect());
+                        let mut out: String = view.deploys.iter().map(sentence).collect();
+                        if let Some(environment) = address.strip_prefix("all@")
+                            && view.deploys.is_empty()
+                            && view.held.is_empty()
+                        {
+                            out = format!("No project is behind in {environment}.\n");
+                        }
+                        let mut report = Report::of(out);
                         report.err = view.held.iter().map(held).collect();
                         report
                     };
-                    if !view.held.is_empty() {
+                    if view.held.iter().any(|held| held.state == "failed") {
                         report.status = FAILED;
                     }
                     Ok(report)
@@ -211,6 +236,7 @@ fn cell_view(cell: &Cell) -> CellView {
         behind: cell.behind,
         failed: cell.failed,
         waiting: cell.waiting,
+        unknown: cell.unknown.clone(),
     }
 }
 
@@ -225,7 +251,9 @@ fn status_text(view: &StatusView) -> String {
         let mut cells = vec![row.project.clone()];
         cells.extend(row.cells.iter().map(|cell| {
             let commit = cell.commit.as_deref().unwrap_or("none");
-            if cell.waiting {
+            if cell.unknown.is_some() {
+                "unknown".to_owned()
+            } else if cell.waiting {
                 format!("{commit}   waiting for approval")
             } else if cell.failed {
                 format!("{commit}   failed")
@@ -250,6 +278,10 @@ fn deploys_view(deploys: &Deploys) -> DeploysView {
                 let deploy = format!("{}@{}", held.project, held.environment);
                 let (state, reason) = match &held.why {
                     Why::Failed(error) => ("failed", error.to_string()),
+                    Why::Checking(commit) => (
+                        "waits",
+                        format!("the check of {commit} on main has not passed yet"),
+                    ),
                     Why::Waits(needed) => {
                         ("waits", format!("{needed}@{} did not go", held.environment))
                     }
@@ -337,5 +369,29 @@ fn held(held: &HeldView) -> String {
     match held.state {
         "waits" => format!("{} waits, because {}.\n", held.deploy, held.reason),
         _ => format!("{}\n", held.reason),
+    }
+}
+
+impl From<DeployError> for Failure {
+    fn from(error: DeployError) -> Self {
+        match error {
+            DeployError::Address { .. }
+            | DeployError::NoProject { .. }
+            | DeployError::NoEnvironment { .. }
+            | DeployError::NotDeployed { .. }
+            | DeployError::NoExtension { .. } => Self::usage(error.to_string()),
+            DeployError::NothingToTake { .. }
+            | DeployError::NoChange { .. }
+            | DeployError::Refused { .. }
+            | DeployError::Unchecked { .. }
+            | DeployError::Checkout { .. }
+            | DeployError::BuildCommit { .. }
+            | DeployError::Busy { .. }
+            | DeployError::Lost { .. }
+            | DeployError::Run { .. }
+            | DeployError::Part(_)
+            | DeployError::History(_)
+            | DeployError::NotBuilt { .. } => Self::failed(error.to_string()),
+        }
     }
 }

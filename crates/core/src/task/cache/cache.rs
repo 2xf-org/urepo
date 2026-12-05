@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use urepo_api::path::{inside, stays_below};
+use urepo_api::path::{inside, join, stays_below};
 use urepo_api::{Results, TaskName};
 use urepo_sys::{BoxFuture, Sys, place_folder, replace};
 
@@ -32,6 +32,7 @@ pub(crate) struct Entry {
 pub struct Cache<'sys> {
     sys: &'sys dyn Sys,
     folder: PathBuf,
+    root: PathBuf,
     repository: String,
 }
 
@@ -43,8 +44,35 @@ impl<'sys> Cache<'sys> {
         Self {
             sys,
             folder,
+            root: root.to_path_buf(),
             repository,
         }
+    }
+
+    /// Whether `output` of the project in `project` can be kept and put
+    /// back: a path below the folder of the project, with no symbolic link
+    /// on the way to it from the root of the repository.
+    ///
+    /// # Errors
+    ///
+    /// When a name on the way cannot be inspected.
+    fn guarded(&self, project: &Path, output: &str) -> urepo_sys::Result<bool> {
+        if !stays_below(output) {
+            return Ok(false);
+        }
+        let (base, path) = match project.strip_prefix(&self.root) {
+            Ok(folder) => {
+                let folder = folder.to_string_lossy().replace('\\', "/");
+                let folder = if folder.is_empty() {
+                    ".".to_owned()
+                } else {
+                    folder
+                };
+                (self.root.as_path(), join(&folder, output))
+            }
+            Err(_) => (project, output.to_owned()),
+        };
+        Ok(files::link_on_the_way(self.sys, base, &path)?.is_none())
     }
 
     /// The folder of the entry of `key`, in `machine/` when `machine` says
@@ -69,12 +97,14 @@ impl<'sys> Cache<'sys> {
     }
 
     /// Keeps that the task with `key` passed, with `outputs`, from the
-    /// folder of its project `project`. An output that is not below the
-    /// folder of the project is not kept.
+    /// folder of its project `project`. It keeps nothing when an output is
+    /// not below the folder of the project, when a symbolic link is on the
+    /// way to an output, or when a link in an output points out of it. A
+    /// link in an output is kept as a link, and never followed.
     ///
     /// # Errors
     ///
-    /// When a file cannot be written.
+    /// When a file cannot be written, or when it keeps nothing.
     pub(crate) fn keep(
         &self,
         key: &str,
@@ -83,13 +113,18 @@ impl<'sys> Cache<'sys> {
         outputs: &[String],
     ) -> urepo_sys::Result<()> {
         let sys = self.sys;
-        let outputs: Vec<String> = outputs
-            .iter()
-            .filter(|output| stays_below(output))
-            .cloned()
-            .collect();
+        for output in outputs {
+            if !self.guarded(project, output)? {
+                return Err(urepo_sys::Error::File {
+                    action: "keep",
+                    path: project.join(output),
+                    reason: "it is not below the folder of its project, or a link is on its way"
+                        .to_owned(),
+                });
+            }
+        }
         place_folder(sys, &self.task_folder(key, machine), |folder| {
-            let copied = files::copy(sys, project, &folder.join("files"), &outputs)?;
+            let copied = files::copy(sys, project, &folder.join("files"), outputs)?;
             let entry = Entry { outputs: copied };
             let json = serde_json::to_vec(&entry).expect("an entry is JSON");
             sys.write_new(&folder.join("result.json"), &json)?;
@@ -100,9 +135,10 @@ impl<'sys> Cache<'sys> {
 
     /// Makes each of `outputs` in the folder of the project exactly what the
     /// entry of `key` holds: it removes each output whole, then copies back
-    /// the files of the entry that are below it. It writes nothing outside
-    /// `outputs`, and it puts back nothing when an output is not below the
-    /// folder of the project.
+    /// the files of the entry that are below it, links as links. It writes
+    /// nothing outside `outputs`. It puts back nothing when an output is not
+    /// below the folder of the project, when a symbolic link is on the way
+    /// to an output, or when a link of the entry points out of its output.
     ///
     /// # Errors
     ///
@@ -115,27 +151,25 @@ impl<'sys> Cache<'sys> {
         project: &Path,
         outputs: &[String],
     ) -> urepo_sys::Result<bool> {
-        if !outputs.iter().all(|output| stays_below(output)) {
-            return Ok(false);
+        let files = self.task_folder(key, machine).join("files");
+        for output in outputs {
+            if !self.guarded(project, output)?
+                || files::leaving_link(self.sys, &files, output)?.is_some()
+            {
+                return Ok(false);
+            }
         }
-        let kept: Vec<String> = entry
+        if !entry
             .outputs
             .iter()
-            .filter(|file| outputs.iter().any(|output| inside(file, output)))
-            .cloned()
-            .collect();
-        if kept.len() != entry.outputs.len() {
+            .all(|file| outputs.iter().any(|output| inside(file, output)))
+        {
             return Ok(false);
         }
         for output in outputs {
             self.sys.remove(&project.join(output))?;
         }
-        files::copy(
-            self.sys,
-            &self.task_folder(key, machine).join("files"),
-            project,
-            &kept,
-        )?;
+        files::copy(self.sys, &files, project, outputs)?;
         Ok(true)
     }
 
@@ -305,10 +339,7 @@ mod tests {
                 let cache = Cache::new(sys, PathBuf::from("/cache"), Path::new("/repo"));
                 for outputs in [vec!["../a".to_owned()], vec![".".to_owned()]] {
                     cache.save("k", false, Path::new("/repo/c"), &outputs).await;
-                    assert_eq!(
-                        cache.entry("k", false).unwrap().outputs,
-                        Vec::<String>::new()
-                    );
+                    assert_eq!(cache.entry("k", false), None);
                     assert!(
                         !cache
                             .restore("k", false, Path::new("/repo/c"), &outputs)

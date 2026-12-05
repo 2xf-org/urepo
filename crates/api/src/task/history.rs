@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use urepo_sys::BoxFuture;
 
-use crate::commit::Commit;
+use crate::Commit;
 
 /// The commits of the repository.
 pub trait History: Send + Sync {

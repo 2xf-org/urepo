@@ -102,19 +102,19 @@ fn every_case_has_a_test() {
 }
 
 #[test]
-#[ignore = "K9: the slice does not check that two tasks wait for each other"]
+#[ignore = "P3: the slice does not check that two tasks wait for each other"]
 fn after_cycle() {
     case("after-cycle");
 }
 
 #[test]
-#[ignore = "K9: the slice does not refuse a check task named two times"]
+#[ignore = "P3: the slice does not refuse a check task named two times"]
 fn check_task_twice() {
     case("check-task-twice");
 }
 
 #[test]
-#[ignore = "K9: the file does not check the name of a deploy extension"]
+#[ignore = "P3: the file does not check the name of a deploy extension"]
 fn deploy_extension_unknown() {
     case("deploy-extension-unknown");
 }
@@ -125,13 +125,13 @@ fn environment_not_listed() {
 }
 
 #[test]
-#[ignore = "K9: the slice does not refuse an environment named two times"]
+#[ignore = "P3: the slice does not refuse an environment named two times"]
 fn environment_twice() {
     case("environment-twice");
 }
 
 #[test]
-#[ignore = "K9: the file does not check the name of a language"]
+#[ignore = "P3: the file does not check the name of a language"]
 fn lang_unknown() {
     case("lang-unknown");
 }
@@ -142,55 +142,55 @@ fn missing_name() {
 }
 
 #[test]
-#[ignore = "K9: the fix of a key of the old design names the new way"]
+#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_ambient() {
     case("old-ambient");
 }
 
 #[test]
-#[ignore = "K9: the fix of a key of the old design names the new way"]
+#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_apply() {
     case("old-apply");
 }
 
 #[test]
-#[ignore = "K9: the fix of a key of the old design names the new way"]
+#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_cache_false() {
     case("old-cache-false");
 }
 
 #[test]
-#[ignore = "K9: the fix of a key of the old design names the new way"]
+#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_depends() {
     case("old-depends");
 }
 
 #[test]
-#[ignore = "K9: the fix of a key of the old design names the new way"]
+#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_local() {
     case("old-local");
 }
 
 #[test]
-#[ignore = "K9: the fix of a key of the old design names the new way"]
+#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_pass() {
     case("old-pass");
 }
 
 #[test]
-#[ignore = "K9: the fix of a key of the old design names the new way"]
+#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_release() {
     case("old-release");
 }
 
 #[test]
-#[ignore = "K9: the fix of a key of the old design names the new way"]
+#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_store() {
     case("old-store");
 }
 
 #[test]
-#[ignore = "K9: the fix of a key of the old design names the new way"]
+#[ignore = "P3: the fix of a key of the old design names the new way"]
 fn old_workspace() {
     case("old-workspace");
 }
@@ -241,7 +241,7 @@ fn unknown_key_in_tool() {
 }
 
 #[test]
-#[ignore = "K9: the slice does not check the names of [tools]"]
+#[ignore = "P3: the slice does not check the names of [tools]"]
 fn unknown_tool() {
     case("unknown-tool");
 }

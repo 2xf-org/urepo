@@ -37,10 +37,11 @@ impl Deployer<'_> {
             ));
         }
         let Some(marks) = self.extensions.forge.marks(self.sys, commit).await? else {
-            return Err(refused(
-                format!("no check of {} on main left marks", commit.short()),
-                format!("run the check of {} on main again", commit.short()),
-            ));
+            return Err(DeployError::Unchecked {
+                project: project.name.clone(),
+                environment: environment.clone(),
+                commit: commit.short().to_owned(),
+            });
         };
         let by_name = links::by_name(self.projects);
         let mut checked = vec![project];

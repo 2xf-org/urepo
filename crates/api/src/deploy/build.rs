@@ -6,10 +6,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use urepo_sys::BoxFuture;
 
-use crate::commit::Commit;
-use crate::deploy::Deploy;
-use crate::error::ExtensionError;
-use crate::project::Project;
+use crate::{Commit, Deploy, ExtensionError, Project};
 
 /// A project at one commit, made ready to run. It knows nothing of an
 /// environment, so one build runs in each of them.

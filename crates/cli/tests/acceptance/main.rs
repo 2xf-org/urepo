@@ -113,12 +113,13 @@ fn c_goes_from_a_change_to_a_deploy() {
     let check_run = repo.urepo(&["run"]);
     assert_eq!(check_run.status, 0, "{}", check_run.both());
 
-    // The deploy job refuses a commit whose check left no marks on main.
-    let refused = repo.deploy_job(&["deploy", "all@dev"]);
-    assert_eq!(refused.status, 1, "{}", refused.out);
+    // While the check of the merge on main has left no marks, the deploy job
+    // of dev keeps what dev runs, says what waits, and does not fail.
+    let waits = repo.deploy_job(&["deploy", "all@dev"]);
+    assert_eq!(waits.status, 0, "{}", waits.both());
     assert_eq!(
-        refused.err,
-        "c@dev cannot take 3e1f0c2: no check of 3e1f0c2 on main left marks\n  fix: run the check of 3e1f0c2 on main again\n"
+        waits.err,
+        "c@dev waits, because the check of 3e1f0c2 on main has not passed yet.\n"
     );
 
     // The check of the merge passes on main, and the deploy job that follows
@@ -215,7 +216,7 @@ fn a_change_to_d_runs_the_tasks_of_each_project_that_needs_it() {
 }
 
 #[test]
-#[ignore = "E4: a and b deploy with urepo-deploy-railway"]
+#[ignore = "D3/E4: a and b deploy with urepo-deploy-railway"]
 fn a_and_b_go_from_a_change_to_a_deploy() {
     let mut repo = start();
     repo.append("c/index.html", "<p>new</p>\n");

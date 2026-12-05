@@ -1,62 +1,14 @@
-//! The seams of `task/`: between `task/` and the folders that run a task of
-//! a project, such as `deploy/`, and between the three parts of `task/`.
-//!
-//! - `task/run/` orders and runs tasks, as [`Tasks`].
-//! - `task/change/` knows what a task reads, its key, and why it runs again,
-//!   as [`Keys`].
-//! - `task/cache/` keeps the results of tasks, as [`Results`].
+//! The seam between `task/change/` and `task/run/`: what a task reads, its
+//! key, and why it runs again.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display};
-use std::path::Path;
 
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
-use thiserror::Error;
 use urepo_sys::BoxFuture;
 
-use crate::error::ExtensionError;
-use crate::task::TaskName;
-
-/// Runs one task, with the tasks that it waits for, and skips what is
-/// cached.
-pub trait Tasks: Send + Sync {
-    /// Runs `task`, or puts back its result and its outputs from the cache.
-    fn run<'a>(&'a self, task: &'a TaskName) -> BoxFuture<'a, Result<TaskOutcome, TasksError>>;
-
-    /// Installs the dependencies of the workspace of `project`, as before
-    /// its first task, when what they come from changed.
-    fn install<'a>(&'a self, project: &'a str) -> BoxFuture<'a, Result<(), TasksError>>;
-}
-
-/// How a task ended.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
-pub enum TaskOutcome {
-    /// It ran and passed.
-    Ran,
-    /// Its result came from the cache, with its outputs put back.
-    Cached,
-    /// It ran and failed.
-    Failed {
-        /// The end of what it printed.
-        output: String,
-    },
-    /// It did not run, because a task that it waits for failed.
-    Skipped {
-        /// The task that failed.
-        failed: TaskName,
-    },
-}
-
-/// Why a task cannot be run at all, such as a task that does not exist. A
-/// task that runs and fails is a [`TaskOutcome::Failed`].
-#[derive(Clone, Debug, PartialEq, Eq, Error)]
-#[error("{message}")]
-pub struct TasksError {
-    /// What is wrong, and what corrects it.
-    pub message: String,
-}
+use crate::{ExtensionError, TaskName};
 
 /// One task of a run, with the tasks that it waits for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,49 +42,6 @@ pub trait Keys: Send + Sync {
     /// Why `task` with the key `now` runs, when its last run that passed
     /// read `last`, or `None` when it never passed.
     fn reason(&self, task: &TaskName, now: &Key, last: Option<&Value>) -> Reason;
-}
-
-/// The results of tasks that passed, on this machine and where it shares
-/// them.
-pub trait Results: Send + Sync {
-    /// Whether a result with `key` is kept. With `machine`, it is the result
-    /// of a task that stays on this machine.
-    fn has<'a>(&'a self, key: &'a str, machine: bool) -> BoxFuture<'a, bool>;
-
-    /// Puts back the outputs of the result with `key` in `folder`, the
-    /// folder of the project. Each of `outputs` becomes exactly what the
-    /// result holds. It answers `false` when no result is kept, or when it
-    /// cannot be put back.
-    fn restore<'a>(
-        &'a self,
-        key: &'a str,
-        machine: bool,
-        folder: &'a Path,
-        outputs: &'a [String],
-    ) -> BoxFuture<'a, bool>;
-
-    /// Keeps that the task with `key` passed, with `outputs` from `folder`.
-    /// A result that cannot be kept never fails a run.
-    fn save<'a>(
-        &'a self,
-        key: &'a str,
-        machine: bool,
-        folder: &'a Path,
-        outputs: &'a [String],
-    ) -> BoxFuture<'a, ()>;
-
-    /// What the last run of `task` that passed read.
-    fn last<'a>(&'a self, task: &'a TaskName) -> BoxFuture<'a, Option<Value>>;
-
-    /// Keeps `inputs` as what the last run of `task` that passed read.
-    fn set_last<'a>(&'a self, task: &'a TaskName, inputs: &'a Value) -> BoxFuture<'a, ()>;
-
-    /// What the dependencies of `workspace` were last installed from on this
-    /// machine.
-    fn installed<'a>(&'a self, workspace: &'a str) -> BoxFuture<'a, Option<String>>;
-
-    /// Keeps that the dependencies of `workspace` were installed from `key`.
-    fn set_installed<'a>(&'a self, workspace: &'a str, key: &'a str) -> BoxFuture<'a, ()>;
 }
 
 /// Why a task must run, as `urepo run` shows it beside the task.

@@ -8,8 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use urepo_api::path::{below, inside, join};
 use urepo_api::{
-    Config, ExtensionError, Link, Port, Ports, Programs, Project, Services, Task, TaskName, Tools,
-    Workspace,
+    Config, ExtensionError, Link, Port, Ports, Programs, Project, Task, TaskName, Tools, Workspace,
 };
 use urepo_sys::sim::{self, Behaviour, World};
 use urepo_sys::{BoxFuture, Sys};
@@ -29,15 +28,6 @@ impl Tools for NoTools {
         _: &'a Task,
     ) -> BoxFuture<'a, Result<Programs, ExtensionError>> {
         Box::pin(async { Ok(Programs::default()) })
-    }
-}
-
-/// No local services.
-struct NoServices;
-
-impl Services for NoServices {
-    fn name(&self) -> &str {
-        "none"
     }
 }
 
@@ -68,7 +58,6 @@ async fn with_runner<T>(
         results: &results,
         tools: &NoTools,
         ports: &NoPorts,
-        services: &NoServices,
     };
     let runner = Runner::new(sys, root, config, projects, tracked, parts);
     body(&runner).await
@@ -416,6 +405,29 @@ fn the_executable_bit_and_the_target_of_a_link_are_read() {
 }
 
 #[test]
+fn a_task_with_no_outputs_that_a_check_task_waits_for_keeps_its_result_on_this_machine_only() {
+    sim::check(|world| {
+        prepare(world);
+        let mut projects = projects("pass");
+        projects[1].tasks[0].outputs.clear();
+        run(world, &projects, &["c:test"]);
+        assert_eq!(run(world, &projects, &["c:build"]), ["c:build cached"]);
+        let files = world.files();
+        let kept = |folder: &str| {
+            files
+                .paths()
+                .filter(|path| path.starts_with(folder) && path.ends_with("result.json"))
+                .count()
+        };
+        assert_eq!(
+            (kept("/cache/tasks"), kept("/cache/machine/tasks")),
+            (1, 1),
+            "c:test is shared, and c:build stays on this machine"
+        );
+    });
+}
+
+#[test]
 fn a_task_with_secrets_keeps_its_result_on_this_machine_only() {
     sim::check(|world| {
         prepare(world);
@@ -562,6 +574,41 @@ fn an_output_is_read_only_by_the_tasks_that_wait_for_its_task() {
             world.files().read("/repo/c/dist/index.html"),
             Some(&b"<h1>"[..])
         );
+    });
+}
+
+#[test]
+fn the_dependencies_install_again_when_a_folder_that_the_install_makes_is_gone() {
+    sim::check(|world| {
+        let started = prepare(world);
+        let files = workspace_files(world);
+        let mut projects = workspace([None, None]);
+        for project in &mut projects {
+            project.workspace.install = Some("sync".to_owned());
+            project.workspace.made = vec![".venv".to_owned()];
+        }
+        let selected = ["api:test"];
+        let syncs = |started: &Arc<Mutex<Vec<String>>>| {
+            started
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|call| call.starts_with("sync"))
+                .count()
+        };
+        run_with(world, &config(), &projects, &files, &selected);
+        world.files_mut().create_folder("/repo/.venv");
+        world
+            .files_mut()
+            .write("/repo/packages/api/app.py", "app 2");
+        run_with(world, &config(), &projects, &files, &selected);
+        assert_eq!(syncs(&started), 1, "the install made .venv");
+        world.files_mut().remove("/repo/.venv");
+        world
+            .files_mut()
+            .write("/repo/packages/api/app.py", "app 3");
+        run_with(world, &config(), &projects, &files, &selected);
+        assert_eq!(syncs(&started), 2, ".venv is gone");
     });
 }
 
@@ -1058,5 +1105,261 @@ fn a_change_to_a_project_that_a_circle_needs_reaches_each_project_of_the_circle(
                 "c:test ran needs a"
             ]
         );
+    });
+}
+
+/// Runs `selected` of `projects` in `world`, with git tracking `tracked`,
+/// and returns each row as `task state reason`.
+fn run_tracked(
+    world: &mut World,
+    projects: &[Project],
+    tracked: &[String],
+    selected: &[&str],
+) -> Vec<String> {
+    let config = config();
+    let files = files();
+    let selected: Vec<TaskName> = selected.iter().map(|name| name.parse().unwrap()).collect();
+    world
+        .run(async |sys| {
+            with_runner(sys, &config, projects, &files, tracked, async |runner| {
+                runner.run(&selected, &Options::default()).await.unwrap()
+            })
+            .await
+        })
+        .finished()
+        .unwrap()
+        .iter()
+        .map(row)
+        .collect()
+}
+
+/// `c` with one task, `gen`, that writes `outputs`.
+fn generating(outputs: &[&str]) -> Vec<Project> {
+    vec![project("c", &[], vec![task("gen", "gen", &[], outputs)])]
+}
+
+/// A world where `gen` writes `out/dist/made.txt` and `gen/made.txt`, and
+/// `d` holds a tracked file.
+fn prepare_gen(world: &mut World) -> Arc<Mutex<Vec<String>>> {
+    let files = world.files_mut();
+    files.write("/repo/c/index.html", "<h1>");
+    files.write("/repo/d/dist/keep.txt", "tracked v1");
+    files.write("/outside/secret.txt", "outside secret");
+    let started: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = Arc::clone(&started);
+    world.process(move |invocation| {
+        let script = invocation.script()?.to_owned();
+        seen.lock().unwrap().push(script);
+        Some(
+            Behaviour::exit(0)
+                .writes("out/dist/made.txt", "made")
+                .writes("gen/made.txt", "made"),
+        )
+    });
+    started
+}
+
+#[test]
+fn an_output_below_a_link_fails_before_it_runs_and_writes_nothing() {
+    sim::check(|world| {
+        let started = prepare_gen(world);
+        world.files_mut().link("../d", "/repo/c/out");
+        let projects = generating(&["out/dist"]);
+        let tracked = vec!["c/out".to_owned(), "d/dist/keep.txt".to_owned()];
+        assert_eq!(
+            run_tracked(world, &projects, &tracked, &["c:gen"]),
+            [
+                "c:gen failed (c:gen writes out/dist through c/out, a symbolic link\n  fix: make c/out a folder, or remove \"out/dist\" from outputs of c:gen in urepo.toml) first run"
+            ]
+        );
+        assert!(started.lock().unwrap().is_empty());
+        assert_eq!(
+            world.files().read("/repo/d/dist/keep.txt"),
+            Some(&b"tracked v1"[..])
+        );
+        world.files_mut().link("/outside", "/repo/c/gen");
+        let projects = generating(&["gen"]);
+        assert_eq!(
+            run_tracked(world, &projects, &[], &["c:gen"]),
+            [
+                "c:gen failed (c:gen writes gen through c/gen, a symbolic link\n  fix: make c/gen a folder, or remove \"gen\" from outputs of c:gen in urepo.toml) first run"
+            ]
+        );
+        assert!(started.lock().unwrap().is_empty());
+    });
+}
+
+#[test]
+fn a_link_in_an_output_is_kept_as_a_link_and_one_that_leaves_it_fails_the_task() {
+    sim::check(|world| {
+        prepare_gen(world);
+        world.files_mut().link("made.txt", "/repo/c/gen/same.txt");
+        let projects = generating(&["gen"]);
+        assert_eq!(
+            run_tracked(world, &projects, &[], &["c:gen"]),
+            ["c:gen ran first run"]
+        );
+        world.files_mut().remove("/repo/c/gen");
+        assert_eq!(
+            run_tracked(world, &projects, &[], &["c:gen"]),
+            ["c:gen cached"]
+        );
+        assert_eq!(
+            world
+                .files()
+                .metadata("/repo/c/gen/same.txt")
+                .map(|m| m.kind),
+            Some(urepo_sys::Kind::Link)
+        );
+        world
+            .files_mut()
+            .link("../../../outside/secret.txt", "/repo/c/gen/secret.txt");
+        world.files_mut().write("/repo/c/index.html", "<h2>");
+        assert_eq!(
+            run_tracked(world, &projects, &[], &["c:gen"]),
+            [
+                "c:gen failed (c:gen wrote gen/secret.txt, a symbolic link to ../../../outside/secret.txt, which is not in gen\n  fix: make gen/secret.txt a link to a file in gen, or a copy of the file) index.html changed"
+            ]
+        );
+        let files = world.files();
+        for path in files.paths().filter(|path| path.starts_with("/cache")) {
+            assert_ne!(
+                files.read(path),
+                Some(&b"outside secret"[..]),
+                "{} holds a file from outside the repository",
+                path.display()
+            );
+        }
+    });
+}
+
+#[test]
+fn a_plan_shows_a_task_that_fails_before_it_runs_as_that_failure() {
+    sim::check(|world| {
+        prepare_gen(world);
+        world.files_mut().write("/repo/c/gen/index.html", "tracked");
+        let projects = generating(&["gen"]);
+        let config = config();
+        let files = files();
+        let tracked = vec!["c/gen/index.html".to_owned()];
+        let planned = world
+            .run(async |sys| {
+                with_runner(sys, &config, &projects, &files, &tracked, async |runner| {
+                    runner.plan(&["c:gen".parse().unwrap()]).await.unwrap()
+                })
+                .await
+            })
+            .finished()
+            .unwrap();
+        assert_eq!(
+            planned[0].fails.as_deref(),
+            Some(
+                "c:gen writes gen, which holds c/gen/index.html, a file that git tracks\n  fix: remove \"gen\" from outputs of c:gen in urepo.toml, or git rm --cached c/gen/index.html"
+            )
+        );
+    });
+}
+
+/// Every entry of the world outside `/cache` and outside the folders of
+/// `outputs` of `c`, with what it holds.
+fn outside_the_outputs(world: &mut World, outputs: &[String]) -> BTreeMap<PathBuf, String> {
+    let files = world.files();
+    files
+        .paths()
+        .filter(|path| !path.starts_with("/cache"))
+        .filter(|path| {
+            !outputs
+                .iter()
+                .any(|output| path.starts_with(Path::new("/repo/c").join(output)))
+        })
+        .map(|path| {
+            let held = match files.metadata(path).map(|metadata| metadata.kind) {
+                Some(urepo_sys::Kind::File) => {
+                    String::from_utf8_lossy(files.read(path).unwrap_or_default()).into_owned()
+                }
+                kind => format!("{kind:?}"),
+            };
+            (path.to_path_buf(), held)
+        })
+        .collect()
+}
+
+#[test]
+fn a_save_and_a_restore_touch_nothing_outside_the_outputs() {
+    sim::check(|world| {
+        let mut numbers = Numbers(world.seed());
+        let started = prepare_gen(world);
+        let all = ["out/dist", "gen", "gen/sub"];
+        let outputs: Vec<String> = vec![all[numbers.below(all.len())].to_owned()];
+        let targets = ["../d", "/outside", "real", "../d/dist", "../../outside"];
+        world.files_mut().create_folder("/repo/c/real");
+        for name in ["out", "gen", "out/dist", "gen/sub"] {
+            if numbers.chance(25) {
+                let target = targets[numbers.below(targets.len())];
+                let path = Path::new("/repo/c").join(name);
+                if world.files().metadata(&path).is_none()
+                    && world
+                        .files()
+                        .metadata(path.parent().unwrap())
+                        .is_none_or(|metadata| metadata.kind == urepo_sys::Kind::Folder)
+                {
+                    world.files_mut().link(target, path);
+                }
+            }
+        }
+        let inner = [
+            "made.txt",
+            "../made.txt",
+            "../../d/dist/keep.txt",
+            "/outside/secret.txt",
+        ];
+        if numbers.chance(50)
+            && world
+                .files()
+                .metadata("/repo/c/gen")
+                .is_none_or(|metadata| metadata.kind == urepo_sys::Kind::Folder)
+        {
+            world
+                .files_mut()
+                .link(inner[numbers.below(inner.len())], "/repo/c/gen/link.txt");
+        }
+        let mut tracked = vec!["c/index.html".to_owned(), "d/dist/keep.txt".to_owned()];
+        if numbers.chance(30) {
+            tracked.push("c/gen/made.txt".to_owned());
+        }
+        let projects = generating(&outputs.iter().map(String::as_str).collect::<Vec<_>>());
+        for round in 0..3 {
+            let before = outside_the_outputs(world, &outputs);
+            let rows = run_tracked(world, &projects, &tracked, &["c:gen"]);
+            let after = outside_the_outputs(world, &outputs);
+            let ran = !std::mem::take(&mut *started.lock().unwrap()).is_empty();
+            // A task that ran writes where its command writes. urepo writes
+            // nothing outside the outputs when it refuses or puts back.
+            if !ran {
+                assert_eq!(before, after, "round {round} {rows:?}");
+            }
+            if numbers.chance(50) {
+                world.files_mut().remove("/repo/c/gen");
+            }
+            world
+                .files_mut()
+                .write("/outside/secret.txt", format!("outside {round}"));
+            world
+                .files_mut()
+                .write("/repo/d/dist/keep.txt", format!("tracked {round}"));
+        }
+        let files = world.files();
+        for path in files
+            .paths()
+            .filter(|path| path.starts_with("/cache/tasks"))
+        {
+            let held = files.read(path).unwrap_or_default();
+            let text = String::from_utf8_lossy(held);
+            assert!(
+                !text.contains("outside") && !text.contains("tracked"),
+                "{} holds a file from outside the outputs: {text}",
+                path.display()
+            );
+        }
     });
 }

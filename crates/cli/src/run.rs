@@ -8,10 +8,11 @@ use urepo_sys::{BoxFuture, Sys};
 
 use crate::arguments::Arguments;
 use crate::command::{Command, Opt};
-use crate::failure::FAILED;
-use crate::report::{self, Outcome, Report};
+use crate::failure::{FAILED, Failure};
+use crate::render::report::{self, Outcome, Report};
+use crate::render::table::Table;
 use crate::repository::Repository;
-use crate::table::Table;
+use urepo_core::task::run::TaskError;
 
 /// `urepo run`.
 pub(crate) const COMMAND: Command = Command {
@@ -63,6 +64,9 @@ struct PlanRow {
     task: String,
     state: &'static str,
     reason: Option<String>,
+    /// Why the task would fail before it runs, with the fix.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output: Option<String>,
 }
 
 /// What `urepo run` shows: one row for each task, then the end of the
@@ -112,11 +116,15 @@ async fn run(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     match ran {
         Ran::Planned(planned) => {
             let view = plan_view(&planned);
-            Ok(if json {
+            let mut report = if json {
                 Report::json(&view)
             } else {
                 Report::of(plan_text(&view))
-            })
+            };
+            if view.tasks.iter().any(|row| row.output.is_some()) {
+                report.status = FAILED;
+            }
+            Ok(report)
         }
         Ran::Finished(finished) => {
             let view = run_view(&finished);
@@ -149,12 +157,15 @@ fn plan_view(planned: &[Planned]) -> PlanView {
             .iter()
             .map(|planned| PlanRow {
                 task: planned.task.to_string(),
-                state: if planned.reason.is_some() {
+                state: if planned.fails.is_some() {
+                    "would fail"
+                } else if planned.reason.is_some() {
                     "would run"
                 } else {
                     "cached"
                 },
                 reason: planned.reason.as_ref().map(ToString::to_string),
+                output: planned.fails.clone(),
             })
             .collect(),
     }
@@ -162,14 +173,29 @@ fn plan_view(planned: &[Planned]) -> PlanView {
 
 fn plan_text(view: &PlanView) -> String {
     let mut table = Table::default();
+    let mut failures = String::new();
     for row in &view.tasks {
+        if let Some(output) = &row.output {
+            push_failure(&mut failures, &row.task, "would fail", output);
+        }
         table.push([
             row.task.clone(),
             row.state.to_owned(),
             row.reason.clone().unwrap_or_default(),
         ]);
     }
-    table.render()
+    let mut out = table.render();
+    out.push_str(&failures);
+    out
+}
+
+/// Adds the end of the output of a task that failed, or would fail, under
+/// a line that names it.
+fn push_failure(failures: &mut String, task: &str, state: &str, output: &str) {
+    let _ = write!(failures, "\n{task} {state}:\n");
+    for line in output.lines() {
+        let _ = writeln!(failures, "  {line}");
+    }
 }
 
 fn run_view(finished: &[Finished]) -> RunView {
@@ -203,10 +229,7 @@ fn run_text(view: &RunView) -> String {
     let mut failures = String::new();
     for row in &view.tasks {
         if let Some(output) = &row.output {
-            let _ = write!(failures, "\n{} failed:\n", row.task);
-            for line in output.lines() {
-                let _ = writeln!(failures, "  {line}");
-            }
+            push_failure(&mut failures, &row.task, "failed", output);
         }
         table.push([
             row.task.clone(),
@@ -218,6 +241,23 @@ fn run_text(view: &RunView) -> String {
     let mut out = table.render();
     out.push_str(&failures);
     out
+}
+
+impl From<TaskError> for Failure {
+    fn from(error: TaskError) -> Self {
+        match error {
+            TaskError::Machine(_)
+            | TaskError::Part(_)
+            | TaskError::NotBuilt { .. }
+            | TaskError::Option { .. } => Self::failed(error.to_string()),
+            TaskError::Ambiguous { .. }
+            | TaskError::Unknown { .. }
+            | TaskError::NoProject { .. }
+            | TaskError::NoTask { .. }
+            | TaskError::Circle { .. }
+            | TaskError::Output { .. } => Self::usage(error.to_string()),
+        }
+    }
 }
 
 #[cfg(test)]

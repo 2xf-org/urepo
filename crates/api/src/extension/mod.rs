@@ -1,9 +1,9 @@
-//! The extensions that a urepo has.
+//! The extensions that a urepo has, and the JSON of the questions of
+//! Language and Deploy for an extension that is a program, in [`question`].
 
-use crate::deploy::Deploy;
-use crate::forge::Forge;
-use crate::language::Language;
-use crate::service::Services;
+pub mod question;
+
+use crate::{Deploy, Forge, Language, Services};
 
 /// The extensions that the command gives the core.
 pub struct Extensions {

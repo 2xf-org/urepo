@@ -1,64 +1,29 @@
-//! The Forge extension point: where the checks run, and where the record of
-//! what each environment runs lives.
-
-use std::collections::BTreeMap;
+//! The deploy side of the Forge extension point: where the record of what
+//! each environment runs lives, requests, and where urepo runs.
 
 use serde::{Deserialize, Serialize};
 use urepo_sys::{BoxFuture, Sys};
 
-use crate::build::Build;
-use crate::commit::Commit;
-use crate::config::Config;
-use crate::error::ExtensionError;
-use crate::project::Project;
+use crate::{Build, Commit, ExtensionError};
 
-/// An extension that knows one forge, such as `urepo-forge-github`.
-///
-/// Its questions are those of the design: `checks`, the marks that a check
-/// leaves, the `record` of each deploy, and a `request` for a deploy. The
-/// forge keeps task results between runs in the workflows that `checks`
-/// writes.
-pub trait Forge: Send + Sync {
-    /// The name of the forge, such as `github`.
-    fn name(&self) -> &str;
-
-    /// `checks`: the files that run the checks on the forge, and the deploys
-    /// that follow them, for `config` and its `projects`. The check has one
-    /// job for each workspace that has work, so the projects come with their
-    /// workspaces.
-    ///
-    /// # Errors
-    ///
-    /// When the file cannot be written as workflows of the forge.
-    fn checks(
-        &self,
-        sys: &dyn Sys,
-        config: &Config,
-        projects: &[Project],
-    ) -> Result<Vec<ForgeFile>, ExtensionError>;
-
-    /// The marks that the check of `commit` on `main` left, or `None` when
-    /// no check of it on `main` left marks.
-    fn marks<'a>(
-        &'a self,
-        sys: &'a dyn Sys,
-        commit: &'a Commit,
-    ) -> BoxFuture<'a, Result<Option<Marks>, ExtensionError>>;
-
+/// The deploy side of a forge, such as `urepo-forge-github`: the `record`
+/// of each deploy, a `request` for a deploy, and the facts of the job that
+/// urepo runs in.
+pub trait ForgeDeploys: Send + Sync {
     /// `record`: each deploy of `project` to `environment`, newest first.
     fn record<'a>(
         &'a self,
         sys: &'a dyn Sys,
         project: &'a str,
         environment: &'a str,
-    ) -> BoxFuture<'a, Result<Vec<Deployment>, ExtensionError>>;
+    ) -> BoxFuture<'a, Result<Vec<DeployRecord>, ExtensionError>>;
 
     /// Adds `deployment` to the record, and returns the id that the forge
     /// gives it, in place of its `id`.
     fn add_record<'a>(
         &'a self,
         sys: &'a dyn Sys,
-        deployment: &'a Deployment,
+        deployment: &'a DeployRecord,
     ) -> BoxFuture<'a, Result<String, ExtensionError>>;
 
     /// Sets the state of the deploy with the id `id`.
@@ -76,19 +41,15 @@ pub trait Forge: Send + Sync {
         request: &'a Request,
     ) -> BoxFuture<'a, Result<(), ExtensionError>>;
 
-    /// The login on the forge of the person who runs urepo, or who asked for
-    /// the deploy that this job runs.
-    fn person<'a>(&'a self, _sys: &'a dyn Sys) -> BoxFuture<'a, Result<String, ExtensionError>> {
-        ExtensionError::later("the login of a person on the forge")
-    }
-
-    /// Whether the forge lets only `main` deploy to `environment`. A deploy
-    /// is requested only when it does.
+    /// Whether the forge lets only `main` deploy to `environment`. It
+    /// answers `Ok` when it does, and an error that names the fix when it
+    /// does not, or when it cannot tell. A deploy is requested only after an
+    /// `Ok`.
     fn only_main<'a>(
         &'a self,
         _sys: &'a dyn Sys,
         _environment: &'a str,
-    ) -> BoxFuture<'a, Result<bool, ExtensionError>> {
+    ) -> BoxFuture<'a, Result<(), ExtensionError>> {
         ExtensionError::later("the branch rules of an environment")
     }
 
@@ -101,41 +62,30 @@ pub trait Forge: Send + Sync {
         ExtensionError::later("the registry of the forge")
     }
 
-    /// Whether this process is the deploy job of the forge, on `main`, so
-    /// that a deploy runs here and is not requested.
-    fn deploys_here(&self, sys: &dyn Sys) -> bool;
+    /// Where this process runs, as the forge knows it: on a machine of a
+    /// person, or in a job of the forge for a branch.
+    fn job(&self, sys: &dyn Sys) -> Job;
 }
 
-/// A file that a forge reads, such as a workflow.
+/// Where urepo runs, as the forge knows it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ForgeFile {
-    /// The path, from the root of the repository.
-    pub path: String,
-    /// The whole text of the file.
-    pub text: String,
-}
-
-/// What the check of one commit on `main` says of each project.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Marks {
-    /// The mark of each project, by name.
-    pub projects: BTreeMap<String, Mark>,
-}
-
-/// Whether the checks of a project passed at a commit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Mark {
-    /// Every check task of the project passed.
-    Passed,
-    /// A check task of the project failed, or did not run.
-    Failed,
+pub enum Job {
+    /// Not in a job of the forge, such as on a laptop.
+    Laptop,
+    /// In a job of the forge.
+    Ci {
+        /// The branch that the job runs for, such as `main`.
+        branch: String,
+        /// Whether it is a job of the deploy workflow of `main`, where a
+        /// deploy runs and is not requested.
+        deploys: bool,
+    },
 }
 
 /// One deploy of a build to an environment, as the record of the forge
 /// holds it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Deployment {
+pub struct DeployRecord {
     /// What the forge names the deploy by. Ids grow, so a deploy with a
     /// smaller id started earlier.
     pub id: String,

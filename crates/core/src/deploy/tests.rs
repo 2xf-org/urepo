@@ -9,10 +9,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use urepo_api::{
-    Build, BuildAnswer, BuildQuestion, Change, Commit, Config, Deploy, DeployConfig, DeployState,
-    Deployment, Environment, ExtensionError, Extensions, Forge, ForgeFile, History, HistoryError,
-    Link, Mark, Marks, Project, Request, RunAnswer, RunQuestion, Services, TaskName, TaskOutcome,
-    Tasks, TasksError, Workspace,
+    Build, BuildAnswer, BuildQuestion, Change, Commit, Config, Deploy, DeployConfig, DeployRecord,
+    DeployState, Environment, ExtensionError, Extensions, Forge, ForgeChecks, ForgeDeploys,
+    ForgeFile, History, HistoryError, Job, Link, Mark, Marks, Project, Request, RunAnswer,
+    RunQuestion, Services, TaskName, TaskOutcome, Tasks, TasksError, Workspace,
 };
 use urepo_sys::sim::{self, World};
 use urepo_sys::{BoxFuture, Sys};
@@ -34,12 +34,16 @@ fn commit(text: &str) -> Commit {
 #[derive(Default)]
 struct Held {
     marks: BTreeMap<Commit, Marks>,
-    deployments: Vec<Deployment>,
+    deployments: Vec<DeployRecord>,
     requests: Vec<String>,
 }
 
 struct TestForge {
-    here: bool,
+    job: Job,
+    /// Whether its environments accept branches other than `main`.
+    open: bool,
+    /// The environment whose record the forge cannot read, or `None`.
+    broken: Option<&'static str>,
     held: Arc<Mutex<Held>>,
 }
 
@@ -53,7 +57,9 @@ impl Forge for TestForge {
     fn name(&self) -> &str {
         "test"
     }
+}
 
+impl ForgeChecks for TestForge {
     fn checks(
         &self,
         _: &dyn Sys,
@@ -70,15 +76,22 @@ impl Forge for TestForge {
     ) -> BoxFuture<'a, Result<Option<Marks>, ExtensionError>> {
         Box::pin(async move { Ok(self.held().marks.get(commit).cloned()) })
     }
+}
 
+impl ForgeDeploys for TestForge {
     fn record<'a>(
         &'a self,
         _: &'a dyn Sys,
         project: &'a str,
         environment: &'a str,
-    ) -> BoxFuture<'a, Result<Vec<Deployment>, ExtensionError>> {
+    ) -> BoxFuture<'a, Result<Vec<DeployRecord>, ExtensionError>> {
         Box::pin(async move {
-            let mut found: Vec<Deployment> = self
+            if self.broken == Some(environment) {
+                return Err(ExtensionError::new(format!(
+                    "the forge refused the record of {environment}\n  fix: try again"
+                )));
+            }
+            let mut found: Vec<DeployRecord> = self
                 .held()
                 .deployments
                 .iter()
@@ -95,12 +108,12 @@ impl Forge for TestForge {
     fn add_record<'a>(
         &'a self,
         _: &'a dyn Sys,
-        deployment: &'a Deployment,
+        deployment: &'a DeployRecord,
     ) -> BoxFuture<'a, Result<String, ExtensionError>> {
         Box::pin(async move {
             let mut held = self.held();
             let id = held.deployments.len().to_string();
-            held.deployments.push(Deployment {
+            held.deployments.push(DeployRecord {
                 id: id.clone(),
                 ..deployment.clone()
             });
@@ -137,8 +150,24 @@ impl Forge for TestForge {
         })
     }
 
-    fn deploys_here(&self, _: &dyn Sys) -> bool {
-        self.here
+    fn only_main<'a>(
+        &'a self,
+        _: &'a dyn Sys,
+        environment: &'a str,
+    ) -> BoxFuture<'a, Result<(), ExtensionError>> {
+        Box::pin(async move {
+            if self.open {
+                Err(ExtensionError::new(format!(
+                    "{environment} accepts deploys from branches other than main\n  fix: let {environment} accept only main"
+                )))
+            } else {
+                Ok(())
+            }
+        })
+    }
+
+    fn job(&self, _: &dyn Sys) -> Job {
+        self.job.clone()
     }
 }
 
@@ -231,11 +260,27 @@ impl History for TestHistory {
 }
 
 /// Reads a `urepo.toml` of a test: each line `<project> <deploy>` gives a
-/// project that deploys with that extension.
+/// project that deploys with that extension. A line `[env] <name>`,
+/// `passthrough <name>`, or `ignore <folder>` sets that part of the file.
 fn parse(text: &str) -> Option<Config> {
     let mut config = Config::default();
     for line in text.lines() {
         let (project, deploy) = line.split_once(' ')?;
+        match project {
+            "[env]" => {
+                config.env.insert(deploy.to_owned(), "1".to_owned());
+                continue;
+            }
+            "passthrough" => {
+                config.passthrough.push(deploy.to_owned());
+                continue;
+            }
+            "ignore" => {
+                config.ignore.push(deploy.to_owned());
+                continue;
+            }
+            _ => {}
+        }
         let written = urepo_api::ProjectConfig {
             deploy: Some(DeployConfig {
                 extension: Some(deploy.to_owned()),
@@ -419,7 +464,7 @@ fn forge(here: bool, passed: &[&str]) -> TestForge {
     for project in ["a", "c"] {
         for environment in ["dev", "qa", "prod"] {
             let id = held.deployments.len().to_string();
-            held.deployments.push(Deployment {
+            held.deployments.push(DeployRecord {
                 id,
                 environment: environment.to_owned(),
                 build: Build {
@@ -450,8 +495,22 @@ fn forge(here: bool, passed: &[&str]) -> TestForge {
         held.marks.insert(commit(sha), Marks { projects });
     }
     TestForge {
-        here,
+        job: job(here),
+        open: false,
+        broken: None,
         held: Arc::new(Mutex::new(held)),
+    }
+}
+
+/// The deploy job of `main` when `here`, or else a laptop.
+fn job(here: bool) -> Job {
+    if here {
+        Job::Ci {
+            branch: "main".to_owned(),
+            deploys: true,
+        }
+    } else {
+        Job::Laptop
     }
 }
 
@@ -479,6 +538,7 @@ fn deploy(
             Some(held) => match held.why {
                 Why::Failed(error) => Err(error),
                 Why::Waits(needed) => panic!("{} waits for {needed}", held.project),
+                Why::Checking(commit) => panic!("{} waits for the check of {commit}", held.project),
             },
             None => Ok(deploys.steps),
         })
@@ -617,6 +677,55 @@ fn the_first_environment_takes_main_for_each_changed_project_and_builds_it_once(
             .collect();
         assert_eq!(built, ["c:build", "a:build"]);
     });
+}
+
+#[test]
+fn a_request_goes_only_to_an_environment_that_accepts_only_main() {
+    sim::check(|world| {
+        let mut forge = forge(false, &["a", "c", "d"]);
+        forge.open = true;
+        let held = Arc::clone(&forge.held);
+        let extensions = extensions(forge, None);
+        let tasks = TestTasks::default();
+        let results = deploy(world, &config(false), &extensions, &tasks, &["c@dev"]);
+        assert_eq!(
+            results[0].as_ref().unwrap_err().to_string(),
+            "dev accepts deploys from branches other than main\n  fix: let dev accept only main"
+        );
+        assert!(held.lock().unwrap().requests.is_empty());
+    });
+}
+
+#[test]
+fn a_job_of_the_forge_for_a_branch_deploys_nothing_and_requests_nothing() {
+    for deploys in [false, true] {
+        sim::check(|world| {
+            let mut forge = forge(true, &["a", "c", "d"]);
+            forge.job = Job::Ci {
+                branch: "feature".to_owned(),
+                deploys,
+            };
+            let held = Arc::clone(&forge.held);
+            let start = held.lock().unwrap().deployments.len();
+            let extensions = extensions(forge, None);
+            let tasks = TestTasks::default();
+            let results = deploy(
+                world,
+                &config(false),
+                &extensions,
+                &tasks,
+                &["c@qa 7b9d4a5", "c@dev"],
+            );
+            assert_eq!(
+                results[0].as_ref().unwrap_err().to_string(),
+                "c@qa cannot take 7b9d4a5 from the branch feature: only main deploys\n  fix: merge feature into main, and run urepo deploy c@qa"
+            );
+            assert!(results[1].is_err());
+            let held = held.lock().unwrap();
+            assert!(held.requests.is_empty());
+            assert_eq!(held.deployments.len(), start);
+        });
+    }
 }
 
 #[test]
@@ -977,9 +1086,107 @@ fn all_goes_on_when_one_fails_and_what_needs_it_waits() {
             .map(|held| match &held.why {
                 Why::Failed(error) => format!("{} {error}", held.project),
                 Why::Waits(needed) => format!("{} waits for {needed}", held.project),
+                Why::Checking(commit) => {
+                    format!("{} waits for the check of {commit}", held.project)
+                }
             })
             .collect();
         assert_eq!(held, ["a a@dev failed: the host refused", "b waits for a"]);
+    });
+}
+
+#[test]
+fn a_cell_that_the_forge_cannot_read_is_unknown_and_the_others_show() {
+    sim::check(|world| {
+        let mut forge = forge(true, &["a", "c", "d"]);
+        forge.broken = Some("qa");
+        let extensions = extensions(forge, None);
+        let tasks = TestTasks::default();
+        let projects = projects();
+        let config = config(false);
+        let history = TestHistory::default();
+        let rows = world
+            .run(async |sys| {
+                let builds = Local::new(
+                    sys,
+                    Path::new("/repo"),
+                    Path::new("/cache"),
+                    &tasks,
+                    extensions.forge.as_ref(),
+                );
+                let deployer = Deployer {
+                    sys,
+                    root: PathBuf::from("/repo"),
+                    config: &config,
+                    projects: &projects,
+                    extensions: &extensions,
+                    history: &history,
+                    tasks: &tasks,
+                    builds: &builds,
+                    parse,
+                };
+                deployer.status().await.unwrap()
+            })
+            .finished()
+            .unwrap();
+        for row in &rows {
+            let shown: Vec<(Option<String>, bool)> = row
+                .cells
+                .iter()
+                .map(|cell| {
+                    (
+                        cell.commit.as_ref().map(|commit| commit.short().to_owned()),
+                        cell.unknown.is_some(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                shown,
+                [
+                    (Some(START.to_owned()), false),
+                    (None, true),
+                    (Some(START.to_owned()), false)
+                ],
+                "{}",
+                row.project
+            );
+        }
+    });
+}
+
+#[test]
+fn the_first_environment_keeps_what_it_runs_while_the_newest_check_runs() {
+    sim::check(|world| {
+        let forge = forge(true, &["a", "c", "d"]);
+        forge.held().marks.remove(&commit(CHANGE_D));
+        let held = Arc::clone(&forge.held);
+        let start = held.lock().unwrap().deployments.len();
+        let extensions = extensions(forge, None);
+        let tasks = TestTasks::default();
+        let results = deploy_all(
+            world,
+            &TestHistory::default(),
+            &projects(),
+            &config(false),
+            &extensions,
+            &tasks,
+            &["all@dev"],
+        );
+        let deploys = results[0].as_ref().unwrap();
+        assert!(deploys.steps.is_empty());
+        let waiting: Vec<(String, Why)> = deploys
+            .held
+            .iter()
+            .map(|held| (held.project.clone(), held.why.clone()))
+            .collect();
+        assert_eq!(
+            waiting,
+            [
+                ("c".to_owned(), Why::Checking(CHANGE_D.to_owned())),
+                ("a".to_owned(), Why::Checking(CHANGE_D.to_owned()))
+            ]
+        );
+        assert_eq!(held.lock().unwrap().deployments.len(), start);
     });
 }
 
@@ -1179,7 +1386,7 @@ fn a_commit_that_is_not_on_main_never_deploys() {
         let marks = held.lock().unwrap().marks[&commit(START)].clone();
         held.lock().unwrap().marks.insert(commit(BRANCH), marks);
         let id = held.lock().unwrap().deployments.len().to_string();
-        held.lock().unwrap().deployments.push(Deployment {
+        held.lock().unwrap().deployments.push(DeployRecord {
             id,
             environment: "dev".to_owned(),
             build: Build {
@@ -1257,6 +1464,58 @@ fn a_change_to_urepo_toml_changes_only_the_projects_whose_part_of_it_changed() {
     });
 }
 
+#[test]
+fn a_change_to_what_every_task_reads_changes_every_project() {
+    for part in ["[env] ACME", "passthrough DOCKER_HOST", "ignore vendor"] {
+        sim::check(|world| {
+            let history = TestHistory {
+                more: vec![Change {
+                    commit: commit(CHANGE_FILE),
+                    parent: None,
+                    files: vec!["urepo.toml".to_owned()],
+                }],
+                files: BTreeMap::from([
+                    (commit(CHANGE_D), "a test\nc test".to_owned()),
+                    (commit(CHANGE_FILE), format!("a test\nc test\n{part}")),
+                ]),
+            };
+            let extensions = extensions(forge(true, &["a", "c", "d"]), None);
+            let tasks = TestTasks::default();
+            let projects = projects();
+            let config = config(false);
+            let rows = world
+                .run(async |sys| {
+                    let builds = Local::new(
+                        sys,
+                        Path::new("/repo"),
+                        Path::new("/cache"),
+                        &tasks,
+                        extensions.forge.as_ref(),
+                    );
+                    let deployer = Deployer {
+                        sys,
+                        root: PathBuf::from("/repo"),
+                        config: &config,
+                        projects: &projects,
+                        extensions: &extensions,
+                        history: &history,
+                        tasks: &tasks,
+                        builds: &builds,
+                        parse,
+                    };
+                    deployer.status().await.unwrap()
+                })
+                .finished()
+                .unwrap();
+            let behind: Vec<(String, usize)> = rows
+                .iter()
+                .map(|row| (row.project.clone(), row.cells[1].behind))
+                .collect();
+            assert_eq!(behind, [("a".to_owned(), 2), ("c".to_owned(), 2)], "{part}");
+        });
+    }
+}
+
 /// A source of numbers for the generated scenarios, from the seed of the
 /// world.
 struct Numbers(u64);
@@ -1298,15 +1557,15 @@ fn no_deploy_happens_unless_both_rules_hold_for_its_one_commit() {
             for environment in ["dev", "qa", "prod"] {
                 if numbers.below(3) > 0 {
                     let id = held.deployments.len().to_string();
-                    held.deployments.push(Deployment {
+                    held.deployments.push(DeployRecord {
                         id,
                         environment: environment.to_owned(),
                         build: Build {
                             project: project.to_owned(),
                             commit: commit([START, CHANGE_C, BRANCH][numbers.below(3)]),
                             digest: format!("start-{project}"),
-                            keep: vec![format!("{project}/dist")],
-                            image: None,
+                            keep: Vec::new(),
+                            image: Some(format!("registry/{project}@start-{project}")),
                         },
                         state: DeployState::Succeeded,
                         by: None,
@@ -1315,9 +1574,13 @@ fn no_deploy_happens_unless_both_rules_hold_for_its_one_commit() {
                 }
             }
         }
+        // Each build of the record is an image, so a later environment can
+        // run it on this machine, and only the rules hold a deploy.
         let start = held.deployments.len();
         let forge = TestForge {
-            here: true,
+            job: job(true),
+            open: false,
+            broken: None,
             held: Arc::new(Mutex::new(held)),
         };
         let shared = Arc::clone(&forge.held);
@@ -1347,10 +1610,9 @@ fn no_deploy_happens_unless_both_rules_hold_for_its_one_commit() {
         let held = shared.lock().unwrap();
         let projects = linked();
         let by_name = crate::links::by_name(&projects);
+        // A deploy adds itself to the record only after both rules held, so
+        // each deploy that it adds holds them, whatever its state is now.
         for (index, deployment) in held.deployments.iter().enumerate().skip(start) {
-            if deployment.state != DeployState::Succeeded {
-                continue;
-            }
             let build = &deployment.build;
             assert_ne!(
                 build.commit.short(),

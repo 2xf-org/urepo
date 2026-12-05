@@ -9,8 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::environment::Environment;
-use crate::tool::Tool;
+use crate::{Environment, Tool};
 
 /// The name of the file that holds what a repository decides. Only the one
 /// at the root of the repository is read.

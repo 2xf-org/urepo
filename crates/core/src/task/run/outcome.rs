@@ -12,6 +12,8 @@ pub struct Planned {
     pub task: TaskName,
     /// Why it would run, or `None` when it is cached.
     pub reason: Option<Reason>,
+    /// Why it would fail before it runs, with the fix, or `None`.
+    pub fails: Option<String>,
 }
 
 /// How a task of a run ended.

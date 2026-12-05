@@ -1,0 +1,2 @@
+$ urepo deploy all@qa
+No project is behind in qa.

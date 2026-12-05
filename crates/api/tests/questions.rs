@@ -109,6 +109,7 @@ fn find() {
                 stub: Vec::new(),
                 keep: vec!["~/.cache/uv".to_owned()],
                 install: Some("uv sync --frozen".to_owned()),
+                made: vec![".venv".to_owned()],
             }],
             projects: vec![project_a()],
             read: vec!["a/pyproject.toml".to_owned()],

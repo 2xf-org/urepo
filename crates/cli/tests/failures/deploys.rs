@@ -1,0 +1,290 @@
+//! The failure cases of deploys. They belong to track D.
+
+use super::*;
+
+/// `run` fails halfway: urepo shows `failed`, claims nothing about what the
+/// environment runs, and deploys again on the next request.
+#[test]
+fn a_run_that_fails_halfway_shows_failed_and_tries_again() {
+    let repo = c_in_dev();
+    passes(&repo.urepo(&["deploy", "c@qa"]));
+    let commit = repo
+        .github
+        .requested_commit()
+        .expect("a request names its commit");
+    repo.fail("c");
+    let failed = repo.deploy_job(&["deploy", "c@qa", "--commit", &commit]);
+    assert_eq!(failed.status, 1, "{}", failed.both());
+    let deployments = repo.github.deployments("c", "qa");
+    assert_eq!(
+        deployments.last().map(|(_, state)| state.as_str()),
+        Some("failure")
+    );
+    let status = repo.urepo(&["deploy"]);
+    let line = row(&status.out, "c");
+    assert!(line.contains("8d2c7f0   failed"), "{line}");
+    repo.heal("c");
+    passes(&repo.urepo(&["deploy", "c@qa"]));
+    passes(&repo.deploy_job(&["deploy", "c@qa", "--commit", &commit]));
+    let status = repo.urepo(&["deploy"]);
+    assert!(!row(&status.out, "c").contains("failed"), "{}", status.out);
+}
+
+/// `verify` fails: the same, and the next environment stays closed for
+/// that commit.
+#[test]
+#[ignore = "D2: verify is not built yet"]
+fn a_failed_verify_closes_the_next_environment() {
+    let mut repo = started();
+    repo.replace(
+        "urepo.toml",
+        "[project.c]\ndeploy = \"wrangler\"\n",
+        "[project.c.deploy]\nuse    = \"wrangler\"\nverify = \"sh-task smoke {environment}\"\n",
+    );
+    repo.append("c/index.html", "<p>new</p>\n");
+    let sha = repo.commit("3e1f0c2");
+    repo.github.mark(&sha, &PROJECTS);
+    passes(&repo.deploy_job(&["deploy", "all@dev"]));
+    passes(&repo.urepo(&["deploy", "c@qa"]));
+    repo.fail("acme");
+    let failed = repo.deploy_job(&["deploy", "c@qa", "--commit", &sha]);
+    assert_eq!(failed.status, 1, "{}", failed.both());
+    repo.heal("acme");
+    assert!(row(&repo.urepo(&["deploy"]).out, "c").contains("failed"));
+    let refused = repo.urepo(&["deploy", "c@prod", "--commit", &sha]);
+    assert_eq!(refused.status, 1, "{}", refused.both());
+    assert!(refused.err.contains("verify failed"), "{}", refused.err);
+}
+
+/// Two requests arrive for one project and one environment: urepo runs them
+/// one after the other, never together.
+#[test]
+fn two_requests_for_one_environment_never_run_together() {
+    let repo = c_in_dev();
+    passes(&repo.urepo(&["deploy", "c@qa"]));
+    let commit = repo
+        .github
+        .requested_commit()
+        .expect("a request names its commit");
+    repo.slow("c");
+    repo.forget_calls();
+    let children: Vec<_> = (0..2)
+        .map(|_| {
+            repo.command(
+                &repo.root(),
+                &["deploy", "c@qa", "--commit", &commit],
+                &DEPLOY_JOB,
+            )
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("urepo starts")
+        })
+        .collect();
+    for mut child in children {
+        let _ = child.wait();
+    }
+    let mut running = 0;
+    for call in repo.calls() {
+        if call.starts_with("wrangler deploy") {
+            running += 1;
+            assert_eq!(running, 1, "two deploys ran together: {:?}", repo.calls());
+        } else if call.starts_with("done wrangler deploy") {
+            running -= 1;
+        }
+    }
+}
+
+/// A request comes from a branch: urepo refuses it, with the reason.
+#[test]
+fn a_request_from_a_branch_is_refused() {
+    let repo = c_in_dev();
+    let sha = repo.head();
+    let run = repo.urepo_with(
+        &["deploy", "c@qa", "--commit", &sha],
+        &[
+            ("GITHUB_ACTIONS", "true"),
+            ("GITHUB_REF", "refs/heads/feature"),
+            ("GITHUB_EVENT_NAME", "repository_dispatch"),
+            (
+                "GITHUB_WORKFLOW_REF",
+                "acme/acme/.github/workflows/deploy.yml@refs/heads/feature",
+            ),
+        ],
+    );
+    assert_eq!(run.status, 1, "{}", run.both());
+    assert!(run.err.contains("only main deploys"), "{}", run.err);
+    assert_eq!(repo.github.deployments("c", "qa").len(), 1);
+    assert!(
+        repo.github.dispatches().is_empty(),
+        "a branch requests nothing"
+    );
+}
+
+/// An approval comes from a person who is not named: urepo refuses it,
+/// with the reason.
+#[test]
+#[ignore = "D2: approvals are not built yet"]
+fn an_approval_from_a_person_who_is_not_named_is_refused() {
+    let mut repo = c_in_dev();
+    repo.append("urepo.toml", "\n[environment.qa]\napprove = [\"mara\"]\n");
+    repo.commit("approve");
+    repo.login("ann");
+    passes(&repo.urepo(&["deploy", "c@qa"]));
+    let refused = repo.urepo(&["deploy", "c@qa", "--approve"]);
+    assert_eq!(refused.status, 1, "{}", refused.both());
+    assert!(refused.err.contains("mara"), "{}", refused.err);
+    assert!(
+        repo.github
+            .deployments("c", "qa")
+            .iter()
+            .all(|(_, state)| state != "in_progress"),
+        "nothing runs"
+    );
+}
+
+/// `all@qa`, and one project fails: urepo deploys the others, except the
+/// projects that need the failed one.
+#[test]
+fn all_at_qa_deploys_the_others_when_one_fails() {
+    let mut repo = with_two_more_sites();
+    repo.append("c/index.html", "<p>new</p>\n");
+    repo.append("f/index.html", "<p>new</p>\n");
+    let sha = repo.commit("3e1f0c2");
+    repo.github.mark(&sha, &["a", "b", "c", "d", "e", "f"]);
+    passes(&repo.deploy_job(&["deploy", "all@dev"]));
+    repo.fail("c");
+    let run = repo.deploy_job(&["deploy", "all@qa"]);
+    assert_eq!(run.status, 1, "{}", run.both());
+    let last = |project: &str| repo.github.deployments(project, "qa").last().cloned();
+    assert_eq!(
+        last("c").map(|(_, state)| state),
+        Some("failure".to_owned())
+    );
+    assert_ne!(
+        last("e").map(|(commit, _)| commit),
+        Some(sha.clone()),
+        "e needs c, and waits"
+    );
+    assert_eq!(
+        last("f"),
+        Some((sha.clone(), "success".to_owned())),
+        "f goes on"
+    );
+}
+
+/// A deploy never takes a build of a different commit than the one whose
+/// checks passed.
+#[test]
+fn a_deploy_never_takes_the_build_of_another_commit() {
+    let mut repo = started();
+    repo.append("c/index.html", "<p>x</p>\n");
+    let checked = repo.commit("3e1f0c2");
+    repo.github.mark(&checked, &PROJECTS);
+    repo.append("c/index.html", "<p>y</p>\n");
+    repo.commit("5f1a9b3");
+    let run = repo.deploy_job(&["deploy", "c@dev", "--commit", &checked]);
+    assert_eq!(
+        run.status,
+        1,
+        "dev takes the newest commit of main: {}",
+        run.both()
+    );
+    assert!(
+        run.err.contains("c@dev cannot take") && run.err.contains("fix: urepo deploy c@dev"),
+        "{}",
+        run.err
+    );
+    let sent = repo.calls_of("wrangler sends");
+    assert!(sent.is_empty(), "a refused deploy sends nothing: {sent:?}");
+    let run = repo.deploy_job(&["deploy", "all@dev"]);
+    assert_eq!(
+        run.status,
+        0,
+        "the newest commit of main has no check yet, so dev waits: {}",
+        run.both()
+    );
+    assert!(
+        run.err.contains("c@dev waits, because the check of"),
+        "{}",
+        run.err
+    );
+    assert!(
+        !repo
+            .calls_of("wrangler sends")
+            .iter()
+            .any(|call| call.contains("<p>y</p>")),
+        "{:?}",
+        repo.calls()
+    );
+}
+
+/// A record in the forge that urepo cannot read is refused.
+#[test]
+fn a_malformed_record_in_the_forge_is_refused() {
+    let repo = started();
+    let sha = repo.head();
+    repo.github.deployment(
+        "c",
+        "qa",
+        &sha,
+        json!({"build": 5, "keep": "c/dist"}),
+        &["success"],
+    );
+    let run = repo.urepo(&["deploy"]);
+    assert_eq!(run.status, 1, "{}", run.both());
+    assert!(
+        run.err
+            .contains("of c to qa names no build, so urepo trusts no deploy of it")
+            && run
+                .err
+                .ends_with("  fix: remove that deployment on GitHub\n"),
+        "{}",
+        run.err
+    );
+}
+
+/// An `auto` environment uses only its own secrets: the job of `dev` deploys
+/// to `dev` only and asks for no other run, and the job of `qa`, which runs
+/// after it in the same run with the secrets of `qa`, deploys what `dev`
+/// made live.
+#[test]
+fn an_auto_environment_uses_only_its_own_secrets() {
+    let mut repo = Repo::acme();
+    repo.append("urepo.toml", "\n[environment.qa]\nauto = true\n");
+    let sha = repo.commit("auto");
+    repo.relabel(&sha, "8d2c7f0");
+    passes(&repo.urepo(&["run"]));
+    repo.github.mark(&sha, &PROJECTS);
+    for project in ["a", "b", "c"] {
+        for environment in ENVIRONMENTS {
+            repo.github.deployed(project, environment, &sha);
+        }
+    }
+    repo.append("c/index.html", "<p>new</p>\n");
+    let sha = repo.commit("3e1f0c2");
+    repo.github.mark(&sha, &PROJECTS);
+    let mut variables = DEPLOY_JOB.to_vec();
+    variables.push(("CLOUDFLARE_API_TOKEN", "the-token-of-dev"));
+    passes(&repo.urepo_with(&["deploy", "all@dev"], &variables));
+    let deploys = repo.calls_of("wrangler deploy");
+    assert!(
+        !deploys.is_empty()
+            && deploys
+                .iter()
+                .all(|call| call.starts_with("wrangler deploy --env dev ")),
+        "{deploys:?}"
+    );
+    assert!(repo.github.requests().is_empty());
+    let mut variables = DEPLOY_JOB.to_vec();
+    variables.push(("CLOUDFLARE_API_TOKEN", "the-token-of-qa"));
+    passes(&repo.urepo_with(&["deploy", "c@qa", "--commit", &sha], &variables));
+    let deploys = repo.calls_of("wrangler deploy");
+    assert!(
+        deploys
+            .last()
+            .is_some_and(|call| call.starts_with("wrangler deploy --env qa ")),
+        "{deploys:?}"
+    );
+    assert!(repo.github.requests().is_empty());
+}

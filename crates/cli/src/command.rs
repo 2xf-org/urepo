@@ -5,7 +5,7 @@ use urepo_sys::{BoxFuture, Sys};
 
 use crate::arguments::Arguments;
 use crate::failure::Failure;
-use crate::report::Outcome;
+use crate::render::report::Outcome;
 
 /// One command of `urepo`.
 pub(crate) struct Command {

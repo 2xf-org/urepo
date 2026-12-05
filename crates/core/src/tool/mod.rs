@@ -12,6 +12,8 @@ use std::path::Path;
 use urepo_api::{Config, ExtensionError, Pinned, Programs, Project, Task, Tools};
 use urepo_sys::{BoxFuture, Kind, Sys};
 
+use crate::checkout::Checkout;
+
 /// How many symbolic links the search for the program of a tool follows.
 const MOST_LINKS: usize = 16;
 
@@ -19,6 +21,12 @@ const MOST_LINKS: usize = 16;
 pub struct Shell<'shell> {
     sys: &'shell dyn Sys,
     config: &'shell Config,
+}
+
+/// The tools of `checkout`.
+#[must_use]
+pub fn open<'checkout>(checkout: &Checkout<'checkout>) -> Shell<'checkout> {
+    Shell::new(checkout.sys, checkout.config)
 }
 
 impl<'shell> Shell<'shell> {

@@ -3,11 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use urepo_api::{Config, Extensions, FILE, Project};
+use urepo_core::checkout::Checkout;
 use urepo_core::config::{self, ConfigError};
-use urepo_core::task::cache::Cache;
-use urepo_core::task::change::Change;
-use urepo_core::task::run::{Parts, Runner};
-use urepo_core::{extension, git, project, service, tool};
+use urepo_core::task::run::Runner;
+use urepo_core::{extension, git, project, service, task, tool};
 use urepo_sys::Sys;
 
 use crate::extensions;
@@ -19,8 +18,8 @@ pub(crate) struct Repository {
     pub(crate) root: PathBuf,
     /// The folder that the command was started in, from the root.
     pub(crate) folder: String,
-    /// `~/.urepo/cache`.
-    pub(crate) cache: PathBuf,
+    /// `~/.urepo`.
+    pub(crate) home: PathBuf,
     /// The file.
     pub(crate) config: Config,
     /// The files of the repository, from the root.
@@ -53,7 +52,7 @@ impl Repository {
         let files = git.files().await?;
         let tracked = git.tracked().await?;
         config::check_files(&files)?;
-        let extensions = extension::load(&config, extensions::shipped(&root))
+        let extensions = extension::load(sys, &root, &config, extensions::shipped(&root))
             .map_err(|error| Failure::usage(error.to_string()))?;
         let projects = project::find(sys, &root, &config, &extensions.languages, &files).await?;
         let folder = started
@@ -63,7 +62,7 @@ impl Repository {
             .filter(|folder| !folder.is_empty())
             .unwrap_or_else(|| ".".to_owned());
         Ok(Self {
-            cache: sys.home_folder()?.join(".urepo").join("cache"),
+            home: sys.home_folder()?.join(".urepo"),
             root,
             folder,
             config,
@@ -74,6 +73,21 @@ impl Repository {
         })
     }
 
+    /// What the command read, for each part of the core to open its parts
+    /// from.
+    pub(crate) fn checkout<'a>(&'a self, sys: &'a dyn Sys) -> Checkout<'a> {
+        Checkout {
+            sys,
+            root: &self.root,
+            home: &self.home,
+            config: &self.config,
+            files: &self.files,
+            tracked: &self.tracked,
+            projects: &self.projects,
+            extensions: &self.extensions,
+        }
+    }
+
     /// Calls `body` with the runner of the tasks of the repository, joined
     /// from the parts of the core.
     pub(crate) async fn run_with<T>(
@@ -81,32 +95,10 @@ impl Repository {
         sys: &dyn Sys,
         body: impl AsyncFnOnce(&Runner<'_>) -> T,
     ) -> T {
-        let tools = tool::Shell::new(sys, &self.config);
-        let keys = Change::new(
-            sys,
-            &self.root,
-            &self.config,
-            &self.projects,
-            &self.files,
-            &tools,
-        );
-        let results = Cache::new(sys, self.cache.clone(), &self.root);
-        let parts = Parts {
-            keys: &keys,
-            results: &results,
-            tools: &tools,
-            ports: &service::Unclaimed,
-            services: self.extensions.services.as_ref(),
-        };
-        let runner = Runner::new(
-            sys,
-            &self.root,
-            &self.config,
-            &self.projects,
-            &self.tracked,
-            parts,
-        );
-        body(&runner).await
+        let checkout = self.checkout(sys);
+        let tools = tool::open(&checkout);
+        let ports = service::open(&checkout);
+        task::run_with(&checkout, &tools, &ports, body).await
     }
 }
 

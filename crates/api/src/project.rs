@@ -2,10 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{DeployConfig, ServicesConfig};
-use crate::language::Workspace;
-use crate::task::Task;
-use crate::tool::Tool;
+use crate::{DeployConfig, ServicesConfig, Task, Tool, Workspace};
 
 /// A folder that you test or deploy as one unit, with what urepo found and
 /// what the file decides about it.

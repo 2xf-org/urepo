@@ -20,8 +20,10 @@
 //!   as [`Extensions`](urepo_api::Extensions).
 //!
 //! The modules at the top, such as `hash` and `links`, hold what more than
-//! one folder uses.
+//! one folder uses. [`checkout::Checkout`] is what a command read of a repository, and
+//! each folder opens its parts from it.
 
+pub mod checkout;
 pub mod config;
 pub mod deploy;
 pub mod extension;

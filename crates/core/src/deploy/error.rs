@@ -82,6 +82,19 @@ pub enum DeployError {
         /// What corrects it.
         fix: String,
     },
+    /// The check of the commit on `main` left no marks yet: it runs, or it
+    /// did not run.
+    #[error(
+        "{project}@{environment} cannot take {commit}: no check of {commit} on main left marks\n  fix: run the check of {commit} on main again"
+    )]
+    Unchecked {
+        /// The name of the project.
+        project: String,
+        /// The name of the environment.
+        environment: String,
+        /// The commit, short.
+        commit: String,
+    },
     /// The folder holds another commit than the one that the build is of.
     #[error(
         "the folder holds {checkout}, and the build of {project} must be made from {commit}, the commit that it deploys\n  fix: git checkout {commit}"

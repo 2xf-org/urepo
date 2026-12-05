@@ -344,7 +344,7 @@ In a JavaScript project, every script in `package.json` is also a task. `urepo r
 
 The core adds no `after`. The `build` task that a language gives has `after = ["^build"]`, and its `test` task has `after = ["^test"]`. `urepo list a` shows the `after` of each task, with where it comes from. Every other task, such as `dev`, `lint`, or a task of the file, waits for nothing unless it says so. So a failed `d:test` leaves `a:test` `skipped`.
 
-Each language knows the command that installs the dependencies of a workspace, such as `npm ci` or `uv sync --frozen`. Before the first task of a project runs, urepo installs the dependencies of its workspace, and it does that again only when a manifest or the lockfile changes. The install is not a task, and `urepo run` shows it only when it fails. Setup that only one project needs, such as a browser for its end to end tests, is an ordinary task that its `test` waits for.
+Each language knows the command that installs the dependencies of a workspace, such as `npm ci` or `uv sync --frozen`. Before the first task of a project runs, urepo installs the dependencies of its workspace. It does that again only when a manifest or the lockfile changes, or when a folder that the install makes, such as `node_modules`, is gone. The install is not a task, and `urepo run` shows it only when it fails. Setup that only one project needs, such as a browser for its end to end tests, is an ordinary task that its `test` waits for.
 
 ### When a task runs again
 
@@ -379,7 +379,7 @@ When urepo cannot tell what a task reads, it runs the task.
 
 The tasks in `[check]` are the ones that a pull request must pass. urepo runs them in CI. `urepo run` with no task runs all of them, so one word on your machine does what the check will do. Every other task, such as `dev` or `migrate`, never runs in CI.
 
-What urepo caches does not depend on `[check]` alone. urepo caches a task when it is a check task, when a check task waits for it, or when it has `outputs`. Every other task runs each time you ask for it. A task with `secrets` is cached on your machine only, so CI runs it each time. A task that failed is never cached.
+What urepo caches does not depend on `[check]` alone. urepo caches a task when it is a check task, when a check task waits for it, or when it has `outputs`. Every other task runs each time you ask for it. A task with `secrets` is cached on your machine only, so CI runs it each time. A task that is not a check task and has no `outputs`, but that a check task waits for, is cached on your machine only too. Its effect stays on the machine, such as a browser that it installs, so a new CI runner runs it again. A task that failed is never cached.
 
 ### Variables
 
@@ -787,7 +787,7 @@ b         a4c2e88   8d2c7f0   2 behind   8d2c7f0   2 behind
 c         3e1f0c2   3e1f0c2              3e1f0c2
 ```
 
-`behind` counts the commits on `main` that change the project, or a project that it needs, since the commit that the environment runs. A commit that changes only `urepo.toml` changes a project only when what the file says about that project changes: its table, the tasks of its language, `[check]`, the pins of the tools that it reads, and the environments when it is deployed.
+`behind` counts the commits on `main` that change the project, or a project that it needs, since the commit that the environment runs. A commit that changes only `urepo.toml` changes a project only when what the file says about that project changes. That is its table, the tasks of its language, `[check]`, `[env]`, `passthrough`, and `ignore`. It is also the pin and the `[tool.<name>]` table of each tool that it reads, and the environments when it is deployed.
 
 ### Where the record lives
 
@@ -841,13 +841,13 @@ urepo finds the program by its name, `urepo-lang-go`. This is one question that 
 ```json
 {
   "version": 1,
-  "workspaces": [{"path": ".", "files": ["pyproject.toml", "uv.lock"], "lockfile": "uv.lock", "stub": ["pyproject.toml"], "keep": ["~/.cache/uv"], "install": "uv sync --frozen"}],
+  "workspaces": [{"path": ".", "files": ["pyproject.toml", "uv.lock"], "lockfile": "uv.lock", "stub": ["pyproject.toml"], "keep": ["~/.cache/uv"], "install": "uv sync --frozen", "made": [".venv"]}],
   "projects": [{"path": "a", "workspace": ".", "needs": [{"path": "d", "from": "a/pyproject.toml"}], "locked": "9f2c41"}],
   "read": ["pyproject.toml", "uv.lock", "a/pyproject.toml"]
 }
 ```
 
-`folders` lists the folders where the extension can look. Each question and each answer has a `version`. `workspace` names the workspace of the project. `files` are the root files of the workspace, which `{context}` holds and each task of a member reads. `lockfile` names the one of them that locks the packages. `stub` lists the files that `{context}` holds of each other member of the workspace. `keep` lists the folders that a CI job keeps between runs. `install` is the command that installs the dependencies of the workspace. `needs` gives the folder of each project that the project needs, and the manifest that says so. `locked` stands for the locked packages that the project uses. `read` lists the files that the answer came from. urepo asks again only when one of them changes.
+`folders` lists the folders where the extension can look. Each question and each answer has a `version`. `workspace` names the workspace of the project. `files` are the root files of the workspace, which `{context}` holds and each task of a member reads. `lockfile` names the one of them that locks the packages. `stub` lists the files that `{context}` holds of each other member of the workspace. `keep` lists the folders that a CI job keeps between runs. `install` is the command that installs the dependencies of the workspace. `made` lists the folders that `install` makes, such as `.venv`. `needs` gives the folder of each project that the project needs, and the manifest that says so. `locked` stands for the locked packages that the project uses. `read` lists the files that the answer came from. urepo asks again only when one of them changes.
 
 The answer to `tasks` gives each task with its command, its `after`, its `outputs`, where it comes from, and its tools, such as `{"name": "test", "run": ["uv run --locked pytest"], "after": ["^test"], "outputs": [], "from": "python", "tools": ["python", "uv"]}`. `tools` names the tools that the task reads.
 

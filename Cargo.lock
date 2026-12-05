@@ -1811,6 +1811,7 @@ name = "urepo-cli"
 version = "202612.4.7"
 dependencies = [
  "flate2",
+ "saphyr",
  "serde",
  "serde_json",
  "tempfile",
@@ -1875,6 +1876,7 @@ version = "202612.4.7"
 dependencies = [
  "flate2",
  "futures",
+ "saphyr",
  "serde",
  "serde_json",
  "urepo-api",

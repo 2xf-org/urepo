@@ -6,6 +6,14 @@
 use urepo_api::{ExtensionError, Port, Ports, Project};
 use urepo_sys::BoxFuture;
 
+use crate::checkout::Checkout;
+
+/// The ports of the worktree of `checkout`.
+#[must_use]
+pub fn open(_checkout: &Checkout<'_>) -> Unclaimed {
+    Unclaimed
+}
+
 /// The ports of a worktree that claims none.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Unclaimed;

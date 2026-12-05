@@ -168,8 +168,15 @@ impl History for Repository<'_> {
             if !ran.succeeded {
                 return Ok(None);
             }
-            let text = process::output(self.sys, &self.root, &["show", &object]).await?;
-            Ok(Some(text.into_bytes()))
+            let ran = process::run(self.sys, &self.root, &["show", &object]).await?;
+            if !ran.succeeded {
+                return Err(GitError::Failed {
+                    arguments: format!("show {object}"),
+                    reason: ran.stderr,
+                }
+                .into());
+            }
+            Ok(Some(ran.bytes))
         })
     }
 
@@ -233,6 +240,29 @@ mod tests {
         assert_eq!(changes[1].parent, Some(changes[0].commit.clone()));
         assert_eq!(changes[0].files, ["c/index.html"]);
         assert_eq!(changes[1].files, ["a/app.py", "d/prices.py"]);
+    }
+
+    #[test]
+    fn a_file_at_a_commit_reads_as_its_bytes() {
+        let mut world = urepo_sys::sim::World::new(3);
+        world.files_mut().create_folder("/repo");
+        world.process(|invocation| {
+            let show = invocation.command.arguments.first().map(String::as_str) == Some("show");
+            Some(if show {
+                urepo_sys::sim::Behaviour::exit(0).stdout(vec![0xff, 0xfe, b'\n'])
+            } else {
+                urepo_sys::sim::Behaviour::exit(0)
+            })
+        });
+        let read = world
+            .run(async |sys| {
+                let repository = Repository::new(sys, PathBuf::from("/repo"));
+                let commit: Commit = "3e1f0c2".parse().unwrap();
+                repository.read(&commit, "logo.png").await.unwrap()
+            })
+            .finished()
+            .unwrap();
+        assert_eq!(read, Some(vec![0xff, 0xfe, b'\n']));
     }
 
     #[test]

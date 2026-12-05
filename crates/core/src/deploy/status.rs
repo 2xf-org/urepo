@@ -31,31 +31,42 @@ pub struct Cell {
     pub failed: bool,
     /// Whether a deploy after that commit waits for an approval.
     pub waiting: bool,
+    /// Why urepo cannot tell what the environment runs, with the fix, or
+    /// `None` when it can.
+    pub unknown: Option<String>,
 }
 
 impl Deployer<'_> {
     /// What each environment runs of each project that is deployed, by
-    /// name. The cells are read together.
+    /// name. The cells are read together. A cell that the forge or git
+    /// cannot answer is unknown, and the others still show.
     ///
     /// # Errors
     ///
-    /// When the forge or git cannot answer.
+    /// When git cannot give the newest commit of `main`.
     pub async fn status(&self) -> Result<Vec<Row>, DeployError> {
         let main = self.history.main().await?;
         let mut projects = self.deployed();
         projects.sort_by(|left, right| left.name.cmp(&right.name));
         let rows = projects.into_iter().map(|project| async {
-            let cells = self
-                .config
-                .environments
-                .iter()
-                .map(|environment| self.cell(project, environment, &main));
-            Ok::<Row, DeployError>(Row {
+            let cells = self.config.environments.iter().map(|environment| async {
+                self.cell(project, environment, &main)
+                    .await
+                    .unwrap_or_else(|error| Cell {
+                        environment: environment.name.clone(),
+                        commit: None,
+                        behind: 0,
+                        failed: false,
+                        waiting: false,
+                        unknown: Some(error.to_string()),
+                    })
+            });
+            Row {
                 project: project.name.clone(),
-                cells: future::try_join_all(cells).await?,
-            })
+                cells: future::join_all(cells).await,
+            }
         });
-        future::try_join_all(rows).await
+        Ok(future::join_all(rows).await)
     }
 
     /// What `environment` runs of `project`, and how far behind `main` it is.
@@ -76,6 +87,7 @@ impl Deployer<'_> {
             behind,
             failed: live.failed,
             waiting: live.waiting,
+            unknown: None,
         })
     }
 }

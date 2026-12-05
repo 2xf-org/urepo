@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use urepo_api::{
-    Commit, Deploy, DeployState, Deployment, Project, ProjectPlace, Request, RunQuestion,
+    Commit, Deploy, DeployRecord, DeployState, Job, Project, ProjectPlace, Request, RunQuestion,
 };
 
 use crate::deploy::deployer::{Deployer, Live};
@@ -90,6 +90,9 @@ pub enum Why {
     Failed(DeployError),
     /// A project that it needs did not go, so it waits.
     Waits(String),
+    /// The check of this commit on `main` left no marks yet, so the first
+    /// environment keeps what it runs.
+    Checking(String),
 }
 
 /// What a deploy did: the deploys that went, and the projects that did not.
@@ -160,10 +163,10 @@ impl Deployer<'_> {
             });
         };
         let (index, _) = self.environment(environment)?;
-        let here = self.extensions.forge.deploys_here(self.sys);
+        let job = self.extensions.forge.job(self.sys);
         if project != "all" {
             let project = self.project(project)?;
-            let step = self.step(project, index, commit, dry_run, here).await?;
+            let step = self.step(project, index, commit, dry_run, &job).await?;
             return Ok(Deploys {
                 steps: vec![step],
                 held: Vec::new(),
@@ -185,12 +188,15 @@ impl Deployer<'_> {
                 .map(|held| held.project.clone());
             let why = match waits {
                 Some(waits) => Why::Waits(waits),
-                None => match self.step(project, index, None, dry_run, here).await {
+                None => match self.step(project, index, None, dry_run, &job).await {
                     Ok(step) => {
                         if step.action != Action::Runs {
                             deploys.steps.push(step);
                         }
                         continue;
+                    }
+                    Err(DeployError::Unchecked { commit, .. }) if index == 0 => {
+                        Why::Checking(commit)
                     }
                     Err(error) => Why::Failed(error),
                 },
@@ -204,15 +210,17 @@ impl Deployer<'_> {
         Ok(deploys)
     }
 
-    /// Deploys `project` to the environment at `index` when `here`, or else
-    /// asks the forge to.
+    /// Deploys `project` to the environment at `index` in the deploy job of
+    /// `main`, or else asks the forge to. A job of the forge for another
+    /// branch is refused, and a request goes only to an environment that
+    /// accepts only `main`.
     async fn step(
         &self,
         project: &Project,
         index: usize,
         commit: Option<&Commit>,
         dry_run: bool,
-        here: bool,
+        job: &Job,
     ) -> Result<Step, DeployError> {
         let environment = &self.config.environments[index];
         let live = self.live(&project.name, &environment.name).await?;
@@ -246,12 +254,32 @@ impl Deployer<'_> {
                     .collect();
             }
         }
+        let here = match job {
+            Job::Ci { branch, .. } if branch != "main" && !dry_run => {
+                return Err(DeployError::Refused {
+                    project: project.name.clone(),
+                    environment: environment.name.clone(),
+                    commit: format!("{} from the branch {branch}", to.short()),
+                    rule: "only main deploys".to_owned(),
+                    fix: format!(
+                        "merge {branch} into main, and run urepo deploy {}@{}",
+                        project.name, environment.name
+                    ),
+                });
+            }
+            Job::Ci { deploys, .. } => *deploys,
+            Job::Laptop => false,
+        };
         self.check_rules(project, index, &to).await?;
         if dry_run {
             step.action = Action::Allowed;
             return Ok(step);
         }
         if !here {
+            self.extensions
+                .forge
+                .only_main(self.sys, &environment.name)
+                .await?;
             let request = Request {
                 project: project.name.clone(),
                 environment: environment.name.clone(),
@@ -284,7 +312,7 @@ impl Deployer<'_> {
         index: usize,
         commit: &Commit,
         live: &Live,
-    ) -> Result<(Commit, Option<Deployment>), DeployError> {
+    ) -> Result<(Commit, Option<DeployRecord>), DeployError> {
         if index == 0 {
             let (to, source) = self.target(project, index, live).await?;
             if !to.as_str().starts_with(commit.as_str()) {
@@ -380,7 +408,7 @@ impl Deployer<'_> {
         project: &Project,
         index: usize,
         live: &Live,
-    ) -> Result<(Commit, Option<Deployment>), DeployError> {
+    ) -> Result<(Commit, Option<DeployRecord>), DeployError> {
         if index > 0 {
             let before = &self.config.environments[index - 1].name;
             let source = self.live(&project.name, before).await?;
@@ -416,7 +444,7 @@ impl Deployer<'_> {
         deploy: &dyn Deploy,
         index: usize,
         commit: &Commit,
-        source: Option<Deployment>,
+        source: Option<DeployRecord>,
     ) -> Result<Ran, DeployError> {
         self.tasks
             .install(&project.name)
@@ -448,7 +476,7 @@ impl Deployer<'_> {
         let context = self.builds.context(project).await?;
         let environment = self.config.environments[index].name.clone();
         let forge = &self.extensions.forge;
-        let entry = Deployment {
+        let entry = DeployRecord {
             id: String::new(),
             environment: environment.clone(),
             build: build.clone(),

@@ -10,8 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::deploy::{BuildQuestion, RunQuestion};
-use crate::language::{FindQuestion, TasksQuestion};
+use crate::{BuildQuestion, FindQuestion, RunQuestion, TasksQuestion};
 
 /// The version of the questions and answers that this urepo writes. It reads
 /// each version from 1 up to this one.

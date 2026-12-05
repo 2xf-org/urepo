@@ -151,6 +151,7 @@ fn workspace(sys: &dyn Sys, question: &FindQuestion, path: &str, member: &str) -
         stub,
         keep: vec![KEEP.to_owned()],
         install: Some(if locked { "npm ci" } else { "npm install" }.to_owned()),
+        made: vec!["node_modules".to_owned()],
     }
 }
 

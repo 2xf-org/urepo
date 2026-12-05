@@ -1,6 +1,6 @@
 # Contract C3: the words on the screen
 
-Each file in `golden/` holds one output that a person can see. `main.rs` has one test for each file. The test sets up the situation, runs the real `urepo`, and compares the output byte for byte. A test for a part that is not built yet is ignored with the id of the workstream that builds it, such as `#[ignore = "S1: not built yet"]`. When the workstream removes the ignore, the test must pass with no change to the golden file.
+Each file in `golden/` holds one output that a person can see. `main.rs` has one test for each file. The test sets up the situation, runs the real `urepo`, and compares the output byte for byte. A test for a part that is not built yet is ignored with the step of the plan that builds it, such as `#[ignore = "S1: urepo up is not built yet"]`, or with `integration` and the steps that it needs. When the step removes the ignore, the test must pass with no change to the golden file. Each track keeps its tests in its own file: `projects.rs`, `tasks.rs`, `deploys.rs`, `checks.rs`, `tools.rs`, `services.rs`, and `file.rs` for track P. `main.rs` and `integration.rs` belong to the integrator.
 
 ## The fixed phrases
 
@@ -16,6 +16,7 @@ The same situation always uses the same words, in every file and in every messag
 | `Approved by mara.`, `Forced by mara: <reason>.` | Who approved or forced a deploy, before `Requested.` or `Deployed.` |
 | `c@qa can go from 8d2c7f0 to 3e1f0c2, which dev runs.` | `--dry-run` of a deploy that a rule does not hold |
 | `c@qa already runs 3e1f0c2.` | A deploy of the build that the environment runs |
+| `No project is behind in qa.` | `urepo deploy all@qa` when no project is behind in `qa` |
 | `c@prod cannot take 3e1f0c2: <rule>` | Every refusal of a deploy, with the rule that holds it |
 | `the check of c failed at 3e1f0c2` | The first rule, with `fix: correct c, and merge the fix` |
 | `qa never ran it` | The second rule, with a fix that offers `--force` |
@@ -86,7 +87,7 @@ The design states or implies each of these outputs, but does not give its words.
 | `run-cache-does-not-answer.txt` | The warning when the bucket does not answer |
 | `deploy-dry-run.txt`, `deploy-dry-run-held.txt` | `--dry-run` of a deploy that can go, and of one that a rule holds |
 | `deploy-already-runs.txt` | A deploy of the build that the environment runs |
-| `deploy-all-to-qa.txt` | `urepo deploy all@qa` |
+| `deploy-all-to-qa.txt`, `deploy-all-nothing-behind.txt` | `urepo deploy all@qa`, and the same when no project is behind |
 | `deploy-refused-check-failed.txt`, `deploy-refused-check-of-a-needed-project-failed.txt` | The first rule refuses a deploy |
 | `deploy-refused-environment-before-never-ran-it.txt`, `deploy-refused-verify-failed.txt` | The second rule refuses a deploy |
 | `deploy-refused-environment-accepts-other-branches.txt`, `deploy-refused-request-from-a-branch.txt` | Only `main` deploys |
@@ -107,7 +108,7 @@ The design states or implies each of these outputs, but does not give its words.
 - `urepo`, `urepo help`, `urepo --help`, and `urepo -h` print the same help.
 - `urepo up` with no project starts the services of each project below the folder, as `urepo run` does.
 - `--dry-run` is an option of `run` and `deploy` only, and `--json` of every command.
-- In the table of `urepo deploy`, `failed` and `waiting for approval` take the place of `1 behind` in the cell.
+- In the table of `urepo deploy`, `failed` and `waiting for approval` take the place of `1 behind` in the cell. A cell that the forge cannot answer shows `unknown`, its error goes to standard error, and the command exits with 1.
 - A warning goes to standard error, after the table.
 - A lock that is behind in CI is a refusal, so `urepo install` exits with 1.
 - `urepo down` prints one row for each service with `stopped`.

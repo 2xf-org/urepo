@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use urepo_api::path::stays_below;
+use urepo_api::path::{inside, stays_below};
 use urepo_api::{Config, FILE, FoundTask, Task, TaskConfig};
 
 use crate::project::error::ProjectError;
@@ -77,7 +77,48 @@ pub(crate) fn tasks(
         }
     }
     ordered.extend(tasks.into_values());
+    overlapping(name, &ordered).map_err(Error::Project)?;
     Ok(ordered)
+}
+
+/// Refuses two tasks of the project `name` whose outputs are one path, or
+/// one inside the other. A restore of one would replace the files of the
+/// other.
+fn overlapping(name: &str, tasks: &[Task]) -> Result<(), ProjectError> {
+    let outputs: Vec<(&str, String)> = tasks
+        .iter()
+        .flat_map(|task| {
+            task.outputs
+                .iter()
+                .map(move |output| (task.name.as_str(), plain(output)))
+        })
+        .collect();
+    for (index, (first, first_output)) in outputs.iter().enumerate() {
+        for (second, second_output) in &outputs[index + 1..] {
+            if first != second
+                && (inside(first_output, second_output) || inside(second_output, first_output))
+            {
+                return Err(ProjectError::SharedOutput {
+                    project: name.to_owned(),
+                    first: (*first).to_owned(),
+                    first_output: first_output.clone(),
+                    second: (*second).to_owned(),
+                    second_output: second_output.clone(),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `output` with no `.` names and no `/` at its ends, so that two ways to
+/// write one path compare equal.
+fn plain(output: &str) -> String {
+    output
+        .split(['/', '\\'])
+        .filter(|name| !name.is_empty() && *name != ".")
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// `task`, with each key that `written` sets. A task that the file changes
@@ -261,6 +302,49 @@ mod tests {
         assert_eq!(tasks[0].run, ["uv run --locked pytest -q"]);
         assert_eq!(tasks[0].from, "urepo.toml");
         assert_eq!(tasks[1].name, "migrate");
+    }
+
+    #[test]
+    fn two_tasks_cannot_write_one_output_or_one_inside_the_other() {
+        let with_outputs = |name: &str, outputs: &[&str]| FoundTask {
+            outputs: outputs.iter().map(|output| (*output).to_owned()).collect(),
+            ..found(name, "gen")
+        };
+        for (one, two) in [("gen", "./gen/"), ("gen", "gen/sub"), ("gen/sub", "gen")] {
+            let error = tasks(
+                &config(),
+                "c",
+                "js",
+                vec![
+                    with_outputs("one", &["dist", one]),
+                    with_outputs("two", &[two]),
+                ],
+            )
+            .unwrap_err();
+            let Error::Project(error) = error else {
+                panic!("{error:?}");
+            };
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "c:one writes {} and c:two writes {}, so one holds the other\n  fix: give c:one and c:two outputs that do not hold each other, in [project.c.task] of urepo.toml",
+                    plain(one),
+                    plain(two)
+                )
+            );
+        }
+        assert!(
+            tasks(
+                &config(),
+                "c",
+                "js",
+                vec![
+                    with_outputs("one", &["gen"]),
+                    with_outputs("two", &["general"])
+                ],
+            )
+            .is_ok()
+        );
     }
 
     #[test]

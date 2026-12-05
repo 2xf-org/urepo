@@ -7,7 +7,7 @@ use urepo_sys::{BoxFuture, Sys};
 
 use crate::arguments::Arguments;
 use crate::command::{self, Command, Opt};
-use crate::report::Outcome;
+use crate::render::report::Outcome;
 
 /// `urepo up`.
 pub(crate) const COMMAND: Command = Command {

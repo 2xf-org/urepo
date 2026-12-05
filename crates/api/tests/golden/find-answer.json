@@ -12,7 +12,10 @@
       "keep": [
         "~/.cache/uv"
       ],
-      "install": "uv sync --frozen"
+      "install": "uv sync --frozen",
+      "made": [
+        ".venv"
+      ]
     }
   ],
   "projects": [

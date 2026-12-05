@@ -7,9 +7,11 @@ use urepo_sys::{BoxFuture, Sys};
 use crate::arguments::Arguments;
 use crate::command::{Command, Opt};
 use crate::failure::Failure;
-use crate::report::{Outcome, Report};
+use crate::render::report::{Outcome, Report};
+use crate::render::table::Table;
 use crate::repository::Repository;
-use crate::table::Table;
+use urepo_core::config::ConfigError;
+use urepo_core::project::ProjectError;
 
 /// `urepo list`.
 pub(crate) const COMMAND: Command = Command {
@@ -227,4 +229,16 @@ fn one_text(view: &OneView) -> String {
     out.push('\n');
     out.push_str(&tasks.render());
     out
+}
+
+impl From<ConfigError> for Failure {
+    fn from(error: ConfigError) -> Self {
+        Self::usage(error.to_string())
+    }
+}
+
+impl From<ProjectError> for Failure {
+    fn from(error: ProjectError) -> Self {
+        Self::usage(error.to_string())
+    }
 }

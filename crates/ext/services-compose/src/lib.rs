@@ -1,6 +1,7 @@
 //! The services extension of urepo for Docker Compose.
 //!
-//! `up`, `down`, and `status` are not built yet, so each one is refused.
+//! It has its name, and starts no service yet. `urepo up` and `urepo down`
+//! refuse to run.
 
 use urepo_api::Services;
 

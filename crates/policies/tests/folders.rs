@@ -4,10 +4,10 @@
 //! `crates/core/src`, such as `hash` and `links`, which hold what more than
 //! one folder uses.
 //!
-//! The parts of a folder that different workstreams build, such as
-//! `task/run/` and `task/cache/`, hold the same seam between each other: a
-//! file of one part reaches no other part, and a file of the folder outside
-//! its parts reaches no part. Only a `tests.rs` joins them.
+//! The parts of a folder, such as `task/run/` and `task/cache/`, hold the
+//! same seam between each other: a file of one part reaches no other part,
+//! and a file of the folder outside its parts reaches no part. Only a
+//! `tests.rs` and the `mod.rs` of the folder join them.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -19,7 +19,7 @@ use urepo_policies::{Metadata, Tree};
 /// The source folder of the core.
 const CORE: &str = "crates/core/src";
 
-/// The parts of the folders of the core that different workstreams build.
+/// The parts of the folders of the core that meet only through a seam.
 const PARTS: [&str; 4] = ["task/change", "task/run", "task/cache", "deploy/build"];
 
 /// The first two names after `crate::` of each path of a file, joined with
@@ -137,11 +137,12 @@ fn a_folder_of_the_core_uses_no_other_folder() {
             let relative = path.strip_prefix(&root).unwrap_or(&path);
             let shown = relative.to_string_lossy().replace('\\', "/");
             let own = part_of(&shown);
-            let tests = path.file_name().is_some_and(|name| name == "tests.rs");
+            let joins = path.file_name().is_some_and(|name| name == "tests.rs")
+                || shown == format!("{folder}/mod.rs");
             for reached in reached(&Tree::read(&path)) {
                 let first = reached.split('/').next().unwrap_or_default();
                 let other_folder = first != folder && !shared.contains(first);
-                let other_part = !tests
+                let other_part = !joins
                     && first == folder
                     && PARTS.contains(&reached.as_str())
                     && own != Some(reached.as_str());

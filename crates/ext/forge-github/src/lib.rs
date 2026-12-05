@@ -14,8 +14,10 @@
 //! - A request is a `repository_dispatch` event, `urepo-deploy`, which runs
 //!   the deploy workflow of `main`.
 //!
-//! `check/` holds the check workflow and the marks. `deploy/` holds the
-//! deploy workflow, the deployments, and the requests.
+//! `check/` holds the check workflow and the marks, and answers
+//! [`ForgeChecks`](urepo_api::ForgeChecks). `deploy/` holds the deploy
+//! workflow, the deployments, the requests, and the facts of a job, and
+//! answers [`ForgeDeploys`](urepo_api::ForgeDeploys).
 //!
 //! It reads its token from `GITHUB_TOKEN` or `GH_TOKEN`, or else from
 //! `gh auth token`, its repository from `GITHUB_REPOSITORY` or else from the
@@ -29,17 +31,14 @@ mod settings;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use urepo_api::{
-    Commit, Config, DeployState, Deployment, ExtensionError, Forge, ForgeFile, Marks, Project,
-    Request,
-};
-use urepo_sys::{BoxFuture, Sys};
+use urepo_api::{Config, ExtensionError, Forge};
+use urepo_sys::Sys;
 
 use crate::api::Api;
 use crate::settings::Settings;
 
-/// The events that start the deploy workflow.
-const DEPLOY_EVENTS: [&str; 3] = ["workflow_dispatch", "repository_dispatch", "workflow_run"];
+/// The runner of a job when `[check]` names none.
+const DEFAULT_RUNNER: &str = "ubuntu-latest";
 
 /// The forge extension for GitHub.
 #[derive(Debug)]
@@ -59,7 +58,7 @@ impl GitHub {
     }
 
     /// The API, with the settings that the first call read.
-    async fn api<'a>(&'a self, sys: &'a dyn Sys) -> Result<Api<'a>, ExtensionError> {
+    pub(crate) async fn api<'a>(&'a self, sys: &'a dyn Sys) -> Result<Api<'a>, ExtensionError> {
         if let Some(settings) = self.settings.get() {
             return Ok(Api::new(sys, settings));
         }
@@ -72,91 +71,14 @@ impl Forge for GitHub {
     fn name(&self) -> &str {
         "github"
     }
+}
 
-    fn checks(
-        &self,
-        _sys: &dyn Sys,
-        config: &Config,
-        projects: &[Project],
-    ) -> Result<Vec<ForgeFile>, ExtensionError> {
-        Ok(vec![
-            check::file(config, projects),
-            deploy::file(config, projects),
-        ])
-    }
-
-    fn marks<'a>(
-        &'a self,
-        sys: &'a dyn Sys,
-        commit: &'a Commit,
-    ) -> BoxFuture<'a, Result<Option<Marks>, ExtensionError>> {
-        Box::pin(async move { check::marks(&self.api(sys).await?, commit).await })
-    }
-
-    fn record<'a>(
-        &'a self,
-        sys: &'a dyn Sys,
-        project: &'a str,
-        environment: &'a str,
-    ) -> BoxFuture<'a, Result<Vec<Deployment>, ExtensionError>> {
-        Box::pin(async move { deploy::list(&self.api(sys).await?, project, environment).await })
-    }
-
-    fn add_record<'a>(
-        &'a self,
-        sys: &'a dyn Sys,
-        deployment: &'a Deployment,
-    ) -> BoxFuture<'a, Result<String, ExtensionError>> {
-        Box::pin(async move { deploy::add(&self.api(sys).await?, deployment).await })
-    }
-
-    fn set_state<'a>(
-        &'a self,
-        sys: &'a dyn Sys,
-        id: &'a str,
-        state: DeployState,
-    ) -> BoxFuture<'a, Result<(), ExtensionError>> {
-        Box::pin(async move { deploy::set_state(&self.api(sys).await?, id, state).await })
-    }
-
-    fn request<'a>(
-        &'a self,
-        sys: &'a dyn Sys,
-        request: &'a Request,
-    ) -> BoxFuture<'a, Result<(), ExtensionError>> {
-        Box::pin(async move { deploy::request(&self.api(sys).await?, request).await })
-    }
-
-    fn person<'a>(&'a self, _sys: &'a dyn Sys) -> BoxFuture<'a, Result<String, ExtensionError>> {
-        Box::pin(async { deploy::person() })
-    }
-
-    fn only_main<'a>(
-        &'a self,
-        _sys: &'a dyn Sys,
-        environment: &'a str,
-    ) -> BoxFuture<'a, Result<bool, ExtensionError>> {
-        Box::pin(async move { deploy::only_main(environment) })
-    }
-
-    fn registry<'a>(
-        &'a self,
-        _sys: &'a dyn Sys,
-        project: &'a str,
-    ) -> BoxFuture<'a, Result<String, ExtensionError>> {
-        Box::pin(async move { deploy::registry(project) })
-    }
-
-    /// A job deploys when it runs a workflow file of `main`, on `main`, for
-    /// an event of the deploy workflow. The check workflow runs on a push or
-    /// a pull request.
-    fn deploys_here(&self, sys: &dyn Sys) -> bool {
-        let variable = |name: &str| sys.variable(name).unwrap_or_default();
-        variable("GITHUB_ACTIONS") == "true"
-            && variable("GITHUB_REF") == "refs/heads/main"
-            && variable("GITHUB_WORKFLOW_REF").ends_with("@refs/heads/main")
-            && DEPLOY_EVENTS.contains(&variable("GITHUB_EVENT_NAME").as_str())
-    }
+/// `text` with the runner of `[check]` and the version of urepo that the
+/// file pins, in place of `@RUNNER@` and `@VERSION@`.
+pub(crate) fn fill(text: &str, config: &Config) -> String {
+    let runner = config.runner.as_deref().unwrap_or(DEFAULT_RUNNER);
+    text.replace("@RUNNER@", runner)
+        .replace("@VERSION@", &config.urepo)
 }
 
 #[cfg(test)]

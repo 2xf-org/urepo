@@ -10,11 +10,12 @@ use futures::StreamExt;
 use futures::stream::FuturesUnordered;
 use urepo_api::path::{self, inside, join};
 use urepo_api::{
-    Config, Key, Keys, Port, Ports, Project, Reason, Results, Services, Task, TaskName,
-    TaskOutcome, Tasks, TasksError, Tools, Waits,
+    Config, Key, Keys, Port, Ports, Project, Reason, Results, Task, TaskName, TaskOutcome, Tasks,
+    TasksError, Tools, Waits,
 };
 use urepo_sys::{BoxFuture, Command, Sys, Variables};
 
+use crate::files;
 use crate::hash;
 use crate::links::{self, ByName};
 use crate::task::run::error::TaskError;
@@ -97,8 +98,6 @@ pub struct Parts<'parts> {
     pub tools: &'parts dyn Tools,
     /// The ports of this worktree.
     pub ports: &'parts dyn Ports,
-    /// What starts the local services of a task with `services = true`.
-    pub services: &'parts dyn Services,
 }
 
 /// Runs the tasks of the projects of one repository.
@@ -111,6 +110,7 @@ pub struct Runner<'runner> {
     tracked: BTreeSet<&'runner str>,
     parts: Parts<'runner>,
     cached: BTreeSet<TaskName>,
+    checks: BTreeSet<TaskName>,
 }
 
 impl<'runner> Runner<'runner> {
@@ -137,7 +137,8 @@ impl<'runner> Runner<'runner> {
                     .map(|task| TaskName::new(&project.name, task))
             })
             .collect();
-        let mut cached = order::closure(&projects, checks);
+        let mut cached = order::closure(&projects, checks.clone());
+        let checks: BTreeSet<TaskName> = checks.into_iter().collect();
         for project in projects.values() {
             for task in &project.tasks {
                 if !task.outputs.is_empty() {
@@ -154,6 +155,7 @@ impl<'runner> Runner<'runner> {
             tracked: tracked.iter().map(String::as_str).collect(),
             parts,
             cached,
+            checks,
         }
     }
 
@@ -191,6 +193,7 @@ impl<'runner> Runner<'runner> {
             };
             planned.push(Planned {
                 task: task.clone(),
+                fails: self.output_problem(task)?,
                 reason,
             });
         }
@@ -206,8 +209,9 @@ impl<'runner> Runner<'runner> {
     /// not run, and its outputs are put back. A task that waits for a task
     /// that failed is skipped. Before a task runs, the dependencies of the
     /// workspace of its project, and of each project that it needs, are
-    /// installed, when what they come from changed. A task whose outputs hold a file that git tracks fails
-    /// before it runs.
+    /// installed, when what they come from changed. A task fails before it
+    /// runs when a symbolic link is on the way to an output, or when an output
+    /// holds a file that git tracks.
     ///
     /// The result lists the tasks that ran, failed, or were skipped, in the
     /// order of the run, then the cached tasks by name.
@@ -280,7 +284,7 @@ impl<'runner> Runner<'runner> {
                     );
                     continue;
                 }
-                if let Some(output) = self.tracked_output(&task)? {
+                if let Some(output) = self.output_problem(&task)? {
                     let result = Finished {
                         reason: Some(self.why(&prepared, &task).await),
                         task,
@@ -388,13 +392,19 @@ impl<'runner> Runner<'runner> {
         Ok(shown)
     }
 
-    /// Why `task` fails before it runs: an output of it holds a file that git
-    /// tracks, so putting back or writing its outputs would change a file of
-    /// the repository. `None` when no output does.
-    fn tracked_output(&self, name: &TaskName) -> Result<Option<String>, TaskError> {
+    /// Why `task` fails before it runs, or `None` when it can run. A
+    /// symbolic link on the way to an output would let urepo write outside
+    /// the project, and an output that holds a file that git tracks would
+    /// let urepo change a file of the repository.
+    fn output_problem(&self, name: &TaskName) -> Result<Option<String>, TaskError> {
         let (project, task) = self.task(name)?;
         for output in &task.outputs {
             let output_path = join(&project.path, output);
+            if let Some(link) = files::link_on_the_way(self.sys, &self.root, &output_path)? {
+                return Ok(Some(format!(
+                    "{name} writes {output} through {link}, a symbolic link\n  fix: make {link} a folder, or remove \"{output}\" from outputs of {name} in urepo.toml"
+                )));
+            }
             let tracked = self.tracked.iter().find(|file| inside(file, &output_path));
             if let Some(file) = tracked {
                 return Ok(Some(format!(
@@ -403,6 +413,23 @@ impl<'runner> Runner<'runner> {
             }
         }
         Ok(None)
+    }
+
+    /// Why `task`, which ran and passed, fails all the same: a symbolic link
+    /// in an output points out of it, so its result cannot be kept. `None`
+    /// when no link does.
+    fn leaving_output(&self, name: &TaskName) -> Option<String> {
+        let (project, task) = self.task(name).ok()?;
+        let folder = self.root.join(&project.path);
+        task.outputs.iter().find_map(|output| {
+            match files::leaving_link(self.sys, &folder, output) {
+                Ok(Some((link, target))) => Some(format!(
+                    "{name} wrote {link}, a symbolic link to {target}, which is not in {output}\n  fix: make {link} a link to a file in {output}, or a copy of the file"
+                )),
+                Ok(None) => None,
+                Err(error) => Some(error.to_string()),
+            }
+        })
     }
 
     /// Whether the result of `task` came back from the cache, with its
@@ -438,8 +465,14 @@ impl<'runner> Runner<'runner> {
 
     /// The result of `task`, which ran and ended, kept when it passed and is
     /// cached.
-    async fn ended(&self, prepared: &Prepared, name: TaskName, ended: Ended) -> Finished {
+    async fn ended(&self, prepared: &Prepared, name: TaskName, mut ended: Ended) -> Finished {
         let reason = self.why(prepared, &name).await;
+        if ended.passed
+            && let Some(output) = self.leaving_output(&name)
+        {
+            ended.passed = false;
+            ended.output = output;
+        }
         if ended.passed
             && self.cached.contains(&name)
             && let Ok((project, task)) = self.task(&name)
@@ -468,10 +501,13 @@ impl<'runner> Runner<'runner> {
     }
 
     /// Whether the result of `task` stays on this machine: a task with
-    /// `secrets`.
+    /// `secrets`, and a task that is not a check task and has no `outputs`.
+    /// The effect of such a task, such as an installed browser, stays on the
+    /// machine where it ran, and no result can put it back.
     fn machine_only(&self, task: &TaskName) -> bool {
-        self.task(task)
-            .is_ok_and(|(_, found)| !found.secrets.is_empty())
+        self.task(task).is_ok_and(|(_, found)| {
+            !found.secrets.is_empty() || (found.outputs.is_empty() && !self.checks.contains(task))
+        })
     }
 
     /// Orders `selected` with what they wait for, checks that this urepo
@@ -574,7 +610,8 @@ impl<'runner> Runner<'runner> {
 
     /// The install of the dependencies of the workspace of `project`, or
     /// `None` when its language installs nothing, or when they were
-    /// installed from the manifests and the lockfile that it has now.
+    /// installed from the manifests and the lockfile that it has now and
+    /// each folder that the install makes is there.
     async fn install(
         &self,
         project: &'runner Project,
@@ -598,7 +635,11 @@ impl<'runner> Runner<'runner> {
         }
         let id = workspace_id(project);
         let key = hash::json(&(&command, &read));
-        if self.parts.results.installed(&id).await.as_deref() == Some(key.as_str()) {
+        let made = workspace.made.iter().try_fold(true, |all, folder| {
+            let path = self.root.join(join(&workspace.path, folder));
+            Ok::<bool, urepo_sys::Error>(all && self.sys.metadata(&path)?.is_some())
+        })?;
+        if made && self.parts.results.installed(&id).await.as_deref() == Some(key.as_str()) {
             return Ok(None);
         }
         let folder = self.root.join(&workspace.path);

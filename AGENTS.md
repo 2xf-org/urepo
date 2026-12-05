@@ -2,7 +2,7 @@
 
 urepo turns a commit into tested and deployed projects, in a repository that holds many projects. It has a small core and extensions: the core knows what a commit changes, tests only those projects, and deploys each one through its environments.
 
-[`design/DESIGN.md`](design/DESIGN.md) is the specification. [`design/PLAN.md`](design/PLAN.md) is the build plan. [`design/CONTRACT.md`](design/CONTRACT.md) is the contract that each workstream builds against: the types of `crates/api`, the owner of each folder, and the tests that each workstream turns on. The tree still holds code, docs, and tests of the old design. That code is being replaced: do not extend it, and do not delete it before the plan says so.
+[`design/DESIGN.md`](design/DESIGN.md) is the specification. [`design/PLAN.md`](design/PLAN.md) is the build plan. [`design/CONTRACT.md`](design/CONTRACT.md) is the contract that each step of a track builds against: the modules of `crates/api` and their tracks, the owner of each file, and the tests that each step turns on. The tree still holds code, docs, and tests of the old design. That code is being replaced: do not extend it, and do not delete it before the plan says so.
 
 ## Words
 
@@ -42,13 +42,13 @@ Dependencies follow [`crates/policies/layers.toml`](crates/policies/layers.toml)
 
 1. **The design is the specification.** Do not add a command, flag, key, primitive, or word. When the design is wrong or silent, stop and report it to the lead. Only the lead changes `design/`.
 2. **Fail closed.** When urepo cannot know that a task is safe to skip, it runs the task. When it cannot know that a deploy is allowed, it refuses the deploy.
-3. **Write only in the folders that you own.** The integrator owns the root `Cargo.toml`, `crates/api`, `crates/core/src/lib.rs`, the list of extensions in `crates/cli`, `AGENTS.md`, and `design/`.
+3. **Write only in the files that your track owns.** Add to the module of another track in `crates/api` only as the rule of the contract says. The integrator owns the shared files that `design/CONTRACT.md` lists, `AGENTS.md`, and `design/`.
 4. **Build against the contract.** A package uses `urepo-api`, and nothing from the inside of a different package.
 5. **Tests come with the code.** Every output has a golden file. Every rule of the cache, the scheduler, the keys, and the deploys has a simulation test over many seeds.
 6. **Reuse before rewrite.** Copy the old modules and their tests into your folder. Do not delete the old code. Leave no fallback and no alias for an old name.
 7. **The rules of the repository still hold.** The engineering rules below apply to every package.
 8. **No inside words reach a person.** Help, output, and errors speak of the six primitives. Keys, records, hashes, and blobs stay in the code.
-9. **One branch for each workstream.** It starts from `redesign` and merges back when its tests pass. Nothing goes to `main` before Phase 4.
+9. **One branch for each step.** It starts from `redesign`, and rebases and pushes when its tests pass. Run `tools/ignored-that-pass.sh` before the push. Nothing goes to `main` before Phase 4.
 10. **Report what is true.** End with what you built, each check that you ran with its result, and what is not done.
 
 ## Engineering rules

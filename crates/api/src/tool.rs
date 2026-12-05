@@ -6,9 +6,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use urepo_sys::BoxFuture;
 
-use crate::error::ExtensionError;
-use crate::project::Project;
-use crate::task::Task;
+use crate::{ExtensionError, Project, Task};
 
 /// A program at an exact version, as `[tools]` pins it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
