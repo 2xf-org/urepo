@@ -402,7 +402,10 @@ fn a_link_swapped_in_while_urepo_restores_is_never_followed() {
         })
     };
     let mut restores = 0;
-    for _ in 0..60 {
+    for _ in 0..300 {
+        if restores == 20 {
+            break;
+        }
         let _ = fs::remove_dir_all(repo.root().join("d/dist"));
         let run = repo.urepo(&["run", "c:gen"]);
         // A task that runs writes through the link itself; only a restore is urepo's write.
