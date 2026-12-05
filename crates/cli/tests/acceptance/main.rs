@@ -150,7 +150,10 @@ fn c_goes_from_a_change_to_a_deploy() {
     check(&repo, "deploy-after-change-to-c");
 
     // 2. Deploy c: a request from a laptop, then the deploy job.
-    let mut expected = support::read_golden(GOLDEN, "deploy-c-to-qa-and-prod.txt").into_iter();
+    let mut expected = ["deploy-c-to-qa.txt", "deploy-c-to-prod.txt"]
+        .into_iter()
+        .flat_map(|name| support::read_golden(GOLDEN, name))
+        .into_iter();
     for (address, environment) in [("c@qa", "qa"), ("c@prod", "prod")] {
         let expected = expected.next().expect("the golden file has the command");
         assert_eq!(expected.arguments, ["deploy", address]);
@@ -238,7 +241,14 @@ fn a_and_b_go_from_a_change_to_a_deploy() {
     check(&repo, "deploy-after-change-to-a-and-d");
 
     // 4. Deploy a.
-    for expected in support::read_golden(GOLDEN, "deploy-a-to-qa-and-prod.txt") {
+    for expected in [
+        "deploy-a-to-qa.txt",
+        "deploy-a-to-prod.txt",
+        "deploy-after-a-to-prod.txt",
+    ]
+    .into_iter()
+    .flat_map(|name| support::read_golden(GOLDEN, name))
+    {
         let words = expected.words();
         if let [_, address] = words.as_slice() {
             let run = repo.urepo(&words);

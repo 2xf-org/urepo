@@ -11,7 +11,10 @@ fn deploy_after_change_to_c() {
 fn deploy_c_to_qa_and_prod() {
     let repo = after_change_to_c();
     let mut environments = ["qa", "prod"].into_iter();
-    for expected in support::read_golden(GOLDEN, "deploy-c-to-qa-and-prod.txt") {
+    for expected in ["deploy-c-to-qa.txt", "deploy-c-to-prod.txt"]
+        .into_iter()
+        .flat_map(|name| support::read_golden(GOLDEN, name))
+    {
         let run = repo.urepo(&expected.words());
         assert_eq!(run.both(), repo.shown(&expected.output));
         assert_eq!(run.status, 0);
@@ -39,7 +42,14 @@ fn deploy_after_change_to_a_and_d() {
 #[test]
 fn deploy_a_to_qa_and_prod() {
     let repo = after_change_to_a_and_d();
-    for expected in support::read_golden(GOLDEN, "deploy-a-to-qa-and-prod.txt") {
+    for expected in [
+        "deploy-a-to-qa.txt",
+        "deploy-a-to-prod.txt",
+        "deploy-after-a-to-prod.txt",
+    ]
+    .into_iter()
+    .flat_map(|name| support::read_golden(GOLDEN, name))
+    {
         let run = repo.urepo(&expected.words());
         assert_eq!(run.both(), repo.shown(&expected.output));
         assert_eq!(run.status, 0);

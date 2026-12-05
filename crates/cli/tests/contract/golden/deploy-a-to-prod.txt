@@ -1,0 +1,2 @@
+$ urepo deploy a@prod
+a@prod goes from 8d2c7f0 to 7b9d4a5, which qa runs. Requested.
