@@ -42,14 +42,19 @@ const COMMANDS: [&Command; 8] = [
 
 /// Runs the command that `sys` was started with, prints its output on
 /// standard output and its failure on standard error, and returns its exit
-/// status.
+/// status. With `--json`, a failure prints as JSON on standard output.
 #[expect(
     clippy::disallowed_methods,
     reason = "the command writes its own standard streams, the one exception to the seam"
 )]
 pub async fn main(sys: &dyn Sys) -> u8 {
-    let (out, error, status) = match command(sys).await {
+    let (outcome, json) = match install::as_tool(sys).await {
+        Some(outcome) => (outcome, false),
+        None => (command(sys).await, wants_json(&sys.arguments())),
+    };
+    let (out, error, status) = match outcome {
         Ok(report) => (report.out, report.err, report.status),
+        Err(failure) if json => (failure.json(), String::new(), failure.status),
         Err(failure) => (
             String::new(),
             format!("{}\n", failure.message),
@@ -59,6 +64,15 @@ pub async fn main(sys: &dyn Sys) -> u8 {
     let _ = std::io::stdout().write_all(out.as_bytes());
     let _ = std::io::stderr().write_all(error.as_bytes());
     status
+}
+
+/// Whether `words` hold `--json` before `--`, even when the rest of the
+/// command line is wrong.
+fn wants_json(words: &[String]) -> bool {
+    words
+        .iter()
+        .take_while(|word| *word != "--")
+        .any(|word| word == "--json")
 }
 
 /// Writes `bytes` to the standard stream `stream` at once, for a command
@@ -81,9 +95,6 @@ pub(crate) fn print(stream: urepo_sys::Stream, bytes: &[u8]) {
 }
 
 async fn command(sys: &dyn Sys) -> Outcome {
-    if let Some(outcome) = install::as_tool(sys).await {
-        return outcome;
-    }
     let arguments = arguments::parse(&sys.arguments(), &COMMANDS)?;
     if arguments.has("--version") {
         return Ok(Report::of(format!("urepo {}\n", env!("CARGO_PKG_VERSION"))));
@@ -141,6 +152,13 @@ mod tests {
             );
         }
         assert!(top.starts_with("Test and deploy the projects of a repository.\n"));
+    }
+
+    #[test]
+    fn json_is_asked_for_only_before_the_words_of_a_task() {
+        let words = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+        assert!(wants_json(&words("run --bogus --json")));
+        assert!(!wants_json(&words("run a:test -- --json")));
     }
 
     #[test]
