@@ -96,18 +96,6 @@ pub enum DeployError {
         /// The commit, short.
         commit: String,
     },
-    /// The folder holds another commit than the one that the build is of.
-    #[error(
-        "the folder holds {checkout}, and the build of {project} must be made from {commit}, the commit that it deploys\n  fix: git checkout {commit}"
-    )]
-    Checkout {
-        /// The name of the project.
-        project: String,
-        /// The commit of the folder, short.
-        checkout: String,
-        /// The commit to build, short.
-        commit: String,
-    },
     /// The build that the environment before runs is of another commit.
     #[error(
         "the build of {project} is of {built}, and the deploy is of {commit}\n  fix: urepo deploy {project}@{first}"

@@ -1,7 +1,10 @@
 //! `urepo deploy`: what each environment runs, and a deploy of a project to
 //! an environment.
 
+use std::path::{Path, PathBuf};
+
 use serde::Serialize;
+use urepo_api::{Build, Builds, Commit, Deploy, ExtensionError, History};
 use urepo_core::deploy::build::Local;
 use urepo_core::deploy::{Action, Cell, Deployer, Deploys, Options, Row, Source, Step, Why};
 use urepo_core::{config, git};
@@ -158,7 +161,12 @@ async fn deploy(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     let json = arguments.json();
     repository
         .run_with(sys, async |runner| {
-            let builds = Local::new(&repository.checkout(sys), runner, None);
+            let builds = Builder {
+                sys,
+                local: Local::new(&repository.checkout(sys), runner, None),
+                history: &history,
+                home: &repository.home,
+            };
             let deployer = Deployer {
                 sys,
                 root: repository.root.clone(),
@@ -417,6 +425,106 @@ fn sentence(step: &StepView) -> String {
     text
 }
 
+/// The builds of the repository: made from the checkout, or from the files
+/// of an older commit in a folder of their own, which leaves the checkout as
+/// it is.
+struct Builder<'a> {
+    sys: &'a dyn Sys,
+    local: Local<'a>,
+    history: &'a dyn History,
+    /// `~/.urepo`, which holds the folder of an older commit while its
+    /// build is made.
+    home: &'a Path,
+}
+
+impl Builds for Builder<'_> {
+    fn make<'a>(
+        &'a self,
+        project: &'a urepo_api::Project,
+        deploy: &'a dyn Deploy,
+        commit: &'a Commit,
+        environment: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Build, ExtensionError>> {
+        self.local.make(project, deploy, commit, environment)
+    }
+
+    fn remake<'a>(
+        &'a self,
+        project: &'a str,
+        deploy: &'a dyn Deploy,
+        commit: &'a Commit,
+        environment: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Build, ExtensionError>> {
+        Box::pin(async move {
+            let folder = self
+                .home
+                .join("cache/trees")
+                .join(format!("{:016x}", self.sys.random()));
+            let made = self
+                .make_in(&folder, project, deploy, commit, environment)
+                .await;
+            let removed = self.sys.remove(&folder).map_err(|error| {
+                ExtensionError::new(format!(
+                    "{error}\n  fix: give urepo the right to write ~/.urepo/cache"
+                ))
+            });
+            let build = made?;
+            removed?;
+            Ok(build)
+        })
+    }
+
+    fn files<'a>(
+        &'a self,
+        build: &'a Build,
+    ) -> BoxFuture<'a, Result<Option<PathBuf>, ExtensionError>> {
+        self.local.files(build)
+    }
+}
+
+impl Builder<'_> {
+    /// Writes the files of `commit` in `folder`, reads the repository there,
+    /// and makes the build of `project` from it.
+    async fn make_in(
+        &self,
+        folder: &Path,
+        project: &str,
+        deploy: &dyn Deploy,
+        commit: &Commit,
+        environment: Option<&str>,
+    ) -> Result<Build, ExtensionError> {
+        let root = self
+            .history
+            .tree(commit, folder)
+            .await
+            .map_err(|error| ExtensionError::new(error.message))?;
+        let old = Repository::open_in(self.sys, &root)
+            .await
+            .map_err(|failure| {
+                ExtensionError::new(format!(
+                    "urepo cannot read the repository at {}: {}",
+                    commit.short(),
+                    failure.message
+                ))
+            })?;
+        let found = old
+            .projects
+            .iter()
+            .find(|found| found.name == project)
+            .ok_or_else(|| {
+                ExtensionError::new(format!(
+                    "{project} is no project at {commit}, so urepo cannot make its build again\n  fix: deploy a newer commit of {project}",
+                    commit = commit.short()
+                ))
+            })?;
+        old.run_with(self.sys, async |runner| {
+            let local = Local::new(&old.checkout(self.sys), runner, None);
+            local.make(found, deploy, commit, environment).await
+        })
+        .await
+    }
+}
+
 /// The end of what a deploy that failed printed, for standard error.
 fn failure(step: &StepView) -> Option<String> {
     let output = step.failure.as_ref()?;
@@ -447,7 +555,6 @@ impl From<DeployError> for Failure {
             | DeployError::NoChange { .. }
             | DeployError::Refused { .. }
             | DeployError::Unchecked { .. }
-            | DeployError::Checkout { .. }
             | DeployError::BuildCommit { .. }
             | DeployError::Approver { .. }
             | DeployError::NoApproval { .. }

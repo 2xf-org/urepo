@@ -193,6 +193,33 @@ impl History for Repository<'_> {
         })
     }
 
+    fn tree<'a>(
+        &'a self,
+        commit: &'a Commit,
+        folder: &'a Path,
+    ) -> BoxFuture<'a, Result<PathBuf, HistoryError>> {
+        Box::pin(async move {
+            let top = Self::top(self.sys, &self.root).await?;
+            let prefix =
+                process::output(self.sys, &self.root, &["rev-parse", "--show-prefix"]).await?;
+            let top = top.to_string_lossy();
+            let into = folder.to_string_lossy();
+            process::output(
+                self.sys,
+                &self.root,
+                &["clone", "--quiet", "--shared", "--no-checkout", &top, &into],
+            )
+            .await?;
+            process::output(
+                self.sys,
+                folder,
+                &["checkout", "--quiet", "--detach", commit.as_str()],
+            )
+            .await?;
+            Ok(folder.join(prefix.trim()))
+        })
+    }
+
     fn on_main<'a>(&'a self, commit: &'a Commit) -> BoxFuture<'a, Result<bool, HistoryError>> {
         Box::pin(async move {
             let main = self.main_commit().await?;
@@ -292,6 +319,53 @@ mod tests {
                 .finished()
                 .unwrap();
             assert_eq!(read, Some(vec![0xff, 0xfe, b'\n']));
+        });
+    }
+
+    /// The tree of a commit is a clone of its own in the new folder, at
+    /// that commit: git writes nothing in the folder of the repository.
+    #[test]
+    fn the_tree_of_a_commit_is_a_clone_in_its_own_folder() {
+        urepo_sys::sim::check(|world| {
+            world.files_mut().create_folder("/work/acme");
+            let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let seen = calls.clone();
+            world.process(move |invocation| {
+                let arguments = invocation.command.arguments.join(" ");
+                seen.lock().unwrap().push(format!(
+                    "{} in {}",
+                    arguments,
+                    invocation.command.folder.display()
+                ));
+                Some(match arguments.as_str() {
+                    "rev-parse --show-toplevel" => {
+                        urepo_sys::sim::Behaviour::exit(0).stdout(b"/work\n".to_vec())
+                    }
+                    "rev-parse --show-prefix" => {
+                        urepo_sys::sim::Behaviour::exit(0).stdout(b"acme/\n".to_vec())
+                    }
+                    _ => urepo_sys::sim::Behaviour::exit(0),
+                })
+            });
+            let root = world
+                .run(async |sys| {
+                    let repository = Repository::new(sys, PathBuf::from("/work/acme"));
+                    let commit: Commit = "8d2c7f0".parse().unwrap();
+                    repository
+                        .tree(&commit, Path::new("/tmp/tree"))
+                        .await
+                        .unwrap()
+                })
+                .finished()
+                .unwrap();
+            assert_eq!(root, PathBuf::from("/tmp/tree/acme"));
+            assert_eq!(
+                calls.lock().unwrap()[2..],
+                [
+                    "clone --quiet --shared --no-checkout /work /tmp/tree in /work/acme".to_owned(),
+                    "checkout --quiet --detach 8d2c7f0 in /tmp/tree".to_owned(),
+                ]
+            );
         });
     }
 

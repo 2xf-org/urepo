@@ -1105,6 +1105,40 @@ fn kept_files_that_are_not_those_of_the_build_are_made_again() {
     });
 }
 
+/// The checkout holds another commit than the deploy: the build is made
+/// from the files of the commit that it deploys, through `remake`, and
+/// never from the checkout.
+#[test]
+fn a_build_of_another_commit_than_the_checkout_is_made_from_its_files() {
+    sim::check(|world| {
+        let extensions = extensions(forge(true, &["a", "c", "d"]), None);
+        let tasks = TestTasks::default();
+        let error = deploy_with(
+            world,
+            &TestHistory {
+                checkout: Some(commit(START)),
+                ..TestHistory::default()
+            },
+            &projects(),
+            &config(false),
+            &extensions,
+            &tasks,
+            "c@dev",
+            &Options::default(),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                DeployError::Part(ExtensionError::NotBuilt { ref what })
+                    if what == "a build from the files of another commit"
+            ),
+            "{error}"
+        );
+        assert!(tasks.ran.lock().unwrap().is_empty());
+    });
+}
+
 #[test]
 fn a_run_that_fails_leaves_the_environment_failed_and_not_live() {
     sim::check(|world| {

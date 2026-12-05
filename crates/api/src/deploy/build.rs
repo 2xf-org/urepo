@@ -40,6 +40,19 @@ pub trait Builds: Send + Sync {
         environment: Option<&'a str>,
     ) -> BoxFuture<'a, Result<Build, ExtensionError>>;
 
+    /// Makes a build of the project named `project` at `commit`, an older
+    /// commit than the checkout, from the files of that commit, and keeps
+    /// it. The checkout does not change.
+    fn remake<'a>(
+        &'a self,
+        _project: &'a str,
+        _deploy: &'a dyn Deploy,
+        _commit: &'a Commit,
+        _environment: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Build, ExtensionError>> {
+        ExtensionError::later("a build from the files of another commit")
+    }
+
     /// The folder that holds the kept files of `build`, and `{context}` at
     /// the commit of the build, at their paths from the root of the
     /// repository, checked to be the files of that build,

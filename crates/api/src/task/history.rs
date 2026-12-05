@@ -1,5 +1,7 @@
 //! The seam between `git/` and the folders that read the commits of `main`.
 
+use std::path::{Path, PathBuf};
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use urepo_sys::BoxFuture;
@@ -31,6 +33,22 @@ pub trait History: Send + Sync {
         Box::pin(async {
             Err(HistoryError {
                 message: "the files of this checkout cannot be listed\n  fix: run urepo in a git repository".to_owned(),
+            })
+        })
+    }
+
+    /// Writes the files of `commit` in `folder`, a new folder, as a clone
+    /// of its own that shares the commits of this repository, and returns
+    /// the root of the repository in it. The folder of the repository does
+    /// not change. The caller removes `folder`.
+    fn tree<'a>(
+        &'a self,
+        _commit: &'a Commit,
+        _folder: &'a Path,
+    ) -> BoxFuture<'a, Result<PathBuf, HistoryError>> {
+        Box::pin(async {
+            Err(HistoryError {
+                message: "the files of another commit cannot be written here\n  fix: run urepo in a git repository".to_owned(),
             })
         })
     }

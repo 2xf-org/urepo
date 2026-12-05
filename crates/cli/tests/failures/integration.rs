@@ -1,6 +1,7 @@
 //! The failure cases that need two tracks. They belong to the integrator.
 
 use super::*;
+use crate::support::stand_ins::tools::prepare_home;
 
 /// A manifest cannot be read: urepo fails that project, skips each project
 /// that needs it, and runs the others.
@@ -33,9 +34,9 @@ fn a_manifest_that_cannot_be_read_fails_only_its_project() {
 }
 
 /// The build of an old commit is gone: urepo says so, and makes it again
-/// from that commit.
+/// from the files of that commit, on a new runner whose cache holds no
+/// build and no result of a task. The checkout does not change.
 #[test]
-#[ignore = "integration: needs D2 and T1"]
 fn a_build_that_is_gone_is_made_again_from_its_commit() {
     let repo = c_in_dev();
     for environment in ["qa", "prod"] {
@@ -51,8 +52,26 @@ fn a_build_that_is_gone_is_made_again_from_its_commit() {
         .trim()
         .to_owned();
     let builds = repo.calls_of("npm run build").len();
-    let run = repo.deploy_job(&["deploy", "c@prod", "--commit", &start]);
+    let head = repo.git(&["rev-parse", "HEAD"]);
+    let runner = repo.outside().join("runner");
+    prepare_home(&repo, &runner);
+    let runner = runner.display().to_string();
+    let mut variables = DEPLOY_JOB.to_vec();
+    variables.push(("HOME", &runner));
+    let run = repo.run_in(
+        &repo.root(),
+        &["deploy", "c@prod", "--commit", &start],
+        &variables,
+    );
     passes(&run);
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), head);
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+    assert!(repo.read("c/index.html").contains("<p>new</p>"));
+    let trees = repo.outside().join("runner/.urepo/cache/trees");
+    assert!(
+        fs::read_dir(&trees).map_or(true, |mut entries| entries.next().is_none()),
+        "the folder of the old commit is removed"
+    );
     assert!(run.out.contains("is gone"), "{}", run.out);
     assert_eq!(
         repo.calls_of("npm run build").len(),

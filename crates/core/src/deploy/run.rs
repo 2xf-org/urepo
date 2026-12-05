@@ -157,9 +157,9 @@ impl Deployer<'_> {
     }
 
     /// The build that the environment at `index` runs for `to`: the build of
-    /// the environment before, or a new build from the checkout, which must
-    /// be `to`. A build whose kept files are on no machine that urepo can
-    /// reach is gone, and is made again.
+    /// the environment before, or a new build from the checkout when it is
+    /// `to`, or else from the files of `to`. A build whose kept files are on
+    /// no machine that urepo can reach is gone, and is made again.
     async fn ready(
         &self,
         project: &Project,
@@ -189,20 +189,18 @@ impl Deployer<'_> {
             }
             remade = true;
         }
-        if checkout != to {
-            return Err(DeployError::Checkout {
-                project: project.name.clone(),
-                checkout: checkout.short().to_owned(),
-                commit: to.short().to_owned(),
-            });
-        }
         let environment = using
             .per_environment
             .then(|| self.config.environments[index].name.as_str());
-        let build = self
-            .builds
-            .make(project, using.deploy(), to, environment)
-            .await?;
+        let build = if checkout == to {
+            self.builds
+                .make(project, using.deploy(), to, environment)
+                .await?
+        } else {
+            self.builds
+                .remake(&project.name, using.deploy(), to, environment)
+                .await?
+        };
         let files = self.builds.files(&build).await?.ok_or_else(|| {
             ExtensionError::new(format!(
                 "urepo cannot find the build of {} that it made at {}\n  fix: give urepo the right to write ~/.urepo/cache",

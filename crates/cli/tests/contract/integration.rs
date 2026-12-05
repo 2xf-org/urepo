@@ -1,7 +1,7 @@
 //! The golden files of the outputs that need two tracks. They belong to the integrator.
 
 use super::*;
-use crate::support::stand_ins::tools::entry;
+use crate::support::stand_ins::tools::{entry, prepare_home};
 
 #[test]
 fn check_workflow_behind() {
@@ -88,12 +88,18 @@ fn check_json() {
     assert_eq!(printed, wanted);
 }
 
+/// The deploy job runs on a new runner, whose cache holds no build and no
+/// result of a task, so the build of `8d2c7f0` is gone.
 #[test]
-#[ignore = "integration: needs D2 and T1"]
 fn deploy_build_is_gone() {
     let repo = c_in_qa();
     request_and_play(&repo, "c@prod");
-    expect_with(&repo, "deploy-build-is-gone", 0, &support::DEPLOY_JOB);
+    let runner = repo.outside().join("runner");
+    prepare_home(&repo, &runner);
+    let runner = runner.display().to_string();
+    let mut variables = support::DEPLOY_JOB.to_vec();
+    variables.push(("HOME", &runner));
+    expect_with(&repo, "deploy-build-is-gone", 0, &variables);
     assert_eq!(
         repo.calls_of("npm run build").len(),
         3,
