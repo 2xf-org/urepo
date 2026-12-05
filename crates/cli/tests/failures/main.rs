@@ -104,7 +104,7 @@ fn wait_until(what: &str, done: impl Fn() -> bool) {
 /// commit, in `name` beside it.
 fn shallow_clone(repo: &Repo, branch: &str, name: &str) -> std::path::PathBuf {
     let clone = repo.outside().join(name);
-    let status = Command::new("git")
+    let status = support::git_in(&repo.outside().join("home"))
         .args([
             "clone",
             "-q",

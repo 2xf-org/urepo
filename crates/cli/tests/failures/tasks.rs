@@ -35,7 +35,7 @@ fn a_stop_ends_every_task_and_its_children_and_records_nothing() {
 
 /// The bucket does not answer: urepo runs the task, and warns one time.
 #[test]
-#[ignore = "T2: the bucket is not built yet"]
+#[ignore = "T1: print Results::warnings after the table"]
 fn a_bucket_that_does_not_answer_runs_the_tasks_and_warns_one_time() {
     let mut repo = Repo::acme();
     repo.append(
@@ -567,9 +567,10 @@ fn an_output_in_a_folder_of_git_or_over_a_file_that_urepo_reads_is_an_error() {
 fn an_output_inside_a_nested_repository_fails_before_it_runs() {
     let mut repo = Repo::acme();
     let nested = repo.root().join("c/nested");
+    let home = repo.outside().join("home");
     fs::create_dir_all(nested.join("dist")).expect("a folder is made");
     let git = |arguments: &[&str]| {
-        let status = Command::new("git")
+        let status = support::git_in(&home)
             .args(["-c", "user.name=t", "-c", "user.email=t@t"])
             .args(arguments)
             .current_dir(&nested)

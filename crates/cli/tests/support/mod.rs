@@ -237,10 +237,9 @@ impl Repo {
 
     /// Runs git with `arguments` at the root, and returns what it printed.
     pub(crate) fn git(&self, arguments: &[&str]) -> String {
-        let output = Command::new("git")
+        let output = git_in(&self.folder.path().join("home"))
             .args(arguments)
             .current_dir(self.root())
-            .env("HOME", self.folder.path().join("home"))
             .output()
             .expect("git starts");
         assert!(
@@ -403,18 +402,15 @@ impl Repo {
     }
 
     /// The command that starts `urepo`, with an empty environment but for
-    /// the stand-ins, the home, and the simulated GitHub.
+    /// the stand-ins, the system folders of programs, the home of the test,
+    /// and the simulated GitHub.
     pub(crate) fn command(
         &self,
         folder: &Path,
         arguments: &[&str],
         variables: &[(&str, &str)],
     ) -> Command {
-        let path = format!(
-            "{}:{}",
-            self.folder.path().join("bin").display(),
-            std::env::var("PATH").unwrap_or_default()
-        );
+        let path = format!("{}:{SYSTEM_PATH}", self.folder.path().join("bin").display());
         let mut command = Command::new(env!("CARGO_BIN_EXE_urepo"));
         command
             .args(arguments)
@@ -650,4 +646,21 @@ fn words(line: &str) -> Vec<String> {
         words.push(word);
     }
     words
+}
+
+/// The folders of the programs of the system, and no folder of the person
+/// who runs the tests.
+pub(crate) const SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+
+/// A git command with an empty environment but for `home`, the system
+/// folders of programs, and no configuration of the system, so that no
+/// variable or configuration of the person who runs the tests reaches it.
+pub(crate) fn git_in(home: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", SYSTEM_PATH)
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    command
 }
