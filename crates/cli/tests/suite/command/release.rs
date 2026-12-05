@@ -82,60 +82,19 @@ fn plan_refuses_a_commit_that_is_not_one() {
 }
 
 #[test]
-fn request_that_waives_a_gate_without_a_reason_exits_2() {
+fn request_takes_no_commit_and_waives_no_gate() {
     let workspace = release_workspace();
-    let run = workspace.urepo(&[
-        "release",
-        "request",
-        "api@prod",
-        "--commit",
-        "7c1e0d4a",
-        "--override",
-        "after",
-    ]);
-    assert_eq!(run.status, 2, "{}", run.stderr);
-    assert!(run.stderr.contains("--reason"), "{}", run.stderr);
-}
-
-#[test]
-fn request_cannot_waive_checks() {
-    let workspace = release_workspace();
-    let run = workspace.urepo(&[
-        "release",
-        "request",
-        "api@prod",
-        "--commit",
-        "7c1e0d4a",
-        "--override",
-        "checks",
-        "--reason",
-        "urgent",
-    ]);
-    assert_eq!(run.status, 2, "{}", run.stderr);
-    assert!(run.stderr.contains("checks"), "{}", run.stderr);
-}
-
-#[test]
-fn request_refuses_a_gate_that_does_not_exist() {
-    let workspace = release_workspace();
-    let run = workspace.urepo(&["release", "request", "api@prod", "--override", "speed"]);
-    assert_eq!(run.status, 2, "{}", run.stderr);
+    for flag in ["--commit", "--override", "--reason"] {
+        let run = workspace.urepo(&["release", "request", "api@prod", flag, "7c1e0d4a"]);
+        assert_eq!(run.status, 2, "{}", run.stderr);
+        assert!(run.stderr.contains(flag), "{}", run.stderr);
+    }
 }
 
 #[test]
 fn request_without_a_token_says_what_is_missing() {
     let workspace = release_workspace();
-    let run = without_token(
-        &workspace,
-        &[
-            "release",
-            "request",
-            "api@prod",
-            "--commit",
-            "7c1e0d4a",
-            "--dry-run",
-        ],
-    );
+    let run = without_token(&workspace, &["release", "request", "api@prod", "--dry-run"]);
     assert_ne!(run.status, 0, "{}", run.stdout);
     assert!(
         run.stderr.contains("GITHUB_TOKEN") || run.stderr.contains("git"),
@@ -156,8 +115,8 @@ fn request_for_all_of_an_environment_without_a_release_exits_2() {
     );
 }
 
-/// A dry run for every project names no commit, so it reads nothing from
-/// GitHub and needs no token.
+/// A dry run for every project reads nothing from GitHub and needs no
+/// token.
 #[test]
 fn a_dry_run_of_a_request_for_all_prints_the_request_without_a_token() {
     let workspace = release_workspace();
@@ -169,6 +128,5 @@ fn a_dry_run_of_a_request_for_all_prints_the_request_without_a_token() {
     let document = run.document();
     assert_eq!(document["request"]["project"], serde_json::Value::Null);
     assert_eq!(document["request"]["environment"], "prod");
-    assert_eq!(document["request"]["commit"], serde_json::Value::Null);
     assert_eq!(document["name"], "release all@prod");
 }

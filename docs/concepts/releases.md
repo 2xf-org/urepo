@@ -42,16 +42,13 @@ Use `urepo release status` between the steps to see the live commit of each envi
 
 ### When you skip qa
 
-A request for `prod` with a commit that was never live in `qa` releases nothing. The gate `after` holds the release, and the job of the request fails with this message:
+A request for `prod` when no commit is live in `qa` releases nothing. `urepo release request` stops with this message:
 
 ```text
-error: hub@prod: 7c1e0d4a9b1f6e2d8c3b5a4f9e0d1c2b3a4f5e6d was never live in qa: release hub@qa first (urepo release request hub@qa --commit 7c1e0d4a9b1f6e2d8c3b5a4f9e0d1c2b3a4f5e6d)
+error: hub@prod has no target: nothing is live in qa: release hub@qa first (urepo release request hub@qa)
 ```
 
-Do one of these steps:
-
-- Release the commit to `qa` first, with the command that the message gives. Then request `hub@prod` again.
-- Waive the gate with a reason. See [The two gates](#the-two-gates).
+Release the project to `qa` first, with the command that the message gives. Then request `hub@prod` again.
 
 ### What a release ships
 
@@ -90,7 +87,7 @@ The desired commit of a release comes from one of two sources:
 
 ### Requests
 
-A request asks for one release, or for each release of one environment, on the main branch. It can name a commit and a gate to waive.
+A request asks for one release, or for each release of one environment, on the main branch. It names a project and an environment, and nothing else.
 
 - The newest request that names the release is the request. What became of it has no effect, so a request whose job failed also counts.
 - A request for `all@<environment>` names each project that has a release table for that environment. Each project keeps its own gates and its own job.
@@ -99,16 +96,13 @@ A request asks for one release, or for each release of one environment, on the m
 Use `urepo release request` to request a release:
 
 ```bash
-urepo release request hub@prod                    # the commit live in qa
-urepo release request hub@prod --commit 7c1e0d4a  # a commit of main
-urepo release request all@qa                      # each project that is behind in qa
+urepo release request hub@prod  # the commit live in qa
+urepo release request all@qa    # each project that is behind in qa
 ```
 
-urepo makes sure that a commit you name is on the main branch, and writes its full hash. A request for a commit that is not on the main branch desires nothing.
+A request takes the commit that was live in the preceding environment when the request was made. A later release to the preceding environment does not change the request. In an environment that follows no environment, a request takes the newest commit that changes the project and passes its checks.
 
-A request without a commit takes the commit that was live in the preceding environment when the request was made. A later release to the preceding environment does not change the request. In the first environment, such a request takes the newest commit that changes the project and passes its checks.
-
-To roll back, request an earlier commit.
+To roll back, revert the change on the main branch. Then release the new commit through each environment.
 
 ## The live commit
 
@@ -122,7 +116,7 @@ When `prepare` or `apply` fails, urepo writes the same deployment with the statu
 
 A failed attempt holds the release of its commit. urepo does not try that commit again by itself.
 
-- In an environment that takes requests, a new request for the same commit releases it again.
+- In an environment that takes requests, a new request that takes the same commit releases it again.
 - In an automatic environment, urepo releases the next newer commit of the project that passes its checks.
 
 `urepo release status` shows such a release as held by `failed attempt`.
@@ -144,13 +138,7 @@ urepo counts the commits in the git history of your clone. Thus get the newest c
 | `checks` | Each cached task of each project that the release [ships](#what-a-release-ships) has a `trusted` store record at the target commit |
 | `after` | The target commit is live, or was live at any time, for the project in the preceding environment |
 
-Thus a rollback to a commit that was live in the preceding environment passes `after`. A request for a commit that the preceding environment replaced later also passes `after`.
-
-A request can waive `after` with a reason. You cannot waive `checks`.
-
-```bash
-urepo release request hub@prod --commit 7c1e0d4a --override after --reason "qa is down"
-```
+Thus a request for a commit that the preceding environment replaced later also passes `after`.
 
 `after` holds a project that has no release in the preceding environment, until its release table tells what it follows:
 
@@ -233,11 +221,8 @@ A request is a run of the release workflow that `workflow_dispatch` starts on th
 | --- | --- |
 | `project` | A list: `all`, then each project that has a release table |
 | `environment` | A list: each environment, in chain order |
-| `commit` | A commit of the main branch, or empty for the commit that is live in the preceding environment |
-| `override` | A list: `none` or `after` |
-| `reason` | The reason for the waiver. `after` needs one |
 
-The `run-name` of the workflow writes the inputs into the name of the run, such as `release hub@prod 7c1e0d4a9b1f`. A waiver adds `override after because <reason>` to the name. urepo reads the name back through the Actions runs API. A run on a different branch, and a run with a name that asks for a different release, do not count.
+The `run-name` of the workflow writes the inputs into the name of the run, such as `release hub@prod`. urepo reads the name back through the Actions runs API. A run on a different branch, and a run with a name that asks for a different release, do not count.
 
 GitHub keeps the options of each list in the workflow file. Thus run `urepo config workflows` after you add a project with a release table, or an environment.
 

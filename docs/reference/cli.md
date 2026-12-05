@@ -227,15 +227,14 @@ Runs `prepare` in a checkout of the target commit, then the `plan` command. It p
 
 `--json`: `v`, `project`, `environment`, `target`, `live`, `steps`, `commits`, `gates`, `held`.
 
-### `urepo release request <project@environment> [--commit <commit>] [--override after --reason <text>]`
+### `urepo release request <project@environment>`
 
 Requests one release on the main branch. With `all@<environment>` as the target, it requests each release of that environment. The `github` extension dispatches the release workflow, and that run is the request.
 
-- `--commit` must be a commit of the main branch. The default is the commit that is live in the preceding environment.
-- `--override after` waives the gate `after`, and needs `--reason`.
+- The request takes the commit that is live in the preceding environment. See [Requests](../concepts/releases.md#requests).
 - `--dry-run` prints the request and its name, and requests nothing.
 
-`--json`: `v`, `dry_run`, `request` (with `project`, `environment`, `commit`, and `override`), `name`.
+`--json`: `v`, `dry_run`, `request` (with `project` and `environment`), `name`.
 
 ### `urepo release list <project@environment>`
 

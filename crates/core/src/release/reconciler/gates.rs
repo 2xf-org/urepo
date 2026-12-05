@@ -1,7 +1,7 @@
 //! The gates of a release: *checks* and *after*.
 //!
 //! *Checks* always applies. *After* is absent when the release follows no
-//! environment, and a request may waive it with a reason.
+//! environment.
 
 use std::fmt::{self, Display};
 
@@ -12,7 +12,6 @@ use crate::graph::Graph;
 use crate::model::{Commit, Gate, ProjectName};
 use crate::release::capabilities::capabilities::Reach;
 use crate::release::capabilities::forge::ReleaseState;
-use crate::release::reconciler::desired::Desired;
 use crate::release::release_error::ReleaseError;
 use crate::release::subject::Subject;
 
@@ -35,8 +34,6 @@ pub enum GateState {
     Passed,
     /// It applies and fails, so the release is held.
     Held,
-    /// The request waives it.
-    Waived,
     /// It does not apply.
     Absent,
 }
@@ -47,7 +44,6 @@ impl Display for GateState {
         formatter.write_str(match self {
             Self::Passed => "passes",
             Self::Held => "holds",
-            Self::Waived => "waived",
             Self::Absent => "absent",
         })
     }
@@ -82,14 +78,12 @@ impl Gated {
     }
 }
 
-/// Evaluates both gates of `subject` at `target`. `desired` carries the
-/// request's waiver.
+/// Evaluates both gates of `subject` at `target`.
 pub(crate) async fn evaluate(
     sys: &dyn Sys,
     graph: &Graph,
     reach: Reach<'_>,
     subject: &Subject<'_>,
-    desired: &Desired,
     target: &Commit,
 ) -> Result<Gated, ReleaseError> {
     let untested = untested(sys, graph, reach, subject, target).await?;
@@ -111,7 +105,7 @@ pub(crate) async fn evaluate(
             ),
         )
     };
-    let after = after(sys, graph, reach, subject, desired, target).await?;
+    let after = after(sys, graph, reach, subject, target).await?;
     Ok(Gated {
         gates: vec![checks, after],
     })
@@ -147,7 +141,6 @@ async fn after(
     graph: &Graph,
     reach: Reach<'_>,
     subject: &Subject<'_>,
-    desired: &Desired,
     target: &Commit,
 ) -> Result<GateReport, ReleaseError> {
     let Some(before) = subject.preceding_release(graph) else {
@@ -157,13 +150,6 @@ async fn after(
             format!("{} follows no environment", subject.address()),
         ));
     };
-    if let Some(waiver) = desired.waiver(Gate::After) {
-        return Ok(GateReport::new(
-            Gate::After,
-            GateState::Waived,
-            waiver.reason.clone(),
-        ));
-    }
     let before = match before {
         Ok(before) => before,
         Err(preceding) => {
@@ -198,7 +184,7 @@ async fn after(
             GateState::Held,
             format!(
                 "{target} was never live in {preceding}: release {project}@{preceding} first \
-                 (urepo release request {project}@{preceding} --commit {target})",
+                 (urepo release request {project}@{preceding})",
                 project = before.project.name
             ),
         )

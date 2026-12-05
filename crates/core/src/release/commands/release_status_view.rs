@@ -105,8 +105,7 @@ pub(super) async fn row(
     let survey = Survey::take(sys, graph, reach, subject, main).await?;
     let held_by = match survey.pending() {
         Some(target) => {
-            let gated =
-                gates::evaluate(sys, graph, reach, subject, &survey.desired, target).await?;
+            let gated = gates::evaluate(sys, graph, reach, subject, target).await?;
             hold::held_by(sys, reach, subject, &survey.desired, target, &gated).await?
         }
         None => None,

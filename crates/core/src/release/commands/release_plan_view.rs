@@ -70,7 +70,7 @@ pub async fn plan(
         Some(commit) => commit.clone(),
         None => default_target(sys, graph, reach, &subject, &main, survey.live.as_ref()).await?,
     };
-    let gated = gates::evaluate(sys, graph, reach, &subject, &survey.desired, &target).await?;
+    let gated = gates::evaluate(sys, graph, reach, &subject, &target).await?;
     let mut commits = Vec::new();
     let mut steps = None;
     if survey.live.as_ref() != Some(&target) {
@@ -109,7 +109,7 @@ pub async fn plan(
     })
 }
 
-/// The target of a release without `--commit`: the commit live in the
+/// The target of a release that names no commit: the commit live in the
 /// preceding environment, or, in an environment that follows none, the
 /// newest commit of the main branch up to `main` that changes the project and
 /// passes its checks.
@@ -131,7 +131,13 @@ pub(super) async fn default_target(
             .live_commit(sys, &before.environment.name, &before.project.name)
             .await?
             .ok_or_else(|| {
-                no_target(format!("nothing is live in {}", before.environment.name)).into()
+                no_target(format!(
+                    "nothing is live in {preceding}: release {project}@{preceding} first \
+                     (urepo release request {project}@{preceding})",
+                    project = before.project.name,
+                    preceding = before.environment.name
+                ))
+                .into()
             }),
         Some(Err(preceding)) => Err(no_target(format!("it takes no part in {preceding}")).into()),
         None => match desired::automatic(sys, graph, reach, subject, main, live).await? {

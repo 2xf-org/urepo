@@ -59,7 +59,7 @@ The simulation tests check these invariants over many seeds:
   - Only one apply for each project and environment runs at a time.
   - urepo applies only tested, desired commits, and none two times.
   - urepo does not try a failed attempt again for the same request.
-  - A commit gets to an environment only when it is live, or was live, in the environment before. A request that waives `after` is the only exception.
+  - A commit gets to an environment only when it is live, or was live, in the environment before.
   - No release command and no task of `prepare` sees the GitHub token.
   - A release moves only its own project.
   - After the faults stop, each release whose gates pass becomes live.

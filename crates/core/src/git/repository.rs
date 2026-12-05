@@ -88,69 +88,6 @@ impl Repository {
         ran.text()?.lines().map(commit_of).collect()
     }
 
-    /// The full commit that `commit` names when it is `branch`'s head or one
-    /// of its ancestors, as
-    /// [`History::on_branch`](crate::release::History::on_branch) says, the
-    /// branch read from `origin` first.
-    ///
-    /// # Errors
-    ///
-    /// When git cannot run, the clone has no such branch, or `commit` is an
-    /// ambiguous abbreviation.
-    pub async fn on_branch(
-        &self,
-        sys: &dyn Sys,
-        commit: &Commit,
-        branch: &str,
-    ) -> Result<Option<Commit>, GitError> {
-        let Some(full) = self.resolve(sys, commit.as_str()).await? else {
-            return Ok(None);
-        };
-        Ok(self.is_ancestor(sys, &full, branch).await?.then_some(full))
-    }
-
-    /// Whether `commit` is `branch`'s head or one of its ancestors, the
-    /// branch read from `origin` first.
-    async fn is_ancestor(
-        &self,
-        sys: &dyn Sys,
-        commit: &Commit,
-        branch: &str,
-    ) -> Result<bool, GitError> {
-        let remote = format!("refs/remotes/origin/{branch}");
-        let local = format!("refs/heads/{branch}");
-        let mut tip = None;
-        for candidate in [&remote, &local] {
-            if let Some(found) = self.resolve(sys, candidate).await? {
-                tip = Some(found);
-                break;
-            }
-        }
-        let Some(tip) = tip else {
-            return Err(GitError::Failed {
-                reason: format!(
-                    "the clone has no branch {branch}, neither local nor origin/{branch}; \
-                     {FETCH_ALL}"
-                ),
-            });
-        };
-        let ran = self
-            .run(
-                sys,
-                &["merge-base", "--is-ancestor", commit.as_str(), tip.as_str()],
-            )
-            .await?;
-        match ran.status {
-            Some(0) => Ok(true),
-            Some(1) => Ok(false),
-            _ => Err(failed(
-                &format!("`git merge-base --is-ancestor {commit} {branch}`"),
-                &ran.stderr,
-                "git could not compare the commits",
-            )),
-        }
-    }
-
     /// The workspace root in a tree of `commit` checked out beside the
     /// workspace, or `None` when the workspace is checked out at `commit`.
     ///
@@ -185,23 +122,6 @@ impl Repository {
             reason: format!("{} is not a checked-out tree", root.display()),
         })?;
         tree.close(sys, &self.root).await
-    }
-
-    /// The commit that `revision` names.
-    async fn resolve(&self, sys: &dyn Sys, revision: &str) -> Result<Option<Commit>, GitError> {
-        let peeled = format!("{revision}^{{commit}}");
-        let ran = self
-            .run(sys, &["rev-parse", "--verify", "--quiet", &peeled])
-            .await?;
-        match ran.status {
-            Some(0) => commit_of(ran.text()?.trim()).map(Some),
-            Some(1) => Ok(None),
-            _ => Err(failed(
-                "`git rev-parse`",
-                &ran.stderr,
-                "git could not read the revision",
-            )),
-        }
     }
 
     /// Runs git in the workspace root, every path argument taken literally.

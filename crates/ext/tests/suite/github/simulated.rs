@@ -1,8 +1,8 @@
 //! Whole releases through the real client, against the simulated GitHub.
 
 use serde_json::json;
-use urepo_core::model::{DryRun, EnvironmentName, Gate, ProjectName, ReleaseAddress};
-use urepo_core::release::{Ask, Forge, ReleaseError, ReleaseState, Scope, Waiver};
+use urepo_core::model::{DryRun, EnvironmentName, ProjectName, ReleaseAddress};
+use urepo_core::release::{Ask, Forge, ReleaseError, ReleaseState, Scope};
 use urepo_sys::sim::{self, World};
 use urepo_sys::{Method, Timestamp};
 
@@ -15,7 +15,7 @@ fn repository() -> SimulatedGitHub {
     service.commit(sha('b'), "bob");
     service.commit(sha('c'), "cy");
     service.branch("main", sha('c'));
-    service.workflow("release.yml", ["project", "environment", "commit"]);
+    service.workflow("release.yml", ["project", "environment"]);
     service
 }
 
@@ -108,27 +108,17 @@ fn run(id: u64, name: String, branch: &str, conclusion: Option<&str>) -> GitHubR
 #[test]
 fn the_newest_request_is_a_dispatched_run_on_main_whatever_its_conclusion() {
     let mut service = repository().with_page_size(2);
-    let named = |digit: char| format!("release hub@prod {}", sha(digit));
-    service.run(run(70, named('a'), "main", Some("success")));
-    service.run(run(
-        71,
-        format!("{} override after because qa is down", named('b')),
-        "main",
-        Some("cancelled"),
-    ));
-    let mut other = run(72, named('c'), "main", Some("success"));
+    let named = || "release hub@prod".to_owned();
+    service.run(run(70, named(), "main", Some("success")));
+    service.run(run(71, named(), "main", Some("cancelled")));
+    let mut other = run(72, named(), "main", Some("success"));
     other.workflow = "check.yml".to_owned();
     service.run(other);
-    service.run(run(73, named('c'), "feature", None));
-    let mut pushed = run(74, named('c'), "main", Some("success"));
+    service.run(run(73, named(), "feature", None));
+    let mut pushed = run(74, named(), "main", Some("success"));
     pushed.event = "push".to_owned();
     service.run(pushed);
-    service.run(run(
-        75,
-        "release portal@prod ".to_owned() + &sha('c'),
-        "main",
-        None,
-    ));
+    service.run(run(75, "release portal@prod".to_owned(), "main", None));
     let mut world = served(service, 5);
     let github = github();
     let address: ReleaseAddress = "hub@prod".parse().expect("an address");
@@ -141,14 +131,7 @@ fn the_newest_request_is_a_dispatched_run_on_main_whatever_its_conclusion() {
     assert_eq!(found.id, 71);
     assert_eq!(found.actor, "person71");
     assert_eq!(found.head, commit(&sha('c')));
-    assert_eq!(found.ask.commit, Some(commit(&sha('b'))));
-    assert_eq!(
-        found.ask.waiver,
-        Some(Waiver {
-            gate: Gate::After,
-            reason: "qa is down".to_owned()
-        })
-    );
+    assert_eq!(found.ask.scope, Scope::of(&address));
 }
 
 /// A failed attempt is a deployment with the status *failure* that names its
@@ -189,34 +172,19 @@ fn a_failed_attempt_is_recorded_beside_what_is_live_on_every_seed() {
     });
 }
 
+/// The simulated GitHub refuses an input that the workflow does not declare.
 #[test]
-fn a_release_dispatch_reaches_the_workflow_and_an_undeclared_input_is_refused() {
+fn a_release_dispatch_sends_the_inputs_that_the_workflow_declares() {
     let mut world = served(repository(), 6);
     let github = github();
-    let inputs = |waiving: bool| Ask {
+    let ask = Ask {
         scope: Scope::parse("hub@prod").expect("a scope"),
-        commit: Some(commit(&sha('b'))),
-        waiver: waiving.then(|| Waiver {
-            gate: Gate::After,
-            reason: "incident".to_owned(),
-        }),
     };
-    let (plain, waiving) = (inputs(false), inputs(true));
-    let (sent, refused) = world
-        .run(async |sys| {
-            (
-                github.request(sys, "main", &plain, DryRun::Off).await,
-                github.request(sys, "main", &waiving, DryRun::Off).await,
-            )
-        })
+    let sent = world
+        .run(async |sys| github.request(sys, "main", &ask, DryRun::Off).await)
         .finished()
         .expect("the run is not killed");
-    assert_eq!(
-        sent.expect("dispatched"),
-        format!("release hub@prod {}", sha('b'))
-    );
-    let error = refused.expect_err("the workflow does not declare override");
-    assert!(error.to_string().contains("Unexpected inputs"), "{error}");
+    assert_eq!(sent.expect("dispatched"), "release hub@prod");
     let service = world
         .service_mut::<SimulatedGitHub>(PREFIX)
         .expect("served");
@@ -225,8 +193,7 @@ fn a_release_dispatch_reaches_the_workflow_and_an_undeclared_input_is_refused() 
     assert_eq!(dispatch.branch, "main");
     assert_eq!(dispatch.inputs["project"], "hub");
     assert_eq!(dispatch.inputs["environment"], "prod");
-    assert_eq!(dispatch.inputs["commit"], sha('b'));
-    assert!(!dispatch.inputs.contains_key("override"));
+    assert_eq!(dispatch.inputs.len(), 2);
 }
 
 #[test]

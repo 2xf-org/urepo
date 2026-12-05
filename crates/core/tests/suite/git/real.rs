@@ -83,12 +83,6 @@ fn history_answers_match_what_real_git_has() {
     run(&["add", "."]).expect("add");
     run(&["commit", "--quiet", "-m", "hub three"]).expect("commit");
     let third = commit(&run(&["rev-parse", "HEAD"]).expect("rev-parse"));
-    run(&["checkout", "--quiet", "-b", "side", first.as_str()]).expect("branch");
-    write(&repository.join("side.txt"), "side\n");
-    run(&["add", "."]).expect("add");
-    run(&["commit", "--quiet", "-m", "side"]).expect("commit");
-    let side = commit(&run(&["rev-parse", "HEAD"]).expect("rev-parse"));
-    run(&["checkout", "--quiet", "main"]).expect("checkout");
     run(&["remote", "add", "origin", "git@github.com:acme/shop.git"]).expect("remote");
 
     let history = Repository::new(repository);
@@ -113,22 +107,6 @@ fn history_answers_match_what_real_git_has() {
             .await
             .expect("log");
         assert_eq!(listed, [third.clone(), second.clone(), first.clone()]);
-
-        let short = commit(&first.as_str()[..10]);
-        assert_eq!(
-            history
-                .on_branch(&real, &short, "main")
-                .await
-                .expect("ancestry"),
-            Some(first.clone())
-        );
-        assert_eq!(
-            history
-                .on_branch(&real, &side, "main")
-                .await
-                .expect("ancestry"),
-            None
-        );
 
         let origin = history.origin(&real).await.expect("origin");
         assert_eq!(origin, "git@github.com:acme/shop.git");

@@ -3,8 +3,8 @@
 //! inputs into the name of the run, and urepo reads the name back.
 
 use serde_json::json;
-use urepo_core::model::{Gate, ReleaseAddress};
-use urepo_core::release::{Ask, ReleaseError, Request, Scope, Waiver};
+use urepo_core::model::ReleaseAddress;
+use urepo_core::release::{Ask, ReleaseError, Request, Scope};
 use urepo_sys::Method;
 
 use crate::github::api::{Api, Call};
@@ -13,87 +13,36 @@ use crate::github::wire::{self, Run};
 /// The file name of the release workflow, which the extension generates.
 pub(crate) const RELEASE_WORKFLOW: &str = "release.yml";
 
-/// The value of the `override` input that waives no gate.
-pub(crate) const NO_OVERRIDE: &str = "none";
-
 /// The `run-name` of the release workflow: an expression that writes the
 /// dispatch inputs as [`run_name`] writes an [`Ask`], and `release` for a
 /// run that another event started.
-pub(crate) const RUN_NAME_EXPRESSION: &str = "${{ github.event_name == 'workflow_dispatch' && format('release {0}@{1}{2}{3}', inputs.project, inputs.environment, inputs.commit && format(' {0}', inputs.commit) || '', inputs.override == 'after' && format(' override after because {0}', inputs.reason) || '') || 'release' }}";
+pub(crate) const RUN_NAME_EXPRESSION: &str = "${{ github.event_name == 'workflow_dispatch' && format('release {0}@{1}', inputs.project, inputs.environment) || 'release' }}";
 
 /// The name of the run that asks for `ask`:
-/// `release <project>@<environment>`, then ` <commit>` when the request
-/// names one, then ` override <gate> because <reason>` when it waives a
-/// gate.
+/// `release <project>@<environment>`.
 pub(crate) fn run_name(ask: &Ask) -> String {
-    let mut name = format!("release {}", ask.scope);
-    if let Some(commit) = &ask.commit {
-        name.push_str(&format!(" {commit}"));
-    }
-    if let Some(waiver) = &ask.waiver {
-        name.push_str(&format!(
-            " override {} because {}",
-            waiver.gate, waiver.reason
-        ));
-    }
-    name
+    format!("release {}", ask.scope)
 }
 
 /// Reads a run's name back into what it asks, or `None` for any name
 /// [`run_name`] does not write, such as the name of a run another event
-/// started, or of one that waives a gate that cannot be waived or gives no
-/// reason.
+/// started.
 pub(crate) fn from_run_name(name: &str) -> Option<Ask> {
-    let rest = name.strip_prefix("release ")?;
-    let (scope, rest) = rest.split_once(' ').unwrap_or((rest, ""));
-    let (commit, rest) = match rest.split_once(' ').unwrap_or((rest, "")) {
-        ("override", _) | ("", _) => (None, rest),
-        (commit, rest) => (Some(commit.parse().ok()?), rest),
-    };
-    let waiver = if rest.is_empty() {
-        None
-    } else {
-        let rest = rest.strip_prefix("override ")?;
-        let (gate, reason) = rest.split_once(" because ")?;
-        let gate: Gate = gate.parse().ok()?;
-        let reason = reason.trim();
-        if !gate.waivable() || reason.is_empty() {
-            return None;
-        }
-        Some(Waiver {
-            gate,
-            reason: reason.to_owned(),
-        })
-    };
-    Some(Ask {
-        scope: Scope::parse(scope)?,
-        commit,
-        waiver,
-    })
+    let scope = Scope::parse(name.strip_prefix("release ")?)?;
+    Some(Ask { scope })
 }
 
-/// The inputs of the dispatch that asks for `ask`: every value a string,
-/// `commit` only when the request names one, and `override` and `reason`
-/// only when it waives a gate. The workflow gives an input that is left out
-/// its default: an empty commit, and [`NO_OVERRIDE`].
+/// The inputs of the dispatch that asks for `ask`, every value a string.
 fn dispatch_inputs(ask: &Ask) -> serde_json::Value {
     let project = ask
         .scope
         .project
         .as_ref()
         .map_or(Scope::ALL, |project| project.as_str());
-    let mut inputs = json!({
+    json!({
         "project": project,
         "environment": ask.scope.environment.as_str(),
-    });
-    if let Some(commit) = &ask.commit {
-        inputs["commit"] = commit.as_str().into();
-    }
-    if let Some(waiver) = &ask.waiver {
-        inputs["override"] = waiver.gate.as_str().into();
-        inputs["reason"] = waiver.reason.clone().into();
-    }
-    inputs
+    })
 }
 
 /// The newest request that covers `address`: of the runs of the release
@@ -156,42 +105,23 @@ pub(crate) async fn dispatch(api: &Api<'_>, branch: &str, ask: &Ask) -> Result<(
 mod tests {
     use super::*;
 
-    fn ask(scope: &str, commit: Option<&str>, reason: Option<&str>) -> Ask {
+    fn ask(scope: &str) -> Ask {
         Ask {
             scope: Scope::parse(scope).expect("a scope"),
-            commit: commit.map(|commit| commit.parse().expect("a commit")),
-            waiver: reason.map(|reason| Waiver {
-                gate: Gate::After,
-                reason: reason.to_owned(),
-            }),
         }
     }
 
     #[test]
     fn a_run_name_reads_back_what_it_writes() {
-        for (ask, name) in [
-            (
-                ask("hub/api@prod", Some("7c1e0d4a9b1f"), None),
-                "release hub/api@prod 7c1e0d4a9b1f",
-            ),
-            (ask("hub/api@prod", None, None), "release hub/api@prod"),
-            (ask("all@qa", None, None), "release all@qa"),
-            (
-                ask(
-                    "hub/api@prod",
-                    Some("7c1e0d4a9b1f"),
-                    Some("qa is down, hotfix"),
-                ),
-                "release hub/api@prod 7c1e0d4a9b1f override after because qa is down, hotfix",
-            ),
-            (
-                ask("all@prod", None, Some("qa is down")),
-                "release all@prod override after because qa is down",
-            ),
-        ] {
+        for name in ["release hub/api@prod", "release all@qa"] {
+            let ask = from_run_name(name).expect("a request");
             assert_eq!(run_name(&ask), name);
-            assert_eq!(from_run_name(name), Some(ask));
         }
+        assert_eq!(
+            from_run_name("release all@qa"),
+            Some(ask("all@qa")),
+            "`all` names every project"
+        );
     }
 
     #[test]
@@ -199,27 +129,23 @@ mod tests {
         for name in [
             "release",
             "Release on push",
-            "release hub prod 7c1e0d4a",
-            "release hub@prod 7C1E0D4A",
-            "release hub@prod 7c1e0d4a extra",
-            "release hub@prod 7c1e0d4a override after because ",
-            "release hub@prod override after because ",
-            "release hub@prod 7c1e0d4a override checks because it is late",
-            "release hub@prod 7c1e0d4a override after",
+            "release hub prod",
+            "release hub@prod 7c1e0d4a",
+            "release hub@prod extra",
         ] {
             assert_eq!(from_run_name(name), None, "{name}");
         }
     }
 
     #[test]
-    fn a_dispatch_sends_a_commit_and_a_waiver_only_when_there_is_one() {
+    fn a_dispatch_sends_the_project_and_the_environment() {
         assert_eq!(
-            dispatch_inputs(&ask("hub/api@prod", Some("7c1e0d4a9b1f"), None)),
-            json!({"project": "hub/api", "environment": "prod", "commit": "7c1e0d4a9b1f"})
+            dispatch_inputs(&ask("hub/api@prod")),
+            json!({"project": "hub/api", "environment": "prod"})
         );
         assert_eq!(
-            dispatch_inputs(&ask("all@qa", None, Some("hotfix"))),
-            json!({"project": "all", "environment": "qa", "override": "after", "reason": "hotfix"})
+            dispatch_inputs(&ask("all@qa")),
+            json!({"project": "all", "environment": "qa"})
         );
     }
 }

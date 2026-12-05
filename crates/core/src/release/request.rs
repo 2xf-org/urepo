@@ -8,7 +8,7 @@ use urepo_sys::Timestamp;
 
 use crate::error::Error;
 use crate::graph::{Graph, GraphError};
-use crate::model::{Commit, EnvironmentName, Gate, ProjectName, ReleaseAddress};
+use crate::model::{Commit, EnvironmentName, ProjectName, ReleaseAddress};
 
 /// The releases a request names: one project in an environment, or every
 /// project of the environment.
@@ -98,21 +98,6 @@ pub struct Ask {
     /// The releases.
     #[serde(flatten)]
     pub scope: Scope,
-    /// The commit to release, or `None` for the commit that was live in the
-    /// preceding environment when the request was made.
-    pub commit: Option<Commit>,
-    /// The gate the request waives, and why.
-    #[serde(rename = "override")]
-    pub waiver: Option<Waiver>,
-}
-
-/// A gate a request waives, and why: `--override` and `--reason`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Waiver {
-    /// The gate, which [`Gate::waivable`] allows.
-    pub gate: Gate,
-    /// Why, never blank.
-    pub reason: String,
 }
 
 /// A request as the extension that holds the releases recorded it.

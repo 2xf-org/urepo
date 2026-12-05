@@ -11,7 +11,7 @@ Requests match on method, path, exact query string, and parsed JSON body. `Autho
 | File | Operation |
 | --- | --- |
 | `branch_head.json` | `Forge::branch_head` |
-| `dispatch_release.json` | `Forge::request`, with and without a waiver |
+| `dispatch_release.json` | `Forge::request` |
 | `failures.json` | Status handling: 401 unauthorized, 404 not found, 403/429 rate limited, 500 server error |
 | `live_commit.json` | `Forge::live_commit` across two pages, and with no deployment |
 | `newest_request.json` | `Forge::newest_request` across two pages, and with no run |

@@ -34,7 +34,7 @@ fn a_project_reaches_prod_while_its_sibling_stays_where_it_was() {
         assert_eq!(view.unwrap().release.outcome, ReleaseOutcome::Applied);
     }
 
-    lab.request(&mut world, "a", None, None, "felipe")
+    lab.request(&mut world, "a", "felipe")
         .finished()
         .unwrap()
         .unwrap();

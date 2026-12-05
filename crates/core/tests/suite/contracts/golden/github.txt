@@ -5,10 +5,10 @@
 4 prod urepo:a 1000000100000000000000000000000000000000 success 1 2026-01-01T00:00:00Z
 
 # requests made: branch and what was asked
-main {"project":"a","environment":"prod","commit":"1000000100000000000000000000000000000000","override":null}
+main {"project":"a","environment":"prod"}
 
 # runs of the release workflow: id branch event actor name
-1 main workflow_dispatch felipe release a@prod 1000000100000000000000000000000000000000
+1 main workflow_dispatch felipe release a@prod
 
 # apply commands, in the order they started
 deploy a staging 1000000100000000000000000000000000000000

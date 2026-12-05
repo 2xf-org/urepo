@@ -18,7 +18,7 @@ use urepo_core::model::StoreCredentials;
 use urepo_core::release::Scope;
 use urepo_sys::Sys;
 
-use crate::github::runs::{NO_OVERRIDE, RELEASE_WORKFLOW, RUN_NAME_EXPRESSION};
+use crate::github::runs::{RELEASE_WORKFLOW, RUN_NAME_EXPRESSION};
 
 /// The check workflow: `urepo ci jobs`, a matrix of `urepo ci run`, and a
 /// result.
@@ -320,23 +320,7 @@ fn inputs(settings: &Settings) -> String {
         required: true
         type: choice
         options:
-{environments}      commit:
-        description: The commit to release. Empty takes the commit live in the preceding environment
-        required: false
-        type: string
-      override:
-        description: The gate to waive
-        required: true
-        type: choice
-        default: \"{NO_OVERRIDE}\"
-        options:
-          - \"{NO_OVERRIDE}\"
-          - \"after\"
-      reason:
-        description: Why the gate is waived. Required with `after`
-        required: false
-        type: string
-",
+{environments}",
         all = Scope::ALL,
     )
 }
@@ -540,11 +524,10 @@ mod tests {
         let order = [
             "- \"all\"\n          - \"hub/api\"\n          - \"web\"\n",
             "- \"dev\"\n          - \"prod\"\n",
-            "- \"none\"\n          - \"after\"\n",
         ];
         let positions: Vec<usize> = order.iter().map(|needle| position(needle)).collect();
         assert!(positions.is_sorted(), "{release}");
-        assert_eq!(release.matches("type: choice").count(), 3);
+        assert_eq!(release.matches("type: choice").count(), 2);
         assert!(release.contains(RUN_NAME_EXPRESSION));
     }
 

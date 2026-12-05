@@ -52,20 +52,6 @@ jobs:
           version=$(sed -n 's/^urepo *= *"\([^"]*\)".*/\1/p' .urepo/urepo.toml | head -n 1)
           curl -fsSL "https://github.com/2xf-org/urepo/releases/download/v$version/install.sh" | UREPO_VERSION="$version" sh
       # urepo:store-credentials
-      - if: github.event_name == 'workflow_dispatch'
-        env:
-          COMMIT: ${{ inputs.commit }}
-          OVERRIDE: ${{ inputs.override }}
-          REASON: ${{ inputs.reason }}
-        run: |
-          if ! printf '%s\n' "$COMMIT" | grep -Eq '^([0-9a-f]{4,64})?$'; then
-            echo "::error::The commit is 4 to 64 lowercase hexadecimal digits, or empty."
-            exit 1
-          fi
-          if [ "$OVERRIDE" = after ] && [ -z "${REASON// /}" ]; then
-            echo "::error::Give a reason to waive the gate after."
-            exit 1
-          fi
       - id: urepo
         env:
           GITHUB_TOKEN: ${{ github.token }}

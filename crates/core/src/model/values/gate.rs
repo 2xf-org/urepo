@@ -20,19 +20,13 @@ impl Gate {
     /// Both release gates in evaluation order.
     pub const ALL: [Self; 2] = [Self::Checks, Self::After];
 
-    /// The gate as `--override` writes it.
+    /// The name of the gate.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Checks => "checks",
             Self::After => "after",
         }
-    }
-
-    /// Whether a request may waive the gate. Only *after* can be waived.
-    #[must_use]
-    pub const fn waivable(self) -> bool {
-        matches!(self, Self::After)
     }
 }
 
@@ -58,15 +52,6 @@ text_serde!(Gate);
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_after_can_be_waived() {
-        let waivable: Vec<Gate> = Gate::ALL
-            .into_iter()
-            .filter(|gate| gate.waivable())
-            .collect();
-        assert_eq!(waivable, [Gate::After]);
-    }
 
     #[test]
     fn a_gate_reads_as_it_prints() {
