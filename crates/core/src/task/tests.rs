@@ -1441,14 +1441,27 @@ fn a_save_and_a_restore_touch_nothing_outside_the_outputs() {
 
 /// The forms of an output that the generated tasks of `c` write: odd ways
 /// to write one path, a case variant, a folder that holds a tracked file, a
-/// nested project, and a path below a place where a link can be.
-const FORMS: [&str; 12] = [
-    "gen", "./gen", "gen/.", "gen//x", "Gen", "src", "./src", "src/.", "Src", "sub", "sub/dist",
+/// nested project, a path below a place where a link can be, and a name in
+/// Unicode form C.
+const FORMS: [&str; 13] = [
+    "gen",
+    "./gen",
+    "gen/.",
+    "gen//x",
+    "Gen",
+    "src",
+    "./src",
+    "src/.",
+    "Src",
+    "sub",
+    "sub/dist",
     "out/dist",
+    "caf\u{e9}",
 ];
 
-/// The places where a generated person writes, removes, or links.
-const PLACES: [&str; 10] = [
+/// The places where a generated person adds, writes, or removes a file,
+/// in an output and outside, with a name in Unicode form D.
+const PLACES: [&str; 12] = [
     "c/gen/made.txt",
     "c/gen/mine.txt",
     "c/gen/x/made.txt",
@@ -1458,6 +1471,8 @@ const PLACES: [&str; 10] = [
     "c/src/made.txt",
     "c/sub/work.txt",
     "c/out/dist/made.txt",
+    "c/cafe\u{301}/made.txt",
+    "c/caf\u{e9}/mine.txt",
     "d/dist/keep.txt",
 ];
 
@@ -1490,53 +1505,102 @@ fn seen(world: &mut World) -> BTreeMap<PathBuf, Seen> {
         .collect()
 }
 
-/// How many times the generated scenarios met each attack of the fourth
-/// review, so the test can say that it covers them.
+/// The names of `form` joined with `/`, with no `.` and no empty name, as
+/// the test reads a path. It asks no code of urepo.
+fn names(form: &str) -> String {
+    form.split('/')
+        .filter(|name| !name.is_empty() && *name != ".")
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// How many times the generated scenarios met each case, so the test can
+/// say that it covers them.
 #[derive(Debug, Default)]
 struct Met {
-    blocked: usize,
+    foreign: usize,
     link: usize,
     tracked: usize,
     project: usize,
+    alias: usize,
     restored: usize,
     folded: usize,
+    edited: usize,
+    renamed: usize,
+}
+
+/// What the oracle of the property test knows by itself: each content that
+/// a task command wrote at each path, and each content that the person
+/// wrote, moved, or linked at each path. Contents are unique: `task:<n>`,
+/// `user:<step>`, and `outside:...`.
+#[derive(Default)]
+struct Writers {
+    task: BTreeMap<PathBuf, BTreeSet<Seen>>,
+    user: BTreeMap<PathBuf, BTreeSet<Seen>>,
 }
 
 /// The rule of outputs over generated trees and steps: tracked, ignored,
-/// and untracked files, links, case variants, a nested project, and
-/// outputs in odd forms, with random runs, edits, saves, and restores.
-/// After every run, no file that urepo did not write has changed or is
-/// gone, urepo made nothing outside the outputs, and the cache holds no
-/// file from outside the outputs.
+/// and untracked files, links, case variants, names in two Unicode forms,
+/// a nested project, and outputs in odd forms, with random runs and with a
+/// person who adds files in outputs, edits and deletes output files,
+/// replaces folders by links, and renames by case. After every run, urepo
+/// changed or removed no file unless a task command wrote that content at
+/// that path, it made nothing outside the outputs and nothing that a task
+/// command did not write, and the cache holds no file of the person.
 #[test]
 fn urepo_changes_no_file_that_it_did_not_write_over_generated_trees_and_steps() {
     let met = Arc::new(Mutex::new(Met::default()));
     let counted = Arc::clone(&met);
     sim::check(move |world| {
         let mut numbers = Numbers(world.seed());
-        let folded = numbers.chance(50);
+        let folded = numbers.chance(40);
         if folded {
             world.files_mut().fold_case();
             counted.lock().unwrap().folded += 1;
         }
-        let made = Arc::new(Mutex::new(0_u64));
-        let counter = Arc::clone(&made);
-        world.process(move |invocation| {
-            let script = invocation.script()?.to_owned();
-            let output = script.strip_prefix("gen ")?.to_owned();
-            let mut count = counter.lock().unwrap();
-            *count += 1;
-            let other = if count.is_multiple_of(2) {
-                "a.txt"
+        let fold = move |path: &Path| {
+            if folded {
+                PathBuf::from(path.to_string_lossy().to_lowercase())
             } else {
-                "b.txt"
-            };
-            Some(
-                Behaviour::exit(0)
-                    .writes(format!("{output}/made.txt"), format!("task:{count}"))
-                    .writes(format!("{output}/{other}"), format!("task:{count}")),
-            )
-        });
+                path.to_path_buf()
+            }
+        };
+        let writers = Arc::new(Mutex::new(Writers::default()));
+        let fresh: Arc<Mutex<BTreeSet<(PathBuf, Seen)>>> = Arc::default();
+        let made = Arc::new(Mutex::new(0_u64));
+        {
+            let (writers, fresh, made) =
+                (Arc::clone(&writers), Arc::clone(&fresh), Arc::clone(&made));
+            world.process(move |invocation| {
+                let script = invocation.script()?.to_owned();
+                let output = names(script.strip_prefix("gen ")?);
+                let mut count = made.lock().unwrap();
+                *count += 1;
+                let other = if count.is_multiple_of(2) {
+                    "a.txt"
+                } else {
+                    "b.txt"
+                };
+                let content = format!("task:{count}");
+                for name in ["made.txt", other] {
+                    let path = fold(&invocation.folder().join(&output).join(name));
+                    let seen = Seen::File(content.clone());
+                    writers
+                        .lock()
+                        .unwrap()
+                        .task
+                        .entry(path.clone())
+                        .or_default()
+                        .insert(seen.clone());
+                    fresh.lock().unwrap().insert((path, seen));
+                }
+                Some(
+                    Behaviour::exit(0)
+                        .writes(format!("{output}/made.txt"), content.clone())
+                        .writes(format!("{output}/{other}"), content),
+                )
+            });
+        }
         let files = world.files_mut();
         files.write("/repo/c/index.txt", "outside:input:0");
         files.write("/repo/c/src/app.js", "outside:tracked");
@@ -1553,15 +1617,15 @@ fn urepo_changes_no_file_that_it_did_not_write_over_generated_trees_and_steps() 
         if numbers.chance(50) {
             tracked.push("c/sub/work.txt".to_owned());
         }
+        let lower = |text: &str| text.to_lowercase();
         let mut forms: Vec<&str> = Vec::new();
         for _ in 0..3 {
             let form = FORMS[numbers.below(FORMS.len())];
-            let normal = |form: &str| {
-                crate::output::check(&crate::output::Against::default(), "c", form).unwrap()
-            };
             let overlaps = forms.iter().any(|chosen| {
-                crate::output::holds(&normal(chosen), &normal(form))
-                    || crate::output::holds(&normal(form), &normal(chosen))
+                let (one, two) = (lower(&names(chosen)), lower(&names(form)));
+                one == two
+                    || one.starts_with(&format!("{two}/"))
+                    || two.starts_with(&format!("{one}/"))
             });
             if !overlaps {
                 forms.push(form);
@@ -1577,30 +1641,31 @@ fn urepo_changes_no_file_that_it_did_not_write_over_generated_trees_and_steps() 
         let mut sub = project("sub", &[], Vec::new());
         sub.path = "c/sub".to_owned();
         let projects = vec![c, sub, project("d", &[], Vec::new())];
-        let names: Vec<TaskName> = (0..forms.len())
+        let tasks: Vec<TaskName> = (0..forms.len())
             .map(|index| TaskName::new("c", format!("t{index}")))
             .collect();
         let inputs: Vec<String> = ["c/index.txt", "c/src/app.js", "c/sub/work.txt"]
             .map(str::to_owned)
             .to_vec();
         let config = config();
-        let fold = |path: &Path| {
-            if folded {
-                PathBuf::from(path.to_string_lossy().to_lowercase())
-            } else {
-                path.to_path_buf()
-            }
+        let in_output = |path: &Path| {
+            forms
+                .iter()
+                .any(|form| fold(path).starts_with(fold(&Path::new("/repo/c").join(names(form)))))
         };
-        let in_output = |path: &Path, form: &str| {
-            let normal =
-                crate::output::check(&crate::output::Against::default(), "c", form).unwrap();
-            fold(path).starts_with(fold(&Path::new("/repo/c").join(normal)))
+        let user = |writers: &Mutex<Writers>, path: &Path, seen: Seen| {
+            writers
+                .lock()
+                .unwrap()
+                .user
+                .entry(fold(path))
+                .or_default()
+                .insert(seen);
         };
-        let mut written: BTreeMap<PathBuf, BTreeSet<Seen>> = BTreeMap::new();
-        for step in 0..12 {
-            match numbers.below(6) {
-                0 | 1 => {
-                    let selected: Vec<TaskName> = names
+        for step in 0..16 {
+            match numbers.below(9) {
+                0..=2 => {
+                    let selected: Vec<TaskName> = tasks
                         .iter()
                         .filter(|_| numbers.chance(70))
                         .cloned()
@@ -1609,7 +1674,7 @@ fn urepo_changes_no_file_that_it_did_not_write_over_generated_trees_and_steps() 
                         continue;
                     }
                     let before = seen(world);
-                    let first = *made.lock().unwrap();
+                    fresh.lock().unwrap().clear();
                     let finished: Vec<Finished> = world
                         .run(async |sys| {
                             with_runner(
@@ -1627,59 +1692,46 @@ fn urepo_changes_no_file_that_it_did_not_write_over_generated_trees_and_steps() 
                         .finished()
                         .unwrap();
                     let after = seen(world);
-                    let last = *made.lock().unwrap();
-                    let by_task = |entry: Option<&Seen>| match entry {
-                        Some(Seen::File(text)) => text
-                            .strip_prefix("task:")
-                            .and_then(|count| count.parse::<u64>().ok())
-                            .is_some_and(|count| count > first && count <= last),
-                        _ => false,
-                    };
+                    let writers = writers.lock().unwrap();
+                    let fresh = fresh.lock().unwrap();
+                    let by =
+                        |set: &BTreeMap<PathBuf, BTreeSet<Seen>>, path: &Path, entry: &Seen| {
+                            set.get(&fold(path))
+                                .is_some_and(|known| known.contains(entry))
+                        };
                     let paths: BTreeSet<&PathBuf> = before.keys().chain(after.keys()).collect();
                     for path in paths {
                         let (was, is) = (before.get(path), after.get(path));
-                        if was == is || by_task(is) {
+                        if was == is
+                            || is.is_some_and(|is| fresh.contains(&(fold(path), is.clone())))
+                        {
                             continue;
                         }
-                        match was {
-                            Some(Seen::Folder) | None => {}
-                            Some(old) => assert!(
-                                written.get(path).is_some_and(|known| known.contains(old)),
+                        if let Some(old) = was.filter(|old| **old != Seen::Folder) {
+                            assert!(
+                                by(&writers.task, path, old) && !by(&writers.user, path, old),
                                 "step {step}: urepo changed {}, which it did not write: {old:?} to {is:?}, forms {forms:?}",
                                 path.display()
-                            ),
+                            );
                         }
-                        if is.is_some() && is != Some(&Seen::Folder) {
+                        if let Some(new) = is.filter(|new| **new != Seen::Folder) {
                             assert!(
-                                forms.iter().any(|form| in_output(path, form)),
-                                "step {step}: urepo made {} outside the outputs {forms:?}",
+                                in_output(path) && by(&writers.task, path, new),
+                                "step {step}: urepo made {} with {new:?}, which no task wrote there, forms {forms:?}",
                                 path.display()
                             );
                         }
                     }
+                    drop((writers, fresh));
                     let mut tally = counted.lock().unwrap();
-                    for row in &finished {
-                        let form = forms[names.iter().position(|name| *name == row.task).unwrap()];
-                        let text = self::row(row);
-                        if matches!(row.state, State::Ran | State::Cached) {
-                            for (path, entry) in &after {
-                                if in_output(path, form) {
-                                    written
-                                        .entry(path.clone())
-                                        .or_default()
-                                        .insert(entry.clone());
-                                }
-                            }
-                        }
-                        tally.restored += usize::from(row.state == State::Cached);
-                        tally.blocked += usize::from(
-                            row.state == State::Ran
-                                && text.ends_with(" changed")
-                                && !text.contains("index.txt"),
-                        );
+                    for finished in &finished {
+                        let text = row(finished);
+                        tally.restored += usize::from(finished.state == State::Cached);
+                        tally.foreign += usize::from(text.ends_with("is not from this task"));
                         tally.link += usize::from(text.contains("a symbolic link"));
                         tally.tracked += usize::from(text.contains("a file that git tracks"));
                         tally.project += usize::from(text.contains("another project"));
+                        tally.alias += usize::from(text.contains("only in case or Unicode form"));
                     }
                     drop(tally);
                     let files = world.files();
@@ -1687,26 +1739,19 @@ fn urepo_changes_no_file_that_it_did_not_write_over_generated_trees_and_steps() 
                         let held = String::from_utf8_lossy(files.read(path).unwrap_or_default())
                             .into_owned();
                         assert!(
-                            !held.starts_with("outside:"),
+                            !held.starts_with("outside:") && !held.starts_with("user:"),
                             "step {step}: the cache holds {held} at {}",
                             path.display()
                         );
                     }
                 }
-                2 => {
+                3 => {
                     let input = format!("outside:input:{}", numbers.below(3));
                     world.files_mut().write("/repo/c/index.txt", input);
                 }
-                3 => {
+                4 => {
                     let place = Path::new("/repo").join(PLACES[numbers.below(PLACES.len())]);
-                    let inside = forms.iter().any(|form| in_output(&place, form))
-                        && !tracked
-                            .iter()
-                            .any(|file| fold(&place) == fold(&Path::new("/repo").join(file)))
-                        && !place.starts_with("/repo/c/sub");
-                    let text = if inside { "user" } else { "outside" };
-                    let parent = place.parent().unwrap();
-                    let walkable = parent.ancestors().all(|folder| {
+                    let walkable = place.parent().unwrap().ancestors().all(|folder| {
                         world
                             .files()
                             .metadata(folder)
@@ -1715,10 +1760,31 @@ fn urepo_changes_no_file_that_it_did_not_write_over_generated_trees_and_steps() 
                     if numbers.chance(30) {
                         world.files_mut().remove(&place);
                     } else if walkable {
-                        world.files_mut().write(&place, format!("{text}:{step}"));
+                        let text = format!("user:{step}");
+                        world.files_mut().write(&place, text.clone());
+                        user(&writers, &place, Seen::File(text));
                     }
                 }
-                4 => {
+                5 | 6 => {
+                    let outputs: Vec<PathBuf> = seen(world)
+                        .into_iter()
+                        .filter(|(path, entry)| matches!(entry, Seen::File(_)) && in_output(path))
+                        .map(|(path, _)| path)
+                        .collect();
+                    if outputs.is_empty() {
+                        continue;
+                    }
+                    let path = &outputs[numbers.below(outputs.len())];
+                    if numbers.chance(50) {
+                        let text = format!("user:{step}");
+                        world.files_mut().write(path, text.clone());
+                        user(&writers, path, Seen::File(text));
+                        counted.lock().unwrap().edited += 1;
+                    } else {
+                        world.files_mut().remove(path);
+                    }
+                }
+                7 => {
                     let place =
                         ["/repo/c/out", "/repo/c/gen", "/repo/c/src/link.txt"][numbers.below(3)];
                     let target = ["../d", "/outside", "../../d/dist/keep.txt"][numbers.below(3)];
@@ -1730,30 +1796,82 @@ fn urepo_changes_no_file_that_it_did_not_write_over_generated_trees_and_steps() 
                         Some(urepo_sys::Kind::Folder) if place != "/repo/c/src/link.txt" => {
                             world.files_mut().remove(place);
                             world.files_mut().link(target, place);
+                            user(
+                                &writers,
+                                Path::new(place),
+                                Seen::Link(PathBuf::from(target)),
+                            );
                         }
-                        None => world.files_mut().link(target, place),
+                        None => {
+                            world.files_mut().link(target, place);
+                            user(
+                                &writers,
+                                Path::new(place),
+                                Seen::Link(PathBuf::from(target)),
+                            );
+                        }
                         _ => {}
                     }
                 }
                 _ => {
-                    world
-                        .files_mut()
-                        .write("/repo/c/src/app.js", "outside:tracked");
-                    world
-                        .files_mut()
-                        .write("/repo/d/dist/keep.txt", "outside:d");
+                    if folded {
+                        continue;
+                    }
+                    let tree = seen(world);
+                    let names: Vec<&PathBuf> = tree
+                        .keys()
+                        .filter(|path| path.starts_with("/repo/c") && in_output(path))
+                        .collect();
+                    if names.is_empty() {
+                        continue;
+                    }
+                    let from = names[numbers.below(names.len())].clone();
+                    let name = from.file_name().unwrap().to_string_lossy().into_owned();
+                    let mut letters = name.chars();
+                    let first = letters.next().unwrap();
+                    let flipped: String = if first.is_lowercase() {
+                        first.to_uppercase().chain(letters).collect()
+                    } else {
+                        first.to_lowercase().chain(letters).collect()
+                    };
+                    let to = from.with_file_name(flipped);
+                    if to == from || tree.contains_key(&to) {
+                        continue;
+                    }
+                    let moved: Vec<(PathBuf, Seen)> = tree
+                        .iter()
+                        .filter(|(path, _)| path.starts_with(&from))
+                        .map(|(path, entry)| {
+                            (to.join(path.strip_prefix(&from).unwrap()), entry.clone())
+                        })
+                        .collect();
+                    world.files_mut().remove(&from);
+                    for (path, entry) in moved {
+                        match &entry {
+                            Seen::File(text) => world.files_mut().write(&path, text.clone()),
+                            Seen::Link(target) => world.files_mut().link(target, &path),
+                            Seen::Folder => world.files_mut().create_folder(&path),
+                        }
+                        if entry != Seen::Folder {
+                            user(&writers, &path, entry);
+                        }
+                    }
+                    counted.lock().unwrap().renamed += 1;
                 }
             }
         }
     });
     let met = met.lock().unwrap();
     assert!(
-        met.blocked > 0
+        met.foreign > 0
             && met.link > 0
             && met.tracked > 0
             && met.project > 0
+            && met.alias > 0
             && met.restored > 0
-            && met.folded > 0,
+            && met.folded > 0
+            && met.edited > 0
+            && met.renamed > 0,
         "{met:?}"
     );
 }
