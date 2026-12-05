@@ -11,8 +11,10 @@
 //!   runs. [`urepo`] gives the urepo that the file pins.
 //!
 //! A task gets the folders of the pinned tools that it reads first on its
-//! `PATH`. Its key holds the version of each, and the installed folder of
-//! its archive, so a new version or a new archive runs it again.
+//! `PATH`. Its key holds the name and version of each, and the checksum of
+//! its archive in the lock, so a new version or a new archive runs it
+//! again. No folder of the machine is in a key, so a result made on one
+//! machine is `cached` on another with the same files, tools, and platform.
 
 mod archive;
 pub mod entries;
@@ -185,18 +187,13 @@ impl Shell<'_> {
         let Checkout {
             sys, config, home, ..
         } = self.checkout;
-        let shell = sys.variable("PATH").unwrap_or_default();
         let pins: Vec<Tool> = pins_of(config, project)
             .into_iter()
             .filter(|pin| task.tools.contains(&pin.name))
             .filter(|pin| known::source(config, &pin.name).is_ok())
             .collect();
         if pins.is_empty() {
-            return Ok(Programs {
-                path: Vec::new(),
-                pinned: Vec::new(),
-                shell,
-            });
+            return Ok(Programs::default());
         }
         let mut guard = self.lock.lock().await;
         let state = match &mut *guard {
@@ -228,15 +225,13 @@ impl Shell<'_> {
             pinned.push(Pinned {
                 name: pin.name,
                 version: pin.version,
-                program: installed::folder(home, locked)
-                    .to_string_lossy()
-                    .into_owned(),
+                program: locked.sha256.clone(),
             });
         }
         Ok(Programs {
             path,
             pinned,
-            shell,
+            shell: String::new(),
         })
     }
 }
@@ -263,9 +258,7 @@ impl Shell<'_> {
                     if installed::is_installed(sys, home, locked)? {
                         path.extend(installed::bin(sys, config, home, locked)?);
                     }
-                    installed::folder(home, locked)
-                        .to_string_lossy()
-                        .into_owned()
+                    locked.sha256.clone()
                 }
                 None => "none".to_owned(),
             };
@@ -278,7 +271,7 @@ impl Shell<'_> {
         Ok(Programs {
             path,
             pinned,
-            shell: sys.variable("PATH").unwrap_or_default(),
+            shell: String::new(),
         })
     }
 }

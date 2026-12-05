@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use urepo_api::Reason;
+use urepo_api::{FILE, Reason};
 
 use crate::hash;
 
@@ -12,6 +12,11 @@ use crate::hash;
 /// result in the cache.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Inputs {
+    /// The folder of the project, from the root of the repository, so two
+    /// projects with the same files never share a result.
+    pub(crate) project: String,
+    /// The name of the task, such as `test`.
+    pub(crate) task: String,
     /// The commands, with the words after `--`.
     pub(crate) command: Vec<String>,
     /// Every other key of the task, by key, such as `outputs`.
@@ -38,7 +43,7 @@ pub(crate) struct Inputs {
     /// Each pinned tool that the task reads, by name.
     pub(crate) tools: BTreeMap<String, Pinned>,
     /// The hash of each variable that the task gets and reads, from the
-    /// values that it gets: `[env]`, `env`, `UREPO_SHARD`, and `PATH`.
+    /// values that it gets: `[env]`, `env`, and `UREPO_SHARD`.
     pub(crate) env: BTreeMap<String, String>,
     /// The operating system and the processor.
     pub(crate) platform: String,
@@ -49,7 +54,7 @@ pub(crate) struct Inputs {
 pub(crate) struct Pinned {
     /// The version that the file pins.
     pub(crate) version: String,
-    /// What the tools say stands for the program that the task runs.
+    /// The checksum of the archive of the tool in the lock, or `none`.
     pub(crate) program: String,
 }
 
@@ -63,10 +68,12 @@ impl Inputs {
     ///
     /// What belongs to the task comes first: a file, a root file, the
     /// command, another key, a tool, and a variable. A project that it needs
-    /// comes next, then a task that it waits for. With no `last`, it is a
-    /// first run, and with no difference, its result was lost.
+    /// comes next, then a task that it waits for. With no `last`, or a
+    /// `last` of another folder or task, it is a first run, and with no
+    /// difference, its result was lost.
     pub(crate) fn reason(&self, last: Option<&Self>, needs: &[String]) -> Reason {
-        let Some(last) = last else {
+        let Some(last) = last.filter(|last| last.project == self.project && last.task == self.task)
+        else {
             return Reason::FirstRun;
         };
         if let Some(path) = first_difference(&self.files, &last.files) {
@@ -96,6 +103,11 @@ impl Inputs {
         }
         if self.platform != last.platform {
             return Reason::Platform(self.platform.clone());
+        }
+        if !self.needs.keys().eq(last.needs.keys()) {
+            // A link that a manifest adds or takes away changes the
+            // manifest, which comes first, so this one is of the file.
+            return Reason::File(FILE.to_owned());
         }
         if let Some(project) = first_difference(&self.needs, &last.needs) {
             return Reason::Needs(project);
@@ -132,6 +144,8 @@ mod tests {
 
     fn inputs() -> Inputs {
         Inputs {
+            project: "a".to_owned(),
+            task: "test".to_owned(),
             command: vec!["uv run --locked pytest".to_owned()],
             keys: BTreeMap::from([("after".to_owned(), vec!["^test".to_owned()])]),
             files: BTreeMap::from([("app.py".to_owned(), "1".to_owned())]),
@@ -142,7 +156,7 @@ mod tests {
                 "python".to_owned(),
                 Pinned {
                     version: "3.11.14".to_owned(),
-                    program: "/usr/bin/python3".to_owned(),
+                    program: "9f2c".to_owned(),
                 },
             )]),
             env: BTreeMap::new(),
@@ -201,7 +215,7 @@ mod tests {
         assert_eq!(
             reason(|now| {
                 if let Some(pinned) = now.tools.get_mut("python") {
-                    pinned.program = "/opt/python3".to_owned();
+                    pinned.program = "77ab".to_owned();
                 }
             }),
             "python changed"
@@ -240,6 +254,33 @@ mod tests {
             }),
             "after a:build"
         );
+    }
+
+    #[test]
+    fn a_link_that_the_file_takes_away_or_adds_is_a_change_of_the_file() {
+        assert_eq!(
+            reason(|now| {
+                now.needs.remove("d");
+            }),
+            "urepo.toml changed"
+        );
+        assert_eq!(
+            reason(|now| {
+                now.needs.insert("e".to_owned(), "1".to_owned());
+            }),
+            "urepo.toml changed"
+        );
+    }
+
+    #[test]
+    fn another_project_or_task_with_the_same_files_has_another_key() {
+        let mut moved = inputs();
+        "b".clone_into(&mut moved.project);
+        assert_ne!(moved.key(), inputs().key());
+        assert_eq!(moved.reason(Some(&inputs()), &[]), Reason::FirstRun);
+        let mut other = inputs();
+        "lint".clone_into(&mut other.task);
+        assert_ne!(other.key(), inputs().key());
     }
 
     #[test]

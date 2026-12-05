@@ -21,6 +21,27 @@ const GIT: &str = ".git";
 /// What a folder reads as.
 const FOLDER: &str = "folder";
 
+/// What an entry of `inputs` names, as paths from the root.
+enum Named {
+    /// A file, or each file below a folder.
+    Path(String),
+    /// Each file below `folder` that `matcher` matches.
+    Pattern {
+        folder: String,
+        matcher: globset::GlobMatcher,
+    },
+}
+
+impl Named {
+    /// Whether `file`, from the root, is among what it names.
+    fn holds(&self, file: &str) -> bool {
+        match self {
+            Self::Path(path) => inside(file, path),
+            Self::Pattern { matcher, .. } => matcher.is_match(file),
+        }
+    }
+}
+
 /// What a project gives each task that reads it.
 struct Read {
     files: BTreeMap<String, String>,
@@ -113,6 +134,8 @@ impl<'reader> Reader<'reader> {
             digest: String::new(),
         });
         Ok(Inputs {
+            project: project.path.clone(),
+            task: task.name.clone(),
             command: command::lines(task, now.passed),
             keys: keys_of(task),
             shard: now.shard.map(|shard| shard.to_string()),
@@ -162,7 +185,7 @@ impl<'reader> Reader<'reader> {
         files: &[String],
     ) -> Result<Read, ExtensionError> {
         let mut paths: BTreeSet<String> = BTreeSet::new();
-        let mut left_out: Vec<String> = Vec::new();
+        let mut left_out: Vec<Named> = Vec::new();
         for file in below_folder(files, &project.path) {
             if !self.tracked.contains(file.as_str())
                 && self.outputs.iter().any(|output| inside(file, output))
@@ -180,14 +203,38 @@ impl<'reader> Reader<'reader> {
         }
         if let Some(task) = task {
             for input in &task.inputs {
-                if let Some(path) = input.strip_prefix('!') {
-                    left_out.extend(resolve(&project.path, path));
-                } else if let Some(added) = resolve(&project.path, input) {
-                    paths.extend(self.walk(&added)?);
+                let (leaves, entry) = match input.strip_prefix('!') {
+                    Some(entry) => (true, entry),
+                    None => (false, input.as_str()),
+                };
+                let named = self.input(project, task, input, entry)?;
+                if leaves {
+                    left_out.push(named);
+                    continue;
                 }
+                let found = match &named {
+                    Named::Path(path) => self.walk(path)?,
+                    Named::Pattern { folder, matcher } => self
+                        .walk(folder)?
+                        .into_iter()
+                        .filter(|file| matcher.is_match(file))
+                        .collect(),
+                };
+                if let Named::Path(path) = &named
+                    && found.len() == 1
+                    && self.file(path)?.is_none()
+                {
+                    return Err(self.bad_input(
+                        project,
+                        task,
+                        &format!("names {input}, which is not there"),
+                        "write a file or folder that is there, or a pattern with *",
+                    ));
+                }
+                paths.extend(found);
             }
         }
-        paths.retain(|file| !left_out.iter().any(|left| inside(file, left)));
+        paths.retain(|file| !left_out.iter().any(|left| left.holds(file)));
         let mut hashes = BTreeMap::new();
         for file in &paths {
             if let Some(found) = self.file(file)? {
@@ -195,7 +242,7 @@ impl<'reader> Reader<'reader> {
             }
         }
         let mut root = self.root_files(project, files)?;
-        root.retain(|file, _| !left_out.iter().any(|left| inside(file, left)));
+        root.retain(|file, _| !left_out.iter().any(|left| left.holds(file)));
         let digest = hash::json(&(&hashes, &root));
         Ok(Read {
             files: hashes,
@@ -243,6 +290,82 @@ impl<'reader> Reader<'reader> {
             }
         }
         Ok(root)
+    }
+
+    /// What the entry `input` of `inputs` of `task` of `project`, written
+    /// `entry` with no `!`, names: a path from the folder of the project,
+    /// or from the root with a leading `/`, or a pattern with `*` and `**`.
+    fn input(
+        &self,
+        project: &Project,
+        task: &Task,
+        input: &str,
+        entry: &str,
+    ) -> Result<Named, ExtensionError> {
+        let resolved = match entry.strip_prefix('/') {
+            Some(entry) => resolve(".", entry),
+            None => resolve(&project.path, entry),
+        };
+        let outside = || {
+            self.bad_input(
+                project,
+                task,
+                &format!("names {input}, which is outside the repository"),
+                "write a path inside the repository, from the folder of the project, or from the root with a leading /",
+            )
+        };
+        let path = resolved.ok_or_else(outside)?;
+        if !entry.contains('*') {
+            return Ok(Named::Path(path));
+        }
+        let folder = path
+            .split('/')
+            .take_while(|part| !part.contains('*'))
+            .collect::<Vec<_>>()
+            .join("/");
+        let matcher = globset::GlobBuilder::new(&path)
+            .literal_separator(true)
+            .build()
+            .map_err(|error| {
+                self.bad_input(
+                    project,
+                    task,
+                    &format!("names {input}, which is not a pattern: {error}"),
+                    "write * for any name, and ** for any folders",
+                )
+            })?
+            .compile_matcher();
+        Ok(Named::Pattern {
+            folder: if folder.is_empty() {
+                ".".to_owned()
+            } else {
+                folder
+            },
+            matcher,
+        })
+    }
+
+    /// The error of an entry of `inputs` of `task` of `project`, at its line
+    /// of the file.
+    fn bad_input(
+        &self,
+        project: &Project,
+        task: &Task,
+        problem: &str,
+        fix: &str,
+    ) -> ExtensionError {
+        let keys = [
+            format!("project.{}.task.{}.inputs", project.name, task.name),
+            format!("lang.{}.task.{}.inputs", project.lang, task.name),
+        ];
+        let place = keys
+            .iter()
+            .find_map(|key| Some((key, self.config.line(key)?)))
+            .map_or_else(|| FILE.to_owned(), |(_, line)| format!("{FILE}:{line}"));
+        ExtensionError::new(format!(
+            "{place}: inputs of {}:{} {problem}\n  fix: {fix}",
+            project.name, task.name
+        ))
     }
 
     /// `path`, from the root, when it is not a folder, or else each file

@@ -2,7 +2,6 @@
 //! the key of a task follows the values that the task gets.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 use urepo_api::{Config, Port, Programs, Shard, Task};
 use urepo_sys::{Sys, Variables};
@@ -61,9 +60,11 @@ pub(crate) struct Asked<'asked> {
 /// 5. A variable for each port, and `UREPO_SHARD`.
 ///
 /// The folders of the pinned tools then come first on `PATH`. What the task
-/// reads is each value of `env` and `[env]`, `UREPO_SHARD`, and `PATH`,
-/// which is what the tools say stands for the programs when the shell gives
-/// it. The machine, `passthrough`, `secrets`, and the ports are not read.
+/// reads is each value of `env` and `[env]`, and `UREPO_SHARD`. No path of
+/// the machine is read: the `PATH` of the shell, `passthrough`, the folders
+/// of the pinned tools, which the key holds by name, version, and checksum,
+/// the machine, `secrets`, and the ports. A `PATH` of `[env]` is read as its
+/// value. A variable in both `env` and `secrets` is read.
 #[must_use]
 pub(crate) fn given(sys: &dyn Sys, config: &Config, asked: Asked<'_>) -> Given {
     let mut sources: Vec<(String, String, Option<String>)> = Vec::new();
@@ -73,18 +74,13 @@ pub(crate) fn given(sys: &dyn Sys, config: &Config, asked: Asked<'_>) -> Given {
             .filter_map(|name| Some(((*name).to_owned(), sys.variable(name)?)))
             .collect()
     };
-    let path_read = Some(path_stands_for(asked.programs));
     let needed: BTreeMap<String, String> = Variables::none(sys).into();
     for (name, value) in needed.into_iter().chain(caller(&MACHINE)) {
         sources.push((name, value, None));
     }
-    for (name, value) in caller(&["PATH"]) {
-        sources.push((name, value, path_read.clone()));
-    }
     let passthrough: Vec<&str> = config.passthrough.iter().map(String::as_str).collect();
-    for (name, value) in caller(&passthrough) {
-        let read = (name == "PATH").then(|| path_read.clone()).flatten();
-        sources.push((name, value, read));
+    for (name, value) in caller(&["PATH"]).into_iter().chain(caller(&passthrough)) {
+        sources.push((name, value, None));
     }
     if let Some(task) = asked.task {
         let env: Vec<&str> = task.env.iter().map(String::as_str).collect();
@@ -97,7 +93,12 @@ pub(crate) fn given(sys: &dyn Sys, config: &Config, asked: Asked<'_>) -> Given {
                 sources.push((name.clone(), String::new(), Some(UNSET.to_owned())));
             }
         }
-        let secrets: Vec<&str> = task.secrets.iter().map(String::as_str).collect();
+        let secrets: Vec<&str> = task
+            .secrets
+            .iter()
+            .filter(|name| !task.env.contains(name))
+            .map(String::as_str)
+            .collect();
         for (name, value) in caller(&secrets) {
             sources.push((name, value, None));
         }
@@ -133,26 +134,8 @@ pub(crate) fn given(sys: &dyn Sys, config: &Config, asked: Asked<'_>) -> Given {
             .collect();
         path.extend(given.values.get("PATH").cloned());
         given.values.insert("PATH".to_owned(), path.join(separator));
-        let read = given.read.get("PATH").cloned().unwrap_or_default();
-        given.read.insert(
-            "PATH".to_owned(),
-            format!("{} {read}", folders(&asked.programs.path)),
-        );
     }
     given
-}
-
-/// What stands for a `PATH` that the shell gives: the folders of the pinned
-/// tools, and what the tools say stands for the other programs.
-fn path_stands_for(programs: &Programs) -> String {
-    format!("{} {}", folders(&programs.path), programs.shell)
-}
-
-fn folders(path: &[PathBuf]) -> String {
-    path.iter()
-        .map(|folder| folder.to_string_lossy())
-        .collect::<Vec<_>>()
-        .join(";")
 }
 
 /// The variable of a port, such as `UREPO_PORT_A_DB`.
@@ -171,6 +154,8 @@ fn port_variable(port: &Port) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use urepo_sys::sim::{self, World};
 
     use super::*;
@@ -222,18 +207,59 @@ mod tests {
     }
 
     #[test]
-    fn a_path_of_the_file_is_read_as_its_value() {
+    fn a_path_of_the_file_is_read_as_its_value_and_no_path_of_the_machine_is_read() {
         sim::check(|world| {
             world.set_variable("PATH", "/usr/bin");
-            let mut config = Config::default();
+            let mut config = Config {
+                passthrough: vec!["PATH".to_owned()],
+                ..Config::default()
+            };
             let task = Task::new("test", vec!["pytest".to_owned()], "python");
             let shell = given_in(world, &config, &task);
+            assert_eq!(shell.values["PATH"], "/usr/bin");
+            assert!(!shell.read.contains_key("PATH"), "{:?}", shell.read);
+            world.set_variable("PATH", "/usr/bin:/usr/sbin");
+            assert_eq!(given_in(world, &config, &task).read, shell.read);
+            let programs = Programs {
+                path: vec![PathBuf::from("/home/mara/.urepo/tools/uv-1/bin")],
+                ..Programs::default()
+            };
+            let pinned = world
+                .run(async |sys| {
+                    given(
+                        sys,
+                        &config,
+                        Asked {
+                            task: Some(&task),
+                            shard: None,
+                            programs: &programs,
+                            ports: &[],
+                        },
+                    )
+                })
+                .finished()
+                .unwrap();
+            assert!(pinned.values["PATH"].starts_with("/home/mara/.urepo/tools/uv-1/bin"));
+            assert_eq!(pinned.read, shell.read);
             config
                 .env
                 .insert("PATH".to_owned(), "/usr/bin:/sbin".to_owned());
             let file = given_in(world, &config, &task);
             assert_eq!(file.values["PATH"], "/usr/bin:/sbin");
-            assert_ne!(shell.read["PATH"], file.read["PATH"]);
+            assert_eq!(file.read["PATH"], "/usr/bin:/sbin");
+        });
+    }
+
+    #[test]
+    fn a_variable_in_env_and_in_secrets_is_read() {
+        sim::check(|world| {
+            world.set_variable("X", "1");
+            let mut task = Task::new("test", vec!["pytest".to_owned()], "python");
+            task.env = vec!["X".to_owned()];
+            task.secrets = vec!["X".to_owned()];
+            let given = given_in(world, &Config::default(), &task);
+            assert_eq!(given.values["X"], "1");
+            assert_eq!(given.read["X"], "1");
         });
     }
 }
