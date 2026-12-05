@@ -66,7 +66,7 @@ When the environment already runs the build, urepo does nothing:
 
 ```text
 $ urepo deploy c@qa
-c@qa already runs 3e1f0c2.
+c@qa already runs 3e1f0c2, which dev runs.
 ```
 
 `--dry-run` shows what a deploy would do, with what the deploy extension says that it would change:
