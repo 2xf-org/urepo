@@ -69,11 +69,13 @@ $ urepo deploy c@qa
 c@qa already runs 3e1f0c2.
 ```
 
-`--dry-run` shows what a deploy would do:
+`--dry-run` shows what a deploy would do, with what the deploy extension says that it would change:
 
 ```text
 $ urepo deploy c@qa --dry-run
 c@qa can go from 8d2c7f0 to 3e1f0c2, which dev runs.
+  wrangler would send <p>new</p>
+  --dry-run: exiting now.
 ```
 
 ## Deploy every project that is behind
