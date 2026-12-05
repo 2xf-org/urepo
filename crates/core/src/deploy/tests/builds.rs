@@ -83,6 +83,7 @@ fn workspace() -> Vec<Project> {
                 path: ".".to_owned(),
                 files: vec!["pyproject.toml".to_owned(), "uv.lock".to_owned()],
                 stub: vec!["pyproject.toml".to_owned()],
+                empty: vec!["__init__.py".to_owned()],
                 ..Workspace::default()
             };
         }
@@ -162,6 +163,7 @@ fn write_tracked(world: &mut World, tracked: &[String]) {
 
 #[test]
 fn the_context_holds_the_project_what_it_needs_its_root_files_and_the_stubs_of_the_others() {
+    // `b/__init__.py` is written empty beside the stub of `b`.
     sim::check(|world| {
         let tracked = tracked();
         write_tracked(world, &tracked);
@@ -184,6 +186,7 @@ fn the_context_holds_the_project_what_it_needs_its_root_files_and_the_stubs_of_t
             [
                 "a/app.py",
                 "a/pyproject.toml",
+                "b/__init__.py",
                 "b/pyproject.toml",
                 "d/prices.py",
                 "d/pyproject.toml",

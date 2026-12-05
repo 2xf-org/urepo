@@ -15,7 +15,7 @@ use urepo_api::{
     Bucket, Build, BuildQuestion, Builds, Commit, Deploy, ExtensionError, Forge, Project,
     ProjectPlace, Tasks,
 };
-use urepo_sys::{BoxFuture, Found, Sys, place_folder};
+use urepo_sys::{BoxFuture, Found, Put, Sys, place_folder};
 
 use crate::checkout::Checkout;
 use crate::deploy::build::bucket;
@@ -142,9 +142,9 @@ impl<'local> Local<'local> {
         if sys.metadata(&folder).map_err(machine)?.is_some() && !self.holds(&build)? {
             sys.remove(&folder).map_err(machine)?;
         }
-        let context_files = self.context_files(project);
+        let (chosen, empty) = self.context_files(project);
         place_folder(sys, &folder, |folder| {
-            files::copy(sys, root, folder, &context_files)?;
+            fill_context(sys, root, folder, &chosen, &empty)?;
             files::copy(sys, root, folder, &build.keep).map(|_| ())
         })
         .map_err(machine)?;
@@ -170,6 +170,7 @@ impl<'local> Local<'local> {
             .collect();
         let against = Against {
             folders: &folders,
+            read: &[],
             tracked: self.tracked,
             disk: Some((self.sys, &self.root)),
         };
@@ -249,8 +250,9 @@ impl<'local> Local<'local> {
     /// The files of `{context}` of `project`, from the root: the files that
     /// git tracks in the project and in each project that it needs, the
     /// root files of their workspaces, and the stub files of each other
-    /// member of those workspaces.
-    fn context_files(&self, project: &Project) -> Vec<String> {
+    /// member of those workspaces. Then the files that `{context}` holds
+    /// empty beside each stub.
+    fn context_files(&self, project: &Project) -> (Vec<String>, Vec<String>) {
         let by_name = links::by_name(self.projects);
         let mut held: Vec<&Project> = links::needed(&by_name, project);
         held.push(project);
@@ -261,6 +263,7 @@ impl<'local> Local<'local> {
             .filter(|file| held.iter().any(|held| inside(file, &held.path)))
             .cloned()
             .collect();
+        let mut empty: BTreeSet<String> = BTreeSet::new();
         for workspace in held.iter().map(|held| &held.workspace) {
             for file in &workspace.files {
                 chosen.insert(join(&workspace.path, file));
@@ -273,18 +276,28 @@ impl<'local> Local<'local> {
                 for stub in &workspace.stub {
                     chosen.insert(join(&member.path, stub));
                 }
+                for file in &workspace.empty {
+                    empty.insert(join(&member.path, file));
+                }
             }
         }
-        chosen
+        let chosen: Vec<String> = chosen
             .into_iter()
             .filter(|file| tracked.contains(file.as_str()))
-            .collect()
+            .collect();
+        let empty = empty
+            .into_iter()
+            .filter(|file| {
+                !chosen.contains(file) && output::check(&Against::default(), ".", file).is_ok()
+            })
+            .collect();
+        (chosen, empty)
     }
 
     /// Places `{context}` of `project` in the cache, and returns its folder
     /// and its digest. Two projects with the same files share one folder.
     fn place_context(&self, project: &Project) -> Result<(PathBuf, String), ExtensionError> {
-        let chosen = self.context_files(project);
+        let (chosen, empty) = self.context_files(project);
         let mut entries: Vec<(String, String)> = Vec::new();
         for file in &chosen {
             let found = self
@@ -293,13 +306,13 @@ impl<'local> Local<'local> {
                 .map_err(machine)?;
             entries.push((file.clone(), content(found)));
         }
-        let digest = hash::json(&entries);
+        let digest = hash::json(&(entries, &empty));
         let folder = self.cache.join("contexts").join(&digest);
         if self.sys.metadata(&folder).map_err(machine)?.is_none() {
             let sys = self.sys;
             let root = &self.root;
             place_folder(sys, &folder, |folder| {
-                files::copy(sys, root, folder, &chosen).map(|_| ())
+                fill_context(sys, root, folder, &chosen, &empty)
             })
             .map_err(machine)?;
         }
@@ -324,6 +337,26 @@ impl Builds for Local<'_> {
     ) -> BoxFuture<'a, Result<Option<PathBuf>, ExtensionError>> {
         Box::pin(self.find(build))
     }
+}
+
+/// Copies `chosen` from `root` to `folder`, and writes each of `empty` there
+/// with no content.
+fn fill_context(
+    sys: &dyn Sys,
+    root: &Path,
+    folder: &Path,
+    chosen: &[String],
+    empty: &[String],
+) -> urepo_sys::Result<()> {
+    files::copy(sys, root, folder, chosen)?;
+    for file in empty {
+        let put = Put::File {
+            bytes: &[],
+            executable: false,
+        };
+        sys.put_below(folder, Path::new(file), put)?;
+    }
+    Ok(())
 }
 
 /// What a digest reads of a file: the hash of its bytes and its executable
