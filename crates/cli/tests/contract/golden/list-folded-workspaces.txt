@@ -1,0 +1,8 @@
+$ urepo list
+project              lang     needs                           deploys with   tasks
+admin                js       api-client packages/config ui   wrangler       build test lint dev
+dashboard            js       api-client charts ui utils      wrangler       build test lint dev
+engine (20 crates)   rust                                                    build test lint format
+ml (5 packages)      python                                                  test lint
+serve                python   common features                 railway        test lint
+web (6 packages)     js                                                      build test lint dev

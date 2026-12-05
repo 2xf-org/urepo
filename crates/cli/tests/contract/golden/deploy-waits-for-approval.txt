@@ -1,0 +1,8 @@
+$ urepo deploy c@prod
+c@prod goes from 8d2c7f0 to 3e1f0c2, which qa runs. Waiting for approval from mara.
+
+$ urepo deploy
+project   dev       qa        prod
+a         8d2c7f0   8d2c7f0   8d2c7f0
+b         8d2c7f0   8d2c7f0   8d2c7f0
+c         3e1f0c2   3e1f0c2   8d2c7f0   waiting for approval

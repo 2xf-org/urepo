@@ -1,0 +1,3 @@
+$ urepo run a:test
+a:test has shards = 2, and pytest-split is not in uv.lock
+  fix: uv add --dev pytest-split, or remove shards from [project.a.task.test]

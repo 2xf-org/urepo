@@ -1,0 +1,12 @@
+$ urepo up --help
+Start local services.
+
+Usage: urepo up [project] [options]
+
+Arguments:
+  project   A project, such as a, for its services and the services that it runs with
+            Nothing, for the services of every project below this folder
+
+Options:
+  --json       Print the result as JSON
+  -h, --help   Show help

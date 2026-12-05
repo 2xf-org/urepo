@@ -1,0 +1,17 @@
+$ urepo run --help
+Run tasks, and skip what did not change.
+
+Usage: urepo run [what] [options]
+
+Arguments:
+  what   A project's task, such as a:test
+         A project, such as a, for all of its check tasks
+         A task, such as test, in every project below this folder
+         Nothing, for every check task below this folder
+
+Options:
+  --watch      Run again when a file changes
+  --all        Run cached tasks too
+  --dry-run    Show what would run, and why
+  --json       Print the result as JSON
+  -h, --help   Show help

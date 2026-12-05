@@ -1,0 +1,3 @@
+$ urepo deploy c@prod --commit 3e1f0c2 --dry-run
+c@prod cannot take 3e1f0c2: qa never ran it
+  fix: urepo deploy c@qa, or urepo deploy c@prod --commit 3e1f0c2 --force "the reason"

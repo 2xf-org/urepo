@@ -1,0 +1,5 @@
+$ urepo run test
+c:test   ran      3s   index.html changed
+a:test   cached
+b:test   cached
+d:test   cached

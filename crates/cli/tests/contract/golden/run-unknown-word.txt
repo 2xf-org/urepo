@@ -1,0 +1,3 @@
+$ urepo run tset
+tset is not a project or a task
+  fix: urepo run test

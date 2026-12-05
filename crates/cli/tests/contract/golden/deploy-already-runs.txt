@@ -1,0 +1,2 @@
+$ urepo deploy c@qa
+c@qa already runs 3e1f0c2.

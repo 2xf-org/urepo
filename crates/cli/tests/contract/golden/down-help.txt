@@ -1,0 +1,8 @@
+$ urepo down --help
+Stop local services.
+
+Usage: urepo down [options]
+
+Options:
+  --json       Print the result as JSON
+  -h, --help   Show help

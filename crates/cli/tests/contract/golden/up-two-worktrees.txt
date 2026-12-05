@@ -1,0 +1,7 @@
+$ urepo up a
+a    http://localhost:20417   ready
+db   localhost:20418          ready
+
+$ urepo up a
+a    http://localhost:20437   ready
+db   localhost:20438          ready

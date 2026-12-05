@@ -1,0 +1,22 @@
+$ urepo list engine
+project         lang   needs                            deploys with   tasks
+auth            rust   crates/config types                             build test lint format
+bench           rust   exec testkit                                    build test lint format
+cache           rust   metrics storage                                 build test lint format
+cli             rust   client crates/config log                        build test lint format
+client          rust   rpc types                                       build test lint format
+codec           rust   types                                           build test lint format
+crates/config   rust   types util                                      build test lint format
+exec            rust   cache plan storage                              build test lint format
+index           rust   codec storage                                   build test lint format
+log             rust   util                                            build test lint format
+metrics         rust   log                                             build test lint format
+net             rust   codec log                                       build test lint format
+plan            rust   crates/config query                             build test lint format
+query           rust   index types                                     build test lint format
+rpc             rust   auth codec net                                  build test lint format
+server          rust   crates/config exec metrics rpc                  build test lint format
+storage         rust   codec types util                                build test lint format
+testkit         rust   storage types                                   build test lint format
+types           rust                                                   build test lint format
+util            rust                                                   build test lint format

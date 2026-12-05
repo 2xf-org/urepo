@@ -1,0 +1,5 @@
+$ urepo deploy all@dev
+a@dev cannot take 7b9d4a5: the check of d failed at 7b9d4a5
+  fix: correct d, and merge the fix
+b@dev cannot take 7b9d4a5: the check of d failed at 7b9d4a5
+  fix: correct d, and merge the fix

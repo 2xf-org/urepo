@@ -1,0 +1,3 @@
+$ urepo down
+a    stopped
+db   stopped

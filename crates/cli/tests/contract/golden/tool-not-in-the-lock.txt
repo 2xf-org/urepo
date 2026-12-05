@@ -1,0 +1,3 @@
+$ node --version
+node 24.19.0 is pinned, and urepo.lock does not have it
+  fix: urepo install

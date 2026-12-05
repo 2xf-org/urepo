@@ -1,0 +1,9 @@
+$ urepo run test --json
+{
+  "tasks": [
+    {"task": "d:test", "state": "failed", "seconds": 4, "reason": "prices.py changed", "output": "FAILED tests/test_prices.py::test_total - assert 3 == 4\n"},
+    {"task": "a:test", "state": "skipped", "seconds": null, "reason": "d:test failed"},
+    {"task": "b:test", "state": "skipped", "seconds": null, "reason": "d:test failed"},
+    {"task": "c:test", "state": "cached", "seconds": null, "reason": null}
+  ]
+}

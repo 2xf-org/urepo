@@ -1,0 +1,5 @@
+$ urepo down --json
+{"services": [
+  {"service": "a", "state": "stopped"},
+  {"service": "db", "state": "stopped"}
+]}

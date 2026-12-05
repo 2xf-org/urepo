@@ -1,0 +1,5 @@
+$ urepo deploy
+project   dev       qa                 prod
+a         8d2c7f0   8d2c7f0            8d2c7f0
+b         8d2c7f0   8d2c7f0            8d2c7f0
+c         3e1f0c2   8d2c7f0   failed   8d2c7f0   1 behind

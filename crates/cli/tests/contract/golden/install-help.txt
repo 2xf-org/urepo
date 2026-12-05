@@ -1,0 +1,8 @@
+$ urepo install --help
+Install the pinned tools.
+
+Usage: urepo install [options]
+
+Options:
+  --json       Print the result as JSON
+  -h, --help   Show help

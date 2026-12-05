@@ -1,0 +1,6 @@
+$ urepo deploy
+project   dev       qa        prod
+a         8d2c7f0   8d2c7f0   8d2c7f0
+b         8d2c7f0   8d2c7f0   8d2c7f0
+c         8d2c7f0   8d2c7f0   8d2c7f0
+e         none      none      none

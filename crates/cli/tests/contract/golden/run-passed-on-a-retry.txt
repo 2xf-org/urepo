@@ -1,0 +1,5 @@
+$ urepo run test
+d:test   ran      4s   prices.py changed, passed on retry 1
+a:test   ran      9s   needs d
+b:test   ran      8s   needs d
+c:test   cached

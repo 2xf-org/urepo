@@ -1,0 +1,11 @@
+$ urepo deploy a@qa
+a@qa goes from 8d2c7f0 to 7b9d4a5, which dev runs. Requested.
+
+$ urepo deploy a@prod
+a@prod goes from 8d2c7f0 to 7b9d4a5, which qa runs. Requested.
+
+$ urepo deploy
+project   dev       qa                   prod
+a         7b9d4a5   7b9d4a5              7b9d4a5
+b         7b9d4a5   8d2c7f0   1 behind   8d2c7f0   1 behind
+c         3e1f0c2   3e1f0c2              3e1f0c2

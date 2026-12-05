@@ -1,0 +1,13 @@
+$ urepo init --json
+{
+  "projects": [
+    {"project": "a", "lang": "python", "needs": [{"project": "d", "from": "a/pyproject.toml"}]},
+    {"project": "b", "lang": "python", "needs": [{"project": "d", "from": "b/pyproject.toml"}]},
+    {"project": "c", "lang": "js", "needs": []},
+    {"project": "d", "lang": "python", "needs": []}
+  ],
+  "files": [
+    {"file": "urepo.toml", "state": "wrote"},
+    {"file": ".github/workflows/check.yml", "state": "wrote"}
+  ]
+}

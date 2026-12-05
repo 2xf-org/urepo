@@ -1,0 +1,2 @@
+$ urepo deploy c@prod --commit 8d2c7f0
+c@prod goes from 3e1f0c2 to 8d2c7f0, which qa ran. The build of 8d2c7f0 is gone, so urepo makes it again. Deployed.

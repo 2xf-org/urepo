@@ -1,0 +1,4 @@
+$ urepo deploy b@qa
+b@qa goes from 8d2c7f0 to a4c2e88, which dev runs. Requested.
+  7b9d4a5   changes d
+  a4c2e88   changes b
