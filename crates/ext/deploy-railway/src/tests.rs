@@ -165,6 +165,7 @@ fn place(settings: &[(&str, &str)]) -> ProjectPlace {
             .iter()
             .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
             .collect(),
+        outputs: BTreeMap::new(),
     }
 }
 
