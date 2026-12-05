@@ -255,6 +255,86 @@ mod tests {
         assert!(!entry(&[("dist/sub/l", link("../../c/dist/a"))]).fits(&outputs));
     }
 
+    /// Where `path` leads in an output that holds `files`, followed name by
+    /// name as the system follows it, each link by its target, or `None`
+    /// when it leaves the folder of the project or loops.
+    fn followed(files: &Pieces, path: &str) -> Option<Vec<String>> {
+        let mut at: Vec<String> = Vec::new();
+        let mut rest: std::collections::VecDeque<String> =
+            path.split('/').map(str::to_owned).collect();
+        let mut links = 0;
+        while let Some(name) = rest.pop_front() {
+            match name.as_str() {
+                "" | "." => continue,
+                ".." => {
+                    at.pop()?;
+                    continue;
+                }
+                _ => at.push(name),
+            }
+            if let Some(Piece::Link { target }) = files.get(&at.join("/")) {
+                links += 1;
+                if links > 40 || target.starts_with('/') {
+                    return None;
+                }
+                at.pop();
+                for name in target.split('/').rev() {
+                    rest.push_front(name.to_owned());
+                }
+            }
+        }
+        Some(at)
+    }
+
+    /// Random entries of links, with `.`, `..`, absolute targets, and
+    /// links through links: each one that fits leads only into its output.
+    #[test]
+    fn a_link_of_an_entry_that_fits_never_leads_out_of_its_output() {
+        const NAMES: [&str; 5] = ["a", "b", "s", "dist", "x"];
+        const TARGETS: [&str; 8] = [".", "..", "a", "s", "b/a", "../dist/a", "/etc", "s/../.."];
+        let outputs = ["dist".to_owned()];
+        let mut fitting = 0;
+        for seed in 0..5000_u64 {
+            let mut state = seed;
+            let mut next = |below: usize| {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                usize::try_from((state >> 33) % below as u64).expect("small")
+            };
+            let mut files = Pieces::new();
+            for _ in 0..1 + next(4) {
+                let depth = 1 + next(3);
+                let path: Vec<&str> = std::iter::once("dist")
+                    .chain((0..depth).map(|_| NAMES[next(NAMES.len())]))
+                    .collect();
+                let target: Vec<&str> = (0..1 + next(3))
+                    .map(|_| TARGETS[next(TARGETS.len())])
+                    .collect();
+                files.insert(
+                    path.join("/"),
+                    Piece::Link {
+                        target: target.join("/"),
+                    },
+                );
+            }
+            let kept = Entry::new("k", files.clone(), Folders::new());
+            if !kept.fits(&outputs) {
+                continue;
+            }
+            fitting += 1;
+            for path in files.keys() {
+                let to = followed(&files, path);
+                assert!(
+                    to.as_ref()
+                        .is_some_and(|to| to.first().map(String::as_str) == Some("dist")),
+                    "seed {seed}: {path} leads to {to:?} in {files:?}"
+                );
+            }
+        }
+        assert!(fitting > 200, "only {fitting} entries fit");
+    }
+
     #[test]
     fn a_name_of_the_cache_has_one_form_for_any_parts() {
         let named = name(&["/repo", "c", "../../../victim"]);
