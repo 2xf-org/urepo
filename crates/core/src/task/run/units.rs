@@ -43,36 +43,44 @@ pub(crate) fn rows(projects: &ByName<'_>, task: &TaskName, only: Option<Shard>) 
         .collect()
 }
 
-/// The units of `order`, in its order. The tasks of one name that projects
-/// of one workspace run with one command, as `together` says, are one unit,
-/// unless they are in `alone`, such as a task that gets the words after
-/// `--`. When such a unit would wait for itself, every row is its own unit.
+/// The units of `order`, in its order. With `only`, the shard of a CI job,
+/// each task of `named` has only that shard, and each task that it waits
+/// for has every shard. The tasks of one name that projects of one
+/// workspace run with one command, as `together` says, are one unit, unless
+/// they are in `alone`, such as a task that gets the words after `--`.
+/// When such a unit would wait for itself, every row is its own unit.
 pub(crate) fn units(
     projects: &ByName<'_>,
     order: &Order,
     only: Option<Shard>,
+    named: &BTreeSet<TaskName>,
     alone: &BTreeSet<TaskName>,
 ) -> Vec<Unit> {
-    let grouped = build(projects, order, only, alone, true);
+    let asked = Asked { only, named, alone };
+    let grouped = build(projects, order, &asked, true);
     if acyclic(&grouped) {
         grouped
     } else {
-        build(projects, order, only, alone, false)
+        build(projects, order, &asked, false)
     }
 }
 
-fn build(
-    projects: &ByName<'_>,
-    order: &Order,
+/// What a run asks of its units.
+struct Asked<'asked> {
     only: Option<Shard>,
-    alone: &BTreeSet<TaskName>,
-    together: bool,
-) -> Vec<Unit> {
+    named: &'asked BTreeSet<TaskName>,
+    alone: &'asked BTreeSet<TaskName>,
+}
+
+fn build(projects: &ByName<'_>, order: &Order, asked: &Asked<'_>, together: bool) -> Vec<Unit> {
     let mut units: Vec<Vec<Row>> = Vec::new();
     let mut groups: BTreeMap<String, usize> = BTreeMap::new();
     let mut of_task: BTreeMap<&TaskName, Vec<usize>> = BTreeMap::new();
     for task in &order.tasks {
-        let group = together.then(|| group_of(projects, task, alone)).flatten();
+        let group = together
+            .then(|| group_of(projects, task, asked.alone))
+            .flatten();
+        let only = asked.only.filter(|_| asked.named.contains(task));
         for row in rows(projects, task, only) {
             let index = match group.as_ref().and_then(|group| groups.get(group)) {
                 Some(index) => *index,

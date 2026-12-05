@@ -12,6 +12,9 @@ use crate::hash;
 /// How many lines of the output of a failed task a run shows.
 const TAIL: usize = 10;
 
+/// What stands in the output of a task for the value of a secret.
+const HIDDEN: &str = "***";
+
 /// How a command that ran ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Ended {
@@ -35,6 +38,21 @@ impl Ended {
             time: Duration::ZERO,
             retry: None,
         }
+    }
+
+    /// The same, with each of `secrets`, the values of the variables in
+    /// `secrets` of the task, as `***` in its output.
+    pub(crate) fn hiding(mut self, secrets: &[&str]) -> Self {
+        let mut secrets: Vec<&str> = secrets
+            .iter()
+            .copied()
+            .filter(|secret| !secret.is_empty())
+            .collect();
+        secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+        for secret in secrets {
+            self.output = self.output.replace(secret, HIDDEN);
+        }
+        self
     }
 
     /// The last lines of the output that are not empty, each with its line
@@ -142,11 +160,50 @@ impl<'logs> Logs<'logs> {
         self.folder.join(format!("{}.log", file_name(row)))
     }
 
-    /// Keeps `output` as the log of `row`. A log that cannot be written never
-    /// fails a run.
+    /// Keeps `output` as the log of `row`, with no terminal codes, in a
+    /// folder that only its owner can open. A log that cannot be written
+    /// never fails a run.
     pub(crate) fn keep(&self, row: &str, output: &str) {
-        let _ = urepo_sys::replace(self.sys, &self.path(row), output.as_bytes());
+        if self.sys.create_private_folder(&self.folder).is_ok() {
+            let _ = urepo_sys::replace(self.sys, &self.path(row), plain(output).as_bytes());
+        }
     }
+}
+
+/// `text` with no terminal codes, such as the codes of colours: each
+/// sequence that starts with the escape character.
+#[must_use]
+pub fn plain(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        if character != '\u{1b}' {
+            plain.push(character);
+            continue;
+        }
+        match characters.next() {
+            Some('[') => {
+                for code in characters.by_ref() {
+                    if ('@'..='~').contains(&code) {
+                        break;
+                    }
+                }
+            }
+            Some(']') => {
+                while let Some(code) = characters.next() {
+                    if code == '\u{7}' {
+                        break;
+                    }
+                    if code == '\u{1b}' && characters.peek() == Some(&'\\') {
+                        characters.next();
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    plain
 }
 
 /// `row` as the name of a file: each character that is not a letter, a
@@ -224,6 +281,17 @@ mod tests {
                 .unwrap();
             assert!(failed.passed, "the third run and later pass");
         });
+    }
+
+    #[test]
+    fn terminal_codes_go_away_and_secrets_are_hidden() {
+        assert_eq!(
+            plain("\u{1b}[31mFAILED\u{1b}[0m x \u{1b}]8;;http://a\u{7}link\u{1b}]8;;\u{1b}\\"),
+            "FAILED x link"
+        );
+        let ended =
+            Ended::not_started("token=abc123 and abc\n".to_owned()).hiding(&["abc", "abc123", ""]);
+        assert_eq!(ended.output, "token=*** and ***\n");
     }
 
     #[test]

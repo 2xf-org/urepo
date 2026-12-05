@@ -1681,6 +1681,7 @@ dependencies = [
  "blake3",
  "flate2",
  "futures",
+ "globset",
  "icu_normalizer",
  "serde",
  "serde_json",

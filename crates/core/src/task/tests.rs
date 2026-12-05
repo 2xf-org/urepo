@@ -576,12 +576,21 @@ fn a_task_that_fails_skips_what_waits_for_it_and_runs_again() {
     sim::check(|world| {
         prepare(world);
         let projects = projects("fail");
-        let failed = [
-            "d:test failed (assert 3 == 4) first run",
-            "a:test skipped for d:test",
-        ];
-        assert_eq!(run(world, &projects, &["a:test"]), failed);
-        assert_eq!(run(world, &projects, &["a:test"]), failed);
+        assert_eq!(
+            run(world, &projects, &["a:test"]),
+            [
+                "d:test failed (assert 3 == 4) first run",
+                "a:test skipped for d:test",
+            ]
+        );
+        assert_eq!(
+            run(world, &projects, &["a:test"]),
+            [
+                "d:test failed (assert 3 == 4) no cached result",
+                "a:test skipped for d:test",
+            ],
+            "a task that failed ran before, so its next run is no first run"
+        );
     });
 }
 
@@ -2348,8 +2357,8 @@ fn a_task_that_changes_what_it_reads_keeps_no_result_of_that_run() {
         assert_eq!(
             setup.go(world, &["a:test"]),
             [
-                "a:fmt ran first run",
-                "a:gen ran first run",
+                "a:fmt ran gen.txt changed",
+                "a:gen ran gen.txt changed",
                 "a:test ran after a:fmt"
             ]
         );
@@ -2904,3 +2913,5 @@ fn two_runs_at_one_time_run_each_task_one_time() {
         );
     });
 }
+
+mod runs;

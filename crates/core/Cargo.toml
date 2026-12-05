@@ -17,6 +17,7 @@ path = "tests/file_errors/main.rs"
 blake3.workspace = true
 flate2.workspace = true
 futures.workspace = true
+globset.workspace = true
 icu_normalizer.workspace = true
 serde.workspace = true
 serde_json.workspace = true

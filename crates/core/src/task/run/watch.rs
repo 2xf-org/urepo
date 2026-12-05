@@ -11,24 +11,28 @@ use crate::task::run::runner::Runner;
 /// What a watch sees of a file: its size, its executable bit, and its time.
 type Seen = (u64, bool, Duration);
 
+/// What a watch saw of the files of the checkout at one moment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture(String);
+
 /// How often a watch looks at the files.
 const LOOK: Duration = Duration::from_millis(500);
 
 impl Runner<'_> {
-    /// Waits until a file of the checkout is added, removed, or changed: its
-    /// size, its time, or its executable bit.
+    /// Waits until a file of the checkout is added, removed, or changed
+    /// since `before`: its size, its time, or its executable bit. Take
+    /// `before` before a run, so an edit during the run starts the next.
     ///
     /// # Errors
     ///
     /// When the files cannot be listed, and when a signal stopped the wait.
-    pub async fn wait_for_change(&self) -> Result<(), TaskError> {
+    pub async fn wait_for_change(&self, before: &Picture) -> Result<(), TaskError> {
         let look = Box::pin(async {
-            let before = self.look().await?;
             loop {
-                self.sys().sleep(LOOK).await;
-                if self.look().await? != before {
+                if &self.look().await? != before {
                     return Ok(());
                 }
+                self.sys().sleep(LOOK).await;
             }
         });
         match future::select(look, Box::pin(self.sys().signal())).await {
@@ -38,7 +42,11 @@ impl Runner<'_> {
     }
 
     /// What stands for the files of the checkout now.
-    async fn look(&self) -> Result<String, TaskError> {
+    ///
+    /// # Errors
+    ///
+    /// When the files cannot be listed.
+    pub async fn look(&self) -> Result<Picture, TaskError> {
         let files = self.history().files().await?;
         let seen: Vec<(String, Option<Seen>)> = files
             .into_iter()
@@ -54,6 +62,6 @@ impl Runner<'_> {
                 (file, seen)
             })
             .collect();
-        Ok(hash::json(&seen))
+        Ok(Picture(hash::json(&seen)))
     }
 }

@@ -8,7 +8,8 @@ use crate::task::run::error::TaskError;
 use crate::words;
 
 /// The tasks that `words` name, for projects below `folder`, a path from the
-/// root of the repository.
+/// root of the repository. In a folder inside a project, with no project
+/// below it, that is the project that holds it.
 ///
 /// - Nothing names every check task below `folder`.
 /// - `a:test` names one task.
@@ -26,10 +27,18 @@ pub fn select(
     words: &[String],
     folder: &str,
 ) -> Result<Vec<TaskName>, TaskError> {
-    let below: Vec<&Project> = projects
+    let mut below: Vec<&Project> = projects
         .iter()
         .filter(|project| inside(&project.path, folder))
         .collect();
+    if below.is_empty() {
+        below.extend(
+            projects
+                .iter()
+                .filter(|project| inside(folder, &project.path))
+                .max_by_key(|project| project.path.len()),
+        );
+    }
     let mut selected = Vec::new();
     if words.is_empty() {
         for project in &below {
@@ -253,6 +262,30 @@ mod tests {
     fn a_folder_limits_the_projects() {
         let projects = [project("a", &["test"]), project("c", &["test"])];
         assert_eq!(names(select(&config(), &projects, &[], "c")), ["c:test"]);
+    }
+
+    #[test]
+    fn a_folder_inside_a_project_means_that_project() {
+        let mut root = project("acme", &["test"]);
+        ".".clone_into(&mut root.path);
+        let projects = [root, project("a", &["test"]), project("c", &["test"])];
+        assert_eq!(
+            names(select(&config(), &projects, &[], "a/src")),
+            ["a:test"]
+        );
+        assert_eq!(
+            names(select(
+                &config(),
+                &projects,
+                &words(&["test"]),
+                "a/src/deep"
+            )),
+            ["a:test"]
+        );
+        assert_eq!(
+            names(select(&config(), &projects, &[], "docs")),
+            ["acme:test"]
+        );
     }
 
     #[test]

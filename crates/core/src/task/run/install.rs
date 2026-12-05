@@ -1,13 +1,13 @@
 //! The install of the dependencies of each workspace, one time in a run,
 //! before the first task that reads the workspace.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use futures::FutureExt;
 use futures::future::Shared;
 use urepo_api::path::join;
-use urepo_api::{Programs, Project, TaskName};
+use urepo_api::{Project, Task, TaskName};
 use urepo_sys::BoxFuture;
 
 use crate::hash;
@@ -80,14 +80,31 @@ impl<'installs> Installs<'installs> {
 
 /// Installs the dependencies of the workspace of `project`, unless its
 /// language installs nothing, or they were installed from the manifests and
-/// the lockfile that it has now and each folder that the install makes is
-/// there. A failed install ends with the end of its output, under a line
-/// that names it.
+/// the lockfile that it has now, with the versions of the pinned tools that
+/// it has now, and each folder that the install makes is there. The install
+/// runs with the pinned tools of the project first on its `PATH`, and one
+/// run of this checkout at a time installs a workspace. A failed install
+/// ends with the end of its output, under a line that names it.
 async fn install(runner: &Runner<'_>, project: &Project) -> Result<(), Ended> {
     let workspace = &project.workspace;
     let Some(command) = workspace.install.clone() else {
         return Ok(());
     };
+    let mut tools = Task::new("install", vec![command.clone()], project.lang.clone());
+    tools.tools = project
+        .tasks
+        .iter()
+        .flat_map(|task| task.tools.iter().cloned())
+        .collect::<BTreeSet<String>>()
+        .into_iter()
+        .collect();
+    let programs = runner
+        .tools()
+        .programs(project, &tools)
+        .await
+        .map_err(|error| Ended::not_started(error.to_string()))?;
+    let id = workspace_id(project);
+    let _held = runner.locks().take(&format!("install {id}")).await;
     let sys = runner.sys();
     let root = runner.root();
     let file = |path: &str| match sys.read(&root.join(path)) {
@@ -110,8 +127,18 @@ async fn install(runner: &Runner<'_>, project: &Project) -> Result<(), Ended> {
             }
         }
     }
-    let id = workspace_id(project);
-    let key = hash::json(&(&command, &read));
+    let pinned: Vec<(&str, &str, &str)> = programs
+        .pinned
+        .iter()
+        .map(|pinned| {
+            (
+                pinned.name.as_str(),
+                pinned.version.as_str(),
+                pinned.program.as_str(),
+            )
+        })
+        .collect();
+    let key = hash::json(&(&command, &read, &pinned));
     let made = workspace.made.iter().all(|folder| {
         sys.metadata(&root.join(join(&workspace.path, folder)))
             .is_ok_and(|found| found.is_some())
@@ -126,7 +153,7 @@ async fn install(runner: &Runner<'_>, project: &Project) -> Result<(), Ended> {
         Asked {
             task: None,
             shard: None,
-            programs: &Programs::default(),
+            programs: &programs,
             ports: &[],
         },
     );

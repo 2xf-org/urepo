@@ -15,5 +15,7 @@ mod watch;
 
 pub use error::TaskError;
 pub use outcome::{Finished, Planned, Row, State};
+pub use process::plain;
 pub use runner::{Options, Parts, Runner};
 pub use select::select;
+pub use watch::Picture;

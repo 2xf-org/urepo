@@ -140,20 +140,10 @@ impl RunState {
     }
 }
 
-/// Runs `urepo run`.
+/// Runs `urepo run`. Each round of `--watch` reads `urepo.toml`, the
+/// manifests, the projects, and the tools again, and keeps nothing of the
+/// round before it but the cache.
 async fn run(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
-    let repository = Repository::open(sys).await?;
-    let words = list::expand(
-        &repository.config.name,
-        &repository.projects,
-        &arguments.words,
-    );
-    let selected = run::select(
-        &repository.config,
-        &repository.projects,
-        &words,
-        &repository.folder,
-    )?;
     let options = Options {
         all: arguments.has("--all"),
         passed: arguments.passed.clone(),
@@ -161,39 +151,61 @@ async fn run(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     let json = arguments.json();
     let dry_run = arguments.dry_run();
     let watch = arguments.has("--watch");
-    repository
-        .run_with(sys, async |runner| {
-            if dry_run {
-                let planned = runner.plan(&selected, &options).await?;
-                let view = plan_view(&planned);
-                return Ok(if json {
-                    Report::json(&view)
-                } else {
-                    Report::of(plan_text(&view))
-                });
-            }
-            loop {
+    if watch && dry_run {
+        return Err(Failure::usage(
+            "--watch and --dry-run do not go together\n  fix: urepo run --dry-run",
+        ));
+    }
+    loop {
+        let repository = Repository::open(sys).await?;
+        let words = list::expand(
+            &repository.config.name,
+            &repository.projects,
+            &arguments.words,
+        );
+        let selected = run::select(
+            &repository.config,
+            &repository.projects,
+            &words,
+            &repository.folder,
+        )?;
+        let report = repository
+            .run_with(sys, async |runner| {
+                if dry_run {
+                    let planned = runner.plan(&selected, &options).await?;
+                    let view = plan_view(&planned);
+                    return Ok(if json {
+                        Report::json(&view)
+                    } else {
+                        Report::of(plan_text(&view))
+                    });
+                }
+                let before = runner.look().await?;
                 let finished = runner.run(&selected, &options).await?;
-                let mut report = run_report(&finished, json);
+                let mut report = run_report(&finished, json, sys.terminal());
                 for warning in runner.warnings() {
                     report.err.push_str(&warning);
                     report.err.push('\n');
                 }
-                if !watch {
-                    return Ok(report);
+                if watch {
+                    crate::print(urepo_sys::Stream::Out, report.out.as_bytes());
+                    crate::print(urepo_sys::Stream::Error, report.err.as_bytes());
+                    runner.wait_for_change(&before).await?;
                 }
-                crate::print(urepo_sys::Stream::Out, report.out.as_bytes());
-                crate::print(urepo_sys::Stream::Error, report.err.as_bytes());
-                runner.wait_for_change().await?;
-            }
-        })
-        .await
+                Ok::<Report, Failure>(report)
+            })
+            .await?;
+        if !watch {
+            return Ok(report);
+        }
+    }
 }
 
 /// The report of a run that ended: as JSON or as text, with the exit
-/// status 1 when a task failed or was skipped.
-fn run_report(finished: &[Finished], json: bool) -> Report {
-    let view = run_view(finished);
+/// status 1 when a task failed or was skipped. The output of a task keeps
+/// its terminal codes, such as colours, only in text on a `terminal`.
+fn run_report(finished: &[Finished], json: bool, terminal: bool) -> Report {
+    let view = run_view(finished, terminal && !json);
     let failed = view
         .tasks
         .iter()
@@ -267,7 +279,7 @@ fn push_failure(failures: &mut String, task: &str, state: &str, output: &str) {
     }
 }
 
-fn run_view(finished: &[Finished]) -> RunView {
+fn run_view(finished: &[Finished], codes: bool) -> RunView {
     RunView {
         tasks: finished
             .iter()
@@ -279,7 +291,12 @@ fn run_view(finished: &[Finished]) -> RunView {
                 let (state, reason, output) = match &finished.state {
                     State::Ran => (RunState::Ran, reason, None),
                     State::Cached => (RunState::Cached, None, None),
-                    State::Failed { output } => (RunState::Failed, reason, Some(output.clone())),
+                    State::Failed { output } if codes => {
+                        (RunState::Failed, reason, Some(output.clone()))
+                    }
+                    State::Failed { output } => {
+                        (RunState::Failed, reason, Some(run::plain(output)))
+                    }
                     State::Skipped { failed } => {
                         (RunState::Skipped, Some(format!("{failed} failed")), None)
                     }
@@ -372,7 +389,7 @@ mod tests {
                 retry: None,
             },
         ];
-        let view = run_view(&finished);
+        let view = run_view(&finished, false);
         let json = serde_json::to_value(&view).unwrap();
         assert_eq!(
             json["tasks"][1],

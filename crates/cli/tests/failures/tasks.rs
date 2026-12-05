@@ -693,10 +693,12 @@ fn walk(folder: &Path) -> Vec<std::path::PathBuf> {
     found
 }
 
-/// `--watch` runs again when a file changes, until a signal stops it.
+/// `--watch` runs again when a file changes, until a signal stops it. The
+/// edit comes after the first row is printed, and the test reads rows, so
+/// it waits on no clock.
 #[test]
 fn watch_runs_again_when_a_file_changes() {
-    use std::io::Read as _;
+    use std::io::BufRead as _;
 
     let repo = Repo::acme();
     let mut child = repo
@@ -705,17 +707,14 @@ fn watch_runs_again_when_a_file_changes() {
         .stderr(Stdio::null())
         .spawn()
         .expect("urepo starts");
-    let runs = || {
-        repo.calls()
-            .iter()
-            .filter(|call| call.starts_with("uv run --locked pytest") && call.ends_with("(in d)"))
-            .count()
-    };
-    wait_until("the first run", || runs() == 1);
-    thread::sleep(Duration::from_secs(1));
+    let stdout = child.stdout.take().expect("the output is piped");
+    let mut rows = std::io::BufReader::new(stdout)
+        .lines()
+        .map_while(Result::ok)
+        .filter(|line| line.starts_with("d:test"));
+    let first = rows.next().expect("the first round prints a row");
     repo.append("d/prices.py", "\n\nTAX = 0.2\n");
-    wait_until("the run after the change", || runs() == 2);
-    thread::sleep(Duration::from_secs(2));
+    let second = rows.next().expect("the change starts a second round");
     let status = Command::new("kill")
         .args(["-INT", &child.id().to_string()])
         .status()
@@ -723,13 +722,6 @@ fn watch_runs_again_when_a_file_changes() {
     assert!(status.success());
     let status = child.wait().expect("urepo ends");
     assert!(!status.success());
-    let mut out = String::new();
-    child
-        .stdout
-        .take()
-        .expect("the output is piped")
-        .read_to_string(&mut out)
-        .expect("the output is read");
-    assert_eq!(out.matches("d:test").count(), 2, "{out}");
-    assert!(out.contains("prices.py changed"), "{out}");
+    assert!(first.contains("d:test"), "{first}");
+    assert!(second.contains("prices.py changed"), "{second}");
 }
