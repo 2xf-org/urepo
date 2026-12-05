@@ -168,7 +168,7 @@ fn a_name_never_runs_what_a_repository_chose() {
 fn a_home_inside_the_repository_is_refused() {
     let repo = Repo::acme();
     let home = repo.root().join("c/h");
-    std::fs::create_dir_all(&home).expect("a folder is made");
+    crate::support::stand_ins::tools::prepare_home(&repo, &home);
     let home = home.display().to_string();
     let run = repo.urepo_with(&["run", "c:build", "--dry-run"], &[("HOME", &home)]);
     assert_eq!(run.status, 2, "{}", run.both());

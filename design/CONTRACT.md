@@ -305,3 +305,14 @@ The unit tests of `urepo-forge-github` have their own simulated GitHub in `crate
 - CODE2-36: names outside the design in `core/src/deploy` (`Live`, `Why`, `Using`, `By`, `Ready`, `Commits`).
 - WORDS2-22: `urepo deploy all` and `c@` get the general fix of an address.
 - Design and docs sentences: see the report of the deploy fixer (tutorial between `c@qa` and `c@prod`, `already runs ..., which dev runs.`, deploy programs see only `PATH`, `HOME`, and the named secrets, `after` of a deploy table, a gone build).
+## Left to do: files, cache, tools, services
+
+- `crates/sys` dead items: `Overlay`, `Lines`, `Sys::terminal`, `Sys::read_line`, `join_paths`, `percent_decode`; `real/files.rs:70` errno 45 is macOS only.
+- `task::cache::bucket` has no caller; `Unsigned::query` unused; `pub use s3::S3`.
+- A deep tree (past `PATH_MAX`) in `files::below` has no real test; `files::copy` still copies by full path.
+- Trim of `~/.urepo/logs` and of old tool versions in `~/.urepo/tools`.
+- A non-UTF-8 link target in an output is not kept with no warning.
+- A home inside the repository: the pinned urepo can still download into it before the check.
+- No test that the time of a task holds its save.
+- Words for the docs: `UREPO_TOOLS_URL` (mirror), `[tool.<name>].targets`, `{target}` in `url`, `urepo down` gives the ports back, two Compose files that name one service are refused.
+- Simplicity pass: `tool/` and `crates/sys` cuts that the coordinator asked for.
