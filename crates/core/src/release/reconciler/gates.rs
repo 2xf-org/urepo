@@ -112,7 +112,8 @@ pub(crate) async fn evaluate(
 }
 
 /// The projects that `subject` ships (see [`Graph::covered`]) and that lack
-/// trusted records for `commit`.
+/// trusted records for `commit`. A commit without the project itself is
+/// untested; a commit without another of these projects does not ship it.
 pub(crate) async fn untested(
     sys: &dyn Sys,
     graph: &Graph,
@@ -123,11 +124,14 @@ pub(crate) async fn untested(
     // The project comes first: its answer reads the records of every
     // project it ships at once, so the others reuse them.
     let own = &subject.project.name;
+    let mut untested = Vec::new();
+    if reach.trusted.tested(sys, own, commit).await? != Some(true) {
+        untested.push(own.clone());
+    }
     let mut covered = graph.covered(own);
     covered.remove(own);
-    let mut untested = Vec::new();
-    for project in std::iter::once(own).chain(covered) {
-        if !reach.trusted.tested(sys, project, commit).await? {
+    for project in covered {
+        if reach.trusted.tested(sys, project, commit).await? == Some(false) {
             untested.push(project.clone());
         }
     }

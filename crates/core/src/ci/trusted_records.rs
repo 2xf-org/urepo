@@ -36,8 +36,12 @@ pub struct TrustedRecords<'call> {
     catalog: ExtensionCatalog<'call>,
     outside: Outside<'call>,
     /// The untested tasks of each project already computed, by commit.
-    untested: Mutex<BTreeMap<Commit, BTreeMap<ProjectName, Vec<TaskAddress>>>>,
+    untested: Mutex<BTreeMap<Commit, Answers>>,
 }
+
+/// The untested tasks of each project at one commit, or `None` for a
+/// project that the commit does not have.
+type Answers = BTreeMap<ProjectName, Option<Vec<TaskAddress>>>;
 
 /// A commit's workspace, loaded in its tree.
 struct Loaded<'sys> {
@@ -86,7 +90,14 @@ impl<'call> TrustedRecords<'call> {
         project: &ProjectName,
         commit: &Commit,
     ) -> Result<Vec<TaskAddress>, Error> {
-        Ok(self.untested_in(sys, project, commit).await?)
+        self.untested_in(sys, project, commit)
+            .await?
+            .ok_or_else(|| {
+                ReleaseError::Trusted {
+                    reason: format!("commit {commit} has no project {project}"),
+                }
+                .into()
+            })
     }
 
     /// Opens the tree of `commit`, runs `read`, and closes the tree before
@@ -110,13 +121,14 @@ impl<'call> TrustedRecords<'call> {
         Ok(value)
     }
 
-    /// As [`untested`](Self::untested), with the error a release reads.
+    /// As [`untested`](Self::untested), with the error a release reads, and
+    /// `None` when the commit has no project `project`.
     async fn untested_in(
         &self,
         sys: &dyn Sys,
         project: &ProjectName,
         commit: &Commit,
-    ) -> Result<Vec<TaskAddress>, ReleaseError> {
+    ) -> Result<Option<Vec<TaskAddress>>, ReleaseError> {
         if let Some(known) = self.known(commit, project) {
             return Ok(known);
         }
@@ -125,7 +137,7 @@ impl<'call> TrustedRecords<'call> {
                 self.compute_untested(sys, tree, project, commit).await
             })
             .await?;
-        let found = computed.get(project).cloned().unwrap_or_default();
+        let found = computed.get(project).cloned().flatten();
         self.untested
             .lock()
             .expect("no thread panics while it holds the answers")
@@ -135,7 +147,7 @@ impl<'call> TrustedRecords<'call> {
         Ok(found)
     }
 
-    fn known(&self, commit: &Commit, project: &ProjectName) -> Option<Vec<TaskAddress>> {
+    fn known(&self, commit: &Commit, project: &ProjectName) -> Option<Option<Vec<TaskAddress>>> {
         self.untested
             .lock()
             .expect("no thread panics while it holds the answers")
@@ -150,13 +162,11 @@ impl<'call> TrustedRecords<'call> {
         tree: &CommitTree,
         project: &ProjectName,
         commit: &Commit,
-    ) -> Result<BTreeMap<ProjectName, Vec<TaskAddress>>, ReleaseError> {
+    ) -> Result<Answers, ReleaseError> {
         let loaded = self.load(sys, tree, commit).await?;
         let graph = &loaded.graph;
         if graph.project(project).is_none() {
-            return Err(ReleaseError::Trusted {
-                reason: format!("commit {commit} has no project {project}"),
-            });
+            return Ok(BTreeMap::from([(project.clone(), None)]));
         }
         let mut required: BTreeMap<ProjectName, Vec<TaskAddress>> = BTreeMap::new();
         for name in graph.covered(project) {
@@ -190,7 +200,7 @@ impl<'call> TrustedRecords<'call> {
                         )
                     })
                     .collect();
-                (name, missing)
+                (name, Some(missing))
             })
             .collect())
     }
@@ -272,7 +282,12 @@ impl Trusted for TrustedRecords<'_> {
         sys: &'call dyn Sys,
         project: &'call ProjectName,
         commit: &'call Commit,
-    ) -> Answer<'call, bool> {
-        Box::pin(async move { Ok(self.untested_in(sys, project, commit).await?.is_empty()) })
+    ) -> Answer<'call, Option<bool>> {
+        Box::pin(async move {
+            Ok(self
+                .untested_in(sys, project, commit)
+                .await?
+                .map(|untested| untested.is_empty()))
+        })
     }
 }

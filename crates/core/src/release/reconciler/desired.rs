@@ -133,8 +133,9 @@ async fn when_requested(
 }
 
 /// The newest commit up to `main` that changes a project the release ships
-/// and passes its checks. The search stops at `live`, so a failing commit
-/// never rolls an environment back.
+/// and passes its checks. The search stops at `live`, which stays desired
+/// when no newer commit passes, so a failing commit never rolls an
+/// environment back. With nothing live, only the newest such commit counts.
 pub(crate) async fn automatic(
     sys: &dyn Sys,
     graph: &Graph,
@@ -144,17 +145,25 @@ pub(crate) async fn automatic(
     live: Option<&Commit>,
 ) -> Result<Desired, ReleaseError> {
     let folders = subject.folders(graph);
-    let commits = reach.history.commits(sys, None, main, &folders).await?;
-    for commit in commits {
-        if live == Some(&commit)
-            || gates::untested(sys, graph, reach, subject, &commit)
-                .await?
-                .is_empty()
+    let commits = reach.history.commits(sys, live, main, &folders).await?;
+    // Each candidate checks out its tree to read its records. With nothing
+    // live, only the newest commit is a candidate, so the search never walks
+    // the whole history.
+    let candidates = if live.is_some() { commits.len() } else { 1 };
+    for commit in commits.into_iter().take(candidates) {
+        if gates::untested(sys, graph, reach, subject, &commit)
+            .await?
+            .is_empty()
         {
             return Ok(Desired::Auto { commit });
         }
     }
-    Ok(Desired::Nothing {
-        reason: "no commit of the project passes its checks yet".to_owned(),
+    Ok(match live {
+        Some(live) => Desired::Auto {
+            commit: live.clone(),
+        },
+        None => Desired::Nothing {
+            reason: "the newest commit of the project does not pass its checks yet".to_owned(),
+        },
     })
 }
