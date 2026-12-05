@@ -45,14 +45,9 @@ fn named(package: &Package) -> BTreeMap<String, &String> {
         .collect()
 }
 
-/// Whether `name` is a task name.
+/// Whether `name` is a task name: a name that urepo takes, in ASCII.
 fn is_task_name(name: &str) -> bool {
-    !name.is_empty()
-        && name != "."
-        && name != ".."
-        && name
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
+    name.is_ascii() && urepo_api::is_name(name)
 }
 
 /// Answers `tasks` for the project of `question`.

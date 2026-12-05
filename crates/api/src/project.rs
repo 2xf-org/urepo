@@ -59,18 +59,23 @@ pub struct Link {
     pub from: String,
 }
 
-/// Whether `name` can name a project or a repository, and be typed back:
-/// letters, digits, `.`, `_`, and `-`, with `/` between the names of a path
-/// ending. It is not `all`, which names every project.
+/// Whether `name` can name a task, a tool, a language, or a deploy
+/// extension, and be typed back: letters of any script, digits, `.`, `_`,
+/// and `-`. It is not `.` or `..`, and not `all`, which names every project.
+#[must_use]
+pub fn is_name(name: &str) -> bool {
+    !name.is_empty()
+        && !matches!(name, "." | ".." | "all")
+        && name
+            .chars()
+            .all(|character| character.is_alphanumeric() || "._-".contains(character))
+}
+
+/// Whether `name` can name a project or a repository: names that
+/// [`is_name`] takes, with `/` between the names of a path ending.
 #[must_use]
 pub fn is_project_name(name: &str) -> bool {
-    name != "all"
-        && name.split('/').all(|part| {
-            !part.is_empty()
-                && part
-                    .chars()
-                    .all(|character| character.is_alphanumeric() || "._-".contains(character))
-        })
+    name.split('/').all(is_name)
 }
 
 #[cfg(test)]
@@ -82,7 +87,7 @@ mod tests {
         for name in ["a", "site.org", "service/web", "my_app-2", "caf\u{e9}"] {
             assert!(is_project_name(name), "{name}");
         }
-        for name in ["", "all", "x:y", "p@q", "my app", "a//b", "/a"] {
+        for name in ["", "all", "x:y", "p@q", "my app", "a//b", "/a", "a/..", "."] {
             assert!(!is_project_name(name), "{name}");
         }
     }

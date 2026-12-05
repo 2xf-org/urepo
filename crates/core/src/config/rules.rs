@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use urepo_api::{Config, DeployConfig, Extensions, TaskConfig, Tool, is_project_name};
+use urepo_api::{Config, DeployConfig, Extensions, TaskConfig, Tool, is_name, is_project_name};
 
 use crate::config::problem::Problem;
 use crate::words;
@@ -168,17 +168,6 @@ fn values(config: &Config) -> Vec<Problem> {
     problems.extend(variables(config));
     problems.extend(names_of_tables(config));
     problems
-}
-
-/// Whether `name` can name a task, a tool, a language, or a deploy
-/// extension: letters, digits, `.`, `_`, and `-`, and not `.` or `..`.
-fn is_name(name: &str) -> bool {
-    !name.is_empty()
-        && name != "."
-        && name != ".."
-        && name
-            .chars()
-            .all(|character| character.is_alphanumeric() || "._-".contains(character))
 }
 
 /// The problems of the names that the file gives to tasks, tools,
