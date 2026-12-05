@@ -247,7 +247,7 @@ Each one is its own package, and it reaches the core only through the questions 
 
 Two things are not extensions, because they are data and not knowledge:
 
-- **A tool** is an address and a checksum. urepo knows seven, and a `[tool.<name>]` table adds any other.
+- **A tool** is an address, a checksum, and the names of its programs. urepo knows eight, and a `[tool.<name>]` table adds any other.
 - **The shared cache** is a bucket that speaks the S3 protocol, which Amazon S3, Cloudflare R2, and others all do.
 
 ## The file
@@ -305,6 +305,7 @@ A project is a folder that you test or deploy as one unit.
 - **A lockfile change does not touch everything.** The language extension tells urepo which locked packages each project uses, and urepo runs only the projects that use the changed one. When the extension cannot tell, the change touches every project of that lockfile.
 - **One bad manifest does not stop the repository.** A manifest that urepo cannot read fails its own project. Each project that needs it is `skipped`, and every other project runs. urepo never shows `cached` for a task that it could not check.
 - Each member of a workspace is a project: a crate, a uv package, or an npm package. So a change to one crate tests that crate and the crates that need it, and not the whole workspace. `urepo list` folds the members that are not deployed into one row for their workspace, such as `engine (20 crates)`, and `urepo list engine` shows them.
+- **One process for a workspace.** A language extension can run one task for several projects of a workspace with one command, such as `cargo test -p a -p b`. urepo then starts one process for the projects of that workspace that have work. It still shows one row for each project, with its own state.
 - One name form covers everything: `a` is a project, `a:test` is a task, and `a@qa` is a deploy.
 
 ### Tasks
@@ -384,10 +385,10 @@ secrets = ["PAYMENTS_TOKEN"]
 
 urepo keeps each result on your machine, in `~/.urepo/cache`, and trims it by itself.
 
-- **CI shares results with no setup.** The forge extension keeps them in the cache of GitHub Actions, so the second check of a new repository is already fast.
+- **CI keeps results between runs with no setup.** Each job restores the task results of the last run of `main` and of its own branch from the cache of the forge. Only a run on `main` saves them. So the second check of a new repository is already fast.
 - **A bucket shares them with laptops too.** With a bucket in `[cache]`, the check of `main` writes its results there, and every pull request and laptop reads them.
 - **Only `main` writes.** A pull request can read the shared cache and can never write to it, so it cannot put a false result there.
-- **urepo downloads only what is needed.** A cached task whose files nothing uses costs no download.
+- **urepo downloads only what is needed from a bucket.** A cached task whose files nothing uses costs no download.
 - A cache that does not answer never fails a run.
 
 ## Commands
@@ -572,7 +573,7 @@ python   3.11.14   ready
 uv       0.10.9    ready
 ```
 
-A task also installs a tool the first time it needs it. `install` fetches them all ahead of time, for a new laptop or a CI image.
+A task, or a program that you type, also installs a tool the first time it needs it. `install` fetches them all ahead of time, for a new laptop or a CI image.
 
 ### `urepo check`
 
@@ -589,11 +590,17 @@ It reads only the repository. It prints `ok` when the file, the lock, and the wo
 `[tools]` pins the exact version of each program that tasks use. Every laptop and every CI runner then uses the same Node, Python, and uv.
 
 - **The lock.** `urepo.lock` holds the address and the checksum of each tool for each platform. urepo writes it when a pin changes on your machine. CI refuses a lock that is behind.
-- **Tasks see the pinned tools, and not the other programs of your machine.** A task that calls `python` gets the pinned Python, on every machine.
-- **Your shell sees them too, with nothing to turn on.** The installer puts one folder on your `PATH`, on a laptop and on a CI runner. Inside a repository that uses urepo, the `python` in that folder is the pinned Python. Outside one, it steps aside. You type `python script.py`, and there is no urepo command for it.
+- **Tasks see the pinned tools, and not the other programs of your machine.** A task gets the folders of its pinned tools on its `PATH` directly. A task that calls `python` gets the pinned Python, on every machine.
+- **Your shell sees them too, with nothing to turn on.** The installer puts one folder, `~/.urepo/bin`, on your `PATH`, on a laptop and on a CI runner. It holds `urepo`, and one entry for each program of each known tool, such as `node`, `npm`, and `npx`. Inside a repository, a name runs the pinned version. In the folder of a project that pins its own version, it runs that version. Outside a repository, or for a tool that the repository does not pin, it runs the next program of that name on `PATH`. You type `python script.py`, and there is no urepo command for it.
+- **A pinned tool installs on first use.** It installs from the lock. When the lock does not have the pin, the name fails and tells you to run `urepo install`. A name that you type never changes the lock.
 - **One project can differ.** `[project.a.tools]` with `python = "3.13.2"` gives `a` a different version.
 
-urepo knows where to get `python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, and `railway`. A `[tool.<name>]` table adds any other program, with the address of its archive. Rust stays with rustup and `rust-toolchain.toml`.
+The folder has two known limits:
+
+- `sudo`, cron, and other places that do not read your shell profile do not see the folder.
+- On Windows, a machine-wide install of the same tool comes first on `PATH`.
+
+urepo knows where to get `python`, `node`, `uv`, `pnpm`, `bun`, `pulumi`, `railway`, and `cargo-nextest`. A `[tool.<name>]` table adds any other program, with the address of its archive. Rust stays with rustup and `rust-toolchain.toml`.
 
 The `urepo` key pins urepo itself. An installed urepo of a different version downloads the pinned one and runs it.
 
@@ -633,7 +640,7 @@ A test task of `a` reads the same `UREPO_PORT_A_DB`, so it reaches the database 
 The forge runs the checks. With `urepo-forge-github`, urepo writes one workflow, `.github/workflows/check.yml`. It runs on each pull request and on each push to `main`, and it has no path filters.
 
 1. **Plan.** urepo works out which check tasks have something to run for this commit.
-2. **Run.** One job starts for each project that has work. The projects of one workspace share a job, so their dependencies install and compile one time. A job starts with the dependency folders of its language from the last run, such as `target` and `node_modules`. A task with `shards` gets one job for each shard. urepo gives each job its part in `UREPO_SHARD`, such as `1/2`, and the test tasks of the language extensions read it. Each job runs its tasks and skips what is cached.
+2. **Run.** One job starts for each project that has work. The projects of one workspace share a job, so their dependencies install and compile one time. A job starts with the download caches of each language and with Rust's `target` from the last run. It does not keep `node_modules` or `.venv`. A task with `shards` gets one job for each shard. urepo gives each job its part in `UREPO_SHARD`, such as `1/2`, and the test tasks of the language extensions read it. Rust needs `cargo-nextest` pinned in `[tools]`, Python needs `pytest-split` in the project, and the JavaScript runners take `--shard`. A test task that cannot split fails with an error that names the fix. It never runs all of its tests in one shard. Each job runs its tasks and skips what is cached.
 3. **Result.** One job named `result` passes only when every job passed. It fails when a task failed, and also when a job was cancelled or did not start. It is the only required check of the branch.
 
 The summary of a run shows the same table as `urepo run`, with the reason for each task. This is the check of the commit that changes `a` and `d`, with the tests of `a` in two shards:
@@ -646,7 +653,7 @@ b:test       ran      8s   needs d
 c:test       cached
 ```
 
-- **A mark for each project.** After the run, urepo marks each project on the commit as passed or failed. A deploy reads those marks.
+- **A mark for each project.** After the check of a push to `main`, urepo writes one mark that says, for each project, passed or failed at that commit. Only a run on `main` can write it, and a deploy reads it. urepo also sets a commit status for each project, for people to see, and a deploy does not trust it. On GitHub a mark lasts 90 days. For an older commit, run its check again.
 - **Runners.** `runner` in `[check]` sets the runner of every job. `runner` on a task sets it for that task.
 - **Flaky tests.** A task with `retries` runs again when it fails. The summary marks a task that passed only on a retry, so the flake stays visible.
 - **Setup that only your repository needs.** urepo copies the steps in `.urepo/steps.yml` into each job, before the tasks run.
@@ -675,15 +682,17 @@ A deploy extension knows two things: how to make a build of a project, and how t
 
 | Deploy extension | Build, once per commit | Run, once per environment |
 | --- | --- | --- |
-| `wrangler` | Runs the `build` task and keeps its files | Runs `wrangler deploy` for the Worker of that environment |
-| `railway` | Builds an image from the project and what it needs, and records its digest | Points the Railway service of that environment at the image |
+| `wrangler` | Runs the `build` task and keeps its files | Runs `wrangler deploy --env <environment>` with the kept files, and does not build again |
+| `railway` | Builds one image from `{context}`, and records its digest | Sets the Railway service to the image, starts the deploy, and waits until Railway reports it healthy |
 | `pulumi` | Nothing | Runs `pulumi up` on the stack of that environment |
+
+The `run` of each of the three waits until the host reports the deploy as healthy. `verify` is an extra check of your own. A private image needs credentials on the host to pull it, and these are secrets of the environment in the forge.
 
 A project can also give its own commands:
 
 ```toml
 [project.a.deploy]
-build  = ["docker build -t ghcr.io/acme/a:{commit} {context}", "docker push ghcr.io/acme/a:{commit}"]
+build  = ["docker build -f {context}/a/Dockerfile -t ghcr.io/acme/a:{commit} {context}", "docker push ghcr.io/acme/a:{commit}"]
 run    = "sh tools/deploy.sh a {environment} {commit}"
 verify = "sh tools/smoke.sh a {environment}"
 ```
@@ -695,7 +704,7 @@ verify = "sh tools/smoke.sh a {environment}"
 | `run` | Once per environment | Puts the build in one environment |
 | `verify` | After each `run` | Checks that the environment works, for example with a smoke test. When it fails, the deploy fails |
 
-urepo fills in `{environment}`, `{commit}`, and `{from}`, which is the commit that the environment ran before. It also fills in `{context}`: a folder that holds only the project, the projects that it needs, and the root files of their workspace, such as the lockfile. An image of `a` is built from `a` and `d`, and it is not rebuilt when `c` changes.
+urepo fills in `{environment}`, `{commit}`, and `{from}`, which is the commit that the environment ran before. It also fills in `{context}`: a folder that holds the project, the projects that it needs, the root files of their workspace, such as the lockfile, and the manifest of every other member of that workspace. So a build with the locked versions works. Each folder keeps its path from the root of the repository. An image of `a` is built from `a` and `d`, and it is not rebuilt when `c` changes.
 
 A build can also be a list of steps, each on its own runner, for an app that builds on several platforms.
 
@@ -703,8 +712,8 @@ Four facts hold for every deploy extension:
 
 - **A build knows nothing of an environment.** That is why one build can run in `dev`, `qa`, and `prod`. The settings of an environment go in at `run`. When a `build` command names `{environment}`, urepo makes one build for each environment, and `urepo list` says so.
 - **A build is known by its content.** urepo records the digest of an image, or of the kept files. A tag that moves cannot change what an environment gets.
-- **A build lives where it can be found again.** An image lives in its registry. Kept files live in the bucket of `[cache]`. urepo keeps the build that each environment runs, and the build before it.
-- **A deploy extension finds its target by name.** It looks for the Railway service, the Worker, or the Pulumi stack with the name of the project, in the environment of the same name. When the names differ, the project says so:
+- **A build lives where it can be found again.** An image lives in its registry. Kept files live in the bucket of `[cache]`. Do not put an expiry rule on that bucket. urepo keeps the build that each environment runs, and the build before it.
+- **A deploy extension finds its target by name.** The secrets of an environment in the forge say which Railway environment it is, because a Railway token belongs to one environment. In it, `railway` uses the service with the name of the project. `wrangler` runs `wrangler deploy --env <environment>`, and the wrangler config of the project names the Worker of each environment. `pulumi` uses the stack with the name of the environment. The file names no ids. When the name of the service differs, the project says so:
 
 ```toml
 [project.a.deploy]
@@ -719,9 +728,10 @@ service = "acme-api"
 - **The first environment is automatic.** Each merge that changes `a`, or a project that `a` needs, goes to `dev` when its checks pass.
 - **Each later environment takes a request.** `urepo deploy a@qa` deploys the build that `dev` runs. `urepo deploy a@prod` deploys the build that `qa` runs.
 - **A later environment can be automatic too.** `auto = true` in `[environment.qa]` sends each build to `qa` as soon as `dev` runs it and its `verify` passed.
-- **The same request works from the forge.** On GitHub, the Deploy workflow has a form with two fields, Project and Environment.
-- **`urepo deploy all@qa`** deploys every project that is behind in `qa`. A project goes after the projects that it needs. When one fails, the projects that need it wait, and the others go on.
-- **An approval.** `approve = ["mara"]` in `[environment.prod]` names the people who can approve a deploy to `prod`. A request from one of them needs nothing more. A request from someone else waits for `urepo deploy a@prod --approve`. The Deploy workflow runs only from `main`, and reads `urepo.toml` from `main`. So a branch cannot deploy itself, and cannot change who approves.
+- **The same request works from the forge.** On GitHub, the Deploy workflow has a form with two fields, Project and Environment. `--commit`, `--approve`, and `--force` exist only on the command line.
+- **`urepo deploy all@qa`** deploys every project that is behind in `qa`. When several projects go to one environment, after a merge or with `all@qa`, a project goes after the projects that it needs. When one fails, the projects that need it wait, and the others go on.
+- **An approval.** `approve = ["mara"]` in `[environment.prod]` names the people who can approve a deploy to `prod`. A request from one of them needs nothing more. A request from someone else is recorded and waits. `urepo deploy` shows it as `waiting for approval`, and `urepo deploy a@prod --approve` by a named person runs it.
+- **Only `main` deploys.** The Deploy workflow runs only from `main`, and reads `urepo.toml` from `main`. So a branch cannot deploy itself, and cannot change who approves. This holds only when the forge refuses other branches. On GitHub, each environment must accept only `main`, and `main` must be protected. `urepo init` says how to set both. `urepo deploy` refuses to request a deploy to an environment that accepts other branches.
 
 ### The rules
 
@@ -751,7 +761,7 @@ c         3e1f0c2   3e1f0c2              3e1f0c2
 
 ### Where the record lives
 
-The forge holds it. With `urepo-forge-github`, each deploy is a GitHub deployment, and each request is a run of the Deploy workflow, so there is no server to operate. The secrets of each environment live in the GitHub environment of the same name. On your machine, `urepo deploy` uses the login of `gh`.
+The forge holds it. With `urepo-forge-github`, each deploy is a GitHub deployment, and each request is a run of the Deploy workflow, so there is no server to operate. A request that waits for approval is a queued deployment, and urepo does not use the required reviewers of GitHub. The secrets of each environment live in the GitHub environment of the same name. On your machine, `urepo deploy` uses the login of `gh`.
 
 ## Write an extension
 
@@ -777,7 +787,7 @@ A way to deploy to a host that urepo does not ship:
 
 ```toml
 [deploy.fly]
-build = ["docker build -t registry.fly.io/{project}:{commit} {context}", "docker push registry.fly.io/{project}:{commit}"]
+build = ["docker build -f {context}/{project}/Dockerfile -t registry.fly.io/{project}:{commit} {context}", "docker push registry.fly.io/{project}:{commit}"]
 run   = "fly deploy --app {project}-{environment} --image registry.fly.io/{project}:{commit}"
 ```
 
@@ -800,18 +810,19 @@ urepo finds the program by its name, `urepo-lang-go`. This is one question that 
 
 ```json
 {
-  "projects": [{"name": "a", "path": "a", "needs": ["d"], "locked": "9f2c41"}],
+  "workspaces": [{"path": ".", "files": ["pyproject.toml", "uv.lock"], "stub": ["pyproject.toml"], "keep": ["~/.cache/uv"]}],
+  "projects": [{"name": "a", "path": "a", "workspace": ".", "needs": ["d"], "locked": "9f2c41"}],
   "read": ["pyproject.toml", "uv.lock", "a/pyproject.toml"]
 }
 ```
 
-`locked` stands for the locked packages that the project uses. `read` lists the files that the answer came from. urepo asks again only when one of them changes.
+`workspace` names the workspace of the project. `files` are the root files of the workspace that `{context}` holds. `stub` lists the files that `{context}` holds of each other member of the workspace. `keep` lists the folders that a CI job keeps between runs. `locked` stands for the locked packages that the project uses. `read` lists the files that the answer came from. urepo asks again only when one of them changes.
 
 | Extension point | The questions that the core asks |
 | --- | --- |
 | Language | `find`: which folders are projects, and what does each one need? `tasks`: which tasks does this project have? |
 | Deploy | `build`: make a build of this project at this commit. `run`: make this environment run this build |
-| Forge | `checks`: write what runs the checks. `record`: save and read which build each environment runs. `request`: ask for a deploy. `cache`: keep task results between jobs |
+| Forge | `checks`: write what runs the checks. `record`: save and read which build each environment runs. `request`: ask for a deploy. `cache`: keep task results between runs |
 | Services | `up`, `down`, and `status` |
 
 The extensions that ship with urepo answer the same questions. They are built into urepo, so they need no program of their own. A program can answer for Language and for Deploy. The Forge and Services extensions are built in only, because their work does not fit one question and one answer.
