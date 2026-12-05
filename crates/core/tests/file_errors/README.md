@@ -19,14 +19,14 @@
 | `[environment.<name>].auto` | boolean | Deploy |
 | `[tools]` | table of strings: a tool name to its exact version. A name is a known tool, a `[tool.<name>]`, or an extension, such as `urepo-lang-go` | Tools, Write an extension |
 | `[tool.<name>]` | table: a tool that urepo does not know | Tools |
-| `[tool.<name>].url` | string: the address of its archive | Tools ("the address of its archive"). The design names no key. **Needs a decision** |
-| `[tool.<name>].programs` | list of strings | Tools ("the names of its programs"). The design names no key. **Needs a decision** |
+| `[tool.<name>].url` | string: the address of its archive | The file, Tools |
+| `[tool.<name>].programs` | list of strings: the names of its programs. The lock holds its checksum | The file, Tools |
 | `[check]` | table | The file |
 | `[check].tasks` | list of strings, each one time | The file |
 | `[check].runner` | string | Checks |
 | `[cache]` | table | The file |
-| `[cache].bucket` | string: an `s3://` address | The cache. The design names no key. **Needs a decision** |
-| `[cache].endpoint` | string: the address of the S3 service | The cache. The design names no key. **Needs a decision** |
+| `[cache].bucket` | string: an `s3://` address | The file |
+| `[cache].endpoint` | string: the address of the S3 service | The file |
 | `[lang.<name>]` | table: a language that urepo does not ship, or the tasks of one that it ships | Write an extension, Change the tasks of a language |
 | `[lang.<name>].detect` | string: a file name | Write an extension |
 | `[lang.<name>.task]` | table of tasks | Change the tasks of a language |

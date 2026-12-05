@@ -3,4 +3,4 @@ c:test   ran      3s   index.html changed
 a:test   cached
 b:test   cached
 d:test   cached
-the cache at s3://acme-cache does not answer, so every task runs here
+s3://acme-cache does not answer, so urepo uses only the cache of this machine

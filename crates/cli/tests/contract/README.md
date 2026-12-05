@@ -1,6 +1,33 @@
 # Contract C3: the words on the screen
 
-Each file in `golden/` holds one output that a person can see. `main.rs` has one test for each file. The test sets up the situation, runs the real `urepo`, and compares the output byte for byte. A test for a command that is not built yet is ignored with the workstream that builds it. When the workstream removes the ignore, the test must pass with no change to the golden file.
+Each file in `golden/` holds one output that a person can see. `main.rs` has one test for each file. The test sets up the situation, runs the real `urepo`, and compares the output byte for byte. A test for a part that is not built yet is ignored with the id of the workstream that builds it, such as `#[ignore = "S1: not built yet"]`. When the workstream removes the ignore, the test must pass with no change to the golden file.
+
+## The fixed phrases
+
+The same situation always uses the same words, in every file and in every message of the code.
+
+| Phrase | Where it stands |
+| --- | --- |
+| `c@qa goes from 8d2c7f0 to 3e1f0c2, which dev runs.` | A deploy that goes. `which dev runs` names the environment before, and `which qa ran` an older build of it. The first environment has no `which` part |
+| `Requested.` | The end of the sentence when a laptop asks the forge for the deploy |
+| `Deployed.` | The end of the sentence when the deploy job made the environment run the build |
+| `Failed.` | The end of the sentence when the deploy job ran, and `run` or `verify` failed |
+| `Waiting for approval from mara.` | The end of the sentence when the request waits. The table of `urepo deploy` shows `waiting for approval` |
+| `Approved by mara.`, `Forced by mara: <reason>.` | Who approved or forced a deploy, before `Requested.` or `Deployed.` |
+| `c@qa can go from 8d2c7f0 to 3e1f0c2, which dev runs.` | `--dry-run` of a deploy that a rule does not hold |
+| `c@qa already runs 3e1f0c2.` | A deploy of the build that the environment runs |
+| `c@prod cannot take 3e1f0c2: <rule>` | Every refusal of a deploy, with the rule that holds it |
+| `the check of c failed at 3e1f0c2` | The first rule, with `fix: correct c, and merge the fix` |
+| `qa never ran it` | The second rule, with a fix that offers `--force` |
+| `b@dev waits, because a@dev did not go.` | A project that waits for a project that it needs |
+| `X is behind Y` | A file that must follow another file, such as `urepo.lock is behind urepo.toml` |
+| `X is not a project`, `X is not a project or a task`, `a has no task X` | A name that is not there, with the close names as the fix |
+| `<task> failed:` | The heading of the end of the output of a task or a deploy that failed |
+| `<task>   skipped   d:test failed` | A task that waits for a task that failed |
+| `wrote`, `updated` | A file that `init` or `install` writes for the first time, or again |
+| `fix: <command or line>` | The second line of every error: the command to run, or the line to write |
+
+A name that urepo prints can be typed back: `a:test`, `c@qa`, `crates/config`, and each commit. No output uses an inside word: key, record, hash, blob, store, stale, or digest.
 
 ## How a golden file reads
 
@@ -11,16 +38,18 @@ Each file in `golden/` holds one output that a person can see. `main.rs` has one
 - A file whose name ends in `-json` holds JSON after its command. The test compares the two values, not the bytes, and changes each number at the key `seconds` to 0.
 - Three spaces come between two columns, everywhere, also in the help. A column is as wide as its widest cell. No line ends with a space.
 
+The exit status of each command follows the one rule of the section "Commands" of the design.
+
 ## The files that hold the design's own words
 
-These 22 files copy an output block of the design. Only the three-space rule changes them.
+These 22 files copy an output block of the design.
 
 | File | Section of the design | Change |
 | --- | --- | --- |
-| `help.txt` | Commands | Three spaces after the names of the commands, not four |
-| `run-help.txt` | Commands | Three spaces after `what`, not four |
+| `help.txt` | Commands | None |
+| `run-help.txt` | Commands | None |
 | `list.txt` | An example, Add urepo | None |
-| `list-a.txt` | `urepo list` | Three spaces after `task`, not four, and after the `runs` column |
+| `list-a.txt` | `urepo list` | None |
 | `run-after-change-to-c.txt` | An example, step 1 | None |
 | `deploy-after-change-to-c.txt` | An example, step 1 | None |
 | `deploy-c-to-qa-and-prod.txt` | An example, step 2 | None |
@@ -30,7 +59,7 @@ These 22 files copy an output block of the design. Only the three-space rule cha
 | `run-after-change-to-b.txt` | An example, step 5 | None |
 | `deploy-b-to-qa.txt` | An example, step 5 | None |
 | `deploy-status.txt` | What is live | None |
-| `run-docs-is-a-project-and-a-task.txt` | `urepo run` | Three spaces after `docs:` and `:docs`, not four |
+| `run-docs-is-a-project-and-a-task.txt` | `urepo run` | None |
 | `run-dry-run.txt` | `urepo run` | None |
 | `run-failed.txt` | `urepo run` | None |
 | `up-a.txt` | `urepo up` and `urepo down` | None |
@@ -42,17 +71,18 @@ These 22 files copy an output block of the design. Only the three-space rule cha
 
 ## The files that hold words that are not the design's
 
-The design states or implies each of these outputs, but does not give its words. The coordinator reviews them.
+The design states or implies each of these outputs, but does not give its words. They use the phrases above.
 
 | File | What it shows |
 | --- | --- |
 | `version.txt` | `urepo --version` |
 | `list-help.txt`, `up-help.txt`, `down-help.txt`, `deploy-help.txt`, `init-help.txt`, `install-help.txt`, `check-help.txt` | The help of each command, in the shape of `run --help`. The examples are in the lines of the arguments, with "such as", as in `run --help` |
 | `list-folded-workspaces.txt`, `list-engine.txt` | `urepo list` with folded rows, and `urepo list engine`, on the fixture `large` |
-| `run-reason-command-changed.txt`, `run-reason-tool-is-new.txt`, `run-reason-variable-changed.txt`, `run-reason-first-run.txt` | The reasons of a rerun that the example does not show |
+| `run-reason-command-changed.txt`, `run-reason-key-changed.txt`, `run-reason-task-it-waits-for.txt`, `run-reason-tool-is-new.txt`, `run-reason-tool-no-longer-pinned.txt`, `run-reason-variable-changed.txt`, `run-reason-first-run.txt`, `run-reason-no-cached-result.txt`, `run-reason-runs-each-time.txt` | Each reason of a rerun in the table of the design that the example does not show |
 | `run-unknown-word.txt`, `run-unknown-project.txt`, `run-unknown-task.txt`, `run-unknown-far-from-every-name.txt` | An unknown name, with the close name in the fix |
 | `run-passed-on-a-retry.txt` | A task that passed on a retry |
 | `run-shards-cannot-split.txt` | A test task that cannot split |
+| `run-install-failed.txt` | The install of the dependencies of a workspace fails: one failed row for the first task, with the end of the output of the install |
 | `run-cache-does-not-answer.txt` | The warning when the bucket does not answer |
 | `deploy-dry-run.txt`, `deploy-dry-run-held.txt` | `--dry-run` of a deploy that can go, and of one that a rule holds |
 | `deploy-already-runs.txt` | A deploy of the build that the environment runs |
@@ -64,7 +94,7 @@ The design states or implies each of these outputs, but does not give its words.
 | `deploy-force.txt` | `--force` with its reason |
 | `deploy-status-failed.txt`, `deploy-status-none.txt` | `failed` and `none` in the table of `urepo deploy` |
 | `deploy-rollback.txt`, `deploy-build-is-gone.txt` | A rollback, and the build of an old commit that is gone |
-| `deploy-run-failed.txt` | The deploy job when `run` fails |
+| `deploy-run-failed.txt` | The deploy job when `run` fails, with what the `wrangler` stand-in prints |
 | `up-two-worktrees.txt`, `down.txt` | `urepo up` in two worktrees, and `urepo down` |
 | `install-new-pin.txt`, `install-lock-behind-in-ci.txt` | A new pin on a laptop, and the same in CI |
 | `tool-not-in-the-lock.txt` | A program of a pinned tool when the lock does not have the pin |
@@ -77,9 +107,8 @@ The design states or implies each of these outputs, but does not give its words.
 - `urepo`, `urepo help`, `urepo --help`, and `urepo -h` print the same help.
 - `urepo up` with no project starts the services of each project below the folder, as `urepo run` does.
 - `--dry-run` is an option of `run` and `deploy` only, and `--json` of every command.
-- A tool reruns only the tasks of its language: a new `node` reruns the tasks of `c`, and not of `d`.
 - In the table of `urepo deploy`, `failed` and `waiting for approval` take the place of `1 behind` in the cell.
 - A warning goes to standard error, after the table.
-- Exit status: 0 when the command did what it was asked, 1 when a task, a deploy, or `urepo check` failed or a rule refused a deploy, and 2 for a usage error or a file that breaks a rule, also a lock that is behind in CI.
+- A lock that is behind in CI is a refusal, so `urepo install` exits with 1.
 - `urepo down` prints one row for each service with `stopped`.
 - The tests of `install` and `check-problems` download the real tools.

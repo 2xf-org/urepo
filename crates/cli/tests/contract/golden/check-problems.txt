@@ -1,7 +1,7 @@
 $ urepo check
-urepo.toml:17: project.a.needs names e, which is not a project
+urepo.toml:15: project.a.needs names e, which is not a project
   fix: remove "e" from project.a.needs, or write one of a, b, c, d
 urepo.lock is behind urepo.toml: node 24.19.0 is not in it
   fix: urepo install
-.github/workflows/check.yml is behind urepo.toml
+.github/workflows/deploy.yml is behind urepo.toml
   fix: urepo init
