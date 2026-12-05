@@ -30,7 +30,7 @@ pub trait Sys: Send + Sync {
     /// The monotonic clock, for durations.
     fn now(&self) -> Instant;
 
-    /// The wall clock, for records and release windows.
+    /// The wall clock, for records.
     fn wall(&self) -> Timestamp;
 
     /// Waits for `duration`.

@@ -17,8 +17,6 @@ members = [
     "crates/sys",
     "crates/policies",
 ]
-# The old design, kept as a source to copy from until the integration step deletes it.
-exclude = ["crates/old-core", "crates/old-ext", "crates/old-cli"]
 
 [workspace.package]
 version = "202612.4.7"
@@ -26,7 +24,7 @@ edition = "2024"
 rust-version = "1.94"
 license = "BUSL-1.1"
 repository = "https://github.com/2xf-org/urepo"
-keywords = ["monorepo", "build-system", "task-runner", "cache", "release"]
+keywords = ["monorepo", "build-system", "task-runner", "cache", "deploy"]
 categories = ["command-line-utilities", "development-tools", "development-tools::build-utils"]
 
 [workspace.dependencies]
@@ -83,8 +81,6 @@ tokio = { version = "1.54", default-features = false }
 toml_edit = { version = "0.25", features = ["serde"] }
 # Unpacks the `.zip` archives that tools ship for Windows.
 zip = { version = "9.4", default-features = false, features = ["deflate-flate2"] }
-# Compresses the blobs of the store.
-zstd = { version = "0.13", default-features = false }
 
 [workspace.lints.rust]
 # Every public item is documented.

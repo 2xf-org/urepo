@@ -2,7 +2,7 @@
 
 urepo turns a commit into tested and deployed projects, in a repository that holds many projects. It has a small core and extensions: the core knows what a commit changes, tests only those projects, and deploys each one through its environments.
 
-[`design/DESIGN.md`](design/DESIGN.md) is the specification. [`design/PLAN.md`](design/PLAN.md) is the build plan. [`design/CONTRACT.md`](design/CONTRACT.md) is the contract that each step of a track builds against: the modules of `crates/api` and their tracks, the owner of each file, and the tests that each step turns on. The tree still holds code, docs, and tests of the old design. That code is being replaced: do not extend it, and do not delete it before the plan says so.
+[`design/DESIGN.md`](design/DESIGN.md) is the specification. [`design/PLAN.md`](design/PLAN.md) is the build plan. [`design/CONTRACT.md`](design/CONTRACT.md) is the contract that each step of a track builds against: the modules of `crates/api` and their tracks, the owner of each file, and the tests that each step turns on.
 
 ## Words
 
@@ -30,8 +30,6 @@ Each package owns one folder under `crates/`. A folder under `crates/ext/` has t
 | `urepo-cli` | `crates/cli` | The eight commands, how they read, and the list of the extensions that ship |
 | `urepo-policies` | `crates/policies` | The tests that hold the rules: layers, the seam, names, words, and doc links |
 
-The packages of the old design, `urepo-old-core`, `urepo-old-ext`, and `urepo-old-cli` in `crates/old-core`, `crates/old-ext`, and `crates/old-cli`, stay as the source to copy from until the plan removes them. Nothing new uses them.
-
 Dependencies follow [`crates/policies/layers.toml`](crates/policies/layers.toml):
 
 - An extension uses `urepo-api` and `urepo-sys`, and no other urepo package.
@@ -45,7 +43,7 @@ Dependencies follow [`crates/policies/layers.toml`](crates/policies/layers.toml)
 3. **Write only in the files that your track owns.** Add to the module of another track in `crates/api` only as the rule of the contract says. The integrator owns the shared files that `design/CONTRACT.md` lists, `AGENTS.md`, and `design/`.
 4. **Build against the contract.** A package uses `urepo-api`, and nothing from the inside of a different package.
 5. **Tests come with the code.** Every output has a golden file. Every rule of the cache, the scheduler, the keys, and the deploys has a simulation test over many seeds.
-6. **Reuse before rewrite.** Copy the old modules and their tests into your folder. Do not delete the old code. Leave no fallback and no alias for an old name.
+6. **Leave no fallback.** Leave no fallback and no alias for an old name. A key of the old design gets only an error that names the new way.
 7. **The rules of the repository still hold.** The engineering rules below apply to every package.
 8. **No inside words reach a person.** Help, output, and errors speak of the six primitives. The words of how the cache works, such as hash, blob, digest, cache key, store, and stale, stay in the code. `key` names a key of `urepo.toml`, and a person can read it.
 9. **One branch for each step.** It starts from `redesign`, and rebases and pushes when its tests pass. Run `tools/ignored-that-pass.sh` before the push. Nothing goes to `main` before Phase 4.

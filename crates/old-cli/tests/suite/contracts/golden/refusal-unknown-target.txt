@@ -1,5 +1,0 @@
-$ urepo run nosuch
-# exit 2
---- stdout
---- stderr
-error: no project in `.` has a task named `nosuch`

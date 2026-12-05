@@ -1,4 +1,4 @@
-//! The bucket model: what it answers to the calls of the store, and what it
+//! The bucket model: what it answers to the calls of the cache, and what it
 //! keeps across runs.
 
 use std::time::Duration;

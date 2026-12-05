@@ -106,7 +106,7 @@ impl Sim {
         operation: impl FnOnce(&mut State, PathBuf) -> Result<T>,
     ) -> Result<T> {
         self.step(call, |state| {
-            let path = files::absolute(&state.host.current, path);
+            let path = files::absolute(&state.host.working_folder, path);
             state.write_fault(action, &path)?;
             operation(state, path)
         })
@@ -160,7 +160,7 @@ impl Sys for Sim {
         self.step(format_args!("read {}", path.display()), |state| {
             state
                 .files
-                .read_file(&files::absolute(&state.host.current, path))
+                .read_file(&files::absolute(&state.host.working_folder, path))
         })
         .unwrap_or_else(|| Err(refusal()))
     }
@@ -180,7 +180,7 @@ impl Sys for Sim {
             "rename",
             from,
             |state, from| {
-                let to = files::absolute(&state.host.current, to);
+                let to = files::absolute(&state.host.working_folder, to);
                 state.files.rename(&from, &to)
             },
         )
@@ -190,7 +190,7 @@ impl Sys for Sim {
         self.step(format_args!("list {}", path.display()), |state| {
             state
                 .files
-                .list(&files::absolute(&state.host.current, path))
+                .list(&files::absolute(&state.host.working_folder, path))
         })
         .unwrap_or_else(|| Err(refusal()))
     }
@@ -199,7 +199,7 @@ impl Sys for Sim {
         self.step(format_args!("metadata {}", path.display()), |state| {
             let mut found = state
                 .files
-                .metadata(files::absolute(&state.host.current, path));
+                .metadata(files::absolute(&state.host.working_folder, path));
             if state.host.platform.operating_system == OperatingSystem::Windows
                 && let Some(metadata) = &mut found
             {
@@ -237,7 +237,7 @@ impl Sys for Sim {
             "copy",
             to,
             |state, to| {
-                let from = files::absolute(&state.host.current, from);
+                let from = files::absolute(&state.host.working_folder, from);
                 state.files.copy(&from, &to)
             },
         )
@@ -266,7 +266,7 @@ impl Sys for Sim {
         self.step(format_args!("read_link {}", path.display()), |state| {
             state
                 .files
-                .read_link(&files::absolute(&state.host.current, path))
+                .read_link(&files::absolute(&state.host.working_folder, path))
         })
         .unwrap_or_else(|| Err(refusal()))
     }
@@ -284,7 +284,7 @@ impl Sys for Sim {
         self.step(
             format_args!("look_below {} {}", base.display(), path.display()),
             |state| {
-                let base = files::absolute(&state.host.current, base);
+                let base = files::absolute(&state.host.working_folder, base);
                 state.files.look_below(&base, path)
             },
         )
@@ -301,7 +301,7 @@ impl Sys for Sim {
             .step(
                 format_args!("read_below {} {}", base.display(), path.display()),
                 |state| {
-                    let base = files::absolute(&state.host.current, base);
+                    let base = files::absolute(&state.host.working_folder, base);
                     state.files.file_below(&base, path)
                 },
             )
@@ -329,7 +329,7 @@ impl Sys for Sim {
             "write",
             to,
             |state, to| {
-                let base = files::absolute(&state.host.current, base);
+                let base = files::absolute(&state.host.working_folder, base);
                 let Some((bytes, mode)) = state.files.file_below(&base, path)? else {
                     return Ok(None);
                 };
@@ -362,7 +362,7 @@ impl Sys for Sim {
             "write",
             &base.join(path),
             |state, _| {
-                let base = files::absolute(&state.host.current, base);
+                let base = files::absolute(&state.host.working_folder, base);
                 state.files.put_below(&base, path, put)
             },
         )
@@ -374,7 +374,7 @@ impl Sys for Sim {
             "remove",
             &base.join(path),
             |state, _| {
-                let base = files::absolute(&state.host.current, base);
+                let base = files::absolute(&state.host.working_folder, base);
                 state.files.remove_below(&base, path)
             },
         )
@@ -389,7 +389,7 @@ impl Sys for Sim {
         );
         self.step(format_args!("{call}"), |state| {
             let mut command = command;
-            command.folder = files::absolute(&state.host.current, &command.folder);
+            command.folder = files::absolute(&state.host.working_folder, &command.folder);
             state.spawn(command, &self.shared)
         })
         .unwrap_or_else(|| Err(refusal()))
@@ -467,7 +467,7 @@ impl Sys for Sim {
 
     fn current_folder(&self) -> Result<PathBuf> {
         self.step(format_args!("current_folder"), |state| {
-            Ok(state.host.current.clone())
+            Ok(state.host.working_folder.clone())
         })
         .unwrap_or_else(|| Err(refusal()))
     }

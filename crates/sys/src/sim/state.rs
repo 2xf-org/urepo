@@ -46,7 +46,7 @@ pub(crate) struct Host {
     pub(crate) platform: Platform,
     pub(crate) processors: usize,
     pub(crate) home: PathBuf,
-    pub(crate) current: PathBuf,
+    pub(crate) working_folder: PathBuf,
     pub(crate) terminal: bool,
     pub(crate) lines: VecDeque<String>,
 }
@@ -124,7 +124,7 @@ impl State {
                 },
                 processors: 4,
                 home: PathBuf::from("/home/user"),
-                current: PathBuf::from("/work"),
+                working_folder: PathBuf::from("/work"),
                 terminal: false,
                 lines: VecDeque::new(),
             },

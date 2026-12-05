@@ -1,5 +1,0 @@
-$ urepo run build
-# exit 2
---- stdout
---- stderr
-error: tasks wait for each other in a cycle: lib:build -> lib:test -> lib:build

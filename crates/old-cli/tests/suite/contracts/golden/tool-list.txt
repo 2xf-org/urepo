@@ -1,5 +1,0 @@
-$ urepo tool list
-# exit 0
---- stdout
-the workspace names no tools
---- stderr

@@ -1,9 +1,0 @@
-$ urepo task why lib:build
-# exit 0
---- stdout
-task    lib:build
-state   current
-reason  a record exists under its key
-key     <key>
-record  ran in <duration> on <runner> with urepo <version>
---- stderr

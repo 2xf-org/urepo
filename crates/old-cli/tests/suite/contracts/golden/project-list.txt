@@ -1,9 +1,0 @@
-$ urepo project list
-# exit 0
---- stdout
-project  path  origin
-app      app   explicit
-docs     docs  explicit
-lib      lib   explicit
-tally    .     explicit
---- stderr

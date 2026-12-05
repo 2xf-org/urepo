@@ -12,11 +12,11 @@ use crate::sys::Sys;
 /// - [`none`](Self::none): a task, which starts from an empty environment
 ///   before adding `PATH`, `HOME`, `TMPDIR`, `LANG`, `TERM`, and declared
 ///   variables.
-/// - [`only`](Self::only): a process whose answer is stored, such as an
-///   extension's answer to `discover`, `tasks` or `inputs`, which must not
+/// - [`only`](Self::only): a process whose answer is kept, such as an
+///   extension's answer to `find` or `tasks`, which must not
 ///   depend on a variable that nothing records, or one that must not see a
 ///   credential, such as git.
-/// - [`all`](Self::all): a command of the release job or of the person's own
+/// - [`all`](Self::all): a command of a deploy or of the person's own
 ///   tooling, which sees what their shell would give it.
 ///
 /// On Windows every subprocess also receives `SYSTEMROOT`, without which

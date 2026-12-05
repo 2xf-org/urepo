@@ -45,12 +45,12 @@ A test that needs a real file system or subprocess makes `Real::new()?` and driv
 
 The higher crates use these utilities, which are only in this crate:
 
-- `Variables` makes the environments of subprocesses: `none` (tasks), `only(names)` (cached queries and git), and `all` (user commands and releases). `with(name, value)` adds entries. On Windows, each subprocess also gets `SYSTEMROOT`.
+- `Variables` makes the environments of subprocesses: `none` (tasks), `only(names)` (cached queries and git), and `all` (the commands of a person and of a deploy). `with(name, value)` adds entries. On Windows, each subprocess also gets `SYSTEMROOT`.
 - `Command::shell(script, folder)` and `Command::quote` are the only place for `sh -c`.
 - `Child::follow(each)` sends chunks to a callback and returns `Exit`. `Child::finish()` collects `stdout`, `stderr`, and `interleaved` into `Finished`.
 - `Lines` collects byte chunks into complete lines.
 - `replace(sys, path, bytes)` writes a file atomically through `<name>.<16 hex>.partial`. It deletes stale partial files that are older than one hour.
-- `place_folder(sys, path, populate)` fills a temporary sibling folder and renames it into place. It returns `Created::Existed` when `path` already exists, cleans up on failure, and calls `remove_stale_partials`.
+- `place_folder(sys, path, populate)` fills a temporary sibling folder and renames it into place. It returns `Created::Existed` when `path` already exists, cleans up on failure, and calls `remove_left_partials`.
 - `Timestamp` parses (`FromStr`) and formats (`Display`, serde) RFC 3339 timestamps, and validates leap years.
 - `percent_encode`, `percent_encode_path`, `percent_decode`, and the case-insensitive `Request::header` and `Response::header`.
 

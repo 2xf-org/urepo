@@ -87,7 +87,7 @@ where
     match sys.rename(&temporary, path) {
         Ok(()) => {
             if let Some(parent) = path.parent() {
-                remove_stale_partials(sys, parent);
+                remove_left_partials(sys, parent);
             }
             Ok(Created::New)
         }
@@ -103,10 +103,10 @@ where
 }
 
 /// Removes temporary `.partial` folders directly under `folder` that are older
-/// than an hour. Failures are ignored because stale cleanup never affects a
-/// live reader.
-pub fn remove_stale_partials(sys: &dyn Sys, folder: &Path) {
-    remove_stale(sys, folder, Kind::Folder, is_partial);
+/// than an hour. Failures are ignored, because removing an old one never
+/// affects a live reader.
+pub fn remove_left_partials(sys: &dyn Sys, folder: &Path) {
+    remove_old(sys, folder, Kind::Folder, is_partial);
 }
 
 /// Removes the temporary files beside `path` older than [`STRAY`]. The file
@@ -115,12 +115,12 @@ fn remove_strays(sys: &dyn Sys, path: &Path) {
     let Some(folder) = path.parent() else {
         return;
     };
-    remove_stale(sys, folder, Kind::File, is_partial);
+    remove_old(sys, folder, Kind::File, is_partial);
 }
 
 /// Removes entries directly under `folder` of `kind` matching `matches` whose
 /// modification time is at least [`STRAY`] old.
-fn remove_stale(sys: &dyn Sys, folder: &Path, kind: Kind, matches: impl Fn(&str) -> bool) {
+fn remove_old(sys: &dyn Sys, folder: &Path, kind: Kind, matches: impl Fn(&str) -> bool) {
     let Ok(entries) = sys.list(folder) else {
         return;
     };

@@ -1,7 +1,0 @@
-$ urepo config show
-# exit 0
---- stdout
-workspace  tally
-urepo      202612.4.7
-store      keep 20GB
---- stderr

@@ -82,7 +82,7 @@ impl Platform {
     }
 
     /// The Rust target that `urepo` is built for on this platform, which names
-    /// its release archive, such as `x86_64-unknown-linux-gnu`.
+    /// its archives, such as `x86_64-unknown-linux-gnu`.
     #[must_use]
     pub const fn rust_target(self) -> &'static str {
         match (self.architecture, self.operating_system) {

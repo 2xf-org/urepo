@@ -106,7 +106,7 @@ struct Sleeping {
     waker: Option<Waker>,
 }
 
-/// Active `Sys::sleep` calls for the current run.
+/// Active `Sys::sleep` calls for this run.
 #[derive(Default)]
 pub(crate) struct Sleeps {
     entries: BTreeMap<u64, Sleeping>,

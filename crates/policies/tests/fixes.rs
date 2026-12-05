@@ -1,4 +1,4 @@
-//! Enforces a rule of the design on the errors of the new packages: an error
+//! Enforces a rule of the design on the errors of the packages: an error
 //! names the fix, on a line that starts with `fix:`.
 //!
 //! - Each message of an error type, in `#[error("...")]`, holds `fix:`, or
@@ -16,8 +16,8 @@ use syn::visit::{self, Visit};
 use syn::{Attribute, Expr, ExprCall, ExprStruct, File, Ident, Item, Lit, LitStr, Member};
 use urepo_policies::{Metadata, Tree};
 
-/// The source folders of the new packages.
-const NEW_SOURCES: [&str; 4] = [
+/// The source folders of the packages that a person meets through urepo.
+const SOURCES: [&str; 4] = [
     "crates/api/src",
     "crates/core/src",
     "crates/cli/src",
@@ -170,7 +170,7 @@ fn missing(text: &str) -> Vec<String> {
 fn every_error_of_the_new_packages_names_its_fix() {
     let root = Metadata::read().workspace_root;
     let mut found = Vec::new();
-    for folder in NEW_SOURCES {
+    for folder in SOURCES {
         for path in Tree::files(&root.join(folder), "rs", &["tests"]) {
             if path.file_name().is_some_and(|name| name == "tests.rs") {
                 continue;

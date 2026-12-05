@@ -10,7 +10,7 @@ use crate::sim::world::World;
 
 /// How many seeds a simulation test runs when `UREPO_SEEDS` is not set:
 /// 200 in a debug build, so that `cargo test` stays quick, and 1000 in a
-/// release build. Continuous integration sets `UREPO_SEEDS` for its long
+/// build with optimizations. Continuous integration sets `UREPO_SEEDS` for its long
 /// runs.
 pub const DEFAULT_SEEDS: u64 = if cfg!(debug_assertions) { 200 } else { 1000 };
 

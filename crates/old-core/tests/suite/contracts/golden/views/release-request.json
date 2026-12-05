@@ -1,9 +1,0 @@
-{
-  "v": 1,
-  "dry_run": false,
-  "request": {
-    "project": "a",
-    "environment": "prod"
-  },
-  "name": "release a@prod"
-}

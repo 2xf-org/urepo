@@ -90,8 +90,6 @@ The file of a command turns the errors of its track into a `Failure`: `impl From
 
 The golden files in `crates/cli/tests/contract/golden`, `crates/core/tests/file_errors/cases`, and `crates/api/tests/golden`, and `crates/cli/tests/contract/README.md`, belong to the lead. They change only with the design. A step turns on the tests of its tag, and changes no golden file.
 
-The code of the old design is in `crates/old-core`, `crates/old-cli`, and `crates/old-ext`. A step copies from it, and nothing uses it.
-
 ### Files that two tracks can need
 
 | File | Who | Why, and the edit that is allowed |

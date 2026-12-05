@@ -2,20 +2,20 @@
 
 ## Reporting a vulnerability
 
-Report a vulnerability in private, through [the form on GitHub](https://github.com/2xf-org/urepo/security/advisories/new). Please don't open a public issue for it. You should get an answer within a week.
+Report a vulnerability in private, through [the form on GitHub](https://github.com/2xf-org/urepo/security/advisories/new). Do not open a public issue for it. You should get an answer within a week.
 
-A report is most useful with the urepo version, the operating system, and a small workspace (a `urepo.toml` and the commands you ran) that shows the problem.
+A report is most useful with the urepo version, the operating system, and a small repository (a `urepo.toml` and the commands you ran) that shows the problem.
 
 ## What counts
 
-urepo decides what runs, what is reused from the store, and what is released, so these are in scope:
+urepo decides which tasks run, which results it reuses from the cache, and which build an environment runs. These are in scope:
 
-- a result from the store that a task with different declared inputs receives;
-- a record under the trusted prefix of the store that a pull request's job could write;
-- a release that is applied without its gates passing;
-- a secret that reaches a key, a record, a log or the shared store.
+- a cached result that a task receives when what the task reads is different;
+- a result in the shared cache that the job of a pull request can write;
+- a deploy that goes when a rule of the deploys refuses it;
+- a secret that reaches a result, a log, or the shared cache.
 
-Out of scope: a task that reads a file it does not declare, and a workspace whose own commands are hostile.
+Out of scope: a task that reads a file that its project does not hold or name, and a repository whose own commands are hostile.
 
 ## Supported versions
 

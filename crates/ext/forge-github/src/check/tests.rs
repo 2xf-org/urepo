@@ -88,15 +88,10 @@ fn a_run_from_another_branch_or_event_leaves_no_marks() {
 }
 
 #[test]
-fn each_job_installs_the_pinned_urepo_and_no_steps_of_the_repository() {
+fn each_job_installs_the_pinned_urepo() {
     let mut world = World::new(5);
-    world.files_mut().write(
-        "/work/acme/.urepo/steps.yml",
-        "- name: Install the dependencies\n  run: npm ci\n",
-    );
     let files = checks(&mut world, &acme());
     for file in &files {
-        assert!(!file.text.contains("npm ci"), "{}", file.path);
         assert!(
             file.text
                 .contains("releases/download/v202701.1.0/install.sh | UREPO_VERSION=202701.1.0 sh"),

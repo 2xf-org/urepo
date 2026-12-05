@@ -263,7 +263,7 @@ impl Sys for Real {
 
     fn current_folder(&self) -> Result<PathBuf> {
         env::current_dir().map_err(|error| Error::Host {
-            reason: format!("cannot read the current folder: {error}"),
+            reason: format!("cannot read the folder of the command: {error}"),
         })
     }
 

@@ -1,11 +1,6 @@
 target/
 .DS_Store
 
-# What `urepo` keeps for one machine: in an example, and at the root,
-# where the cargo extension's real test caches `cargo metadata`.
-examples/*/.urepo/local/
-.urepo/local/
-
 .claude/worktrees/
 
 # What the tasks of the tally example write.

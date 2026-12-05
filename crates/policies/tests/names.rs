@@ -1,7 +1,7 @@
 //! Enforces two rules of `AGENTS.md` on the words of the code:
 //! - `urepo-core` names no language, no host, and no forge, outside its
 //!   tests.
-//! - The new packages use no word of the old design in a name or a string,
+//! - The packages use no word of the old design in a name or a string,
 //!   except in the errors that name a key of the old design and its new
 //!   form.
 //!
@@ -43,7 +43,7 @@ const OLD_WORDS: [&str; 7] = [
     "store", "stack", "release", "current", "stale", "exec", "activate",
 ];
 
-/// The only strings of the new packages that can hold a word of the old
+/// The only strings of the packages that can hold a word of the old
 /// design: the parts of the errors for a key of the old design, which name
 /// that key and its new form, as `crates/core/tests/file_errors/cases/old-*`
 /// show them.
@@ -53,7 +53,7 @@ const MIGRATIONS: [&str; 3] = [
     "write deploy in [project.<name>] of each project that is deployed, and remove [release]",
 ];
 
-/// The strings of the new packages that hold a word of the old design
+/// The strings of the packages that hold a word of the old design
 /// because a host's program needs it: the migrations, and the command
 /// `pulumi stack`, whose state of each environment the design names.
 const ALLOWED: [&str; 4] = [MIGRATIONS[0], MIGRATIONS[1], MIGRATIONS[2], "stack"];
@@ -62,13 +62,22 @@ const ALLOWED: [&str; 4] = [MIGRATIONS[0], MIGRATIONS[1], MIGRATIONS[2], "stack"
 /// which the core reads as strings.
 const KEYS: [&str; 1] = ["compose"];
 
-/// Identifiers that other packages name, such as a method of `urepo-sys`,
-/// or the field of `urepo-api` for the key `compose`.
-const FOREIGN: [&str; 2] = ["current_folder", "compose"];
+/// Identifiers that other packages name: a method of `urepo-sys` or of the
+/// standard library, such as `store` of an atomic, and the field of
+/// `urepo-api` for the key `compose`.
+const FOREIGN: [&str; 6] = [
+    "current_folder",
+    "compose",
+    "current_dir",
+    "exec",
+    "CLOEXEC",
+    "store",
+];
 
-/// The source folders of the new packages.
-const NEW_SOURCES: [&str; 4] = [
+/// The source folders of the packages of urepo.
+const SOURCES: [&str; 5] = [
     "crates/api/src",
+    "crates/sys/src",
     "crates/core/src",
     "crates/cli/src",
     "crates/ext",
@@ -204,9 +213,9 @@ fn the_core_names_no_language_host_or_forge() {
 }
 
 #[test]
-fn the_new_packages_use_no_word_of_the_old_design() {
+fn the_packages_use_no_word_of_the_old_design() {
     let mut found = Vec::new();
-    for folder in NEW_SOURCES {
+    for folder in SOURCES {
         found.extend(uses(folder, &OLD_WORDS, &ALLOWED));
     }
     assert!(

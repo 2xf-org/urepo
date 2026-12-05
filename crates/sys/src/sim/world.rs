@@ -31,7 +31,7 @@ use crate::sys::Sys;
 /// and duration, and every fault.
 ///
 /// A new world is a Linux x86-64 machine with four processors, the home
-/// folder `/home/user`, the current folder `/work`, no variables, no
+/// folder `/home/user`, the working folder `/work`, no variables, no
 /// terminal, no files, no faults, and a wall clock at
 /// 2026-01-01T00:00:00Z.
 pub struct World {
@@ -157,8 +157,8 @@ impl World {
 
     /// Sets the folder the command is started in, which relative paths are
     /// taken from.
-    pub fn set_current_folder(&mut self, folder: impl Into<PathBuf>) {
-        self.state().host.current = folder.into();
+    pub fn set_working_folder(&mut self, folder: impl Into<PathBuf>) {
+        self.state().host.working_folder = folder.into();
     }
 
     /// Puts a person at a terminal, who types `lines` in order when asked.

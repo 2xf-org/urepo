@@ -1,5 +1,0 @@
-$ urepo release status
-# exit 2
---- stdout
---- stderr
-error: github: no token: set GITHUB_TOKEN or GH_TOKEN

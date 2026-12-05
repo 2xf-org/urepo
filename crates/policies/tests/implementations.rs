@@ -14,8 +14,8 @@ const SEARCHED: &str = "crates";
 /// The one crate that may implement seam traits.
 const SEAM: &str = "crates/sys";
 
-/// The folders not searched: build output, fixtures, and the packages of the old design.
-const SKIPPED: [&str; 5] = ["target", "fixtures", "old-core", "old-ext", "old-cli"];
+/// The folders not searched: build output and fixtures.
+const SKIPPED: [&str; 2] = ["target", "fixtures"];
 
 /// The seam traits whose implementations belong only in `urepo-sys`.
 const TRAITS: [&str; 2] = ["Sys", "Child"];

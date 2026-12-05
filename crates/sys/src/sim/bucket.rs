@@ -1,4 +1,4 @@
-//! A bucket that speaks enough of S3 for the store's calls.
+//! A bucket that speaks enough of S3 for the calls of the cache.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
@@ -10,7 +10,7 @@ use crate::sim::service::Service;
 /// The most keys one page of a listing holds, as S3's own limit.
 const MAX_KEYS: usize = 1000;
 
-/// A bucket kept in a simulated world, which answers the calls the store
+/// A bucket kept in a simulated world, which answers the calls the cache
 /// makes: `GET`, `HEAD`, `PUT` with and without `If-None-Match: *`,
 /// `DELETE`, and the listing of `list-type=2` with a prefix and a
 /// continuation token.

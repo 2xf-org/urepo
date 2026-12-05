@@ -174,10 +174,10 @@ fn waits_that_are_due_together_complete_in_an_order_the_seed_picks() {
 
 /// Writes a record under a temporary name and renames it into place.
 async fn publish(sys: &dyn Sys) -> urepo_sys::Result<()> {
-    let temporary = Path::new("/store/.record.tmp");
+    let temporary = Path::new("/cache/.record.tmp");
     sys.remove(temporary)?;
     sys.write_new(temporary, b"the whole record")?;
-    sys.rename(temporary, Path::new("/store/record"))
+    sys.rename(temporary, Path::new("/cache/record"))
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn a_kill_at_every_step_leaves_the_record_before_or_after() {
     let mut complete = World::new(7);
     complete.run(publish);
     let steps = complete.trace().len();
-    let finished = complete.files().read("/store/record").map(<[u8]>::to_vec);
+    let finished = complete.files().read("/cache/record").map(<[u8]>::to_vec);
     assert_eq!(finished.as_deref(), Some(&b"the whole record"[..]));
 
     for step in 0..=steps {
@@ -200,7 +200,7 @@ fn a_kill_at_every_step_leaves_the_record_before_or_after() {
             step < steps,
             "kill at step {step}"
         );
-        let record = world.files().read("/store/record").map(<[u8]>::to_vec);
+        let record = world.files().read("/cache/record").map(<[u8]>::to_vec);
         assert!(
             record.is_none() || record == finished,
             "kill at step {step}"
@@ -216,7 +216,7 @@ fn a_kill_at_every_step_leaves_the_record_before_or_after() {
             "recovery after step {step}"
         );
         assert_eq!(
-            world.files().read("/store/record").map(<[u8]>::to_vec),
+            world.files().read("/cache/record").map(<[u8]>::to_vec),
             finished
         );
     }
@@ -227,7 +227,7 @@ fn racing_writers_leave_one_whole_file_across_kills() {
     let race = async |sys: &dyn Sys| {
         let writer = |bytes: &'static [u8]| async move {
             sys.sleep(Duration::from_millis(1)).await;
-            sys.write_new(Path::new("/store/key"), bytes)
+            sys.write_new(Path::new("/cache/key"), bytes)
         };
         future::join(writer(b"first writer"), writer(b"second writer")).await
     };
@@ -237,7 +237,7 @@ fn racing_writers_leave_one_whole_file_across_kills() {
             ..Faults::NONE
         });
         let outcome = world.run(race);
-        let content = world.files().read("/store/key").map(<[u8]>::to_vec);
+        let content = world.files().read("/cache/key").map(<[u8]>::to_vec);
         match outcome {
             Outcome::Finished((first, second)) => {
                 let created = [first, second]
