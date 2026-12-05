@@ -43,3 +43,43 @@ pub struct Metadata {
     /// When the entry last changed.
     pub modified: Timestamp,
 }
+
+/// What [`Sys::look_below`](crate::Sys::look_below) finds at a path, read
+/// without following a symbolic link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Found {
+    /// A regular file.
+    File {
+        /// Its bytes.
+        bytes: Vec<u8>,
+        /// Whether its executable bit is set.
+        executable: bool,
+    },
+    /// A symbolic link.
+    Link {
+        /// Its target, as the link writes it.
+        target: std::path::PathBuf,
+    },
+    /// A folder.
+    Folder {
+        /// Its entries, sorted by name.
+        entries: Vec<Entry>,
+    },
+}
+
+/// What [`Sys::put_below`](crate::Sys::put_below) puts at a path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Put<'put> {
+    /// A regular file.
+    File {
+        /// Its bytes.
+        bytes: &'put [u8],
+        /// Whether its executable bit is set.
+        executable: bool,
+    },
+    /// A symbolic link.
+    Link {
+        /// Its target, as the link writes it.
+        target: &'put std::path::Path,
+    },
+}

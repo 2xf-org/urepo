@@ -13,12 +13,12 @@ use tokio::sync::watch;
 
 use crate::clock::{Instant, Timestamp};
 use crate::error::{Error, Result};
-use crate::file::{Created, Entry, Metadata};
+use crate::file::{Created, Entry, Found, Metadata, Put};
 use crate::host::{Architecture, OperatingSystem, Platform};
 use crate::http::{Request, Response};
 use crate::process::{Child, Command};
 use crate::real::signals::{self, Received};
-use crate::real::{child, files, network};
+use crate::real::{below, child, files, network};
 use crate::signal::Signal;
 use crate::sys::{BoxFuture, Sys};
 
@@ -152,6 +152,18 @@ impl Sys for Real {
 
     fn link(&self, target: &Path, path: &Path) -> Result<()> {
         files::link(target, path)
+    }
+
+    fn look_below(&self, base: &Path, path: &Path) -> Result<Option<Found>> {
+        below::look(base, path)
+    }
+
+    fn put_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
+        below::put(base, path, put)
+    }
+
+    fn remove_below(&self, base: &Path, path: &Path) -> Result<()> {
+        below::remove(base, path)
     }
 
     fn spawn(&self, command: Command) -> Result<Box<dyn Child>> {

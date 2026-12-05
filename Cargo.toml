@@ -65,7 +65,7 @@ globset = { version = "0.4", default-features = false }
 # The real world's HTTP client, on rustls with the system's certificates.
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 # Ends a process group on Unix without `unsafe`.
-rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
+rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process"] }
 # Checks that the steps and variables a repository adds to its generated
 # workflows are YAML.
 saphyr = { version = "0.4", default-features = false }

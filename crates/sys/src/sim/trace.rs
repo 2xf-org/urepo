@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::clock::{Instant, Timestamp};
 use crate::error::Result;
-use crate::file::{Created, Entry, Metadata};
+use crate::file::{Created, Entry, Found, Metadata};
 use crate::host::Platform;
 use crate::http::Response;
 use crate::process::{Child, Exit};
@@ -143,6 +143,18 @@ impl Describe for Vec<Entry> {
     fn describe(&self) -> String {
         let names: Vec<&str> = self.iter().map(|entry| entry.name.as_str()).collect();
         format!("[{}]", names.join(", "))
+    }
+}
+
+impl Describe for Found {
+    fn describe(&self) -> String {
+        match self {
+            Self::File { bytes: content, executable } => {
+                format!("file {} executable={executable}", bytes(content))
+            }
+            Self::Link { target } => format!("link {}", target.display()),
+            Self::Folder { entries } => format!("folder {}", entries.describe()),
+        }
     }
 }
 

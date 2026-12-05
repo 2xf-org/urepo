@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::clock::Timestamp;
 use crate::error::{Error, Result};
-use crate::file::{Created, Entry, Kind, Metadata};
+use crate::file::{Created, Entry, Found, Kind, Metadata, Put};
 
 /// The files, folders, and links of a simulated world, at absolute paths.
 ///
@@ -460,6 +460,108 @@ impl Files {
         let target = target.to_path_buf();
         self.insert(&path, Content::Link { target });
         Ok(())
+    }
+}
+
+/// Whether a call below a folder makes the missing folders on its way.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Make,
+    Keep,
+}
+
+impl Files {
+    /// The path of `path` below `base`, with each folder on the way checked
+    /// without following a link, or `None` when a name on the way is
+    /// missing and `way` keeps it so.
+    fn below(
+        &mut self,
+        action: &'static str,
+        base: &Path,
+        path: &Path,
+        way: Way,
+    ) -> Result<Option<PathBuf>> {
+        let full = base.join(path);
+        let mut names = Vec::new();
+        for component in path.components() {
+            match component {
+                Component::Normal(name) => names.push(name.to_owned()),
+                _ => return Err(failure(action, &full, "it is not a relative path of names")),
+            }
+        }
+        let Some((last, folders)) = names.split_last() else {
+            return Err(failure(action, &full, "it names no file"));
+        };
+        let mut at = self.resolve(base, Last::Follow);
+        for name in folders {
+            at.push(name);
+            match self.kind(&at) {
+                Some(Kind::Folder) => {}
+                Some(Kind::Link) => {
+                    return Err(failure(action, &full, "a name on its way is a symbolic link"));
+                }
+                Some(Kind::File) => return Err(failure(action, &full, "a name on its way is a file")),
+                None if way == Way::Make => self.insert(&at, Content::Folder),
+                None => return Ok(None),
+            }
+        }
+        at.push(last);
+        Ok(Some(at))
+    }
+
+    pub(crate) fn look_below(&mut self, base: &Path, path: &Path) -> Result<Option<Found>> {
+        let Some(at) = self.below("read", base, path, Way::Keep)? else {
+            return Ok(None);
+        };
+        Ok(match self.nodes.get(&at).map(|node| &node.content) {
+            None => None,
+            Some(Content::File { bytes, executable }) => Some(Found::File {
+                bytes: bytes.clone(),
+                executable: *executable,
+            }),
+            Some(Content::Link { target }) => Some(Found::Link {
+                target: target.clone(),
+            }),
+            Some(Content::Folder) => Some(Found::Folder {
+                entries: self.list(&at)?,
+            }),
+        })
+    }
+
+    pub(crate) fn put_below(&mut self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
+        let full = base.join(path);
+        let at = self
+            .below("write", base, path, Way::Make)?
+            .ok_or_else(|| failure("write", &full, "a folder on its way cannot be made"))?;
+        if self.kind(&at) == Some(Kind::Folder) {
+            return Err(failure("write", &full, "it is a folder"));
+        }
+        let content = match put {
+            Put::File { bytes, executable } => Content::File {
+                bytes: bytes.to_vec(),
+                executable,
+            },
+            Put::Link { target } => Content::Link {
+                target: target.to_path_buf(),
+            },
+        };
+        self.insert(&at, content);
+        Ok(())
+    }
+
+    pub(crate) fn remove_below(&mut self, base: &Path, path: &Path) -> Result<()> {
+        let full = base.join(path);
+        let Some(at) = self.below("remove", base, path, Way::Keep)? else {
+            return Ok(());
+        };
+        match self.kind(&at) {
+            None => Ok(()),
+            Some(Kind::Folder) => Err(failure("remove", &full, "it is a folder")),
+            Some(_) => {
+                self.nodes.remove(&at);
+                Ok(())
+            }
+        }
     }
 }
 

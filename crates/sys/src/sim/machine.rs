@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use crate::clock::{Instant, Timestamp};
 use crate::error::{Error, Result};
-use crate::file::{Created, Entry, Metadata};
+use crate::file::{Created, Entry, Found, Metadata, Put};
 use crate::host::{Architecture, OperatingSystem, Platform};
 use crate::http::{Request, Response};
 use crate::process::{Child, Command};
@@ -277,6 +277,45 @@ impl Sys for Sim {
             "link",
             path,
             |state, path| state.files.make_link(target, &path),
+        )
+    }
+
+    fn look_below(&self, base: &Path, path: &Path) -> Result<Option<Found>> {
+        self.step(
+            format_args!("look_below {} {}", base.display(), path.display()),
+            |state| {
+                let base = files::absolute(&state.host.current, base);
+                state.files.look_below(&base, path)
+            },
+        )
+        .unwrap_or_else(|| Err(refusal()))
+    }
+
+    fn put_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
+        let what = match put {
+            Put::File { bytes, executable } => format!("{} {executable}", trace::bytes(bytes)),
+            Put::Link { target } => format!("link {}", target.display()),
+        };
+        self.write(
+            format_args!("put_below {} {} {what}", base.display(), path.display()),
+            "write",
+            &base.join(path),
+            |state, _| {
+                let base = files::absolute(&state.host.current, base);
+                state.files.put_below(&base, path, put)
+            },
+        )
+    }
+
+    fn remove_below(&self, base: &Path, path: &Path) -> Result<()> {
+        self.write(
+            format_args!("remove_below {} {}", base.display(), path.display()),
+            "remove",
+            &base.join(path),
+            |state, _| {
+                let base = files::absolute(&state.host.current, base);
+                state.files.remove_below(&base, path)
+            },
         )
     }
 

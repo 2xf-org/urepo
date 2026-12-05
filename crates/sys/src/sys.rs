@@ -9,7 +9,7 @@ use crate::clock::{Instant, Timestamp};
 #[cfg(doc)]
 use crate::error::Error;
 use crate::error::Result;
-use crate::file::{Created, Entry, Metadata};
+use crate::file::{Created, Entry, Found, Metadata, Put};
 use crate::host::Platform;
 use crate::http::{Request, Response};
 use crate::process::{Child, Command};
@@ -124,6 +124,39 @@ pub trait Sys: Send + Sync {
     ///
     /// [`Error::File`] when the system refuses the call.
     fn link(&self, target: &Path, path: &Path) -> Result<()>;
+
+    /// What is at `path`, a relative path below the folder `base`, or `None`
+    /// when nothing is there. No symbolic link is followed at any name of
+    /// `path`. `base` itself is followed.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when a name on the way is a symbolic link, when `path`
+    /// is not a relative path of names, or when the system refuses the call.
+    fn look_below(&self, base: &Path, path: &Path) -> Result<Option<Found>>;
+
+    /// Puts `put` at `path`, a relative path below the folder `base`, in
+    /// place of a file or a link there, and creates the missing folders on
+    /// the way. No symbolic link is followed at any name of `path`, and what
+    /// is put appears whole or not at all.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when a name on the way is a symbolic link or a file,
+    /// when a folder is at `path`, when `path` is not a relative path of
+    /// names, or when the system refuses the call.
+    fn put_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()>;
+
+    /// Removes the file or the link at `path`, a relative path below the
+    /// folder `base`, and never a folder. No symbolic link is followed at any
+    /// name of `path`. Removing what is not there succeeds.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when a name on the way is a symbolic link, when a
+    /// folder is at `path`, when `path` is not a relative path of names, or
+    /// when the system refuses the call.
+    fn remove_below(&self, base: &Path, path: &Path) -> Result<()>;
 
     /// Starts a process.
     ///

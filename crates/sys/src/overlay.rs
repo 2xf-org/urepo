@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::clock::{Instant, Timestamp};
 use crate::error::Result;
-use crate::file::{Created, Entry, Metadata};
+use crate::file::{Created, Entry, Found, Metadata, Put};
 use crate::host::Platform;
 use crate::http::{Request, Response};
 use crate::process::{Child, Command};
@@ -108,6 +108,18 @@ impl Sys for Overlay<'_> {
 
     fn link(&self, target: &Path, path: &Path) -> Result<()> {
         self.sys.link(target, path)
+    }
+
+    fn look_below(&self, base: &Path, path: &Path) -> Result<Option<Found>> {
+        self.sys.look_below(base, path)
+    }
+
+    fn put_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
+        self.sys.put_below(base, path, put)
+    }
+
+    fn remove_below(&self, base: &Path, path: &Path) -> Result<()> {
+        self.sys.remove_below(base, path)
     }
 
     fn spawn(&self, command: Command) -> Result<Box<dyn Child>> {

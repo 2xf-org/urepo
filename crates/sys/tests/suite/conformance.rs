@@ -12,7 +12,7 @@ use std::path::Path;
 
 use urepo_sys::real::Real;
 use urepo_sys::sim::World;
-use urepo_sys::{Created, Error, Kind, Sys};
+use urepo_sys::{Created, Error, Found, Kind, Put, Sys};
 
 fn assert_file_seam_contract(sys: &dyn Sys, root: &Path) {
     assert_eq!(sys.write_new(&root.join("b"), b"bee"), Ok(Created::New));
@@ -88,6 +88,155 @@ fn assert_file_seam_contract(sys: &dyn Sys, root: &Path) {
         sys.read(&root.join("a")),
         Err(Error::NotFound { .. })
     ));
+}
+
+/// The calls below a folder follow no symbolic link at any name of their
+/// path, and refuse one on the way.
+fn assert_below_contract(sys: &dyn Sys, root: &Path) {
+    let file = |bytes: &'static [u8]| Put::File {
+        bytes,
+        executable: false,
+    };
+    assert_eq!(sys.put_below(root, Path::new("out/a/x"), file(b"x")), Ok(()));
+    assert_eq!(
+        sys.look_below(root, Path::new("out/a/x")),
+        Ok(Some(Found::File {
+            bytes: b"x".to_vec(),
+            executable: false,
+        }))
+    );
+    assert_eq!(
+        sys.put_below(
+            root,
+            Path::new("out/run"),
+            Put::File {
+                bytes: b"#!",
+                executable: true
+            }
+        ),
+        Ok(())
+    );
+    assert!(matches!(
+        sys.look_below(root, Path::new("out/run")),
+        Ok(Some(Found::File {
+            executable: true,
+            ..
+        }))
+    ));
+    assert_eq!(
+        sys.put_below(
+            root,
+            Path::new("out/l"),
+            Put::Link {
+                target: Path::new("a/x")
+            }
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        sys.look_below(root, Path::new("out/l")),
+        Ok(Some(Found::Link {
+            target: "a/x".into()
+        }))
+    );
+    assert!(matches!(
+        sys.look_below(root, Path::new("out")),
+        Ok(Some(Found::Folder { entries })) if entries.len() == 3
+    ));
+
+    // A link on the way is refused by every call, and its target is untouched.
+    sys.write_new(&root.join("outside/keep"), b"mine")
+        .expect("writes");
+    sys.link(Path::new("outside"), &root.join("swapped"))
+        .expect("links");
+    assert!(sys.look_below(root, Path::new("swapped/keep")).is_err());
+    assert!(sys.put_below(root, Path::new("swapped/keep"), file(b"no")).is_err());
+    assert!(sys.put_below(root, Path::new("swapped/new"), file(b"no")).is_err());
+    assert!(sys.remove_below(root, Path::new("swapped/keep")).is_err());
+    assert_eq!(sys.read(&root.join("outside/keep")), Ok(b"mine".to_vec()));
+    assert_eq!(sys.metadata(&root.join("outside/new")), Ok(None));
+
+    // A link at the last name is replaced or removed, never followed.
+    sys.link(Path::new("outside/keep"), &root.join("out/last"))
+        .expect("links");
+    assert_eq!(sys.put_below(root, Path::new("out/last"), file(b"new")), Ok(()));
+    assert_eq!(sys.read(&root.join("outside/keep")), Ok(b"mine".to_vec()));
+    sys.remove(&root.join("out/last")).expect("removes");
+    sys.link(Path::new("../outside/keep"), &root.join("out/last"))
+        .expect("links");
+    assert_eq!(sys.remove_below(root, Path::new("out/last")), Ok(()));
+    assert_eq!(sys.read(&root.join("outside/keep")), Ok(b"mine".to_vec()));
+
+    // A folder is never replaced or removed, and a missing path is nothing.
+    assert!(sys.put_below(root, Path::new("out/a"), file(b"no")).is_err());
+    assert!(sys.remove_below(root, Path::new("out/a")).is_err());
+    assert_eq!(sys.look_below(root, Path::new("out/gone/x")), Ok(None));
+    assert_eq!(sys.remove_below(root, Path::new("out/gone/x")), Ok(()));
+    assert!(sys.look_below(root, Path::new("../x")).is_err());
+    assert!(sys.look_below(root, Path::new("/x")).is_err());
+}
+
+#[test]
+fn real_and_simulated_worlds_agree_on_the_calls_below_a_folder() {
+    let temp = tempfile::tempdir().expect("a temporary folder");
+    let real = Real::new().expect("the runtime starts");
+    assert_below_contract(&real, temp.path());
+
+    let mut world = World::new(42);
+    let root = Path::new("/work/below");
+    world.files_mut().create_folder(root);
+    world
+        .run(async |sys| assert_below_contract(sys, root))
+        .finished()
+        .expect("the run finishes");
+}
+
+/// The attack of a link swapped in while urepo writes: a thread turns a
+/// folder into a link that leaves the repository and back, as fast as it
+/// can, while the calls below the folder write into it. No write may land
+/// at the target of the link.
+#[test]
+fn a_link_swapped_in_while_a_file_is_put_is_never_followed() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let temp = tempfile::tempdir().expect("a temporary folder");
+    let root = temp.path().join("repo");
+    let outside = temp.path().join("outside");
+    std::fs::create_dir_all(root.join("c/out")).expect("makes the output");
+    std::fs::create_dir_all(outside.join("dist")).expect("makes the target");
+    let stop = Arc::new(AtomicBool::new(false));
+    let flipper = {
+        let stop = Arc::clone(&stop);
+        let out = root.join("c/out");
+        let outside = outside.clone();
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                let _ = std::fs::remove_dir_all(&out);
+                let _ = std::os::unix::fs::symlink(&outside, &out);
+                let _ = std::fs::remove_file(&out);
+                let _ = std::fs::create_dir_all(&out);
+            }
+        })
+    };
+    let real = Real::new().expect("the runtime starts");
+    for _ in 0..2000 {
+        let _ = real.put_below(
+            &root,
+            Path::new("c/out/dist/made.txt"),
+            Put::File {
+                bytes: b"made",
+                executable: false,
+            },
+        );
+        let _ = real.remove_below(&root, Path::new("c/out/dist/keep.txt"));
+    }
+    stop.store(true, Ordering::Relaxed);
+    flipper.join().expect("the thread ends");
+    let landed: Vec<_> = std::fs::read_dir(outside.join("dist"))
+        .expect("lists")
+        .collect();
+    assert!(landed.is_empty(), "{landed:?}");
 }
 
 #[test]
