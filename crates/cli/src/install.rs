@@ -160,7 +160,12 @@ async fn pinned_urepo(sys: &dyn Sys, home: &Path) -> Option<Outcome> {
     let root = tool::name::root_of(sys, &started).ok()??;
     let config = config::read(sys, &root, &extensions::known(&root)).ok()?;
     let version = env!("CARGO_PKG_VERSION");
-    match tool::urepo::pinned(sys, home, &config.urepo, version).await {
+    let lock = match tool::Lock::read(sys, &root) {
+        Ok(lock) => lock,
+        Err(error) => return Some(Err(error.into())),
+    };
+    let locked = lock.archive(tool::urepo::TOOL, &config.urepo, sys.platform());
+    match tool::urepo::pinned(sys, home, &config.urepo, version, locked).await {
         Ok(None) => None,
         Ok(Some(program)) => {
             let variables = Variables::all(sys).with(tool::urepo::STARTED_AS, &config.urepo);

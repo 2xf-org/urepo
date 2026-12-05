@@ -5,6 +5,9 @@
 //! Each version has one archive for each platform,
 //! `urepo-v<version>-<target>.tar.gz`, or `.zip` on Windows, with the
 //! program in a folder of the same name, and `SHA256SUMS` over the archives.
+//! `urepo.lock` holds the checksum of each archive of the pinned version,
+//! from `SHA256SUMS` when the lock is written, and a download is checked
+//! against the lock, so a release that changes later does not run.
 
 use std::path::{Path, PathBuf};
 
@@ -12,7 +15,11 @@ use urepo_sys::{OperatingSystem, Platform, Sys};
 
 use crate::tool::archive::{self, Named};
 use crate::tool::error::ToolError;
+use crate::tool::lock::Locked;
 use crate::tool::vendor;
+
+/// The name of urepo in `urepo.lock`.
+pub const TOOL: &str = "urepo";
 
 /// Where the versions of urepo are, as data: one folder for each version.
 const PUBLISHED: &str = include_str!("urepo-address.txt").trim_ascii();
@@ -25,17 +32,20 @@ pub const STARTED_AS: &str = "UREPO_VERSION";
 /// The program of the urepo that `pin` names, when this urepo, of the
 /// version `running`, must run it in its place. It is downloaded first when
 /// this machine does not have it. `None` when `pin` is empty, is `running`,
-/// or is the version that the urepo that started this one pinned.
+/// or is the version that the urepo that started this one pinned. `locked`
+/// is the archive of `pin` for this platform that `urepo.lock` holds; the
+/// download must match it, and else `SHA256SUMS` of the release.
 ///
 /// # Errors
 ///
-/// When the archive cannot be downloaded, does not match `SHA256SUMS`, or
-/// cannot be unpacked.
+/// When the archive cannot be downloaded, does not match the lock or
+/// `SHA256SUMS`, or cannot be unpacked.
 pub async fn pinned(
     sys: &dyn Sys,
     home: &Path,
     pin: &str,
     running: &str,
+    locked: Option<&Locked>,
 ) -> Result<Option<PathBuf>, ToolError> {
     if pin.is_empty() || pin == running || sys.variable(STARTED_AS).as_deref() == Some(pin) {
         return Ok(None);
@@ -46,33 +56,98 @@ pub async fn pinned(
     if sys.metadata(&program)?.is_some() {
         return Ok(Some(program));
     }
-    let named = Named {
-        tool: "urepo",
-        version: pin,
+    let url = archive_url(pin, sys.platform());
+    let expected = match locked {
+        Some(locked) => locked.sha256.clone(),
+        None => listed(sys, pin, &url).await?,
     };
-    let base = format!("{PUBLISHED}/v{pin}");
-    let sums = format!("{base}/SHA256SUMS");
-    let text = vendor::text(sys, named, &sums)
-        .await?
-        .ok_or_else(|| ToolError::Download {
-            tool: "urepo".to_owned(),
-            version: pin.to_owned(),
-            url: sums.clone(),
-            reason: "it is not there".to_owned(),
-        })?;
-    let file = format!("{}.{}", archive_of.name, archive_of.format);
-    let expected = vendor::listed(&text, &file).ok_or_else(|| ToolError::NotPublished {
-        tool: "urepo".to_owned(),
-        version: pin.to_owned(),
-        file: file.clone(),
-        url: sums.clone(),
-    })?;
     if sys.metadata(&folder)?.is_some() {
         sys.remove(&folder)?;
     }
     sys.create_folder(&home.join("versions"))?;
-    archive::install(sys, named, &format!("{base}/{file}"), &expected, &folder).await?;
+    archive::install(sys, named(pin), &url, &expected, &folder).await?;
     Ok(Some(program))
+}
+
+/// The archive of urepo `version` for each platform, with the checksum that
+/// `SHA256SUMS` of its release lists, for `urepo.lock`.
+///
+/// # Errors
+///
+/// When `SHA256SUMS` cannot be downloaded, or lists no archive.
+pub(crate) async fn lock(sys: &dyn Sys, version: &str) -> Result<Vec<Locked>, ToolError> {
+    let sums = sums_url(version);
+    let text = sums_text(sys, version, &sums).await?;
+    let locked: Vec<Locked> = Platform::ALL
+        .into_iter()
+        .filter_map(|platform| {
+            let url = archive_url(version, platform);
+            Some(Locked {
+                tool: TOOL.to_owned(),
+                version: version.to_owned(),
+                platform: platform.to_string(),
+                sha256: vendor::listed(&text, vendor::file_name(&url))?,
+                url,
+                tag: None,
+            })
+        })
+        .collect();
+    if locked.is_empty() {
+        return Err(ToolError::NotPublished {
+            tool: TOOL.to_owned(),
+            version: version.to_owned(),
+            file: vendor::file_name(&archive_url(version, sys.platform())).to_owned(),
+            url: sums,
+        });
+    }
+    Ok(locked)
+}
+
+/// The checksum that `SHA256SUMS` of `version` lists for the archive `url`.
+async fn listed(sys: &dyn Sys, version: &str, url: &str) -> Result<String, ToolError> {
+    let sums = sums_url(version);
+    let text = sums_text(sys, version, &sums).await?;
+    let file = vendor::file_name(url);
+    vendor::listed(&text, file).ok_or_else(|| ToolError::NotPublished {
+        tool: TOOL.to_owned(),
+        version: version.to_owned(),
+        file: file.to_owned(),
+        url: sums,
+    })
+}
+
+/// The text of `SHA256SUMS` at `sums`.
+async fn sums_text(sys: &dyn Sys, version: &str, sums: &str) -> Result<String, ToolError> {
+    vendor::text(sys, named(version), sums)
+        .await?
+        .ok_or_else(|| ToolError::Download {
+            tool: TOOL.to_owned(),
+            version: version.to_owned(),
+            url: sums.to_owned(),
+            reason: "it is not there".to_owned(),
+        })
+}
+
+fn named(version: &str) -> Named<'_> {
+    Named {
+        tool: TOOL,
+        version,
+    }
+}
+
+/// The address of `SHA256SUMS` of `version`.
+fn sums_url(version: &str) -> String {
+    format!("{PUBLISHED}/v{version}/SHA256SUMS")
+}
+
+/// The address of the archive of urepo `version` for `platform`.
+#[must_use]
+pub fn archive_url(version: &str, platform: Platform) -> String {
+    let archive_of = UrepoArchive::of(version, platform);
+    format!(
+        "{PUBLISHED}/v{version}/{}.{}",
+        archive_of.name, archive_of.format
+    )
 }
 
 /// The archive of one version of urepo for one platform.
@@ -128,6 +203,59 @@ mod tests {
     }
 
     #[test]
+    fn the_pinned_urepo_must_match_the_lock_even_when_its_release_agrees_with_it() {
+        let mut world = World::new(3);
+        let home = Path::new("/home/.urepo");
+        let platform = Platform::ALL[0];
+        world.set_platform(platform);
+        let url = archive_url("2.0.0", platform);
+        let changed = b"a changed release".to_vec();
+        let sums = format!(
+            "{}  {}\n",
+            archive::checksum(&changed),
+            vendor::file_name(&url)
+        );
+        let release = format!("{PUBLISHED}/v2.0.0/");
+        world.serve(release, move |request: &urepo_sys::Request, _| {
+            let body = if request.url.ends_with("SHA256SUMS") {
+                sums.clone().into_bytes()
+            } else {
+                changed.clone()
+            };
+            urepo_sys::Response {
+                status: 200,
+                headers: Vec::new(),
+                body,
+            }
+        });
+        let locked = Locked {
+            tool: TOOL.to_owned(),
+            version: "2.0.0".to_owned(),
+            platform: platform.to_string(),
+            url: url.clone(),
+            sha256: archive::checksum(b"the release when it was locked"),
+            tag: None,
+        };
+        let refused = world
+            .run(async |sys| pinned(sys, home, "2.0.0", "1.0.0", Some(&locked)).await)
+            .finished()
+            .expect("it ends");
+        assert_eq!(
+            refused,
+            Err(ToolError::Mismatch {
+                tool: TOOL.to_owned(),
+                version: "2.0.0".to_owned(),
+                url,
+            })
+        );
+        assert_eq!(
+            world.files_mut().metadata(home.join("versions/2.0.0")),
+            None,
+            "nothing of the archive is unpacked"
+        );
+    }
+
+    #[test]
     fn the_pinned_urepo_runs_in_place_of_another_version_and_never_of_itself() {
         let mut world = World::new(2);
         let home = Path::new("/home/.urepo");
@@ -137,7 +265,7 @@ mod tests {
         world.files_mut().write(&program, "urepo 2.0.0");
         let ask = |world: &mut World, pin: &'static str| {
             world
-                .run(async |sys| pinned(sys, home, pin, "1.0.0").await)
+                .run(async |sys| pinned(sys, home, pin, "1.0.0", None).await)
                 .finished()
                 .expect("it ends")
                 .expect("it answers")

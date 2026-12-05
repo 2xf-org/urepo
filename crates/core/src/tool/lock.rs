@@ -1,6 +1,6 @@
 //! `urepo.lock`: the address and the checksum of the archive of each pinned
-//! tool, for each platform. urepo writes it on a laptop when a pin changes,
-//! and refuses it in CI when it is behind.
+//! tool, and of the pinned urepo, for each platform. urepo writes it on a
+//! laptop when a pin changes, and refuses it in CI when it is behind.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -14,6 +14,7 @@ use urepo_sys::{Platform, Sys};
 use crate::tool::archive::{self, Named};
 use crate::tool::error::ToolError;
 use crate::tool::known;
+use crate::tool::urepo;
 use crate::tool::vendor;
 
 /// The name of the lock, beside `urepo.toml`.
@@ -92,13 +93,14 @@ impl Lock {
             .any(|locked| locked.tool == tool && locked.version == version)
     }
 
-    /// Each pin of `config` that the lock does not have, as `node 24.19.0`.
+    /// Each pin of `config` that the lock does not have, as `node 24.19.0`,
+    /// with the pinned urepo.
     #[must_use]
     pub fn behind(&self, config: &Config) -> Vec<String> {
-        pins(config)
+        locked_pins(config)
             .into_iter()
-            .filter(|pin| !self.holds(&pin.name, &pin.version))
-            .map(|pin| format!("{} {}", pin.name, pin.version))
+            .filter(|(name, version)| !self.holds(name, version))
+            .map(|(name, version)| format!("{name} {version}"))
             .collect()
     }
 
@@ -129,8 +131,21 @@ pub fn pins(config: &Config) -> Vec<Tool> {
     pins
 }
 
+/// Each pin that the lock holds, as its name and version: the tools of
+/// [`pins`], and urepo when the file pins it.
+fn locked_pins(config: &Config) -> Vec<(String, String)> {
+    let mut locked: Vec<(String, String)> = pins(config)
+        .into_iter()
+        .map(|pin| (pin.name, pin.version))
+        .collect();
+    if !config.urepo.is_empty() {
+        locked.push((urepo::TOOL.to_owned(), config.urepo.clone()));
+    }
+    locked
+}
+
 /// The lock of the repository at `root`, made to hold each pin of `config`
-/// and nothing else, and whether it was written. In CI it is never written.
+/// and the pinned urepo, and nothing else, and whether it was written. In CI it is never written.
 ///
 /// # Errors
 ///
@@ -158,22 +173,27 @@ pub async fn update(
         Err(ToolError::Unreadable { .. }) => (Lock::default(), false),
         Err(error) => return Err(error),
     };
-    let pins = pins(config);
+    let wanted = locked_pins(config);
     let mut archives: Vec<Locked> = old
         .archives
         .iter()
         .filter(|locked| {
-            pins.iter()
-                .any(|pin| pin.name == locked.tool && pin.version == locked.version)
+            wanted
+                .iter()
+                .any(|(name, version)| *name == locked.tool && *version == locked.version)
         })
         .cloned()
         .collect();
     let mut changed = !readable || archives.len() != old.archives.len();
-    for pin in &pins {
+    for pin in pins(config) {
         if !old.holds(&pin.name, &pin.version) {
-            archives.extend(lock_pin(sys, config, pin).await?);
+            archives.extend(lock_pin(sys, config, &pin).await?);
             changed = true;
         }
+    }
+    if !config.urepo.is_empty() && !old.holds(urepo::TOOL, &config.urepo) {
+        archives.extend(urepo::lock(sys, &config.urepo).await?);
+        changed = true;
     }
     archives.sort();
     let lock = Lock { archives };
@@ -332,6 +352,73 @@ mod tests {
                 "a pin that is gone leaves the lock"
             );
         });
+    }
+
+    /// `SHA256SUMS` of urepo 2.0.0, as its release publishes it, with
+    /// `sums` for each archive.
+    fn publish_urepo(world: &mut World, sums: &str) {
+        let text: String = Platform::ALL
+            .into_iter()
+            .map(|platform| {
+                let url = urepo::archive_url("2.0.0", platform);
+                format!("{sums}  {}\n", vendor::file_name(&url))
+            })
+            .collect();
+        let sums_url = "https://github.com/2xf-org/urepo/releases/download/v2.0.0/SHA256SUMS";
+        world.serve(sums_url, move |request: &urepo_sys::Request, _| {
+            assert_eq!(request.url, sums_url);
+            urepo_sys::Response {
+                status: 200,
+                headers: Vec::new(),
+                body: text.clone().into_bytes(),
+            }
+        });
+    }
+
+    #[test]
+    fn the_lock_holds_the_checksums_of_the_pinned_urepo_and_ci_refuses_one_without_them() {
+        let mut world = World::new(1);
+        world.files_mut().write("/archives/just-1.0.0.zip", "one");
+        world.files_mut().create_folder(ROOT);
+        publish_urepo(&mut world, &"a".repeat(64));
+        let config = Config {
+            urepo: "2.0.0".to_owned(),
+            ..config("1.0.0")
+        };
+        let refused = update_in(&mut world, &config, true);
+        assert_eq!(
+            refused.map(|_| ()).map_err(|error| error.to_string()),
+            Err("urepo.lock is behind urepo.toml: just 1.0.0 and urepo 2.0.0 are not in it\n  fix: run urepo install on your machine, and commit urepo.lock".to_owned())
+        );
+        let (lock, written) = update_in(&mut world, &config, false).expect("it locks");
+        assert!(written);
+        for platform in Platform::ALL {
+            let locked = lock
+                .archive(urepo::TOOL, "2.0.0", platform)
+                .expect("each platform is locked");
+            assert_eq!(locked.sha256, "a".repeat(64));
+            assert_eq!(locked.url, urepo::archive_url("2.0.0", platform));
+        }
+        publish_urepo(&mut world, &"b".repeat(64));
+        let (again, written) = update_in(&mut world, &config, false).expect("it is there");
+        assert!(
+            !written,
+            "a release that changes later does not change the lock"
+        );
+        assert_eq!(again, lock);
+        let (lock, _) = update_in(
+            &mut world,
+            &Config {
+                urepo: String::new(),
+                ..config
+            },
+            false,
+        )
+        .expect("it locks");
+        assert!(
+            !lock.holds(urepo::TOOL, "2.0.0"),
+            "a pin that is gone leaves the lock"
+        );
     }
 
     #[test]

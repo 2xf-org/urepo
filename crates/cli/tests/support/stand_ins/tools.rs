@@ -49,6 +49,7 @@ pub(crate) fn prepare(repo: &Repo) {
         return;
     }
     publish_pins(repo);
+    lock_urepo(repo);
     prepare_home(repo, &repo.outside().join("home"));
     install_in(repo, &repo.outside().join("setup-home"));
 }
@@ -151,6 +152,43 @@ fn checksum(bytes: &[u8]) -> String {
         .next()
         .expect("a checksum")
         .to_owned()
+}
+
+/// Writes `urepo.lock` with the archives of the urepo that `urepo.toml`
+/// pins, as a lock that was written from its release holds them, so no
+/// test downloads `SHA256SUMS` of a real release. The home of a test has
+/// that urepo already, so no test downloads its archive either.
+fn lock_urepo(repo: &Repo) {
+    let Some(pin) = pin_of(repo) else {
+        return;
+    };
+    let platforms = [
+        ("linux-x86_64", "x86_64-unknown-linux-gnu", "tar.gz"),
+        ("linux-aarch64", "aarch64-unknown-linux-gnu", "tar.gz"),
+        ("macos-x86_64", "x86_64-apple-darwin", "tar.gz"),
+        ("macos-aarch64", "aarch64-apple-darwin", "tar.gz"),
+        ("windows-x86_64", "x86_64-pc-windows-msvc", "zip"),
+        ("windows-aarch64", "x86_64-pc-windows-msvc", "zip"),
+    ];
+    let entries: String = platforms
+        .iter()
+        .map(|(platform, target, format)| {
+            format!(
+                "[[archive]]\ntool = \"urepo\"\nversion = \"{pin}\"\nplatform = \"{platform}\"\nurl = \"https://github.com/2xf-org/urepo/releases/download/v{pin}/urepo-v{pin}-{target}.{format}\"\nsha256 = \"{}\"\n\n",
+                "0".repeat(64)
+            )
+        })
+        .collect();
+    fs::write(repo.root().join("urepo.lock"), entries).expect("the lock is written");
+}
+
+/// The version of urepo that `urepo.toml` of `repo` pins.
+fn pin_of(repo: &Repo) -> Option<String> {
+    let file = fs::read_to_string(repo.root().join("urepo.toml")).unwrap_or_default();
+    file.lines()
+        .find_map(|line| line.strip_prefix("urepo"))
+        .and_then(|rest| rest.trim_start().strip_prefix('='))
+        .map(|value| value.trim().trim_matches('"').to_owned())
 }
 
 /// Writes the archive of a tool `[tool.<tool>]` beside `repo`, with
@@ -257,13 +295,7 @@ pub(crate) fn prepare_home(repo: &Repo, home: &Path) {
     let bin = home.join(".urepo/bin");
     fs::create_dir_all(&bin).expect("a folder is made");
     link(built, &bin.join("urepo"));
-    let file = fs::read_to_string(repo.root().join("urepo.toml")).unwrap_or_default();
-    let pin = file
-        .lines()
-        .find_map(|line| line.strip_prefix("urepo"))
-        .and_then(|rest| rest.trim_start().strip_prefix('='))
-        .map(|value| value.trim().trim_matches('"').to_owned());
-    if let Some(pin) = pin {
+    if let Some(pin) = pin_of(repo) {
         let program = pinned_program(home, &pin);
         fs::create_dir_all(program.parent().expect("a program is in a folder"))
             .expect("a folder is made");
