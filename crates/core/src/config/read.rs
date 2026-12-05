@@ -686,7 +686,7 @@ mod tests {
     fn the_file_of_acme_reads() {
         let config = parse(ACME).unwrap();
         assert_eq!(config.name, "acme");
-        assert_eq!(config.urepo, "202701.1.0");
+        assert_eq!(config.urepo, "202612.5.0");
         let names: Vec<&str> = config
             .environments
             .iter()
@@ -923,11 +923,11 @@ mod more_tests {
         );
         assert_eq!(
             problems("name = \"acme\"\nurepo = \"1.0.0\"\nenvironments = [\"q a\"]\n"),
-            "urepo.toml:3: environments names \"q a\", which is not a name that you can type\n  fix: write each environment with letters, digits, _, and -"
+            "urepo.toml:3: environments names \"q a\", which is not a name that you can type\n  fix: write each environment with letters, digits, _, and -, starting with a letter or a digit"
         );
         assert_eq!(
             problems("name = \"my app\"\nurepo = \"1.0.0\"\n"),
-            "urepo.toml:1: name is \"my app\", which is not a name that you can type: write letters, digits, ., _, and -\n  fix: write name = \"<the name of the repository>\""
+            "urepo.toml:1: name is \"my app\", which is not a name that you can type\n  fix: write name = \"<the name of the repository>\" with letters, digits, ., _, and -"
         );
         assert_eq!(
             problems("name = \"acme\"\nurepo = \"1.0.0\"\n[project.c]\ndeploy = \"wrangler\"\n"),

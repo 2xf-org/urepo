@@ -35,9 +35,13 @@ fn init_update() {
     expect(&repo, "init-update", 0);
 }
 
+/// The second `urepo init` of the tutorial, after the person adds the
+/// environments, the tools, and the deploys to the file that it wrote.
 #[test]
 fn init_writes_the_deploy_workflow() {
-    let repo = Repo::acme();
+    let repo = Repo::acme_without_file();
+    assert_eq!(repo.urepo(&["init"]).status, 0);
+    repo.write_the_file_of_acme();
     expect(&repo, "init-writes-the-deploy-workflow", 0);
     assert!(repo.root().join(".github/workflows/deploy.yml").is_file());
 }

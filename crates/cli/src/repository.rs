@@ -55,7 +55,7 @@ impl Repository {
     pub(crate) async fn open_in(sys: &dyn Sys, started: &Path) -> Result<Self, Failure> {
         let started = started.to_path_buf();
         let top = git::Repository::top(sys, &started).await.map_err(|_| {
-            Failure::usage("this folder is not in a git repository\n  fix: git init")
+            Failure::usage("this folder is not in a git repository\n  fix: cd into the repository, or git init")
         })?;
         let root = root(sys, &started, &top)?;
         let home = sys.home_folder()?.join(".urepo");

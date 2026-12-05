@@ -1,6 +1,6 @@
 # Every key of the design's urepo.toml, with a value of the right type.
 name         = "acme"
-urepo        = "202701.1.0"
+urepo        = "202612.5.0"
 environments = ["dev", "qa", "prod"]
 ignore       = ["vendor", "fixtures"]
 passthrough  = ["CI", "DOCKER_HOST"]

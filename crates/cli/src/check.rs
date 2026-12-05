@@ -81,9 +81,11 @@ async fn check(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
 /// The problems of the repository that holds the folder of the command.
 async fn problems(sys: &dyn Sys) -> Result<Vec<ProblemRow>, Failure> {
     let started = sys.current_folder()?;
-    let top = git::Repository::top(sys, &started)
-        .await
-        .map_err(|_| Failure::usage("this folder is not in a git repository\n  fix: git init"))?;
+    let top = git::Repository::top(sys, &started).await.map_err(|_| {
+        Failure::usage(
+            "this folder is not in a git repository\n  fix: cd into the repository, or git init",
+        )
+    })?;
     let root = repository::root(sys, &started, &top)?;
     let shipped = extensions::shipped(&root);
     let config = match config::read(sys, &root, &extensions::known_to(&shipped)) {

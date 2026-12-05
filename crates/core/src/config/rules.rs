@@ -67,6 +67,7 @@ pub(crate) fn problems(config: &Config, known: Option<&Known>) -> Vec<Problem> {
 /// Whether `name` can name an environment: letters, digits, `_`, and `-`.
 fn is_environment_name(name: &str) -> bool {
     !name.is_empty()
+        && !name.starts_with('-')
         && name
             .chars()
             .all(|character| character.is_alphanumeric() || "_-".contains(character))
@@ -106,10 +107,11 @@ fn values(config: &Config) -> Vec<Problem> {
         problems.push(Problem {
             line: config.line("name"),
             message: format!(
-                "name is {:?}, which is not a name that you can type: write letters, digits, ., _, and -",
+                "name is {:?}, which is not a name that you can type",
                 config.name
             ),
-            fix: "write name = \"<the name of the repository>\"".to_owned(),
+            fix: "write name = \"<the name of the repository>\" with letters, digits, ., _, and -"
+                .to_owned(),
         });
     }
     if config.line("urepo").is_some() && !is_exact(&config.urepo) {
@@ -130,7 +132,7 @@ fn values(config: &Config) -> Vec<Problem> {
                     "environments names {:?}, which is not a name that you can type",
                     environment.name
                 ),
-                fix: "write each environment with letters, digits, _, and -".to_owned(),
+                fix: "write each environment with letters, digits, _, and -, starting with a letter or a digit".to_owned(),
             });
         }
     }
@@ -215,11 +217,13 @@ fn names_of_tables(config: &Config) -> Vec<Problem> {
     keys.into_iter()
         .filter(|(_, name)| !is_name(name))
         .map(|(key, name)| Problem {
-            line: config.line(&key).or_else(|| config.line(&format!("{key}.use"))),
-            message: format!(
-                "{key} names {name:?}, which is not a name that you can type: a name holds letters, digits, ., _, and -"
+            line: config
+                .line(&key)
+                .or_else(|| config.line(&format!("{key}.use"))),
+            message: format!("{key} names {name:?}, which is not a name that you can type"),
+            fix: format!(
+                "write {key} with letters, digits, ., _, and -, starting with a letter or a digit"
             ),
-            fix: format!("write {key} with letters, digits, ., _, and -"),
         })
         .collect()
 }
@@ -665,7 +669,7 @@ mod tests {
     fn a_name_that_leaves_its_folder_is_refused() {
         assert_eq!(
             problems("[project.a.task.\"../x\"]\nrun = \"x\"\n"),
-            "urepo.toml:4: project.a.task.../x names \"../x\", which is not a name that you can type: a name holds letters, digits, ., _, and -\n  fix: write project.a.task.../x with letters, digits, ., _, and -"
+            "urepo.toml:4: project.a.task.../x names \"../x\", which is not a name that you can type\n  fix: write project.a.task.../x with letters, digits, ., _, and -, starting with a letter or a digit"
         );
         for table in [
             "[tool.\"..\"]\nurl = \"u\"\nprograms = [\"p\"]\n",

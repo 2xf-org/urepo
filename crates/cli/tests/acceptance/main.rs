@@ -99,6 +99,34 @@ fn request_and_play(repo: &Repo, address: &str) -> String {
     run.out
 }
 
+/// The tools of the tutorial, with the names of their programs.
+const TOOLS: [(&str, &[&str]); 3] = [
+    ("node", &["node", "npm", "npx", "corepack"]),
+    ("python", &["python", "python3", "pip", "pip3"]),
+    ("uv", &["uv", "uvx"]),
+];
+
+/// Step 1 of the tutorial: `urepo init` in a repository with no
+/// `urepo.toml`, the file that the person completes, `urepo init` again,
+/// the first `urepo install`, and `urepo list`. The steps after it are the
+/// tests below, in the order of the tutorial.
+#[test]
+fn the_tutorial_adds_urepo() {
+    let repo = Repo::acme_without_file();
+    check(&repo, "init-new-repository");
+    repo.write_the_file_of_acme();
+    check(&repo, "init-writes-the-deploy-workflow");
+    // The test serves each tool from an archive beside the repository.
+    let tables: String = TOOLS
+        .iter()
+        .map(|(tool, programs)| support::stand_ins::tools::serve(&repo, tool, programs))
+        .collect();
+    repo.append("urepo.toml", &tables);
+    support::stand_ins::tools::prepare_home(&repo, &repo.outside().join("home"));
+    check(&repo, "install-first-time");
+    check(&repo, "list");
+}
+
 #[test]
 fn c_goes_from_a_change_to_a_deploy() {
     let mut repo = start();

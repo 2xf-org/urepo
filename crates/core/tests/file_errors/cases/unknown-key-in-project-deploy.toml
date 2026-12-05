@@ -1,5 +1,5 @@
 name         = "acme"
-urepo        = "202701.1.0"
+urepo        = "202612.5.0"
 environments = ["dev", "qa", "prod"]
 
 [project.a.deploy]

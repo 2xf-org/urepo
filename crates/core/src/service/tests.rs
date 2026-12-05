@@ -545,7 +545,7 @@ fn with_that_names_no_project_is_an_error() {
     assert_eq!(
         selected,
         Some(Err(
-            "c runs with x, which is not a project\n  fix: correct with in [project.c.services]"
+            "c runs with x, which is not a project\n  fix: remove \"x\" from with in [project.c.services]"
                 .to_owned()
         ))
     );

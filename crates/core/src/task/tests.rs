@@ -654,7 +654,7 @@ fn a_task_whose_outputs_hold_a_tracked_file_fails_before_it_runs() {
         assert_eq!(
             rows,
             [
-                "c:build failed (c:build writes dist, which holds c/dist/index.html, a file that git tracks\n  fix: remove \"dist\" from outputs of c:build in urepo.toml, or git rm --cached c/dist/index.html)",
+                "c:build failed (c:build writes dist, which holds c/dist/index.html, a file that git tracks\n  fix: remove \"dist\" from outputs in [project.c.task.build], or git rm --cached c/dist/index.html)",
                 "c:test skipped for c:build"
             ]
         );
@@ -1546,7 +1546,7 @@ fn an_output_below_a_link_fails_before_it_runs_and_writes_nothing() {
         assert_eq!(
             run_tracked(world, &projects, &tracked, &["c:gen"]),
             [
-                "c:gen failed (c:gen writes out/dist through c/out, a symbolic link\n  fix: make c/out a folder, or remove \"out/dist\" from outputs of c:gen in urepo.toml)"
+                "c:gen failed (c:gen writes out/dist through c/out, a symbolic link\n  fix: make c/out a folder, or remove \"out/dist\" from outputs in [project.c.task.gen])"
             ]
         );
         assert!(started.lock().unwrap().is_empty());
@@ -1559,7 +1559,7 @@ fn an_output_below_a_link_fails_before_it_runs_and_writes_nothing() {
         assert_eq!(
             run_tracked(world, &projects, &[], &["c:gen"]),
             [
-                "c:gen failed (c:gen writes gen through c/gen, a symbolic link\n  fix: make c/gen a folder, or remove \"gen\" from outputs of c:gen in urepo.toml)"
+                "c:gen failed (c:gen writes gen through c/gen, a symbolic link\n  fix: make c/gen a folder, or remove \"gen\" from outputs in [project.c.task.gen])"
             ]
         );
         assert!(started.lock().unwrap().is_empty());
@@ -1697,7 +1697,7 @@ fn a_plan_shows_a_task_that_fails_before_it_runs_as_that_failure() {
         assert_eq!(
             planned[0].fails.as_deref(),
             Some(
-                "c:gen writes gen, which holds c/gen/index.html, a file that git tracks\n  fix: remove \"gen\" from outputs of c:gen in urepo.toml, or git rm --cached c/gen/index.html"
+                "c:gen writes gen, which holds c/gen/index.html, a file that git tracks\n  fix: remove \"gen\" from outputs in [project.c.task.gen], or git rm --cached c/gen/index.html"
             )
         );
     });

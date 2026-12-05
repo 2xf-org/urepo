@@ -95,6 +95,25 @@ impl Repo {
         repo
     }
 
+    /// Writes `urepo.toml` as the tutorial makes it: the lines `name` and
+    /// `urepo` that `urepo init` wrote, and the rest of the file of
+    /// `examples/acme`.
+    pub(crate) fn write_the_file_of_acme(&self) {
+        let written = self.read("urepo.toml");
+        let example = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/acme/urepo.toml"),
+        )
+        .expect("the file of acme is there");
+        let kept = written
+            .lines()
+            .filter(|line| line.starts_with("name") || line.starts_with("urepo"));
+        let added = example.lines().filter(|line| {
+            !line.starts_with("name") && !line.starts_with("urepo") && !line.starts_with('#')
+        });
+        let text: Vec<&str> = kept.chain(added).collect();
+        self.write("urepo.toml", &format!("{}\n", text.join("\n")));
+    }
+
     /// An empty folder that is no repository.
     pub(crate) fn nowhere() -> Self {
         let folder = tempfile::tempdir().expect("a temporary folder opens");

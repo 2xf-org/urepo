@@ -71,10 +71,12 @@ pub struct Link {
 
 /// Whether `name` can name a task, a tool, a language, or a deploy
 /// extension, and be typed back: letters of any script, digits, `.`, `_`,
-/// and `-`. It is not `.` or `..`, and not `all`, which names every project.
+/// and `-`. It does not start with `-`, which starts an option. It is not
+/// `.` or `..`, and not `all`, which names every project.
 #[must_use]
 pub fn is_name(name: &str) -> bool {
     !name.is_empty()
+        && !name.starts_with('-')
         && !matches!(name, "." | ".." | "all")
         && name
             .chars()
@@ -97,7 +99,9 @@ mod tests {
         for name in ["a", "site.org", "service/web", "my_app-2", "caf\u{e9}"] {
             assert!(is_project_name(name), "{name}");
         }
-        for name in ["", "all", "x:y", "p@q", "my app", "a//b", "/a", "a/..", "."] {
+        for name in [
+            "", "all", "x:y", "p@q", "my app", "a//b", "/a", "a/..", ".", "-z",
+        ] {
             assert!(!is_project_name(name), "{name}");
         }
     }

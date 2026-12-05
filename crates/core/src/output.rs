@@ -68,7 +68,11 @@ pub(crate) enum Refusal {
 impl Refusal {
     /// Why `task` cannot write `output`, as a person reads it, with the fix.
     pub(crate) fn explain(&self, task: &str, output: &str) -> String {
-        let remove = format!("remove \"{output}\" from outputs of {task} in urepo.toml");
+        let table = match task.split_once(':') {
+            Some((project, name)) => format!("[project.{project}.task.{name}]"),
+            None => format!("[{task}]"),
+        };
+        let remove = format!("remove \"{output}\" from outputs in {table}");
         match self {
             Self::NotInside => format!(
                 "{task} writes {output:?}, which is not a path inside the folder of its project\n  fix: write each output of {task} as a path in the folder of its project, such as \"dist\", in urepo.toml"

@@ -120,13 +120,15 @@ pub(crate) fn json<R: Serialize>(view: &ServicesView<R>) -> String {
 }
 
 /// The failure of a command of local services: a mistake of the command
-/// line or of the file exits with 2, and a failure of the services with 1.
+/// line or of the file exits with 2, and a failure of the services, or no
+/// services to start, with 1.
 impl From<ServiceError> for Failure {
     fn from(error: ServiceError) -> Self {
         match error {
-            ServiceError::Full | ServiceError::Machine(_) | ServiceError::Extension(_) => {
-                Self::failed(error.to_string())
-            }
+            ServiceError::Full
+            | ServiceError::NoneBelow
+            | ServiceError::Machine(_)
+            | ServiceError::Extension(_) => Self::failed(error.to_string()),
             _ => Self::usage(error.to_string()),
         }
     }

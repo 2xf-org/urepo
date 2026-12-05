@@ -18,6 +18,20 @@ fn install() {
     expect(&repo, "install", 0);
 }
 
+/// The first `urepo install` of a repository installs each tool and writes
+/// the lock, as the tutorial shows.
+#[test]
+fn install_first_time() {
+    let mut repo = Repo::acme();
+    repo.remove("urepo.lock");
+    repo.commit("no lock");
+    let home = repo.outside().join("first-home");
+    std::fs::create_dir_all(&home).expect("a folder is made");
+    support::stand_ins::tools::prepare_home(&repo, &home);
+    let home = home.display().to_string();
+    expect_with(&repo, "install-first-time", 0, &[("HOME", &home)]);
+}
+
 #[test]
 fn install_new_pin() {
     let repo = Repo::acme();

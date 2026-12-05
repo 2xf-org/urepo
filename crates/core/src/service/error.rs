@@ -26,7 +26,7 @@ pub enum ServiceError {
     NoneBelow,
     /// `with` names a project that is not there.
     #[error(
-        "{project} runs with {with}, which is not a project\n  fix: correct with in [project.{project}.services]"
+        "{project} runs with {with}, which is not a project\n  fix: remove \"{with}\" from with in [project.{project}.services]"
     )]
     WithUnknown {
         /// The project whose `with` names it.
