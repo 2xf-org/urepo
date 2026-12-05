@@ -291,9 +291,70 @@ impl Sys for Sim {
         .unwrap_or_else(|| Err(refusal()))
     }
 
+    fn read_below(
+        &self,
+        base: &Path,
+        path: &Path,
+        each: &mut dyn FnMut(&[u8]),
+    ) -> Result<Option<u32>> {
+        let found = self
+            .step(
+                format_args!("read_below {} {}", base.display(), path.display()),
+                |state| {
+                    let base = files::absolute(&state.host.current, base);
+                    state.files.file_below(&base, path)
+                },
+            )
+            .unwrap_or_else(|| Err(refusal()))?;
+        Ok(found.map(|(bytes, mode)| {
+            give(&bytes, each);
+            mode
+        }))
+    }
+
+    fn copy_below(
+        &self,
+        base: &Path,
+        path: &Path,
+        to: &Path,
+        each: &mut dyn FnMut(&[u8]),
+    ) -> Result<Option<u32>> {
+        let found = self.write(
+            format_args!(
+                "copy_below {} {} {}",
+                base.display(),
+                path.display(),
+                to.display()
+            ),
+            "write",
+            to,
+            |state, to| {
+                let base = files::absolute(&state.host.current, base);
+                let Some((bytes, mode)) = state.files.file_below(&base, path)? else {
+                    return Ok(None);
+                };
+                state.files.create_owned(&to, bytes.clone())?;
+                Ok(Some((bytes, mode)))
+            },
+        )?;
+        Ok(found.map(|(bytes, mode)| {
+            give(&bytes, each);
+            mode
+        }))
+    }
+
+    fn create_private_folder(&self, path: &Path) -> Result<()> {
+        self.write(
+            format_args!("create_private_folder {}", path.display()),
+            "create",
+            path,
+            |state, path| state.files.make_private_folder(&path),
+        )
+    }
+
     fn put_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
         let what = match put {
-            Put::File { bytes, executable } => format!("{} {executable}", trace::bytes(bytes)),
+            Put::File { from, mode } => format!("from {} mode={mode:o}", from.display()),
             Put::Link { target } => format!("link {}", target.display()),
         };
         self.write(
@@ -512,6 +573,17 @@ impl<T> Drop for Pending<'_, T> {
     }
 }
 
+/// Gives `bytes` to `each` in two pieces, as a real read gives a file in
+/// pieces.
+fn give(bytes: &[u8], each: &mut dyn FnMut(&[u8])) {
+    let (first, second) = bytes.split_at(bytes.len() / 2);
+    for piece in [first, second] {
+        if !piece.is_empty() {
+            each(piece);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::pin::pin;
@@ -605,3 +677,4 @@ mod tests {
         );
     }
 }
+

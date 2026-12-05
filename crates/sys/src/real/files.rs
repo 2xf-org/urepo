@@ -28,7 +28,9 @@ pub(crate) fn failure(action: &'static str, path: &Path, error: &io::Error) -> E
 
 /// Writes the bytes to a temporary file beside `path`, then hard-links it to
 /// `path`. The link either creates the whole file or fails because an entry
-/// is there, so of two writers that race, exactly one creates it.
+/// is there, so of two writers that race, exactly one creates it. On a disk
+/// without hard links, such as exFAT, it creates `path` itself, which only
+/// one writer can do, and writes the bytes into it.
 pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> Result<Created> {
     match fs::symlink_metadata(path) {
         Ok(_) => return Ok(Created::Existed),
@@ -45,8 +47,27 @@ pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> Result<Created> {
     match written {
         Ok(()) => Ok(Created::New),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(Created::Existed),
+        Err(error) if no_hard_links(&error) => match File::create_new(path) {
+            Ok(mut file) => match file.write_all(bytes).and_then(|()| file.sync_all()) {
+                Ok(()) => Ok(Created::New),
+                Err(error) => {
+                    let _ = fs::remove_file(path);
+                    Err(failure("write", path, &error))
+                }
+            },
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(Created::Existed),
+            Err(error) => Err(failure("write", path, &error)),
+        },
         Err(error) => Err(failure("write", path, &error)),
     }
+}
+
+/// Whether `error` says that the disk makes no hard links.
+fn no_hard_links(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::Unsupported | ErrorKind::PermissionDenied
+    ) || error.raw_os_error() == Some(45)
 }
 
 /// Creates `path`, which must not exist, with `bytes`, and flushes it to the

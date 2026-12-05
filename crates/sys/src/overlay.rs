@@ -114,6 +114,29 @@ impl Sys for Overlay<'_> {
         self.sys.look_below(base, path)
     }
 
+    fn read_below(
+        &self,
+        base: &Path,
+        path: &Path,
+        each: &mut dyn FnMut(&[u8]),
+    ) -> Result<Option<u32>> {
+        self.sys.read_below(base, path, each)
+    }
+
+    fn copy_below(
+        &self,
+        base: &Path,
+        path: &Path,
+        to: &Path,
+        each: &mut dyn FnMut(&[u8]),
+    ) -> Result<Option<u32>> {
+        self.sys.copy_below(base, path, to, each)
+    }
+
+    fn create_private_folder(&self, path: &Path) -> Result<()> {
+        self.sys.create_private_folder(path)
+    }
+
     fn put_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
         self.sys.put_below(base, path, put)
     }

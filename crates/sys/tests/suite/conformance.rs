@@ -90,42 +90,44 @@ fn assert_file_seam_contract(sys: &dyn Sys, root: &Path) {
     ));
 }
 
+/// The bytes of the regular file at `path` below `root`, read in pieces,
+/// and its permission bits.
+fn read_below(sys: &dyn Sys, root: &Path, path: &str) -> Option<(Vec<u8>, u32)> {
+    let mut bytes = Vec::new();
+    let mode = sys
+        .read_below(root, Path::new(path), &mut |piece| {
+            bytes.extend_from_slice(piece);
+        })
+        .expect("reads");
+    mode.map(|mode| (bytes, mode))
+}
+
 /// The calls below a folder follow no symbolic link at any name of their
 /// path, and refuse one on the way.
 fn assert_below_contract(sys: &dyn Sys, root: &Path) {
-    let file = |bytes: &'static [u8]| Put::File {
-        bytes,
-        executable: false,
-    };
+    let from = root.join("source");
+    sys.write_new(&from, b"x").expect("writes the source");
+    let file = |mode: u32| Put::File { from: &from, mode };
     assert_eq!(
-        sys.put_below(root, Path::new("out/a/x"), file(b"x")),
+        sys.put_below(root, Path::new("out/a/x"), file(0o640)),
         Ok(())
     );
     assert_eq!(
         sys.look_below(root, Path::new("out/a/x")),
-        Ok(Some(Found::File {
-            bytes: b"x".to_vec(),
-            executable: false,
-        }))
+        Ok(Some(Found::File { mode: 0o640 }))
     );
     assert_eq!(
-        sys.put_below(
-            root,
-            Path::new("out/run"),
-            Put::File {
-                bytes: b"#!",
-                executable: true
-            }
-        ),
+        read_below(sys, root, "out/a/x"),
+        Some((b"x".to_vec(), 0o640))
+    );
+    assert_eq!(
+        sys.put_below(root, Path::new("out/run"), file(0o700)),
         Ok(())
     );
-    assert!(matches!(
+    assert_eq!(
         sys.look_below(root, Path::new("out/run")),
-        Ok(Some(Found::File {
-            executable: true,
-            ..
-        }))
-    ));
+        Ok(Some(Found::File { mode: 0o700 }))
+    );
     assert_eq!(
         sys.put_below(
             root,
@@ -142,10 +144,32 @@ fn assert_below_contract(sys: &dyn Sys, root: &Path) {
             target: "a/x".into()
         }))
     );
+    assert!(sys.read_below(root, Path::new("out/l"), &mut |_| {}).is_err());
     assert!(matches!(
         sys.look_below(root, Path::new("out")),
         Ok(Some(Found::Folder { entries })) if entries.len() == 3
     ));
+
+    // A copy below a folder makes a new file that only its owner can read.
+    let mut copied = Vec::new();
+    assert_eq!(
+        sys.copy_below(root, Path::new("out/a/x"), &root.join("kept/x"), &mut |piece| {
+            copied.extend_from_slice(piece);
+        }),
+        Ok(Some(0o640))
+    );
+    assert_eq!(copied, b"x");
+    assert_eq!(sys.read(&root.join("kept/x")), Ok(b"x".to_vec()));
+    assert_eq!(read_below(sys, root, "kept/x").map(|(_, mode)| mode), Some(0o600));
+    assert!(
+        sys.copy_below(root, Path::new("out/a/x"), &root.join("kept/x"), &mut |_| {})
+            .is_err()
+    );
+    assert_eq!(
+        sys.copy_below(root, Path::new("out/gone"), &root.join("kept/y"), &mut |_| {}),
+        Ok(None)
+    );
+    assert_eq!(read_below(sys, root, "out/gone"), None);
 
     // A link on the way is refused by every call, and its target is untouched.
     sys.write_new(&root.join("outside/keep"), b"mine")
@@ -153,35 +177,48 @@ fn assert_below_contract(sys: &dyn Sys, root: &Path) {
     sys.link(Path::new("outside"), &root.join("swapped"))
         .expect("links");
     assert!(sys.look_below(root, Path::new("swapped/keep")).is_err());
+    assert!(sys.read_below(root, Path::new("swapped/keep"), &mut |_| {}).is_err());
     assert!(
-        sys.put_below(root, Path::new("swapped/keep"), file(b"no"))
+        sys.copy_below(root, Path::new("swapped/keep"), &root.join("kept/z"), &mut |_| {})
             .is_err()
     );
     assert!(
-        sys.put_below(root, Path::new("swapped/new"), file(b"no"))
+        sys.put_below(root, Path::new("swapped/keep"), file(0o644))
+            .is_err()
+    );
+    assert!(
+        sys.put_below(root, Path::new("swapped/new"), file(0o644))
             .is_err()
     );
     assert!(sys.remove_below(root, Path::new("swapped/keep")).is_err());
     assert_eq!(sys.read(&root.join("outside/keep")), Ok(b"mine".to_vec()));
     assert_eq!(sys.metadata(&root.join("outside/new")), Ok(None));
+    assert_eq!(sys.metadata(&root.join("kept/z")), Ok(None));
 
-    // A link at the last name is replaced or removed, never followed.
-    sys.link(Path::new("outside/keep"), &root.join("out/last"))
+    // A link at the last name is replaced or removed, never followed: its
+    // target exists, so a call that followed it would change it.
+    sys.link(&root.join("outside/keep"), &root.join("out/last"))
         .expect("links");
     assert_eq!(
-        sys.put_below(root, Path::new("out/last"), file(b"new")),
+        sys.put_below(root, Path::new("out/last"), file(0o644)),
         Ok(())
     );
     assert_eq!(sys.read(&root.join("outside/keep")), Ok(b"mine".to_vec()));
+    assert_eq!(sys.read(&root.join("out/last")), Ok(b"x".to_vec()));
     sys.remove(&root.join("out/last")).expect("removes");
-    sys.link(Path::new("../outside/keep"), &root.join("out/last"))
+    sys.link(&root.join("outside/keep"), &root.join("out/last"))
         .expect("links");
     assert_eq!(sys.remove_below(root, Path::new("out/last")), Ok(()));
+    assert_eq!(sys.metadata(&root.join("out/last")), Ok(None));
     assert_eq!(sys.read(&root.join("outside/keep")), Ok(b"mine".to_vec()));
+
+    // A file below a folder is removed.
+    assert_eq!(sys.remove_below(root, Path::new("out/run")), Ok(()));
+    assert_eq!(sys.metadata(&root.join("out/run")), Ok(None));
 
     // A folder is never replaced or removed, and a missing path is nothing.
     assert!(
-        sys.put_below(root, Path::new("out/a"), file(b"no"))
+        sys.put_below(root, Path::new("out/a"), file(0o644))
             .is_err()
     );
     assert!(sys.remove_below(root, Path::new("out/a")).is_err());
@@ -189,6 +226,74 @@ fn assert_below_contract(sys: &dyn Sys, root: &Path) {
     assert_eq!(sys.remove_below(root, Path::new("out/gone/x")), Ok(()));
     assert!(sys.look_below(root, Path::new("../x")).is_err());
     assert!(sys.look_below(root, Path::new("/x")).is_err());
+    assert!(sys.read_below(root, Path::new("../source"), &mut |_| {}).is_err());
+
+    // A private folder opens only for its owner.
+    sys.create_private_folder(&root.join("private/cache"))
+        .expect("makes the folder");
+    assert!(matches!(
+        sys.look_below(root, Path::new("private/cache")),
+        Ok(Some(Found::Folder { .. }))
+    ));
+}
+
+/// A FIFO below a folder is found as what it is, and never opened: a read
+/// or a copy of it fails at once and never waits for a writer.
+fn assert_a_fifo_is_never_opened(sys: &dyn Sys, root: &Path) {
+    assert_eq!(
+        sys.look_below(root, Path::new("out/pipe")),
+        Ok(Some(Found::Other))
+    );
+    assert!(sys.read_below(root, Path::new("out/pipe"), &mut |_| {}).is_err());
+    assert!(
+        sys.copy_below(root, Path::new("out/pipe"), &root.join("kept"), &mut |_| {})
+            .is_err()
+    );
+    assert_eq!(sys.metadata(&root.join("kept")), Ok(None));
+}
+
+#[test]
+fn real_and_simulated_worlds_never_open_a_fifo() {
+    let temp = tempfile::tempdir().expect("a temporary folder");
+    std::fs::create_dir(temp.path().join("out")).expect("makes the folder");
+    let made = std::process::Command::new("mkfifo")
+        .arg(temp.path().join("out/pipe"))
+        .status()
+        .expect("mkfifo starts");
+    assert!(made.success());
+    let real = Real::new().expect("the runtime starts");
+    assert_a_fifo_is_never_opened(&real, temp.path());
+
+    let mut world = World::new(42);
+    let root = Path::new("/work/below");
+    world.files_mut().make_fifo(root.join("out/pipe"));
+    world
+        .run(async |sys| assert_a_fifo_is_never_opened(sys, root))
+        .finished()
+        .expect("the run finishes");
+}
+
+#[test]
+fn a_private_folder_is_private_on_both_worlds() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let temp = tempfile::tempdir().expect("a temporary folder");
+    let real = Real::new().expect("the runtime starts");
+    real.create_private_folder(&temp.path().join("cache"))
+        .expect("makes the folder");
+    let mode = std::fs::metadata(temp.path().join("cache"))
+        .expect("the folder exists")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700);
+
+    let mut world = World::new(42);
+    world
+        .run(async |sys| sys.create_private_folder(Path::new("/home/a/.urepo/cache")))
+        .finished()
+        .expect("the run finishes")
+        .expect("makes the folder");
+    assert!(world.files().is_private("/home/a/.urepo/cache"));
 }
 
 #[test]
@@ -235,13 +340,15 @@ fn a_link_swapped_in_while_a_file_is_put_is_never_followed() {
         })
     };
     let real = Real::new().expect("the runtime starts");
+    let from = temp.path().join("made");
+    std::fs::write(&from, b"made").expect("writes the source");
     for _ in 0..2000 {
         let _ = real.put_below(
             &root,
             Path::new("c/out/dist/made.txt"),
             Put::File {
-                bytes: b"made",
-                executable: false,
+                from: &from,
+                mode: 0o644,
             },
         );
         let _ = real.remove_below(&root, Path::new("c/out/dist/keep.txt"));

@@ -8,8 +8,10 @@ use crate::file::{Created, Kind};
 use crate::sys::Sys;
 
 /// The end of the name of every temporary file or folder urepo writes:
-/// `<name>.<16 hexadecimal digits>.partial` beside what it becomes. No other
-/// name holds it, so that a cleaner can recognize a stray.
+/// `.<16 hexadecimal digits>.partial` beside what it becomes. The name is
+/// short, so that a file with the longest name the disk allows still has a
+/// temporary name. No other name has this form, so that a cleaner can
+/// recognize a stray.
 pub const PARTIAL: &str = ".partial";
 
 /// How old a temporary file or folder must be before cleanup removes it as a
@@ -19,10 +21,7 @@ const STRAY: Duration = Duration::from_secs(60 * 60);
 /// The temporary name beside `path` that `nonce` picks.
 #[must_use]
 pub fn partial(path: &Path, nonce: u64) -> PathBuf {
-    let name = path
-        .file_name()
-        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-    path.with_file_name(format!("{name}.{nonce:016x}{PARTIAL}"))
+    path.with_file_name(format!(".{nonce:016x}{PARTIAL}"))
 }
 
 /// Writes `bytes` to `path` in place of a file there, creating its missing
@@ -30,8 +29,8 @@ pub fn partial(path: &Path, nonce: u64) -> PathBuf {
 /// renamed over it, so a reader, or a process killed at any point, sees the
 /// old file or the whole new one. The temporary file is removed when the
 /// rename fails, and once the replace succeeds it removes the temporary
-/// files of `path` that a killed writer left, when they are older than an
-/// hour.
+/// files beside `path` that a killed writer left, when they are older than
+/// an hour.
 ///
 /// # Errors
 ///
@@ -107,17 +106,16 @@ where
 /// than an hour. Failures are ignored because stale cleanup never affects a
 /// live reader.
 pub fn remove_stale_partials(sys: &dyn Sys, folder: &Path) {
-    remove_stale(sys, folder, Kind::Folder, is_any_partial);
+    remove_stale(sys, folder, Kind::Folder, is_partial);
 }
 
-/// Removes the temporary files of `path` older than [`STRAY`]. The file is
-/// already replaced, so a failure here changes nothing a reader sees.
+/// Removes the temporary files beside `path` older than [`STRAY`]. The file
+/// is already replaced, so a failure here changes nothing a reader sees.
 fn remove_strays(sys: &dyn Sys, path: &Path) {
-    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+    let Some(folder) = path.parent() else {
         return;
     };
-    let name = name.to_string_lossy();
-    remove_stale(sys, folder, Kind::File, |entry| is_partial_of(entry, &name));
+    remove_stale(sys, folder, Kind::File, is_partial);
 }
 
 /// Removes entries directly under `folder` of `kind` matching `matches` whose
@@ -140,21 +138,12 @@ fn remove_stale(sys: &dyn Sys, folder: &Path, kind: Kind, matches: impl Fn(&str)
     }
 }
 
-/// Whether `entry` is a name [`partial`] gives `name`.
-fn is_partial_of(entry: &str, name: &str) -> bool {
+/// Whether `entry` is a name that [`partial`] gives.
+fn is_partial(entry: &str) -> bool {
     entry
-        .strip_prefix(name)
-        .and_then(|rest| rest.strip_prefix('.'))
+        .strip_prefix('.')
         .and_then(|rest| rest.strip_suffix(PARTIAL))
         .is_some_and(is_nonce)
-}
-
-/// Whether `entry` is a name [`partial`] gives any file or folder.
-fn is_any_partial(entry: &str) -> bool {
-    entry
-        .strip_suffix(PARTIAL)
-        .and_then(|rest| rest.rsplit_once('.'))
-        .is_some_and(|(base, nonce)| !base.is_empty() && is_nonce(nonce))
 }
 
 fn is_nonce(text: &str) -> bool {
@@ -166,26 +155,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_temporary_name_is_recognized_only_for_its_own_file() {
-        let temporary = partial(Path::new("/work/urepo.lock"), 0x2a);
-        assert_eq!(
-            temporary,
-            Path::new("/work/urepo.lock.000000000000002a.partial")
-        );
-        let name = temporary
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
-        assert!(is_partial_of(&name, "urepo.lock"));
-        assert!(is_any_partial(&name));
-        assert!(!is_partial_of(&name, "urepo"));
-        assert!(!is_partial_of("urepo.lock.partial", "urepo.lock"));
-        assert!(!is_any_partial(".000000000000002a.partial"));
-        assert!(!is_partial_of(
-            "urepo.lock.00000000000000zz.partial",
-            "urepo.lock"
-        ));
+    fn a_temporary_name_is_short_and_recognized() {
+        let long = "n".repeat(250);
+        let temporary = partial(&Path::new("/work").join(&long), 0x2a);
+        assert_eq!(temporary, Path::new("/work/.000000000000002a.partial"));
+        assert!(is_partial(".000000000000002a.partial"));
+        assert!(!is_partial("urepo.lock.000000000000002a.partial"));
+        assert!(!is_partial(".partial"));
+        assert!(!is_partial(".00000000000000zz.partial"));
     }
 
     #[cfg(feature = "sim")]

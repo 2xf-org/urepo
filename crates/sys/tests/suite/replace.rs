@@ -117,7 +117,7 @@ fn a_young_temporary_file_is_left_to_its_writer() {
     assert_eq!(outcome, Outcome::Finished(Ok(())));
     assert_eq!(
         temporary_files(&mut world),
-        ["urepo.lock.0000000000000007.partial"]
+        [".0000000000000007.partial"]
     );
 }
 

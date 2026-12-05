@@ -33,6 +33,9 @@ fn names<'path>(action: &'static str, base: &Path, path: &'path Path) -> Result<
     Ok(names)
 }
 
+/// How many bytes a read of a file takes at a time.
+const PIECE: usize = 64 * 1024;
+
 /// A temporary name beside `name` that no other writer picks.
 fn temporary(name: &OsStr) -> std::ffi::OsString {
     let nonce = getrandom::u64()
@@ -46,14 +49,15 @@ mod calls {
     use std::io::{self, Read as _, Write as _};
     use std::os::fd::OwnedFd;
     use std::os::unix::ffi::OsStrExt as _;
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
     use std::path::Path;
 
     use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags};
     use rustix::io::Errno;
 
-    use super::{names, temporary};
+    use super::{PIECE, names, temporary};
     use crate::error::{Error, Result};
-    use crate::file::{Entry, Found, Kind, Put};
+    use crate::file::{Entry, Found, Kind, MODE_BITS, Put};
     use crate::real::files::failure;
 
     const FOLDER: OFlags = OFlags::RDONLY
@@ -73,13 +77,25 @@ mod calls {
         }
     }
 
-    /// The kind of `name` in `folder`, without following a link, or `None`.
-    fn kind(folder: &OwnedFd, name: &OsStr) -> std::result::Result<Option<FileType>, Errno> {
+    /// The kind and the permission bits of `name` in `folder`, without
+    /// following a link, or `None`.
+    fn stat(
+        folder: &OwnedFd,
+        name: &OsStr,
+    ) -> std::result::Result<Option<(FileType, u32)>, Errno> {
         match rustix::fs::statat(folder, name, AtFlags::SYMLINK_NOFOLLOW) {
-            Ok(stat) => Ok(Some(FileType::from_raw_mode(stat.st_mode))),
+            Ok(stat) => Ok(Some((
+                FileType::from_raw_mode(stat.st_mode),
+                u32::from(stat.st_mode) & MODE_BITS,
+            ))),
             Err(Errno::NOENT) => Ok(None),
             Err(errno) => Err(errno),
         }
+    }
+
+    /// The kind of `name` in `folder`, without following a link, or `None`.
+    fn kind(folder: &OwnedFd, name: &OsStr) -> std::result::Result<Option<FileType>, Errno> {
+        Ok(stat(folder, name)?.map(|(kind, _)| kind))
     }
 
     /// The folder that holds the last name of `path` below `base`, opened
@@ -172,25 +188,116 @@ mod calls {
                 entries.sort_by(|left, right| left.name.cmp(&right.name));
                 Ok(Some(Found::Folder { entries }))
             }
-            Some(_) => {
-                let opened = rustix::fs::openat(
-                    &folder,
-                    name,
-                    OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                    Mode::empty(),
-                )
-                .map_err(read)?;
-                let stat = rustix::fs::fstat(&opened).map_err(read)?;
-                let mut bytes = Vec::new();
-                std::fs::File::from(opened)
-                    .read_to_end(&mut bytes)
-                    .map_err(|error| failure("read", &full, &error))?;
-                Ok(Some(Found::File {
-                    bytes,
-                    executable: stat.st_mode & 0o111 != 0,
-                }))
+            Some(FileType::RegularFile) => {
+                let (_, mode) = stat(&folder, name).map_err(read)?.ok_or_else(|| {
+                    blocked("read", &full, "it was removed while it was read")
+                })?;
+                Ok(Some(Found::File { mode }))
+            }
+            Some(_) => Ok(Some(Found::Other)),
+        }
+    }
+
+    /// The regular file at `path` below `base`, opened with no link
+    /// followed, and its permission bits, or `None` when nothing is there.
+    /// Nothing but a regular file is ever opened.
+    fn open_file(base: &Path, path: &Path) -> Result<Option<(std::fs::File, u32)>> {
+        let full = base.join(path);
+        let Some(folder) = holder("read", base, path, /* create */ false)? else {
+            return Ok(None);
+        };
+        let name = last(path);
+        let read = |errno| refused("read", &full, errno);
+        match kind(&folder, name).map_err(read)? {
+            None => return Ok(None),
+            Some(FileType::RegularFile) => {}
+            Some(FileType::Symlink) => return Err(blocked("read", &full, "it is a symbolic link")),
+            Some(_) => return Err(blocked("read", &full, "it is not a regular file")),
+        }
+        let opened = rustix::fs::openat(
+            &folder,
+            name,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
+            Mode::empty(),
+        )
+        .map_err(read)?;
+        let stat = rustix::fs::fstat(&opened).map_err(read)?;
+        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+            return Err(blocked("read", &full, "it is not a regular file"));
+        }
+        Ok(Some((
+            std::fs::File::from(opened),
+            u32::from(stat.st_mode) & MODE_BITS,
+        )))
+    }
+
+    pub(super) fn read(
+        base: &Path,
+        path: &Path,
+        each: &mut dyn FnMut(&[u8]),
+    ) -> Result<Option<u32>> {
+        let full = base.join(path);
+        let Some((mut file, mode)) = open_file(base, path)? else {
+            return Ok(None);
+        };
+        pieces(&mut file, each).map_err(|error| failure("read", &full, &error))?;
+        Ok(Some(mode))
+    }
+
+    pub(super) fn copy(
+        base: &Path,
+        path: &Path,
+        to: &Path,
+        each: &mut dyn FnMut(&[u8]),
+    ) -> Result<Option<u32>> {
+        let full = base.join(path);
+        let Some((mut file, mode)) = open_file(base, path)? else {
+            return Ok(None);
+        };
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| failure("write", to, &error))?;
+        }
+        let mut copy = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(to)
+            .map_err(|error| failure("write", to, &error))?;
+        let mut written = Ok(());
+        let read = pieces(&mut file, &mut |piece| {
+            each(piece);
+            if written.is_ok() {
+                written = copy.write_all(piece);
+            }
+        });
+        if let Err(error) = read {
+            let _ = std::fs::remove_file(to);
+            return Err(failure("read", &full, &error));
+        }
+        if let Err(error) = written {
+            let _ = std::fs::remove_file(to);
+            return Err(failure("write", to, &error));
+        }
+        Ok(Some(mode))
+    }
+
+    /// Reads `file` to its end, and gives each piece to `each`.
+    fn pieces(file: &mut std::fs::File, each: &mut dyn FnMut(&[u8])) -> io::Result<()> {
+        let mut buffer = vec![0; PIECE];
+        loop {
+            match file.read(&mut buffer) {
+                Ok(0) => return Ok(()),
+                Ok(read) => each(&buffer[..read]),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
             }
         }
+    }
+
+    pub(super) fn create_private_folder(path: &Path) -> Result<()> {
+        std::fs::create_dir_all(path).map_err(|error| failure("create", path, &error))?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
+            .map_err(|error| failure("create", path, &error))
     }
 
     pub(super) fn put(base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
@@ -204,9 +311,8 @@ mod calls {
         }
         let partial = temporary(name);
         let made = match put {
-            Put::File { bytes, executable } => {
-                let mode = if executable { 0o777 } else { 0o666 };
-                rustix::fs::openat(
+            Put::File { from, mode } => std::fs::File::open(from).and_then(|mut source| {
+                let opened = rustix::fs::openat(
                     &folder,
                     &partial,
                     OFlags::WRONLY
@@ -214,11 +320,13 @@ mod calls {
                         | OFlags::EXCL
                         | OFlags::NOFOLLOW
                         | OFlags::CLOEXEC,
-                    Mode::from_bits_truncate(mode),
-                )
-                .map_err(io::Error::from)
-                .and_then(|opened| std::fs::File::from(opened).write_all(bytes))
-            }
+                    Mode::from_bits_truncate(0o600),
+                )?;
+                let mut copy = std::fs::File::from(opened);
+                io::copy(&mut source, &mut copy)?;
+                copy.set_permissions(std::fs::Permissions::from_mode(mode & MODE_BITS))?;
+                Ok(())
+            }),
             Put::Link { target } => {
                 rustix::fs::symlinkat(target, &folder, &partial).map_err(io::Error::from)
             }
@@ -256,10 +364,10 @@ mod calls {
     // The standard library has no call relative to an open folder here, so each folder on the way is checked without following links, then a temporary file in it is renamed into place.
     // The check and the call that uses the path are two steps here, so the check is not atomic: a link swapped in between them is followed.
     use std::fs;
-    use std::io::ErrorKind;
+    use std::io::{ErrorKind, Read as _, Write as _};
     use std::path::{Path, PathBuf};
 
-    use super::{names, temporary};
+    use super::{PIECE, names, temporary};
     use crate::error::{Error, Result};
     use crate::file::{Found, Kind, Put};
     use crate::real::files::{self, failure};
@@ -324,10 +432,89 @@ mod calls {
                 entries: files::list(&at)?,
             },
             Kind::File => Found::File {
-                bytes: fs::read(&at).map_err(|error| failure("read", &at, &error))?,
-                executable: metadata.executable,
+                mode: if metadata.executable { 0o755 } else { 0o644 },
             },
         }))
+    }
+
+    /// The regular file at `path` below `base`, opened, and its permission
+    /// bits, or `None` when nothing is there.
+    fn open_file(base: &Path, path: &Path) -> Result<Option<(fs::File, u32)>> {
+        let Some(folder) = holder("read", base, path, /* create */ false)? else {
+            return Ok(None);
+        };
+        let at = folder.join(path.file_name().unwrap_or_default());
+        match fs::symlink_metadata(&at) {
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(failure("read", &at, &error)),
+            Ok(metadata) if !metadata.is_file() => {
+                Err(blocked("read", &at, "it is not a regular file"))
+            }
+            Ok(metadata) => {
+                let mode = if metadata.permissions().readonly() { 0o444 } else { 0o644 };
+                let file = fs::File::open(&at).map_err(|error| failure("read", &at, &error))?;
+                Ok(Some((file, mode)))
+            }
+        }
+    }
+
+    fn pieces(file: &mut fs::File, each: &mut dyn FnMut(&[u8])) -> std::io::Result<()> {
+        let mut buffer = vec![0; PIECE];
+        loop {
+            match file.read(&mut buffer)? {
+                0 => return Ok(()),
+                read => each(&buffer[..read]),
+            }
+        }
+    }
+
+    pub(super) fn read(
+        base: &Path,
+        path: &Path,
+        each: &mut dyn FnMut(&[u8]),
+    ) -> Result<Option<u32>> {
+        let full = base.join(path);
+        let Some((mut file, mode)) = open_file(base, path)? else {
+            return Ok(None);
+        };
+        pieces(&mut file, each).map_err(|error| failure("read", &full, &error))?;
+        Ok(Some(mode))
+    }
+
+    pub(super) fn copy(
+        base: &Path,
+        path: &Path,
+        to: &Path,
+        each: &mut dyn FnMut(&[u8]),
+    ) -> Result<Option<u32>> {
+        let full = base.join(path);
+        let Some((mut file, mode)) = open_file(base, path)? else {
+            return Ok(None);
+        };
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent).map_err(|error| failure("write", to, &error))?;
+        }
+        let mut copy = fs::File::create_new(to).map_err(|error| failure("write", to, &error))?;
+        let mut written = Ok(());
+        let read = pieces(&mut file, &mut |piece| {
+            each(piece);
+            if written.is_ok() {
+                written = copy.write_all(piece);
+            }
+        });
+        if let Err(error) = read {
+            let _ = fs::remove_file(to);
+            return Err(failure("read", &full, &error));
+        }
+        if let Err(error) = written {
+            let _ = fs::remove_file(to);
+            return Err(failure("write", to, &error));
+        }
+        Ok(Some(mode))
+    }
+
+    pub(super) fn create_private_folder(path: &Path) -> Result<()> {
+        fs::create_dir_all(path).map_err(|error| failure("create", path, &error))
     }
 
     pub(super) fn put(base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
@@ -341,7 +528,7 @@ mod calls {
         }
         let partial = folder.join(temporary(name));
         let made = match put {
-            Put::File { bytes, .. } => fs::write(&partial, bytes),
+            Put::File { from, .. } => fs::copy(from, &partial).map(|_| ()),
             Put::Link { target } => files::link(target, &partial)
                 .map_err(|_| std::io::Error::other("cannot make the link")),
         };
@@ -371,6 +558,27 @@ mod calls {
 /// What is at `path` below `base`, read with no link followed.
 pub(crate) fn look(base: &Path, path: &Path) -> Result<Option<Found>> {
     calls::look(base, path)
+}
+
+/// Reads the regular file at `path` below `base` in pieces, with no link
+/// followed.
+pub(crate) fn read(base: &Path, path: &Path, each: &mut dyn FnMut(&[u8])) -> Result<Option<u32>> {
+    calls::read(base, path, each)
+}
+
+/// Copies the regular file at `path` below `base` to the new file `to`.
+pub(crate) fn copy(
+    base: &Path,
+    path: &Path,
+    to: &Path,
+    each: &mut dyn FnMut(&[u8]),
+) -> Result<Option<u32>> {
+    calls::copy(base, path, to, each)
+}
+
+/// Makes the folder `path` so that only its owner can open it.
+pub(crate) fn create_private_folder(path: &Path) -> Result<()> {
+    calls::create_private_folder(path)
 }
 
 /// Puts `put` at `path` below `base`, with no link followed.

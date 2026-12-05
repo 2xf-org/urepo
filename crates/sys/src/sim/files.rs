@@ -1,12 +1,12 @@
 //! The simulated file tree.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
 use std::path::{Component, Path, PathBuf};
 
 use crate::clock::Timestamp;
 use crate::error::{Error, Result};
-use crate::file::{Created, Entry, Found, Kind, Metadata, Put};
+use crate::file::{Created, Entry, Found, Kind, MODE_BITS, Metadata, Put};
 
 /// The files, folders, and links of a simulated world, at absolute paths.
 ///
@@ -23,6 +23,8 @@ pub struct Files {
     /// disks of macOS and Windows. The tree then keeps each name in lower
     /// case.
     fold: bool,
+    /// The folders that only their owner can open.
+    private: BTreeSet<PathBuf>,
     /// The wall clock, which stamps every change.
     pub(crate) now: Timestamp,
 }
@@ -37,10 +39,15 @@ struct Node {
 /// Payload stored at a simulated filesystem path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Content {
-    File { bytes: Vec<u8>, executable: bool },
+    File { bytes: Vec<u8>, mode: u32 },
     Folder,
     Link { target: PathBuf },
+    /// A FIFO, a socket, or a device.
+    Other,
 }
+
+/// The permission bits of a new file.
+const NEW_FILE: u32 = 0o644;
 
 /// Whether resolving a path follows a link at its last component.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -93,7 +100,7 @@ impl Files {
         let path = self.resolve(&absolute(Path::new("/"), path.as_ref()), Last::Follow);
         match &self.nodes.get(&path)?.content {
             Content::File { bytes, .. } => Some(bytes),
-            Content::Folder | Content::Link { .. } => None,
+            Content::Folder | Content::Link { .. } | Content::Other => None,
         }
     }
 
@@ -117,8 +124,26 @@ impl Files {
         let path = self.resolve(&absolute(Path::new("/"), path.as_ref()), Last::Keep);
         match &self.nodes.get(&path)?.content {
             Content::Link { target } => Some(target),
-            Content::File { .. } | Content::Folder => None,
+            Content::File { .. } | Content::Folder | Content::Other => None,
         }
+    }
+
+    /// The permission bits of the file at `path`, or `None` when no file is
+    /// there.
+    #[must_use]
+    pub fn mode(&self, path: impl AsRef<Path>) -> Option<u32> {
+        let path = self.resolve(&absolute(Path::new("/"), path.as_ref()), Last::Keep);
+        match &self.nodes.get(&path)?.content {
+            Content::File { mode, .. } => Some(*mode),
+            _ => None,
+        }
+    }
+
+    /// Whether only its owner can open the folder at `path`.
+    #[must_use]
+    pub fn is_private(&self, path: impl AsRef<Path>) -> bool {
+        let path = self.resolve(&absolute(Path::new("/"), path.as_ref()), Last::Keep);
+        self.private.contains(&path)
     }
 
     /// `name` as the tree keeps it.
@@ -146,6 +171,34 @@ impl Files {
         let path = absolute(Path::new("/"), path.as_ref());
         self.put(&path, bytes.into())
             .expect("a test writes a file where a file can go");
+    }
+
+    /// Sets the permission bits of the file at `path`.
+    ///
+    /// # Panics
+    ///
+    /// When no file is at `path`.
+    #[track_caller]
+    pub fn set_mode(&mut self, path: impl AsRef<Path>, mode: u32) {
+        let path = self.resolve(&absolute(Path::new("/"), path.as_ref()), Last::Follow);
+        match self.nodes.get_mut(&path).map(|node| &mut node.content) {
+            Some(Content::File { mode: bits, .. }) => *bits = mode & MODE_BITS,
+            _ => panic!("a test sets the mode of a file that exists"),
+        }
+    }
+
+    /// Makes a FIFO at `path`, and its missing folders.
+    ///
+    /// # Panics
+    ///
+    /// When an entry is at `path`, or a folder of it is a file.
+    #[track_caller]
+    pub fn make_fifo(&mut self, path: impl AsRef<Path>) {
+        let path = absolute(Path::new("/"), path.as_ref());
+        self.create_parents("create", &path)
+            .expect("a test makes a FIFO where one can go");
+        assert!(self.kind(&path).is_none(), "a test makes a FIFO at a free path");
+        self.insert(&path, Content::Other);
     }
 
     /// Sets or clears the executable bit of the file at `path`.
@@ -223,7 +276,7 @@ impl Files {
             return Some(Kind::Folder);
         }
         self.nodes.get(path).map(|node| match node.content {
-            Content::File { .. } => Kind::File,
+            Content::File { .. } | Content::Other => Kind::File,
             Content::Folder => Kind::Folder,
             Content::Link { .. } => Kind::Link,
         })
@@ -241,11 +294,12 @@ impl Files {
         }
         let node = self.nodes.get(&path)?;
         let (kind, size, executable) = match &node.content {
-            Content::File { bytes, executable } => (
+            Content::File { bytes, mode } => (
                 Kind::File,
                 u64::try_from(bytes.len()).expect("a simulated file fits a u64"),
-                *executable,
+                mode & 0o111 != 0,
             ),
+            Content::Other => (Kind::File, 0, false),
             Content::Folder => (Kind::Folder, 0, false),
             Content::Link { .. } => (Kind::Link, 0, false),
         };
@@ -307,6 +361,7 @@ impl Files {
         let path = self.resolve(path, Last::Keep);
         for key in self.subtree(&path) {
             self.nodes.remove(&key);
+            self.private.remove(&key);
         }
     }
 
@@ -316,6 +371,7 @@ impl Files {
             None => Err(not_found(path)),
             Some(Content::Folder) => Err(failure("read", path, "it is a folder")),
             Some(Content::Link { .. }) => Err(failure("read", path, "too many links")),
+            Some(Content::Other) => Err(failure("read", path, "it is not a regular file")),
             Some(Content::File { bytes, .. }) => Ok(bytes.clone()),
         }
     }
@@ -328,7 +384,7 @@ impl Files {
         self.create_parents("write", &path)?;
         let content = Content::File {
             bytes: bytes.to_vec(),
-            executable: false,
+            mode: NEW_FILE,
         };
         self.insert(&path, content);
         Ok(Created::New)
@@ -341,14 +397,11 @@ impl Files {
             return Err(failure("write", &path, "it is a folder"));
         }
         self.create_parents("write", &path)?;
-        let executable = matches!(
-            self.nodes.get(&path).map(|node| &node.content),
-            Some(Content::File {
-                executable: true,
-                ..
-            })
-        );
-        self.insert(&path, Content::File { bytes, executable });
+        let mode = match self.nodes.get(&path).map(|node| &node.content) {
+            Some(Content::File { mode, .. }) => *mode,
+            _ => NEW_FILE,
+        };
+        self.insert(&path, Content::File { bytes, mode });
         Ok(())
     }
 
@@ -408,7 +461,7 @@ impl Files {
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_default(),
                 kind: match node.content {
-                    Content::File { .. } => Kind::File,
+                    Content::File { .. } | Content::Other => Kind::File,
                     Content::Folder => Kind::Folder,
                     Content::Link { .. } => Kind::Link,
                 },
@@ -432,8 +485,8 @@ impl Files {
 
     pub(crate) fn copy(&mut self, from: &Path, to: &Path) -> Result<()> {
         let source = self.resolve(from, Last::Follow);
-        let (bytes, executable) = match self.nodes.get(&source).map(|node| &node.content) {
-            Some(Content::File { bytes, executable }) => (bytes.clone(), *executable),
+        let (bytes, mode) = match self.nodes.get(&source).map(|node| &node.content) {
+            Some(Content::File { bytes, mode }) => (bytes.clone(), *mode),
             Some(_) => return Err(failure("copy", from, "it is not a file")),
             None => return Err(not_found(from)),
         };
@@ -442,7 +495,7 @@ impl Files {
         if self.kind(&destination) == Some(Kind::Folder) {
             return Err(failure("copy", to, "it is a folder"));
         }
-        self.insert(&destination, Content::File { bytes, executable });
+        self.insert(&destination, Content::File { bytes, mode });
         Ok(())
     }
 
@@ -456,12 +509,14 @@ impl Files {
         let now = self.now;
         match self.nodes.get_mut(&resolved) {
             Some(Node {
-                content: Content::File {
-                    executable: bit, ..
-                },
+                content: Content::File { mode, .. },
                 modified,
             }) => {
-                *bit = executable;
+                *mode = if executable {
+                    *mode | 0o111
+                } else {
+                    *mode & !0o111
+                };
                 *modified = now;
                 Ok(())
             }
@@ -560,10 +615,8 @@ impl Files {
         };
         Ok(match self.nodes.get(&at).map(|node| &node.content) {
             None => None,
-            Some(Content::File { bytes, executable }) => Some(Found::File {
-                bytes: bytes.clone(),
-                executable: *executable,
-            }),
+            Some(Content::File { mode, .. }) => Some(Found::File { mode: *mode }),
+            Some(Content::Other) => Some(Found::Other),
             Some(Content::Link { target }) => Some(Found::Link {
                 target: target.clone(),
             }),
@@ -582,9 +635,9 @@ impl Files {
             return Err(failure("write", &full, "it is a folder"));
         }
         let content = match put {
-            Put::File { bytes, executable } => Content::File {
-                bytes: bytes.to_vec(),
-                executable,
+            Put::File { from, mode } => Content::File {
+                bytes: self.read_regular("write", from)?,
+                mode: mode & MODE_BITS,
             },
             Put::Link { target } => Content::Link {
                 target: target.to_path_buf(),
@@ -592,6 +645,52 @@ impl Files {
         };
         self.insert(&at, content);
         Ok(())
+    }
+
+    /// The bytes and the permission bits of the regular file at `path`
+    /// below `base`, or `None` when nothing is there.
+    pub(crate) fn file_below(&mut self, base: &Path, path: &Path) -> Result<Option<(Vec<u8>, u32)>> {
+        let full = base.join(path);
+        let Some(at) = self.below("read", base, path, Way::Keep)? else {
+            return Ok(None);
+        };
+        match self.nodes.get(&at).map(|node| &node.content) {
+            None => Ok(None),
+            Some(Content::File { bytes, mode }) => Ok(Some((bytes.clone(), *mode))),
+            Some(Content::Link { .. }) => Err(failure("read", &full, "it is a symbolic link")),
+            Some(_) => Err(failure("read", &full, "it is not a regular file")),
+        }
+    }
+
+    /// Creates the new file `path` with `bytes`, which only its owner can
+    /// read, and its missing folders.
+    pub(crate) fn create_owned(&mut self, path: &Path, bytes: Vec<u8>) -> Result<()> {
+        let path = self.resolve(path, Last::Keep);
+        if self.kind(&path).is_some() {
+            return Err(failure("write", &path, "an entry is there"));
+        }
+        self.create_parents("write", &path)?;
+        self.insert(&path, Content::File { bytes, mode: 0o600 });
+        Ok(())
+    }
+
+    /// Makes the folder `path` and its parents, and only its owner can
+    /// open it.
+    pub(crate) fn make_private_folder(&mut self, path: &Path) -> Result<()> {
+        self.make_folder(path)?;
+        let path = self.resolve(path, Last::Follow);
+        self.private.insert(path);
+        Ok(())
+    }
+
+    /// The bytes of the regular file at `path`, following links.
+    fn read_regular(&self, action: &'static str, path: &Path) -> Result<Vec<u8>> {
+        let resolved = self.resolve(path, Last::Follow);
+        match self.nodes.get(&resolved).map(|node| &node.content) {
+            Some(Content::File { bytes, .. }) => Ok(bytes.clone()),
+            None => Err(not_found(path)),
+            Some(_) => Err(failure(action, path, "it is not a regular file")),
+        }
     }
 
     pub(crate) fn remove_below(&mut self, base: &Path, path: &Path) -> Result<()> {

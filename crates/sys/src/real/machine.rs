@@ -158,6 +158,29 @@ impl Sys for Real {
         below::look(base, path)
     }
 
+    fn read_below(
+        &self,
+        base: &Path,
+        path: &Path,
+        each: &mut dyn FnMut(&[u8]),
+    ) -> Result<Option<u32>> {
+        below::read(base, path, each)
+    }
+
+    fn copy_below(
+        &self,
+        base: &Path,
+        path: &Path,
+        to: &Path,
+        each: &mut dyn FnMut(&[u8]),
+    ) -> Result<Option<u32>> {
+        below::copy(base, path, to, each)
+    }
+
+    fn create_private_folder(&self, path: &Path) -> Result<()> {
+        below::create_private_folder(path)
+    }
+
     fn put_below(&self, base: &Path, path: &Path, put: Put<'_>) -> Result<()> {
         below::put(base, path, put)
     }
@@ -245,9 +268,7 @@ impl Sys for Real {
     }
 
     fn home_folder(&self) -> Result<PathBuf> {
-        env::home_dir().ok_or_else(|| Error::Host {
-            reason: "the user has no home folder".to_owned(),
-        })
+        home(env::var_os(HOME))
     }
 
     fn terminal(&self) -> bool {
@@ -282,5 +303,36 @@ impl Sys for Real {
                 }
             }
         })
+    }
+}
+
+/// The variable that names the home folder.
+const HOME: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+
+/// The home folder that the variable [`HOME`] names, when it is absolute.
+/// urepo never guesses another folder.
+fn home(value: Option<std::ffi::OsString>) -> Result<PathBuf> {
+    value
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute())
+        .ok_or_else(|| Error::Host {
+            reason: format!(
+                "{HOME} names no absolute folder, so urepo has no folder for its cache\n  fix: set {HOME} to the absolute path of your home folder"
+            ),
+        })
+}
+
+#[cfg(test)]
+mod home_tests {
+    use super::*;
+
+    #[test]
+    fn only_an_absolute_home_folder_is_a_home_folder() {
+        let absolute = if cfg!(windows) { "C:\\Users\\a" } else { "/home/a" };
+        assert_eq!(home(Some(absolute.into())), Ok(PathBuf::from(absolute)));
+        for value in [None, Some(""), Some("relative")] {
+            let error = home(value.map(Into::into)).unwrap_err().to_string();
+            assert!(error.contains("fix: set"), "{error}");
+        }
     }
 }

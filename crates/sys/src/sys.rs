@@ -135,10 +135,57 @@ pub trait Sys: Send + Sync {
     /// is not a relative path of names, or when the system refuses the call.
     fn look_below(&self, base: &Path, path: &Path) -> Result<Option<Found>>;
 
+    /// Reads the regular file at `path`, a relative path below the folder
+    /// `base`, in pieces, and gives each piece to `each`. No symbolic link
+    /// is followed at any name of `path`, and nothing but a regular file is
+    /// opened. It returns the permission bits of the file, or `None` when
+    /// nothing is there.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when a name on the way is a symbolic link, when
+    /// `path` is not a regular file, when `path` is not a relative path of
+    /// names, or when the system refuses the call.
+    fn read_below(
+        &self,
+        base: &Path,
+        path: &Path,
+        each: &mut dyn FnMut(&[u8]),
+    ) -> Result<Option<u32>>;
+
+    /// Copies the regular file at `path`, a relative path below the folder
+    /// `base`, to the new file `to`, which only its owner can read, and
+    /// gives each piece that it copies to `each`. It follows no link and
+    /// opens nothing but a regular file, as [`Sys::read_below`] does, and
+    /// creates the missing parent folders of `to`. It returns the
+    /// permission bits of the file, or `None` when nothing is there.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Sys::read_below`], and [`Error::File`] when an entry
+    /// is at `to`, or when the system refuses a write.
+    fn copy_below(
+        &self,
+        base: &Path,
+        path: &Path,
+        to: &Path,
+        each: &mut dyn FnMut(&[u8]),
+    ) -> Result<Option<u32>>;
+
+    /// Makes the folder `path`, and its missing parents, so that only its
+    /// owner can open it. It does nothing more on a platform without
+    /// permission bits.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when the system refuses the call.
+    fn create_private_folder(&self, path: &Path) -> Result<()>;
+
     /// Puts `put` at `path`, a relative path below the folder `base`, in
     /// place of a file or a link there, and creates the missing folders on
     /// the way. No symbolic link is followed at any name of `path`, and what
-    /// is put appears whole or not at all.
+    /// is put appears whole or not at all. A file gets exactly its
+    /// permission bits.
     ///
     /// # Errors
     ///

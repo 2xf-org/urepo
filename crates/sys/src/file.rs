@@ -44,16 +44,18 @@ pub struct Metadata {
     pub modified: Timestamp,
 }
 
+/// The permission bits that urepo keeps of a file: read, write, and
+/// execute for the owner, the group, and others.
+pub const MODE_BITS: u32 = 0o777;
+
 /// What [`Sys::look_below`](crate::Sys::look_below) finds at a path, read
-/// without following a symbolic link.
+/// without following a symbolic link and without opening a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Found {
     /// A regular file.
     File {
-        /// Its bytes.
-        bytes: Vec<u8>,
-        /// Whether its executable bit is set.
-        executable: bool,
+        /// Its permission bits, as [`MODE_BITS`] masks them.
+        mode: u32,
     },
     /// A symbolic link.
     Link {
@@ -65,17 +67,19 @@ pub enum Found {
         /// Its entries, sorted by name.
         entries: Vec<Entry>,
     },
+    /// A FIFO, a socket, or a device. urepo never opens one.
+    Other,
 }
 
 /// What [`Sys::put_below`](crate::Sys::put_below) puts at a path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Put<'put> {
-    /// A regular file.
+    /// A regular file with the bytes of the file `from`.
     File {
-        /// Its bytes.
-        bytes: &'put [u8],
-        /// Whether its executable bit is set.
-        executable: bool,
+        /// The file to copy, as an absolute path that no link leads into.
+        from: &'put std::path::Path,
+        /// Its permission bits, as [`MODE_BITS`] masks them.
+        mode: u32,
     },
     /// A symbolic link.
     Link {

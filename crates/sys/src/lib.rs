@@ -39,7 +39,7 @@ mod variables;
 
 pub use clock::{Instant, Timestamp, TimestampError};
 pub use error::{Error, Result};
-pub use file::{Created, Entry, Found, Kind, Metadata, Put};
+pub use file::{Created, Entry, Found, Kind, MODE_BITS, Metadata, Put};
 pub use host::{Architecture, OperatingSystem, Platform, UnknownPlatform};
 pub use http::{Method, Request, Response, percent_decode, percent_encode, percent_encode_path};
 pub use lines::Lines;

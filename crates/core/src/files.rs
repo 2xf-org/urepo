@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use urepo_api::path::{inside, join, resolve};
-use urepo_sys::{Kind, Sys};
+use urepo_sys::{Found, Kind, Sys};
 
 /// The files at or below `path`, as paths from `path`, sorted. A file at
 /// `path` itself is the one empty path. Nothing at `path` is no file.
@@ -88,11 +88,13 @@ fn is_link(sys: &dyn Sys, path: &Path) -> urepo_sys::Result<bool> {
 
 /// The first symbolic link at or below `path`, a path from `base`, whose
 /// target is not in `path`, as the link and its target. A target that is
-/// absolute, or that leaves `path` through `..`, is not in it.
+/// absolute, or that leaves `path` through `..`, is not in it. No link on
+/// the way to a file is followed.
 ///
 /// # Errors
 ///
-/// When a folder cannot be listed or a link cannot be read.
+/// When a folder cannot be listed or a link cannot be read, and when a
+/// FIFO, a socket, or a device is at or below `path`, with the fix.
 pub(crate) fn leaving_link(
     sys: &dyn Sys,
     base: &Path,
@@ -105,10 +107,20 @@ pub(crate) fn leaving_link(
             join(path, &file.to_string_lossy().replace('\\', "/"))
         };
         let full = base.join(&relative);
-        if !is_link(sys, &full)? {
-            continue;
-        }
-        let target = sys.read_link(&full)?.to_string_lossy().replace('\\', "/");
+        let target = match sys.look_below(base, Path::new(&relative))? {
+            Some(Found::Link { target }) => target,
+            Some(Found::Other) => {
+                return Err(urepo_sys::Error::File {
+                    action: "keep",
+                    path: full,
+                    reason: format!(
+                        "it is a FIFO, a socket, or a device, which urepo never opens\n  fix: make the task write only files, folders, and links in {path}"
+                    ),
+                });
+            }
+            _ => continue,
+        };
+        let target = target.to_string_lossy().replace('\\', "/");
         let folder = relative.rsplit_once('/').map_or(".", |(folder, _)| folder);
         let stays = resolve(folder, &target).is_some_and(|resolved| inside(&resolved, path));
         if !stays {

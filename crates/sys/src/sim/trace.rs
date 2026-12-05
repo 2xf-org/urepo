@@ -149,15 +149,23 @@ impl Describe for Vec<Entry> {
 impl Describe for Found {
     fn describe(&self) -> String {
         match self {
-            Self::File {
-                bytes: content,
-                executable,
-            } => {
-                format!("file {} executable={executable}", bytes(content))
-            }
+            Self::File { mode } => format!("file mode={mode:o}"),
             Self::Link { target } => format!("link {}", target.display()),
             Self::Folder { entries } => format!("folder {}", entries.describe()),
+            Self::Other => "other".to_owned(),
         }
+    }
+}
+
+impl Describe for (Vec<u8>, u32) {
+    fn describe(&self) -> String {
+        format!("file {} mode={:o}", bytes(&self.0), self.1)
+    }
+}
+
+impl Describe for u32 {
+    fn describe(&self) -> String {
+        format!("{self:o}")
     }
 }
 
