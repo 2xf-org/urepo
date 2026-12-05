@@ -3,10 +3,13 @@
 use super::*;
 
 /// A person stops a run while a task hangs: urepo ends every task and its
-/// children, and records nothing for them.
+/// children, and records nothing for them. The install of `d` is done
+/// first, so the hang is in `d:test` itself.
 #[test]
 fn a_stop_ends_every_task_and_its_children_and_records_nothing() {
     let repo = Repo::acme();
+    passes(&repo.urepo(&["run", "d:test"]));
+    repo.append("d/prices.py", "\n# an edit\n");
     repo.hang("d");
     let mut child = repo
         .command(&repo.root(), &["run", "test"], &[])
@@ -31,6 +34,7 @@ fn a_stop_ends_every_task_and_its_children_and_records_nothing() {
         "ran",
         "nothing was recorded for d:test"
     );
+    assert!(run.out.contains("prices.py changed"), "{}", run.out);
 }
 
 /// The bucket does not answer: urepo runs the task, and warns one time.
@@ -448,12 +452,15 @@ fn an_edit_to_a_file_of_the_user_in_an_output_survives_a_restore_of_an_older_res
     passes(&run);
     assert_ne!(state(&run.out, "c:gen"), "cached", "{}", run.out);
     assert_eq!(repo.read("c/gen/mine.txt"), "v2\n");
-    let cache = repo.outside().join("home/.urepo/cache/tasks");
-    for entry in fs::read_dir(cache)
-        .expect("the cache has results")
-        .flatten()
-    {
-        assert!(!entry.path().join("files/gen/mine.txt").exists());
+    let cache = walk(&repo.outside().join("home/.urepo/cache"));
+    assert!(!cache.is_empty(), "the cache has results");
+    for path in cache {
+        let bytes = fs::read(&path).unwrap_or_default();
+        assert!(
+            bytes != b"v1\n" && bytes != b"v2\n",
+            "the cache holds the file of the user at {}",
+            path.display()
+        );
     }
 }
 

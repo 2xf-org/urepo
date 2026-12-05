@@ -546,3 +546,24 @@ fn a_watch_sees_an_edit_made_during_the_run() {
         assert_eq!(waited, Ok(()));
     });
 }
+
+/// A file whose name git gives with a replacement for bytes that are not
+/// UTF-8 cannot be read, so its task fails and is never `cached`.
+#[test]
+fn a_file_name_that_is_not_utf8_fails_the_task() {
+    sim::check(|world| {
+        prepare(world);
+        world.files_mut().write("/repo/a/bad\u{FFFD}.txt", "1");
+        let setup = Setup::of(vec![project(
+            "a",
+            &[],
+            vec![task("test", "pass", &[], &[])],
+        )]);
+        let rows = setup.go(world, &["a:test"]);
+        assert!(
+            rows[0]
+                .starts_with("a:test failed (cannot read a/bad\u{FFFD}.txt: its name is not UTF-8"),
+            "{rows:?}"
+        );
+    });
+}

@@ -911,7 +911,10 @@ impl Numbers {
 /// that its language names, another file at its top, and a lockfile. A
 /// project can be at the root, can hold a repository of its own, can lack
 /// `build`, and can have a tracked file in the output of `build`. Its tasks
-/// can change the files that they read.
+/// can change the files that they read. A project can be the twin of
+/// another, with the same files and commands in another folder. The `test`
+/// of a project of the workspace can run in one process with the others,
+/// unless the file replaced its command, as the file does.
 struct Generated {
     projects: Vec<Project>,
     tracked: Vec<String>,
@@ -951,9 +954,17 @@ fn generate(numbers: &mut Numbers, world: &mut World) -> Generated {
             .map(|needed| format!("p{needed}"))
             .collect();
         let needs: Vec<&str> = needs.iter().map(String::as_str).collect();
+        let twin = numbers.chance(25);
+        let command = |task: &str| {
+            if twin {
+                format!("{task}-twin")
+            } else {
+                format!("{task}-{name}")
+            }
+        };
         let mut tasks = vec![
-            task("build", &format!("build-{name}"), &["^build"], &["out"]),
-            task("test", &format!("test-{name}"), &["^test"], &[]),
+            task("build", &command("build"), &["^build"], &["out"]),
+            task("test", &command("test"), &["^test"], &[]),
             task("lint", &format!("lint-{name}"), &[], &[]),
             task("dev", &format!("dev-{name}"), &[], &[]),
             task("fmt", &format!("fmt-{name}"), &[], &[]),
@@ -973,6 +984,20 @@ fn generate(numbers: &mut Numbers, world: &mut World) -> Generated {
         if numbers.chance(20) {
             tasks.remove(0);
             tasks[0].after.retain(|after| after != "build");
+        }
+        if in_workspace && numbers.chance(60) {
+            let at = usize::from(tasks[0].name == "build");
+            let test = &mut tasks[at];
+            if numbers.chance(25) {
+                test.run = vec![format!("file-{name}")];
+                test.from = urepo_api::FILE.to_owned();
+            } else {
+                test.together = Some(urepo_api::Together {
+                    run: vec!["unit {each}".to_owned()],
+                    each: format!("-p {name}"),
+                    failed: Some(format!("`-p {name} ")),
+                });
+            }
         }
         let mut found = project(&name, &needs, tasks);
         found.path.clone_from(&path);
@@ -1354,6 +1379,8 @@ fn edit(numbers: &mut Numbers, world: &mut World, generated: &mut Generated) {
 /// the moment that urepo keys it, differs from what it read in each run
 /// that passed and whose result urepo kept. A run of a task that changed
 /// what it read keeps no result. Each task runs at most one time in a run.
+/// Each round reads the file and the projects again with a new runner and
+/// keeps only the cache, as each round of `--watch` does.
 #[test]
 fn no_task_is_cached_when_what_it_reads_differs_from_every_run_that_passed() {
     sim::check(|world| {
@@ -1363,7 +1390,8 @@ fn no_task_is_cached_when_what_it_reads_differs_from_every_run_that_passed() {
         let seen = Arc::clone(&started);
         world.process(move |invocation| {
             let script = invocation.script()?.to_owned();
-            seen.lock().unwrap().push(script.clone());
+            let folder = invocation.folder().to_string_lossy().into_owned();
+            seen.lock().unwrap().push(format!("{script} in {folder}"));
             Some(if script.contains("fail") {
                 Behaviour::exit(1)
             } else if script.starts_with("build") {
@@ -2851,11 +2879,10 @@ fn a_signal_stops_the_run_and_keeps_nothing() {
             ),
             "{stopped:?}"
         );
-        assert!(
-            !world
-                .files()
-                .paths()
-                .any(|path| path.ends_with("result.json"))
+        assert_eq!(
+            setup.go(world, &["a:test"]),
+            ["a:test ran first run"],
+            "the stopped run kept no result and noted nothing"
         );
     });
 }
