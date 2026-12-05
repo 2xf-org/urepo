@@ -58,12 +58,12 @@ $ urepo run test --json
 $ urepo run --help
 Run tasks, and skip what did not change.
 
-Usage: urepo run [what] [options]
+Usage: urepo run [what...] [options] [-- arguments]
 
 Arguments:
   what   A project's task, such as a:test
-         A project, such as a, for all of its check tasks
-         A task, such as test, in every project below this folder
+         A project, such as a or a:, for all of its check tasks
+         A task, such as test or :test, in every project below this folder
          Nothing, for every check task below this folder
 
 Options:
