@@ -279,3 +279,11 @@ The unit tests of `urepo-forge-github` have their own simulated GitHub in `crate
 - A GitHub deployment that GitHub makes `inactive` ran, so it counts for rule 2.
 - Each command refuses an option that its help does not list. Each `--json` prints the view that the text prints, with every column of the text.
 - The JSON of `urepo run --dry-run` and of `urepo list` also gives, for each task or project, the `workspace` of its project, and for each task its `shard`, such as `"1/2"`, or `null`. C1 plans the jobs of the check workflow from that JSON: one job for each workspace that has work, and one more for each shard.
+
+## Left to do: projects and list
+
+- Cargo extension: set `only_tests` on a link from `[dev-dependencies]` (languages).
+- Task order: `^build` and `^test` follow only links whose `only_tests` is false (tasks, `task/run/order.rs` `waits_of`).
+- uv extension: a root with `package = false` gives no tasks, so the core drops it (languages).
+- `urepo up` does not take the name of a folded row.
+- Dry run speed: `task/change/keys.rs` reads and hashes each file once for each task; keep one hash for each path (tasks).
