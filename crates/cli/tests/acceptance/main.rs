@@ -112,6 +112,11 @@ fn c_goes_from_a_change_to_a_deploy() {
     golden::check(&acme, "example-1-run");
     let sha = acme.commit("3e1f0c2");
 
+    // The check of the merge builds c, and the deploy takes that build: c is
+    // built one time for the commit.
+    let check = acme.urepo(&["run"]);
+    assert_eq!(check.status, 0, "{}{}", check.out, check.err);
+
     // The deploy job refuses a commit whose check left no marks on main.
     let refused = acme.deploy_job(&["deploy", "all@dev"]);
     assert_eq!(refused.status, 1, "{}", refused.out);
@@ -127,7 +132,12 @@ fn c_goes_from_a_change_to_a_deploy() {
         play_deploy(&acme, "all@dev"),
         "c@dev goes from 8d2c7f0 to 3e1f0c2. Deployed.\n"
     );
-    assert_eq!(calls(&acme, "npm run build").len(), 2, "{:?}", acme.calls());
+    assert_eq!(
+        calls(&acme, "npm run build").len(),
+        2,
+        "the check and the deploy share one build: {:?}",
+        acme.calls()
+    );
     let dev = calls(&acme, "wrangler deploy");
     assert_eq!(dev.len(), 1);
     assert!(

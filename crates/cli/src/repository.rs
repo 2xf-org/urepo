@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use urepo_api::{Config, Extensions, Project};
-use urepo_core::config::{self, ConfigError, FILE};
+use urepo_api::{Config, Extensions, FILE, Project};
+use urepo_core::config::{self, ConfigError};
 use urepo_core::git;
 use urepo_core::project;
 use urepo_sys::Sys;
@@ -36,8 +36,8 @@ impl Repository {
     /// # Errors
     ///
     /// When the folder is not in a git repository, when no `urepo.toml` is
-    /// there or above, when the file breaks a rule, and when the projects
-    /// cannot be found.
+    /// there or above, when the file breaks a rule, when a `urepo.toml` is
+    /// below the root, and when the projects cannot be found.
     pub(crate) async fn open(sys: &dyn Sys) -> Result<Self, Failure> {
         let started = sys.current_folder()?;
         let top = git::Repository::top(sys, &started).await.map_err(|_| {
@@ -46,6 +46,7 @@ impl Repository {
         let root = root(sys, &started, &top)?;
         let config = config::read(sys, &root)?;
         let files = git::Repository::new(sys, root.clone()).files().await?;
+        config::check_files(&files)?;
         let extensions = extensions::shipped(&root);
         let projects = project::find(sys, &root, &config, &extensions.languages, &files).await?;
         let folder = started

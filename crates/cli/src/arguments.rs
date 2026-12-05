@@ -25,7 +25,31 @@ pub(crate) struct Arguments {
     pub(crate) commit: Option<String>,
     /// The words after `--`, for the command of a task.
     pub(crate) passed: Vec<String>,
+    /// Each option that was given, as it was written, such as `--json`.
+    pub(crate) options: Vec<String>,
 }
+
+impl Arguments {
+    /// Refuses each option that the help of `command` does not list.
+    ///
+    /// # Errors
+    ///
+    /// The first option that `command` does not take.
+    pub(crate) fn only(&self, command: &str, options: &[&str]) -> Result<(), Failure> {
+        let wrong = self.options.iter().find(|option| {
+            !options.contains(&option.as_str()) && !GLOBAL.contains(&option.as_str())
+        });
+        match wrong {
+            Some(option) => Err(Failure::usage(format!(
+                "{option} is not an option of urepo {command}\n  fix: urepo {command} --help"
+            ))),
+            None => Ok(()),
+        }
+    }
+}
+
+/// The options that every command takes.
+const GLOBAL: [&str; 3] = ["-h", "--help", "--version"];
 
 /// Reads `words`.
 ///
@@ -36,6 +60,11 @@ pub(crate) fn parse(words: &[String]) -> Result<Arguments, Failure> {
     let mut arguments = Arguments::default();
     let mut words = words.iter();
     while let Some(word) = words.next() {
+        if word.starts_with('-') && word != "--" {
+            arguments.options.push(word.clone());
+        } else if word == "--" {
+            arguments.options.push("--".to_owned());
+        }
         match word.as_str() {
             "--json" => arguments.json = true,
             "--dry-run" => arguments.dry_run = true,
@@ -94,6 +123,20 @@ mod tests {
         assert_eq!(arguments.words, ["a@prod"]);
         assert_eq!(arguments.commit.as_deref(), Some("8d2c7f0"));
         assert!(parsed(&["deploy", "a@prod", "--commit"]).is_err());
+    }
+
+    #[test]
+    fn an_option_that_a_command_does_not_take_is_refused() {
+        let arguments = parsed(&["deploy", "c@qa", "--all"]).unwrap();
+        assert_eq!(
+            arguments
+                .only("deploy", &["--commit", "--dry-run", "--json"])
+                .unwrap_err()
+                .message,
+            "--all is not an option of urepo deploy\n  fix: urepo deploy --help"
+        );
+        let arguments = parsed(&["deploy", "c@qa", "--dry-run", "--help"]).unwrap();
+        assert!(arguments.only("deploy", &["--dry-run"]).is_ok());
     }
 
     #[test]

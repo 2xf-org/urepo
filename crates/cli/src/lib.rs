@@ -31,7 +31,7 @@ const NOT_BUILT: [&str; 5] = ["up", "down", "init", "install", "check"];
 )]
 pub async fn main(sys: &dyn Sys) -> u8 {
     let (out, error, status) = match command(sys).await {
-        Ok(report) => (report.out, String::new(), report.status),
+        Ok(report) => (report.out, report.err, report.status),
         Err(failure) => (
             String::new(),
             format!("{}\n", failure.message),
@@ -54,9 +54,18 @@ async fn command(sys: &dyn Sys) -> Outcome {
     match command {
         "help" => help_of(arguments.words.first().map(String::as_str)),
         _ if arguments.help => help_of(Some(command)),
-        "run" => run::run(sys, &arguments).await,
-        "list" => list::list(sys, &arguments).await,
-        "deploy" => deploy::deploy(sys, &arguments).await,
+        "run" => {
+            arguments.only("run", &["--watch", "--all", "--dry-run", "--json", "--"])?;
+            run::run(sys, &arguments).await
+        }
+        "list" => {
+            arguments.only("list", &["--json"])?;
+            list::list(sys, &arguments).await
+        }
+        "deploy" => {
+            arguments.only("deploy", &["--commit", "--dry-run", "--json"])?;
+            deploy::deploy(sys, &arguments).await
+        }
         other => Err(unknown(other)),
     }
 }
@@ -76,7 +85,9 @@ fn help_of(command: Option<&str>) -> Outcome {
 /// The failure of a word that is no command that this urepo runs.
 fn unknown(command: &str) -> Failure {
     if NOT_BUILT.contains(&command) {
-        Failure::usage(format!("urepo {command} is not built yet in this urepo"))
+        Failure::usage(format!(
+            "urepo {command} is not built yet in this urepo\n  fix: use a urepo that has urepo {command}"
+        ))
     } else {
         Failure::usage(format!("{command} is not a command\n  fix: urepo help"))
     }
@@ -90,7 +101,7 @@ mod tests {
     fn a_command_of_the_help_that_is_not_built_says_so() {
         assert_eq!(
             unknown("up").message,
-            "urepo up is not built yet in this urepo"
+            "urepo up is not built yet in this urepo\n  fix: use a urepo that has urepo up"
         );
         assert_eq!(
             unknown("build").message,

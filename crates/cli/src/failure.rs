@@ -65,6 +65,7 @@ impl From<TaskError> for Failure {
             TaskError::Machine(_) => Self::failed(error.to_string()),
             TaskError::Ambiguous { .. }
             | TaskError::Unknown { .. }
+            | TaskError::NoProject { .. }
             | TaskError::NoTask { .. }
             | TaskError::Circle { .. }
             | TaskError::Unsupported { .. } => Self::usage(error.to_string()),
@@ -82,9 +83,19 @@ impl From<DeployError> for Failure {
             | DeployError::NoExtension { .. }
             | DeployError::Unsupported { .. } => Self::usage(error.to_string()),
             DeployError::NothingToTake { .. }
+            | DeployError::NoChange { .. }
             | DeployError::Refused { .. }
+            | DeployError::Checkout { .. }
+            | DeployError::BuildCommit { .. }
+            | DeployError::EmptyBuild { .. }
             | DeployError::NoBuild { .. }
-            | DeployError::Failed(_) => Self::failed(error.to_string()),
+            | DeployError::Busy { .. }
+            | DeployError::Lost { .. }
+            | DeployError::Build { .. }
+            | DeployError::Run { .. }
+            | DeployError::Forge(_)
+            | DeployError::History(_)
+            | DeployError::Machine(_) => Self::failed(error.to_string()),
         }
     }
 }

@@ -12,31 +12,33 @@ use crate::report::{self, Outcome, Report};
 use crate::repository::Repository;
 use crate::table::Table;
 
-/// The JSON of `urepo run --dry-run`.
+/// What `urepo run --dry-run` shows: one row for each task.
 #[derive(Serialize)]
 struct PlanView {
-    tasks: Vec<PlannedView>,
+    tasks: Vec<PlanRow>,
 }
 
 #[derive(Serialize)]
-struct PlannedView {
+struct PlanRow {
     task: String,
+    state: &'static str,
     reason: Option<String>,
 }
 
-/// The JSON of `urepo run`.
+/// What `urepo run` shows: one row for each task, then the end of the
+/// output of each task that failed.
 #[derive(Serialize)]
 struct RunView {
-    tasks: Vec<FinishedView>,
+    tasks: Vec<RunRow>,
 }
 
 #[derive(Serialize)]
-struct FinishedView {
+struct RunRow {
     task: String,
-    #[serde(flatten)]
-    state: State,
-    seconds: Option<f64>,
+    state: &'static str,
+    time: Option<String>,
     reason: Option<String>,
+    output: Option<String>,
 }
 
 /// Runs `urepo run`.
@@ -68,21 +70,22 @@ pub(crate) async fn run(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
         &repository.files,
     );
     if arguments.dry_run {
-        let planned = runner.plan(&selected)?;
+        let view = plan_view(&runner.plan(&selected)?);
         return Ok(if arguments.json {
-            Report::json(&plan_view(&planned))
+            Report::json(&view)
         } else {
-            Report::of(plan_table(&planned))
+            Report::of(plan_text(&view))
         });
     }
-    let finished = runner.run(&selected).await?;
-    let failed = finished
+    let view = run_view(&runner.run(&selected).await?);
+    let failed = view
+        .tasks
         .iter()
-        .any(|finished| matches!(finished.state, State::Failed { .. } | State::Skipped { .. }));
+        .any(|row| row.state == "failed" || row.state == "skipped");
     let mut report = if arguments.json {
-        Report::json(&run_view(&finished))
+        Report::json(&view)
     } else {
-        Report::of(run_table(&finished))
+        Report::of(run_text(&view))
     };
     if failed {
         report.status = FAILED;
@@ -90,71 +93,121 @@ pub(crate) async fn run(sys: &dyn Sys, arguments: &Arguments) -> Outcome {
     Ok(report)
 }
 
-fn plan_table(planned: &[Planned]) -> String {
-    let mut table = Table::default();
-    for planned in planned {
-        let (state, reason) = match &planned.reason {
-            Some(reason) => ("would run", reason.to_string()),
-            None => ("cached", String::new()),
-        };
-        table.push([planned.task.to_string(), state.to_owned(), reason]);
-    }
-    table.render()
-}
-
 fn plan_view(planned: &[Planned]) -> PlanView {
     PlanView {
         tasks: planned
             .iter()
-            .map(|planned| PlannedView {
+            .map(|planned| PlanRow {
                 task: planned.task.to_string(),
+                state: if planned.reason.is_some() {
+                    "would run"
+                } else {
+                    "cached"
+                },
                 reason: planned.reason.as_ref().map(ToString::to_string),
             })
             .collect(),
     }
 }
 
-/// One row for each task, then the end of the output of each task that
-/// failed.
-fn run_table(finished: &[Finished]) -> String {
+fn plan_text(view: &PlanView) -> String {
     let mut table = Table::default();
-    let mut failures = String::new();
-    for finished in finished {
-        let time = finished.time.map(report::time).unwrap_or_default();
-        let reason = finished
-            .reason
-            .as_ref()
-            .map(ToString::to_string)
-            .unwrap_or_default();
-        let (state, reason) = match &finished.state {
-            State::Ran => ("ran", reason),
-            State::Cached => ("cached", String::new()),
-            State::Failed { output } => {
-                let _ = write!(failures, "\n{} failed:\n", finished.task);
-                for line in output.lines() {
-                    let _ = writeln!(failures, "  {line}");
-                }
-                ("failed", reason)
-            }
-            State::Skipped { failed } => ("skipped", format!("{failed} failed")),
-        };
-        table.push([finished.task.to_string(), state.to_owned(), time, reason]);
+    for row in &view.tasks {
+        table.push([
+            row.task.clone(),
+            row.state.to_owned(),
+            row.reason.clone().unwrap_or_default(),
+        ]);
     }
-    let mut out = table.render();
-    out.push_str(&failures);
-    out
+    table.render()
 }
 
 fn run_view(finished: &[Finished]) -> RunView {
     RunView {
         tasks: finished
             .iter()
-            .map(|finished| FinishedView {
-                task: finished.task.to_string(),
-                state: finished.state.clone(),
-                seconds: finished.time.map(|time| time.as_secs_f64()),
-                reason: finished.reason.as_ref().map(ToString::to_string),
+            .map(|finished| {
+                let reason = finished.reason.as_ref().map(ToString::to_string);
+                let (state, reason, output) = match &finished.state {
+                    State::Ran => ("ran", reason, None),
+                    State::Cached => ("cached", None, None),
+                    State::Failed { output } => ("failed", reason, Some(output.clone())),
+                    State::Skipped { failed } => {
+                        ("skipped", Some(format!("{failed} failed")), None)
+                    }
+                };
+                RunRow {
+                    task: finished.task.to_string(),
+                    state,
+                    time: finished.time.map(report::time),
+                    reason,
+                    output,
+                }
             })
             .collect(),
+    }
+}
+
+fn run_text(view: &RunView) -> String {
+    let mut table = Table::default();
+    let mut failures = String::new();
+    for row in &view.tasks {
+        if let Some(output) = &row.output {
+            let _ = write!(failures, "\n{} failed:\n", row.task);
+            for line in output.lines() {
+                let _ = writeln!(failures, "  {line}");
+            }
+        }
+        table.push([
+            row.task.clone(),
+            row.state.to_owned(),
+            row.time.clone().unwrap_or_default(),
+            row.reason.clone().unwrap_or_default(),
+        ]);
+    }
+    let mut out = table.render();
+    out.push_str(&failures);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use urepo_api::TaskName;
+
+    use super::*;
+
+    #[test]
+    fn the_json_of_a_run_has_each_column_of_its_text() {
+        let finished = [
+            Finished {
+                task: TaskName::new("d", "test"),
+                state: State::Failed {
+                    output: "assert 3 == 4".to_owned(),
+                },
+                time: Some(Duration::from_secs(4)),
+                reason: None,
+            },
+            Finished {
+                task: TaskName::new("a", "test"),
+                state: State::Skipped {
+                    failed: TaskName::new("d", "test"),
+                },
+                time: None,
+                reason: None,
+            },
+        ];
+        let view = run_view(&finished);
+        let json = serde_json::to_value(&view).unwrap();
+        assert_eq!(
+            json["tasks"][1],
+            serde_json::json!({"task": "a:test", "state": "skipped", "time": null, "reason": "d:test failed", "output": null})
+        );
+        assert_eq!(json["tasks"][0]["time"], "4s");
+        assert_eq!(
+            run_text(&view),
+            "d:test   failed    4s\na:test   skipped        d:test failed\n\nd:test failed:\n  assert 3 == 4\n"
+        );
     }
 }

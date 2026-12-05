@@ -14,6 +14,5 @@ pub(crate) fn shipped(root: &Path) -> Extensions {
         languages: vec![Box::new(Uv), Box::new(Npm)],
         deploys: vec![Box::new(Wrangler)],
         forge: Box::new(GitHub::new(root)),
-        services: Vec::new(),
     }
 }
