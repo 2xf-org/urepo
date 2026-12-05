@@ -1,40 +1,29 @@
-//! The language extension of urepo for JavaScript with npm: `lang = "js"`.
+//! The language extension of urepo for JavaScript with npm, pnpm, Yarn, and
+//! Bun: `lang = "js"`.
 //!
-//! A folder with a `package.json` is a project, with the name of the folder. The
-//! `workspaces` of a root `package.json` make the folders that its globs name
-//! members of one workspace, and the root itself is no project. A link is a
-//! dependency of any kind on another member, or a `file:` dependency on a
-//! project. Every script of `package.json` is a task. The script `build`
-//! writes `dist`, and waits for the `build` of each project that it needs.
-//! The script `test` waits for the `test` of each project that it needs.
-//! `npm ci` installs the dependencies of a workspace with a
-//! `package-lock.json`, and `npm install` the dependencies of one without.
+//! A folder with a `package.json` is a project, with the name of the folder.
+//! The `workspaces` of a `package.json`, or the `packages` of a
+//! `pnpm-workspace.yaml`, make the folders that their globs name members of
+//! one workspace, and the root itself is no project. A link is a dependency
+//! on another member by its name or by `workspace:`, or a dependency on the
+//! folder of a project by `file:`, `link:`, or `portal:`. Every script of
+//! `package.json` is a task. The script `build` writes `dist`, and waits for
+//! the `build` of each project that it needs. The script `test` waits for
+//! the `test` of each project that it needs, and takes one shard when it
+//! runs vitest, jest, or Playwright. The lockfile of the workspace says
+//! which locked packages each member uses.
 
 mod find;
+mod locked;
+mod manager;
 mod package;
+mod tasks;
+mod tree;
 
-use urepo_api::{
-    ExtensionError, FindAnswer, FindQuestion, FoundTask, Language, TasksAnswer, TasksQuestion,
-};
+use urepo_api::{ExtensionError, FindAnswer, FindQuestion, Language, TasksAnswer, TasksQuestion};
 use urepo_sys::{BoxFuture, Sys};
 
-use urepo_api::path as folder;
-
-use crate::package::Package;
-
-/// The tools that each script reads: Node and its package manager.
-const TOOLS: [&str; 2] = ["node", "npm"];
-
-/// The script that makes the files of a project.
-const BUILD: &str = "build";
-
-/// The folder that the script `build` writes.
-const BUILD_OUTPUT: &str = "dist";
-
-/// The script that runs the tests of a project.
-const TEST: &str = "test";
-
-/// The language extension for npm.
+/// The language extension for npm, pnpm, Yarn, and Bun.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Npm;
 
@@ -56,35 +45,6 @@ impl Language for Npm {
         sys: &'a dyn Sys,
         question: &'a TasksQuestion,
     ) -> BoxFuture<'a, Result<TasksAnswer, ExtensionError>> {
-        Box::pin(async move {
-            let path = folder::join(&question.project.path, package::MANIFEST);
-            let Some(package) = Package::read(sys, &question.root, &path)? else {
-                return Err(ExtensionError::new(format!(
-                    "{path} is gone\n  fix: run the command again, so urepo finds the projects again"
-                )));
-            };
-            let tasks = package
-                .scripts
-                .keys()
-                .map(|script| FoundTask {
-                    name: script.clone(),
-                    run: vec![format!("npm run {script}")],
-                    after: if script == BUILD || script == TEST {
-                        vec![format!("^{script}")]
-                    } else {
-                        Vec::new()
-                    },
-                    outputs: if script == BUILD {
-                        vec![BUILD_OUTPUT.to_owned()]
-                    } else {
-                        Vec::new()
-                    },
-                    from: path.clone(),
-                    tools: TOOLS.map(str::to_owned).to_vec(),
-                    together: None,
-                })
-                .collect();
-            Ok(TasksAnswer { tasks })
-        })
+        Box::pin(async move { tasks::tasks(sys, question) })
     }
 }

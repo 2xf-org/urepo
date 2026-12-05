@@ -1682,6 +1682,7 @@ dependencies = [
 name = "urepo-lang-js-npm"
 version = "202612.4.7"
 dependencies = [
+ "blake3",
  "serde",
  "serde_json",
  "urepo-api",

@@ -11,12 +11,15 @@ use urepo_sys::{Error, Sys};
 pub(crate) const MANIFEST: &str = "package.json";
 
 /// A `package.json`.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub(crate) struct Package {
     /// `name`.
     pub(crate) name: Option<String>,
     /// `workspaces`: a list of globs, or a table with `packages`.
     pub(crate) workspaces: Option<Workspaces>,
+    /// `packageManager`, such as `pnpm@9.15.0`.
+    #[serde(rename = "packageManager")]
+    pub(crate) package_manager: Option<String>,
     /// `scripts`.
     #[serde(default)]
     pub(crate) scripts: BTreeMap<String, String>,
@@ -35,7 +38,7 @@ pub(crate) struct Package {
 }
 
 /// `workspaces`.
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
 pub(crate) enum Workspaces {
     /// A list of globs.

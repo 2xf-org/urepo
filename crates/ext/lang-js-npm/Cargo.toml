@@ -10,6 +10,7 @@ categories.workspace = true
 description = "The language extension of urepo for npm, pnpm, Yarn, and Bun"
 
 [dependencies]
+blake3.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 urepo-api.workspace = true
